@@ -10,9 +10,13 @@
   const resources = document.getElementById('resources');
   let revision = 0;
   let scheduledRefresh;
+  let suspended = false;
+  const disposers = new Set();
 
   function clear() {
     revision++;
+    for (const dispose of disposers) dispose();
+    disposers.clear();
     content.hidden = true;
     title.textContent = 'Partner Platform';
     directory.replaceChildren();
@@ -25,7 +29,116 @@
     return node;
   }
 
+  function addResourceAction(article, resource, session, requested) {
+    const actions = {
+      pdf: 'Load PDF',
+      video: 'Load video',
+      live: 'Watch live',
+      registration: 'Register',
+      course: 'Open course'
+    };
+    if (!Object.hasOwn(actions, resource.kind)) return;
+    const button = element('button', actions[resource.kind]);
+    button.type = 'button';
+    article.append(button);
+    const message = element('p', '');
+    message.setAttribute('role', 'status');
+    article.append(message);
+    const path = `/api/partner-content/${tenant}/${resource.id}/`;
+    const authorization = 'Bearer ' + session.access_token;
+
+    button.addEventListener('click', async () => {
+      if (requested !== revision) return;
+      button.disabled = true;
+      try {
+        if (resource.kind === 'registration') {
+          const { data, error } = await client.rpc('register_partner_event', {
+            p_tenant: tenant, p_resource: resource.id
+          });
+          if (requested !== revision) return;
+          if (error || data !== true) throw new Error('Registration unavailable');
+          message.textContent = 'Registration recorded.';
+          return;
+        }
+
+        if (resource.kind === 'course') {
+          const { data, error } = await client.rpc('read_partner_course', {
+            p_tenant: tenant, p_resource: resource.id
+          });
+          if (requested !== revision) return;
+          if (error || !Array.isArray(data)) throw new Error('Course unavailable');
+          for (const lesson of data) {
+            const body = element('p', lesson.body);
+            body.className = 'resource-body';
+            article.append(element('h4', lesson.title), body);
+          }
+          if (!data.length) message.textContent = 'No lessons are available yet.';
+          return;
+        }
+
+        if (resource.kind === 'live') {
+          if (!window.Hls?.isSupported()) throw new Error('Live player unavailable');
+          const video = document.createElement('video');
+          video.controls = true;
+          const player = new window.Hls({
+            xhrSetup(xhr, url) {
+              const target = new URL(url, location.href);
+              if (requested !== revision || target.origin !== location.origin ||
+                  !target.pathname.startsWith(path)) throw new Error('Stream request denied');
+              xhr.open('GET', target.href, true);
+              xhr.setRequestHeader('Authorization', authorization);
+            }
+          });
+          disposers.add(() => player.destroy());
+          player.on(window.Hls.Events.ERROR, (_event, detail) => {
+            if (detail.fatal && requested === revision) {
+              player.stopLoad();
+              message.textContent = 'The live stream is unavailable.';
+            }
+          });
+          article.append(video);
+          player.attachMedia(video);
+          player.loadSource(path + 'stream.m3u8');
+          return;
+        }
+
+        const abort = new AbortController();
+        const cancel = () => abort.abort();
+        disposers.add(cancel);
+        let blob;
+        try {
+          const res = await fetch(path + (resource.kind === 'pdf' ? 'document.pdf' : 'video.mp4'), {
+            headers: { Authorization: authorization }, signal: abort.signal, redirect: 'error', cache: 'no-store'
+          });
+          if (!res.ok) throw new Error('Resource unavailable');
+          blob = await res.blob();
+        } finally {
+          disposers.delete(cancel);
+        }
+        if (requested !== revision) return;
+        const objectUrl = URL.createObjectURL(blob);
+        disposers.add(() => URL.revokeObjectURL(objectUrl));
+        if (resource.kind === 'pdf') {
+          const link = element('a', 'Download PDF');
+          link.href = objectUrl;
+          link.download = 'resource.pdf';
+          article.append(link);
+        } else {
+          const video = document.createElement('video');
+          video.controls = true;
+          video.src = objectUrl;
+          article.append(video);
+        }
+      } catch {
+        if (requested !== revision) return;
+        button.disabled = false;
+        message.textContent = 'This action is unavailable. Refresh to recheck access.';
+      }
+    });
+  }
+
   async function refresh() {
+    if (suspended) return;
     clear();
     const requested = revision;
     status.textContent = 'Checking access…';
@@ -57,6 +170,7 @@
         const body = element('p', resource.body);
         body.className = 'resource-body';
         article.append(body);
+        addResourceAction(article, resource, session, requested);
         resources.append(article);
       }
       if (!data.resources.length) resources.append(element('p', 'No published resources yet.'));
@@ -113,14 +227,24 @@
     form.hidden = true;
     signOut.hidden = true;
     clearTimeout(scheduledRefresh);
-    scheduledRefresh = setTimeout(refresh, 0);
+    if (!suspended) scheduledRefresh = setTimeout(refresh, 0);
   });
-  addEventListener('pagehide', () => {
+  function suspend() {
+    suspended = true;
     clearTimeout(scheduledRefresh);
     clear();
+  }
+  function resume() {
+    if (!suspended || document.visibilityState === 'hidden') return;
+    suspended = false;
+    refresh();
+  }
+  addEventListener('pagehide', suspend);
+  addEventListener('pageshow', resume);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') suspend();
+    else resume();
   });
-  addEventListener('pageshow', event => {
-    if (event.persisted) refresh();
-  });
+  if (document.visibilityState === 'hidden') suspend();
   refresh();
 })();

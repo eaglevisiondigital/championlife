@@ -26,3 +26,4 @@ input { display: block; max-width: 100%; }
 button { cursor: pointer; }
 article + article { border-top: 1px solid #c7d4d0; }
 .resource-body { white-space: pre-wrap; overflow-wrap: anywhere; }
+article video { display: block; width: 100%; max-width: 42rem; }

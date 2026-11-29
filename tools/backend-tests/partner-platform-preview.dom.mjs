@@ -9,7 +9,8 @@ const [html, js] = await Promise.all(['index.html', 'preview.js'].map(file => re
 test('preview discards the previous account response and renders current tenant data as text', async t => {
   const { window } = new JSDOM(html, {
     url: 'http://localhost/tools/partner-platform-preview/?tenant=fixture-a',
-    runScripts: 'outside-only'
+    runScripts: 'outside-only',
+    pretendToBeVisual: true
   });
   t.after(() => window.close());
   const results = [];
