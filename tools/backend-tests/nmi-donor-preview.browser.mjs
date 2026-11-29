@@ -19,8 +19,8 @@ const errors = [];
 const unexpectedNetwork = [];
 const queue = [];
 const funds = [
-  {fundId: f.mainFund, label: 'Main', dollars: '100.00', minor: '10000', mid: 'synthetic-mid-main', processor: 'synthetic-main'},
-  {fundId: f.youthFund, label: 'Youth', dollars: '45.00', minor: '4500', mid: 'synthetic-mid-youth', processor: 'synthetic-youth'},
+  {fundId: f.mainFund, label: 'Foreign Missions', dollars: '100.00', minor: '10000', mid: 'synthetic-mid-main', processor: 'synthetic-main'},
+  {fundId: f.youthFund, label: 'Local Missions', dollars: '45.00', minor: '4500', mid: 'synthetic-mid-youth', processor: 'synthetic-youth'},
   {fundId: 'b1000000-0000-4000-8000-000000000002', label: 'Main special', dollars: '10.00', minor: '1000', mid: 'synthetic-mid-main', processor: 'synthetic-main'},
 ];
 const tokenize = {
@@ -28,40 +28,45 @@ const tokenize = {
   youth: 'yyyyyy-yyyyyy-yyyyyy-yyyyyy',
 };
 const fixtureFetch = async (url, init) => {
-  if (url === project + '/rest/v1/rpc/nmi_giving_service') {
-    const {p_action, p_org, p_payload} = JSON.parse(init.body);
-    assert(!('payment_token' in p_payload));
-    const result = await db.query('select nmi_giving_service($1,$2,$3) value', [p_action, p_org, p_payload]);
-    return Response.json(result.rows[0].value);
+  try {
+    if (url === project + '/rest/v1/rpc/nmi_giving_service') {
+      const {p_action, p_org, p_payload} = JSON.parse(init.body);
+      assert(!('payment_token' in p_payload));
+      const result = await db.query('select nmi_giving_service($1,$2,$3) value', [p_action, p_org, p_payload]);
+      return Response.json(result.rows[0].value);
+    }
+    if (url === 'https://challenges.cloudflare.com/turnstile/v0/siteverify') {
+      return Response.json({success: true, action: 'nmi_giving', hostname: new URL(proofHost).hostname});
+    }
+    if (url === 'https://sandbox.nmi.com/api/v5/payments/sale') {
+      const fund = queue.shift();
+      const payment = JSON.parse(init.body);
+      assert(fund, 'Unexpected duplicate sale');
+      assert.equal(payment.processor_id, fund.processor);
+      assert.equal(payment.amount, Number(fund.dollars));
+      assert.equal(payment.payment_details.payment_token, 'synthetic-token-' + (fund.processor === 'synthetic-main' ? tokenize.main : tokenize.youth));
+      assert.equal(payment.customer_receipt, false);
+      assert.equal(init.headers.Authorization, secret);
+      const row = {...fund, transaction: 'synthetic-preview-' + (transactions.length + 1), order: payment.order_details.order_id};
+      transactions.push(row);
+      return Response.json({response: '1', id: row.transaction, amount: row.dollars, currency: 'USD', processor_id: row.processor});
+    }
+    if (url === 'https://sandbox.nmi.com/api/query.php') {
+      const row = transactions.find(item => item.transaction === new URLSearchParams(init.body).get('transaction_id'));
+      assert(row);
+      return new Response(
+        `<nm_response><transaction><transaction_id>${row.transaction}</transaction_id><processor_id>${row.processor}</processor_id>` +
+        `<currency>USD</currency><order_id>${row.order}</order_id><condition>pendingsettlement</condition>` +
+        `<action><amount>${row.dollars}</amount><action_type>sale</action_type><success>1</success></action></transaction></nm_response>`,
+        {headers: {'Content-Type': 'application/xml'}},
+      );
+    }
+    unexpectedNetwork.push(url);
+    throw Error('Unrecognized fixture request');
+  } catch (error) {
+    errors.push(new URL(url).pathname + ': ' + error.message);
+    throw error;
   }
-  if (url === 'https://challenges.cloudflare.com/turnstile/v0/siteverify') {
-    return Response.json({success: true, action: 'nmi_giving', hostname: new URL(proofHost).hostname});
-  }
-  if (url === 'https://sandbox.nmi.com/api/v5/payments/sale') {
-    const fund = queue.shift();
-    const payment = JSON.parse(init.body);
-    assert(fund, 'Unexpected duplicate sale');
-    assert.equal(payment.processor_id, fund.processor);
-    assert.equal(payment.amount, fund.dollars);
-    assert.equal(payment.payment_details.payment_token, 'synthetic-token-' + (fund.processor === 'synthetic-main' ? tokenize.main : tokenize.youth));
-    assert.equal(payment.customer_receipt, false);
-    assert.equal(init.headers.Authorization, secret);
-    const row = {...fund, transaction: 'synthetic-preview-' + (transactions.length + 1), order: payment.order_details.order_id};
-    transactions.push(row);
-    return Response.json({response: '1', id: row.transaction, amount: row.dollars, currency: 'USD', processor_id: row.processor});
-  }
-  if (url === 'https://sandbox.nmi.com/api/query.php') {
-    const row = transactions.find(item => item.transaction === new URLSearchParams(init.body).get('transaction_id'));
-    assert(row);
-    return new Response(
-      `<nm_response><transaction><transaction_id>${row.transaction}</transaction_id><processor_id>${row.processor}</processor_id>` +
-      `<currency>USD</currency><order_id>${row.order}</order_id><condition>complete</condition>` +
-      `<action><amount>${row.dollars}</amount><action_type>sale</action_type><success>1</success></action></transaction></nm_response>`,
-      {headers: {'Content-Type': 'application/xml'}},
-    );
-  }
-  unexpectedNetwork.push(url);
-  throw Error('Unrecognized fixture request');
 };
 const gateway = createGivingHandler({
   project, enabled: true, acceptance_pin: {project, name: 'champion-life-nmi-giving-acceptance', origins: [proofHost]},
@@ -110,7 +115,7 @@ try {
   await context.route('**/*', async route => {
     const request = route.request();
     const url = new URL(request.url());
-    if (url.origin === origin) {
+    if (url.origin === origin && ['GET', 'HEAD'].includes(request.method())) {
       if (url.pathname.endsWith('supabase-config.js')) return route.fulfill(javascript(`window.CHAMPION_LIFE_SUPABASE = {url:${JSON.stringify(project)}, publishableKey:"sb_publishable_SYNTHETIC"}`));
       if (url.pathname.endsWith('nmi-giving-config.js')) return route.fulfill(javascript(`window.CHAMPION_NMI_GIVING = {enabled:true, project:${JSON.stringify(project)}, origin:location.origin, siteKey:"SYNTHETIC"}`));
       if (url.pathname.endsWith('nmi-component.js')) return route.fulfill(javascript(`
@@ -153,6 +158,7 @@ try {
   });
 
   const page = await context.newPage();
+  page.setDefaultTimeout(7000);
   page.on('pageerror', error => errors.push(error.message));
   const candidate = page.waitForResponse(response => new URL(response.url()).pathname === checkoutScript);
   await page.goto(origin + '/nmi-giving.html?organization=' + f.org + '&form=' + form);
@@ -164,28 +170,32 @@ try {
   const add = page.getByRole('button', {name:'Add another designation'});
   await add.click();
   await add.click();
-  for (const [index, fund] of funds.entries()) {
-    const selectors = page.getByLabel('Designation', {exact: true});
-    // Keep selections distinct while programming the same sequence a donor would use.
-    const owner = (await selectors.evaluateAll(fields => fields.map(field => field.value))).indexOf(fund.fundId);
-    if (owner >= 0 && owner !== index) {
-      await selectors.nth(owner).evaluate((field, value) => { field.value = value; }, await selectors.nth(index).inputValue());
-      await selectors.nth(index).evaluate((field, value) => { field.value = value; field.dispatchEvent(new Event('change')); }, fund.fundId);
-    }
-    assert.equal(await selectors.nth(index).inputValue(), fund.fundId);
+  const designatedFunds = [];
+  const selectors = page.getByLabel('Designation', {exact: true});
+  for (let index = 0; index < funds.length; index++) {
+    const fundId = await selectors.nth(index).inputValue();
+    const fund = funds.find(candidate => candidate.fundId === fundId);
+    assert(fund);
+    designatedFunds.push(fund);
     await page.getByLabel('Amount in USD', {exact: true}).nth(index).fill(fund.dollars);
   }
+  assert.deepEqual(new Set(designatedFunds), new Set(funds));
   await page.getByRole('button', {name:'Continue to secure payment'}).click();
-  queue.push(...funds);
-  for (const fund of funds) {
-    await page.getByRole('heading', {name: fund.label + ' — USD ' + fund.dollars, exact:true}).waitFor();
+  queue.push(...designatedFunds);
+  for (const fund of designatedFunds) {
+    try {
+      await page.getByRole('heading', {name: fund.label + ' — USD ' + fund.dollars, exact:true}).waitFor();
+    } catch (error) {
+      console.error(await page.locator('main').innerText(), errors, requested.map(item => item.action), transactions.map(item => item.transaction));
+      throw error;
+    }
     await page.getByRole('button', {name:'Tokenize synthetic card'}).click();
     const gift = page.getByRole('button', {name:'Give to ' + fund.label + ' in sandbox', exact:true});
     await gift.evaluate(button => { button.click(); button.click(); });
   }
   await page.getByText('Received: USD 155.00', {exact:true}).waitFor();
   const [create, ...execute] = requested;
-  assert.deepEqual(create.lines, funds.map(fund => ({fund_id:fund.fundId, amount_minor:fund.minor})));
+  assert.deepEqual(create.lines, designatedFunds.map(fund => ({fund_id:fund.fundId, amount_minor:fund.minor})));
   assert.equal(execute.length, funds.length);
   assert.equal(new Set(execute.map(row => row.request_key)).size, funds.length);
   assert.equal(new Set(execute.map(row => row.leg_id)).size, funds.length);
@@ -200,7 +210,7 @@ try {
       join giving_processor_routes route on route.id=(leg.route_snapshot->>'processor_route_id')::uuid
       where line.session_id=$1`, [execute[0].session_id],
   );
-  const evidence = funds.map((fund, index) => {
+  const evidence = designatedFunds.map((fund, index) => {
     const row = rows.find(item => item.fund_id === fund.fundId);
     assert.equal(row.leg_id, execute[index].leg_id);
     assert.equal(row.amount_minor, fund.minor);
