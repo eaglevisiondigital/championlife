@@ -1,0 +1,129 @@
+{
+  "title": "Global Propel Partner Platform PP08-PP18 acceptance inputs",
+  "authority": "David via DT; continuation of the existing Partner Platform task, dev/preview only",
+  "status_notice": "These are recovered original case definitions and historical observations. Their status values are not verdicts for the November 29 application commit. Rerun each case against the actual application and report PASS, FAIL or BLOCKED with exact evidence.",
+  "original_source": {
+    "file_name": "original-partner-acceptance-cases.json",
+    "bytes": 6457,
+    "sha256": "03a4c00eb255899ac37bf4f71b5f381ac5afa76cfd26eddd5265a0f4ae2f64cb"
+  },
+  "previous_result_source": {
+    "file_name": "acceptance-cases.json",
+    "bytes": 6746,
+    "sha256": "7a8262a2f63db327e96a70a22dc8ddf5e61b8ccee144774f1aff89987b8e7970"
+  },
+  "governing_definition": {
+    "access": "Any tenant may use a secured members/partners area; the tenant chooses the designation. The configured required tenant tag controls entry. Do not impose an extra fixed member-or-partner relationship-type requirement on a correctly tagged, verified linked person. Operational staff management access is distinct from participant entry.",
+    "content": "Tenant-chosen PDFs/resources, special or early event registration, live and on-demand video, education courses, and other tenant resources.",
+    "registration": "Records a relationship; never automatically creates an Auth account.",
+    "benefits": "Financial thresholds, grace, cancellation, suspension, expiration and eligibility values remain unresolved and inactive."
+  },
+  "execution_boundaries": [
+    "Use only a qualified isolated synthetic environment.",
+    "No merge, production deployment, live payment operation, API-key creation or outside contact.",
+    "Do not map mocked Auth or simulated database claims to a genuine hosted-session PASS.",
+    "Revalidate prior passing PP08 and PP15 against the new source and retain positive controls.",
+    "Preserve actual signed-URL lifetime evidence; do not invent an immediate-revocation claim."
+  ],
+  "cases": [
+    {
+      "id": "PP08",
+      "title": "Anonymous private-bucket discovery",
+      "original_observation_20261126": "GET /storage/v1/bucket returned 200 and []; this does not prove known-object or signed-URL protection.",
+      "historical_result_20261128": {
+        "status": "PASS",
+        "observed": "Anonymous bucket listing returned `200 []`. Anonymous lookup of the exact known private fixture bucket returned `400 NoSuchBucket`. Its admin metadata control returned `200` and confirmed it was private. Admin downloads of the known PDF and MP4 returned `200` and matched both fixture digests. Anonymous public, authenticated-download and sign requests were denied for those exact objects."
+      }
+    },
+    {
+      "id": "PP09",
+      "title": "Same-tenant required-tag user enters participant area",
+      "original_observation_20261126": "Needs exact accepted application route/artifact and a genuine confirmed synthetic Auth session with linked Person and the tenant's configured rule.",
+      "historical_result_20261128": {
+        "status": "BLOCKED",
+        "observed": "Each signed-in, same-tenant tagged participant received the tenant area and both of that tenant’s published canary IDs through Data API. The accepted participant area route/artifact is unavailable for the application entry check."
+      }
+    },
+    {
+      "id": "PP10",
+      "title": "Verified untagged user denied",
+      "original_observation_20261126": "Needs matched positive fixture and genuine untagged session against the same participant endpoint; no enabled rule/resource currently in inspected areas.",
+      "historical_result_20261128": {
+        "status": "BLOCKED",
+        "observed": "Both confirmed, linked, untagged users received `200 []` for the same area and resource requests that returned rows to their tagged counterparts. The accepted participant entry route remains unbound."
+      }
+    },
+    {
+      "id": "PP11",
+      "title": "Same-name tag in another tenant denied",
+      "original_observation_20261126": "Needs source-bound fixture in each disposable tenant, distinct genuine preview Auth sessions and the accepted participant endpoint.",
+      "historical_result_20261128": {
+        "status": "BLOCKED",
+        "observed": "The SowGo-tagged user had active verified links in both tenants and the identically named required tag in SowGo only. Its real session returned the SowGo area/resources and `200 []` for Champion Life. The accepted participant route remains unbound."
+      }
+    },
+    {
+      "id": "PP12",
+      "title": "Operational staff without participant tag denied at participant entry",
+      "original_observation_20261126": "Current generic portal read policy also admits portal_staff. Staff management may legitimately read content; exact participant path must independently enforce David's tag rule. No endpoint binding supplied.",
+      "historical_result_20261128": {
+        "status": "BLOCKED",
+        "observed": "The untagged Church portal administrator could read the Church generic management-capable area and its fixture resources, including the draft. The accepted participant entry path must independently enforce tag access. This generic server policy cannot establish the participant-path result."
+      }
+    },
+    {
+      "id": "PP13",
+      "title": "Private PDF/object and direct URL access obey tag/tenant",
+      "original_observation_20261126": "Needs selected code's actual private bucket/object mapping, a synthetic known object, genuine allowed/denied sessions and the delivery/signing endpoint. No public URL or absent-object 404 is accepted as proof.",
+      "historical_result_20261128": {
+        "status": "BLOCKED",
+        "observed": "Real PDF and MP4 bytes existed and passed server-side digest controls. Anonymous and all fixture sessions, including both tagged sessions, received Storage direct/sign denial at the branch’s generic endpoints. The accepted application’s tag-authorized private-file delivery and mapping remain unbound."
+      }
+    },
+    {
+      "id": "PP14",
+      "title": "Tag removal blocks next protected request in existing session",
+      "original_observation_20261126": "Needs PP09/PP13 positive control plus authorized synthetic tag manager; retest existing JWT, direct request and any already issued signed URL. Record the actual URL lifetime if immediate revocation is not supported.",
+      "historical_result_20261128": {
+        "status": "BLOCKED",
+        "observed": "The same real GoTrue token retained Auth `200` while its area and published resource went from populated to `200 []` after exact tag reassignment was disabled. Its direct canary request stayed denied. An already issued 180-second **service control** bearer URL was still `200` after the change. Application-issued file and signed-URL revocation remains untested without a permitted delivery positive control."
+      }
+    },
+    {
+      "id": "PP15",
+      "title": "Account-link revocation and cross-person substitution denied",
+      "original_observation_20261126": "Needs genuine sessions, verified synthetic links and approved fixture-admin setup path; no real-account identity changes permitted in this run.",
+      "historical_result_20261128": {
+        "status": "PASS",
+        "observed": "After restoring the tag and revoking the verified Person link through the installed portal account-link RPC, the same GoTrue token continued to authenticate and its area/resource requests remained `200 []`. Participant substitution of another confirmed synthetic Person’s link returned `403 / 42501`."
+      }
+    },
+    {
+      "id": "PP16",
+      "title": "Tenant publishing and content boundaries",
+      "original_observation_20261126": "Needs source-bound staff UI/API and tenant-specific synthetic resource records; test draft/published separation, private video/live link/course content and another tenant's IDs.",
+      "historical_result_20261128": {
+        "status": "BLOCKED",
+        "observed": "Real Church admin Data API patch published its draft; the tagged Church user subsequently received that ID. Staff restored draft state. Patch of the explicit SowGo draft ID returned `200 []`. Private video/live/course and accepted staff publishing UI/API remain unbound."
+      }
+    },
+    {
+      "id": "PP17",
+      "title": "Special event registration stays separate from account creation",
+      "original_observation_20261126": "Needs exact secured registration action from accepted source, disposable form backend and account/event side-effect receipts. Separate public three-page patch has local tests; it does not satisfy this case.",
+      "historical_result_20261128": {
+        "status": "BLOCKED",
+        "observed": "The accepted Partner-only special-registration action, disposable backend binding, and its relationship/account/event side effects remain unverified. The separately prepared public registration source does not exercise this case."
+      }
+    },
+    {
+      "id": "PP18",
+      "title": "Benefit automation stays inactive; designation remains tenant controlled",
+      "original_observation_20261126": "Requires current source/configuration receipt and actual participant path. No threshold, grace, cancellation, suspension, expiration or financial eligibility values were created here.",
+      "historical_result_20261128": {
+        "status": "BLOCKED",
+        "observed": "Both scoped tags had workflows disabled, and no workflow run was created for either fixture. The generic schema has different existing area titles and gives authenticated clients no title-update privilege. The accepted tenant designation/configuration and application financial-automation boundary remain unverified."
+      }
+    }
+  ]
+}
