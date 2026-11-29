@@ -3,7 +3,7 @@
 import {readFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
-import {productionOrder,givingOrder,integrationOrder,executionOrder,gate0Order} from '../backend-tests/migration-order.mjs';
+import {productionOrder,givingOrder,integrationOrder,executionOrder,gate0Order,checkoutOrder} from '../backend-tests/migration-order.mjs';
 export async function planAcceptanceMigrations(root,baseline){
   const expected=JSON.parse(await readFile(join(root,'docs/NMI-CUTOVER-PROTECTED-FILES.json'),'utf8')).production_commit;
   if(baseline.productionCommit!==expected)throw Error('Production baseline commit mismatch.');
@@ -24,7 +24,7 @@ export async function planAcceptanceMigrations(root,baseline){
      dependency.status!=='REVIEWED_PRIMARY_FOLLOWUP'||
      gate0Order.length!==1||dependency.migration!==gate0Order[0]||
      !/^[a-f0-9]{64}$/.test(dependency.sha256||''))throw Error('Gate0 dependency is not pinned to the reviewed primary follow-up.');
-  const groups=[['giving_candidate',[...givingOrder,...integrationOrder,...executionOrder]],['shared_platform_gate0',gate0Order]];
+  const groups=[['giving_candidate',[...givingOrder,...integrationOrder,...executionOrder]],['shared_platform_gate0',gate0Order],['giving_checkout_followup',checkoutOrder]];
   for(const[kind,files]of groups)for(const file of files){
     if(file.slice(0,14)<=last)throw Error('Candidate migration is not forward-only.');
     const sql=await readFile(join(root,'supabase/migrations',file),'utf8');

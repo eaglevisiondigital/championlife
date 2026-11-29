@@ -18,7 +18,8 @@
   "baseline_count": 25,
   "giving_forward_count": 12,
   "gate0_count": 1,
-  "forward_count": 13,
+  "checkout_followup_count": 1,
+  "forward_count": 14,
   "order": [
     {
       "order": 1,
@@ -361,6 +362,15 @@
       "source_sha256": "826b5d11e2f1a137b2e22445c3c805e59d6ff08ebfda7cef916142ac59593613",
       "staged_sha256": "826b5d11e2f1a137b2e22445c3c805e59d6ff08ebfda7cef916142ac59593613",
       "staged_sql_md5": "1034c497bda59e64df845b8d3ee13755"
+    },
+    {
+      "order": 39,
+      "kind": "giving_checkout_followup",
+      "source": "20261129135013_nmi_giving_designation_legs.sql",
+      "staged": "20261129135013_nmi_giving_designation_legs.sql",
+      "source_sha256": "8a3e448e27b6842030ecb3b0a7057a612ccb3555873d685f746286e0f1fcc769",
+      "staged_sha256": "8a3e448e27b6842030ecb3b0a7057a612ccb3555873d685f746286e0f1fcc769",
+      "staged_sql_md5": "3460f03c201e5be2fac2f46331ffb426"
     }
   ]
 }

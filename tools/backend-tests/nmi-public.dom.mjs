@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';import{JSDOM}from'jsdom';import{readFileSync}from'node:fs';
 const read=p=>readFileSync(new URL('../../'+p,import.meta.url),'utf8');
 const dom=new JSDOM(read('nmi-giving.html'),{url:'https://deploy-preview-999--championlifechurch.netlify.app/nmi-giving.html',runScripts:'outside-only'}),w=dom.window;w.crypto.randomUUID=()=> 'synthetic-key';let calls=0;w.fetch=()=>{calls++;throw Error()};
-w.eval(read('assets/js/nmi-giving-config.js'));w.eval(read('assets/js/nmi-giving-client.js'));w.eval(read('assets/js/nmi-public-giving.js'));
+w.eval(read('assets/js/giving-utils.js'));w.eval(read('assets/js/nmi-giving-config.js'));w.eval(read('assets/js/nmi-giving-client.js'));w.eval(read('assets/js/nmi-public-giving.js'));
 await new Promise(r=>setTimeout(r,10));assert.equal(calls,0);assert(w.document.querySelector('a[href="/give.html"]'));assert(w.document.querySelector('a[href="/outreach-giving.html"]'));
 for(const name of ['card_number','cvv','cvc','account_number'])assert.equal(w.document.querySelectorAll('[name="'+name+'"]').length,0);
 assert(!/localStorage|sessionStorage/.test(read('assets/js/nmi-public-giving.js')));
@@ -10,7 +10,7 @@ await assert.rejects(()=>w.NmiGivingClient.call({action:'form'}));assert.equal(c
 // Enabled path uses synthetic SDK callbacks only; no provider/network traffic.
 const live=new JSDOM(read('nmi-giving.html'),{url:'https://synthetic.example.test/nmi-giving.html?organization=synthetic-org&form=synthetic-form',runScripts:'outside-only'}),v=live.window;
 v.eval(read('assets/js/nmi-giving-client.js'));const E=v.NmiGivingClient.element;v.eval(read('assets/js/giving-utils.js'));let event,resolvePayment;const actions=[];
-const session={session_id:'synthetic-session',status:'pending',currency:'USD',legs:[{id:'synthetic-leg',amount_minor:'2500',component_key:'synthetic-public',merchant_reference:'synthetic-merchant'}],recurring:[],fallback_path:'/give.html'};
+const session={session_id:'synthetic-session',status:'pending',currency:'USD',legs:[{id:'synthetic-leg',fund_id:'synthetic-fund',status:'created',amount_minor:'2500',component_key:'synthetic-public',merchant_reference:'synthetic-merchant'}],recurring:[],fallback_path:'/give.html'};
 v.NmiGivingClient={element:E,configuration:()=>({enabled:true,siteKey:'synthetic-key'}),call:async p=>{actions.push(p);if(p.action==='form')return {available:true,label:'Synthetic Main',funds:[{id:'synthetic-fund',label:'Main'}]};if(p.action==='create')return session;if(p.action==='execute')return new Promise(r=>{resolvePayment=r});return {...session,status:'pending'}}};
 v.NmiSandboxComponent={createNmiToken:async()=>({testMode:true,merchantId:'synthetic-merchant',currencies:['USD']}),mountNmiPayments:(_el,o)=>{event=o.onChange;return{resetFields(){},destroy(){}}}};
 v.turnstile={render:(_el,o)=>{o.callback('synthetic-proof');return 1},remove(){},reset(){}};

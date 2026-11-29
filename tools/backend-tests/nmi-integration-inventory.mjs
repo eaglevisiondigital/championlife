@@ -52,7 +52,7 @@ export function verifyIntegrationInventory({read,files,nmiOrder,migrationOrder})
  const protectedFiles=JSON.parse(read('docs/NMI-CUTOVER-PROTECTED-FILES.json'));
  assert.equal(protectedFiles.production_commit,compositionPins.production,'Protected production base');
  assert.equal(Object.keys(protectedFiles.files).length,449,'All 449 protected paths remain checked');
- assert.equal(nmiOrder.length,38,'Dedicated NMI inventory remains 38');
+ assert.equal(nmiOrder.length,39,'Dedicated NMI inventory includes the checkout follow-up');
  const combined=combinedComposition(read);
  // A malformed/present identity must fail; only ENOENT selects standalone mode.
  const expected=[...nmiOrder,...(combined?Object.keys(outreachSQLHashes):[])].sort();

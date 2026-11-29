@@ -1,43 +1,383 @@
-(()=>{'use strict';const root=document.getElementById('nmi-giving-app');if(!root)return;
- const X=window.NmiGivingClient,E=X.element,Q=new URLSearchParams(location.search),org=Q.get('organization'),form=Q.get('form');
- let capability=null,session=null,widget=null,token=null,busy=false,epoch=0,challenge=null,challengeWidget=null;
- const requestKey=crypto.randomUUID(),operationKeys=new Map();
- const messages={success:'Your sandbox gift was received. Your receipt is prepared; delivery is held.',declined:'Your gift was declined. No receipt was issued.',partial:'Some parts of your gift were received. Review the receipt and contact finance before trying again.',pending:'We are confirming whether your gift went through. Please do not submit it again.',held:'Native giving is unavailable.'};
- function dispose(){epoch++;token=null;widget?.destroy();widget=null;}
- function fallback(text='Native giving is unavailable.'){dispose();root.replaceChildren(E('h1','Giving'),E('p',text,{role:'status'}),E('a','Champion Life existing giving',{href:'/give.html',class:'giving-button'}),E('a','SowGo / Outreach existing giving',{href:'/outreach-giving.html',class:'giving-button'}));}
- function field(f,label,name,type='text'){const id='donor-'+name,l=E('label',label,{for:id}),i=E('input',null,{id,name,type,required:''});f.append(l,i);return i;}
- function showResult(value){session=value;token=null;dispose();root.replaceChildren(E('h1','Giving status'),E('p','SANDBOX — no live gift or tax receipt',{class:'giving-note'}));
-  const active=value.recurring?.some(r=>r.status==='active');root.append(E('p',active?'Your sandbox recurring schedule is active. Scheduled gifts appear after authoritative provider confirmation.':messages[value.status]||messages.pending,{role:'status',tabindex:'-1'}));
-  if(value.receipt){root.append(E('p','Received: '+window.GivingUtils.money(value.receipt.total_minor,value.receipt.currency)));const list=E('ul');for(const row of value.receipt.funds||[])list.append(E('li',row.fund+' — '+window.GivingUtils.money(row.amount_minor,value.receipt.currency)));root.append(list,E('p','Receipt delivery is held for supervised acceptance.'));}
-  const refresh=E('button','Check current status',{type:'button'});refresh.onclick=async()=>{refresh.disabled=true;try{showResult(await X.call({action:'status',organization_id:org,session_id:value.session_id,capability}));}catch(e){root.append(E('p',e.message,{role:'alert'}));}finally{refresh.disabled=false}};root.append(refresh,E('a','Existing giving for this organization',{href:['/give.html','/outreach-giving.html'].includes(value.fallback_path)?value.fallback_path:'/'}));
-  for(const recurring of value.recurring||[])if(recurring.status==='active'){
-   const cancel=E('button','Cancel this sandbox recurring schedule',{type:'button'});cancel.onclick=async()=>{if(busy||!confirm('Cancel this sandbox schedule?'))return;busy=true;cancel.disabled=true;try{let result;for(const leg of value.legs)result=await X.call({action:'execute',organization_id:org,session_id:value.session_id,leg_id:leg.id,instruction_id:recurring.id,capability,operation:'recurring_cancel',request_key:crypto.randomUUID()});showResult(result);}catch(e){root.append(E('p',e.message,{role:'alert'}));}finally{busy=false}};root.append(cancel);
+(() => {
+  'use strict';
+
+  const root = document.getElementById('nmi-giving-app');
+  if (!root) return;
+
+  const client = window.NmiGivingClient;
+  const element = client.element;
+  const query = new URLSearchParams(location.search);
+  const organization = query.get('organization');
+  const formId = query.get('form');
+  const money = window.GivingUtils.money;
+  const requestKey = crypto.randomUUID();
+  const messages = {
+    success: 'Your sandbox gift was received. Your receipt is prepared; delivery is held.',
+    declined: 'Your gift was declined. No receipt was issued.',
+    partial: 'Some parts of your gift were received. Review the receipt and contact finance before trying again.',
+    pending: 'We are confirming whether your gift went through. Please do not submit it again.',
+    held: 'Native giving is unavailable.',
+  };
+
+  let capability = null;
+  let widget = null;
+  let token = null;
+  let busy = false;
+  let epoch = 0;
+
+  function dispose() {
+    epoch++;
+    token = null;
+    widget?.destroy();
+    widget = null;
   }
- }
- async function payment(value,frequency){session=value;dispose();const generation=epoch;root.replaceChildren(E('h1','Secure sandbox giving'),E('p','SANDBOX — test payment details only',{class:'giving-note'}));
-  const leg=value.legs[0],container=E('div'),status=E('p','Loading secure NMI payment fields…',{role:'status'}),save=E('input',null,{type:'checkbox',id:'nmi-save'}),label=E('label',frequency==='once'?'Save my method securely with NMI':'Authorize this recurring schedule and secure storage with NMI',{for:'nmi-save'}),submit=E('button',frequency==='once'?'Give in sandbox':'Start sandbox recurring schedule',{type:'button',disabled:''});root.append(E('p',window.GivingUtils.money(leg.amount_minor,value.currency)),save,label,container,status,submit);
-  if(!window.NmiSandboxComponent)await new Promise((resolve,reject)=>{const s=document.createElement('script');s.src='assets/js/nmi-component.js';s.onload=resolve;s.onerror=reject;document.head.append(s)});
-  const SDK=window.NmiSandboxComponent,init=await SDK.createNmiToken(leg.component_key);if(generation!==epoch)return;
-  if(init.testMode!==true||init.merchantId!==leg.merchant_reference||!init.currencies?.includes(value.currency))throw Error('Sandbox merchant could not be verified.');
-  const update=()=>{submit.disabled=busy||!token||(frequency!=='once'&&!save.checked)};save.onchange=update;
-  widget=SDK.mountNmiPayments(container,{tokenizationKey:leg.component_key,layout:'multiLine',paymentMethods:['card'],appearance:{},onChange:event=>{if(generation!==epoch||busy)return;token=event.complete===true&&typeof event.token==='string'&&/^[A-Za-z0-9_-]{8,256}$/.test(event.token)?event.token:null;update()},onFieldsAvailable:()=>{if(generation===epoch)status.textContent='Complete the secure hosted fields.'}});
-  submit.onclick=async()=>{if(busy||!token||submit.disabled)return;busy=true;update();const transient=token;token=null;widget?.resetFields();const operation=frequency==='once'?'sale':'recurring_create';const key=operationKeys.get(leg.id)||crypto.randomUUID();operationKeys.set(leg.id,key);
-   try{const result=await X.call({action:'execute',organization_id:org,session_id:value.session_id,leg_id:leg.id,capability,operation,request_key:key,save_method:save.checked,payment_token:transient});showResult(result);}catch(e){dispose();root.replaceChildren(E('h1','Payment confirmation pending'),E('p',e.message,{role:'alert'}));const check=E('button','Check status',{type:'button'});check.onclick=async()=>{try{showResult(await X.call({action:'status',organization_id:org,session_id:value.session_id,capability}));}catch(err){root.append(E('p',err.message,{role:'alert'}))}};root.append(check);}finally{busy=false;token=null}}
- }
- async function start(){const c=X.configuration();if(!c?.enabled)return fallback();const config=await X.call({action:'form',organization_id:org,form_id:form});if(!config.available||!config.funds.length)return fallback();
-  root.replaceChildren(E('h1',config.label),E('p','SANDBOX — for supervised acceptance only. Existing GiveHub giving remains unchanged.',{class:'giving-note'}));
-  const f=E('form'),fund=E('select',null,{name:'fund',id:'donor-fund'});for(const row of config.funds)fund.append(E('option',row.label,{value:row.id}));f.append(E('label','Designation',{for:'donor-fund'}),fund);
-  const name=field(f,'Name','name'),email=field(f,'Receipt email','email','email'),amount=field(f,'Amount in USD','amount');amount.setAttribute('inputmode','decimal');amount.pattern='[0-9]+([.][0-9]{1,2})?';
-  const frequency=E('select',null,{id:'donor-frequency'});for(const value of config.recurring_allowed?['once','weekly','biweekly','monthly']:['once'])frequency.append(E('option',value==='once'?'One time':value,{value}));f.append(E('label','Frequency',{for:'donor-frequency'}),frequency);const date=field(f,'First scheduled gift date (recurring only)','starts','date');date.required=false;date.hidden=true;date.previousSibling.hidden=true;frequency.onchange=()=>{date.hidden=frequency.value==='once';date.previousSibling.hidden=date.hidden;date.required=!date.hidden};
-  const challengeBox=E('div'),submit=E('button','Continue to secure payment',{type:'submit'});f.append(challengeBox,submit);root.append(f);
-  await new Promise((resolve,reject)=>{const s=document.createElement('script');s.src='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';s.onload=resolve;s.onerror=reject;document.head.append(s)});
-  challengeWidget=window.turnstile.render(challengeBox,{sitekey:c.siteKey,action:'nmi_giving',callback:t=>{challenge=t},'expired-callback':()=>{challenge=null}});
-  f.onsubmit=async e=>{e.preventDefault();if(busy||!challenge)return;busy=true;submit.disabled=true;try{
-   capability??=Array.from(crypto.getRandomValues(new Uint8Array(32)),x=>x.toString(16).padStart(2,'0')).join('');
-   const payload={action:'create',organization_id:org,form_id:form,request_key:requestKey,capability,receipt_email:email.value,donor_name:name.value,frequency:frequency.value,lines:[{fund_id:fund.value,amount_minor:window.GivingUtils.amountToMinor(amount.value)}],challenge_token:challenge};if(frequency.value!=='once')payload.starts_on=date.value;
-   const result=await X.call(payload);challenge=null;window.turnstile.remove(challengeWidget);await payment(result,frequency.value);
-  }catch(err){f.append(E('p',err.message,{role:'alert'}));challenge=null;window.turnstile.reset(challengeWidget);}finally{busy=false;submit.disabled=false}};
- }
- document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'){token=null;widget?.resetFields()}});
- window.addEventListener('pagehide',()=>{capability=null;dispose()});start().catch(()=>fallback('Secure sandbox giving is unavailable. Please use existing giving.'));
+
+  function fallback(text = 'Native giving is unavailable.') {
+    dispose();
+    root.replaceChildren(
+      element('h1', 'Giving'),
+      element('p', text, {role: 'status'}),
+      element('a', 'Champion Life existing giving', {href: '/give.html', class: 'giving-button'}),
+      element('a', 'SowGo / Outreach existing giving', {href: '/outreach-giving.html', class: 'giving-button'}),
+    );
+  }
+
+  function field(parent, label, name, type = 'text', id = 'donor-' + name) {
+    const input = element('input', null, {id, name, type, required: ''});
+    parent.append(element('label', label, {for: id}), input);
+    return input;
+  }
+
+  function statusButton(label, sessionId) {
+    const button = element('button', label, {type: 'button'});
+    button.onclick = async () => {
+      button.disabled = true;
+      try {
+        const result = await client.call({action: 'status', organization_id: organization, session_id: sessionId, capability});
+        showResult(result);
+      } catch (error) {
+        root.append(element('p', error.message, {role: 'alert'}));
+      } finally {
+        button.disabled = false;
+      }
+    };
+    return button;
+  }
+
+  function showResult(value) {
+    dispose();
+    const active = value.recurring?.some(row => row.status === 'active');
+    const message = active
+      ? 'Your sandbox recurring schedule is active. Scheduled gifts appear after authoritative provider confirmation.'
+      : messages[value.status] || messages.pending;
+    root.replaceChildren(
+      element('h1', 'Giving status'),
+      element('p', 'SANDBOX — no live gift or tax receipt', {class: 'giving-note'}),
+      element('p', message, {role: 'status', tabindex: '-1'}),
+    );
+    if (value.receipt) {
+      const list = element('ul');
+      for (const row of value.receipt.funds || []) {
+        list.append(element('li', row.fund + ' — ' + money(row.amount_minor, value.receipt.currency)));
+      }
+      root.append(
+        element('p', 'Received: ' + money(value.receipt.total_minor, value.receipt.currency)),
+        list,
+        element('p', 'Receipt delivery is held for supervised acceptance.'),
+      );
+    }
+    const fallbackPath = ['/give.html', '/outreach-giving.html'].includes(value.fallback_path)
+      ? value.fallback_path : '/';
+    root.append(
+      statusButton('Check current status', value.session_id),
+      element('a', 'Existing giving for this organization', {href: fallbackPath}),
+    );
+
+    for (const recurring of value.recurring || []) {
+      if (recurring.status !== 'active') continue;
+      const cancel = element('button', 'Cancel this sandbox recurring schedule', {type: 'button'});
+      cancel.onclick = async () => {
+        if (busy || !confirm('Cancel this sandbox schedule?')) return;
+        busy = true;
+        cancel.disabled = true;
+        try {
+          let result;
+          for (const leg of value.legs) {
+            result = await client.call({
+              action: 'execute', organization_id: organization, session_id: value.session_id,
+              leg_id: leg.id, instruction_id: recurring.id, capability, operation: 'recurring_cancel',
+              request_key: crypto.randomUUID(),
+            });
+          }
+          showResult(result);
+        } catch (error) {
+          root.append(element('p', error.message, {role: 'alert'}));
+          cancel.disabled = false;
+        } finally {
+          busy = false;
+        }
+      };
+      root.append(cancel);
+    }
+  }
+
+  function showPending(sessionId, message) {
+    dispose();
+    root.replaceChildren(
+      element('h1', 'Payment confirmation pending'),
+      element('p', message, {role: 'alert'}),
+      statusButton('Check status', sessionId),
+    );
+  }
+
+  function loadScript(url) {
+    return new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = url;
+      script.onload = resolve;
+      script.onerror = reject;
+      document.head.append(script);
+    });
+  }
+
+  async function payment(value, payments, frequency, index = 0) {
+    dispose();
+    const generation = epoch;
+    const {leg, label} = payments[index];
+    const once = frequency === 'once';
+    const hasNext = index + 1 < payments.length;
+    const container = element('div');
+    const status = element('p', 'Loading secure NMI payment fields…', {role: 'status'});
+    const save = element('input', null, {type: 'checkbox', id: 'nmi-save'});
+    const storage = element('label', once ? 'Save my method securely with NMI'
+      : 'Authorize this recurring schedule and secure storage with NMI', {for: 'nmi-save'});
+    const submitText = !once ? 'Start sandbox recurring schedule'
+      : payments.length === 1 ? 'Give in sandbox' : 'Give to ' + label + ' in sandbox';
+    const submit = element('button', submitText, {type: 'button', disabled: ''});
+    root.replaceChildren(
+      element('h1', 'Secure sandbox giving'),
+      element('p', 'SANDBOX — test payment details only', {class: 'giving-note'}),
+      element('h2', label + ' — ' + money(leg.amount_minor, value.currency)),
+    );
+    if (payments.length > 1) {
+      root.append(element('p', 'Payment ' + (index + 1) + ' of ' + payments.length + '. Each designation is charged separately.'));
+    }
+    root.append(save, storage, container, status, submit);
+
+    if (!window.NmiSandboxComponent) await loadScript('assets/js/nmi-component.js');
+    if (generation !== epoch) return;
+    const sdk = window.NmiSandboxComponent;
+    const init = await sdk.createNmiToken(leg.component_key);
+    if (generation !== epoch) return;
+    if (init.testMode !== true || init.merchantId !== leg.merchant_reference || !init.currencies?.includes(value.currency)) {
+      throw Error('Sandbox merchant could not be verified.');
+    }
+
+    const update = () => { submit.disabled = busy || !token || (!once && !save.checked); };
+    save.onchange = update;
+    widget = sdk.mountNmiPayments(container, {
+      tokenizationKey: leg.component_key,
+      layout: 'multiLine',
+      paymentMethods: ['card'],
+      appearance: {},
+      onChange(event) {
+        if (generation !== epoch || busy) return;
+        token = event.complete === true && typeof event.token === 'string' && /^[A-Za-z0-9_-]{8,256}$/.test(event.token)
+          ? event.token : null;
+        update();
+      },
+      onFieldsAvailable() {
+        if (generation === epoch) status.textContent = 'Complete the secure hosted fields.';
+      },
+    });
+
+    submit.onclick = async () => {
+      if (generation !== epoch || busy || !token || submit.disabled) return;
+      busy = true;
+      update();
+      const paymentToken = token;
+      token = null;
+      try {
+        widget?.resetFields();
+        const result = await client.call({
+          action: 'execute', organization_id: organization, session_id: value.session_id,
+          leg_id: leg.id, capability, operation: once ? 'sale' : 'recurring_create',
+          request_key: crypto.randomUUID(), save_method: save.checked, payment_token: paymentToken,
+        });
+        if (generation !== epoch) return;
+        busy = false;
+        if (!hasNext) {
+          showResult(result.session_id ? result : {...result, session_id: value.session_id});
+          return;
+        }
+        if (!['captured', 'settled', 'failed'].includes(result.operation_status)) {
+          showPending(value.session_id, messages.pending);
+          return;
+        }
+        try {
+          await payment(value, payments, frequency, index + 1);
+        } catch {
+          showPending(value.session_id, 'The next designation could not be loaded. Check your payment status before starting again.');
+        }
+      } catch (error) {
+        if (generation === epoch) {
+          busy = false;
+          showPending(value.session_id, error.message);
+        }
+      }
+    };
+  }
+
+  function designationFields(form, funds, frequency) {
+    const fields = element('div');
+    const add = element('button', 'Add another designation', {type: 'button'});
+    const limit = Math.min(funds.length, 10);
+    const rows = [];
+    let nextId = 0;
+    const recurringOptions = [...frequency.options].slice(1);
+    function update() {
+      for (const row of rows) {
+        const selected = new Set(rows.filter(other => other !== row).map(other => other.fund.value));
+        for (const option of row.fund.options) option.disabled = selected.has(option.value);
+        row.remove.hidden = rows.length === 1;
+      }
+      add.disabled = frequency.value !== 'once' || rows.length >= limit;
+      for (const option of recurringOptions) option.disabled = rows.length > 1;
+    }
+    function addRow() {
+      if (rows.length >= limit || frequency.value !== 'once') return;
+      const id = ++nextId;
+      const fundId = id === 1 ? 'donor-fund' : 'donor-fund-' + id;
+      const group = element('fieldset');
+      const fund = element('select', null, {name: 'fund', id: fundId, required: ''});
+      for (const row of funds) fund.append(element('option', row.label, {value: row.id}));
+      fund.value = funds.find(item => !rows.some(row => row.fund.value === item.id)).id;
+      fund.onchange = update;
+      group.append(element('label', 'Designation', {for: fundId}), fund);
+      const amount = field(group, 'Amount in USD', 'amount', 'text', id === 1 ? 'donor-amount' : 'donor-amount-' + id);
+      amount.setAttribute('inputmode', 'decimal');
+      amount.pattern = '[0-9]+([.][0-9]{1,2})?';
+      const remove = element('button', 'Remove designation', {type: 'button'});
+      const row = {fund, amount, remove};
+      remove.onclick = () => {
+        if (rows.length <= 1) return;
+        rows.splice(rows.indexOf(row), 1);
+        group.remove();
+        update();
+      };
+      group.append(remove);
+      fields.append(group);
+      rows.push(row);
+      update();
+    }
+    add.onclick = addRow;
+    add.hidden = limit <= 1;
+    form.append(fields, add);
+    addRow();
+    return {rows, update};
+  }
+
+  async function start() {
+    const config = client.configuration();
+    if (!config?.enabled) return fallback();
+    const formConfig = await client.call({action: 'form', organization_id: organization, form_id: formId});
+    if (!formConfig.available || !formConfig.funds.length) return fallback();
+
+    root.replaceChildren(
+      element('h1', formConfig.label),
+      element('p', 'SANDBOX — for supervised acceptance only. Existing GiveHub giving remains unchanged.', {class: 'giving-note'}),
+    );
+    const form = element('form');
+    const frequency = element('select', null, {id: 'donor-frequency'});
+    for (const value of formConfig.recurring_allowed ? ['once', 'weekly', 'biweekly', 'monthly'] : ['once']) {
+      frequency.append(element('option', value === 'once' ? 'One time' : value, {value}));
+    }
+    const designations = designationFields(form, formConfig.funds, frequency);
+    const name = field(form, 'Name', 'name');
+    const email = field(form, 'Receipt email', 'email', 'email');
+    form.append(element('label', 'Frequency', {for: 'donor-frequency'}), frequency);
+    const date = field(form, 'First scheduled gift date (recurring only)', 'starts', 'date');
+    const updateFrequency = () => {
+      date.hidden = frequency.value === 'once';
+      date.previousSibling.hidden = date.hidden;
+      date.required = !date.hidden;
+      designations.update();
+    };
+    frequency.onchange = updateFrequency;
+    updateFrequency();
+
+    const challengeBox = element('div');
+    const submit = element('button', 'Continue to secure payment', {type: 'submit', disabled: ''});
+    const alert = element('p', '', {role: 'alert'});
+    form.append(challengeBox, submit, alert);
+    root.append(form);
+    let challenge = null;
+    await loadScript('https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit');
+    const challengeWidget = window.turnstile.render(challengeBox, {
+      sitekey: config.siteKey,
+      action: 'nmi_giving',
+      callback(value) { challenge = value; submit.disabled = busy; },
+      'expired-callback'() { challenge = null; submit.disabled = true; },
+    });
+
+    form.onsubmit = async event => {
+      event.preventDefault();
+      if (busy || !challenge) return;
+      alert.textContent = '';
+      busy = true;
+      submit.disabled = true;
+      let value;
+      try {
+        const frequencyValue = frequency.value;
+        const lines = designations.rows.map(row => ({
+          fund_id: row.fund.value, amount_minor: window.GivingUtils.amountToMinor(row.amount.value),
+        }));
+        if (new Set(lines.map(line => line.fund_id)).size !== lines.length) {
+          throw Error('Choose a different fund for each designation.');
+        }
+        if (frequencyValue !== 'once' && lines.length !== 1) {
+          throw Error('Recurring giving supports one designation.');
+        }
+        capability ??= Array.from(crypto.getRandomValues(new Uint8Array(32)), byte => byte.toString(16).padStart(2, '0')).join('');
+        const payload = {
+          action: 'create', organization_id: organization, form_id: formId, request_key: requestKey,
+          capability, receipt_email: email.value, donor_name: name.value, frequency: frequencyValue,
+          lines, challenge_token: challenge,
+        };
+        if (frequencyValue !== 'once') payload.starts_on = date.value;
+        value = await client.call(payload);
+        const payments = lines.map(line => ({
+          leg: value.legs.find(leg => leg.fund_id === line.fund_id && leg.amount_minor === line.amount_minor),
+          label: formConfig.funds.find(fund => fund.id === line.fund_id).label,
+        }));
+        if (value.legs.length !== lines.length || payments.some(({leg}) => !leg || leg.status !== 'created')) {
+          throw Error('The payment designations could not be verified.');
+        }
+        challenge = null;
+        window.turnstile.remove(challengeWidget);
+        busy = false;
+        await payment(value, payments, frequencyValue);
+      } catch (error) {
+        if (value) {
+          showPending(value.session_id, error instanceof Error ? error.message : messages.held);
+        } else {
+          alert.textContent = error.message;
+          challenge = null;
+          window.turnstile.reset(challengeWidget);
+        }
+      } finally {
+        busy = false;
+        submit.disabled = !challenge;
+      }
+    };
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      token = null;
+      widget?.resetFields();
+    }
+  });
+  window.addEventListener('pagehide', () => { capability = null; busy = false; dispose(); });
+  start().catch(() => fallback('Secure sandbox giving is unavailable. Please use existing giving.'));
 })();
