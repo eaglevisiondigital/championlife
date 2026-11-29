@@ -1,0 +1,28 @@
+:root {
+  font-family: system-ui, sans-serif;
+  color: #172d2c;
+  background: #f5f6f1;
+  line-height: 1.6;
+}
+
+main {
+  width: min(100% - 2rem, 54rem);
+  margin: 3rem auto;
+}
+
+h1, h2, h3 { line-height: 1.2; }
+
+form, section {
+  padding: 1.25rem;
+  margin-block: 1rem;
+  background: white;
+  border: 1px solid #c7d4d0;
+  border-radius: .5rem;
+}
+
+label { display: block; margin-bottom: .75rem; }
+input, button { font: inherit; padding: .35rem .6rem; }
+input { display: block; max-width: 100%; }
+button { cursor: pointer; }
+article + article { border-top: 1px solid #c7d4d0; }
+.resource-body { white-space: pre-wrap; overflow-wrap: anywhere; }

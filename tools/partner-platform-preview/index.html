@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <title>Partner Platform</title>
+  <link rel="stylesheet" href="preview.css">
+</head>
+<body>
+  <main>
+    <h1 id="title">Partner Platform</h1>
+    <p id="status" role="status">Checking access…</p>
+    <form id="sign-in" hidden>
+      <label>Email <input name="email" type="email" autocomplete="username" required></label>
+      <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+      <button type="submit">Sign in</button>
+    </form>
+    <button id="sign-out" type="button" hidden>Sign out</button>
+    <div id="content" hidden>
+      <section aria-labelledby="directory-heading">
+        <h2 id="directory-heading">Partner directory</h2>
+        <ul id="directory"></ul>
+      </section>
+      <section aria-labelledby="resources-heading">
+        <h2 id="resources-heading">Resources</h2>
+        <div id="resources"></div>
+      </section>
+    </div>
+  </main>
+  <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js" integrity="sha384-UagCvVPT5XXA0Hx+nJYUAGBFseHT9zBgpJMSebsAxl9lciTwbT+39j5VfRjdP5Tp" crossorigin="anonymous"></script>
+  <script defer src="preview-config.js"></script>
+  <script defer src="../../assets/js/champion-life-auth.js"></script>
+  <script defer src="preview.js"></script>
+</body>
+</html>
