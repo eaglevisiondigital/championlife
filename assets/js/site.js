@@ -1,4 +1,19 @@
-const btn=document.querySelector('.menu-btn');const links=document.querySelector('.nav-links');if(btn&&links){btn.addEventListener('click',()=>links.classList.toggle('open'));links.querySelectorAll('a').forEach(a=>a.addEventListener('click',()=>links.classList.remove('open')))}
+// Ordinary public navigation disclosure: keep state and keyboard behavior in sync.
+const btn=document.querySelector('.menu-btn');const links=document.querySelector('.nav-links');
+if(btn&&links){
+ const openLabel=btn.getAttribute('aria-label')||'Open menu';
+ const closeLabel=document.documentElement.lang.toLowerCase().startsWith('es')?'Cerrar menú':'Close menu';
+ if(!links.id){let id='site-navigation',suffix=1;while(document.getElementById(id))id='site-navigation-'+suffix++;links.id=id;}
+ btn.setAttribute('aria-controls',links.id);
+ const setOpen=open=>{links.classList.toggle('open',open);btn.setAttribute('aria-expanded',String(open));btn.setAttribute('aria-label',open?closeLabel:openLabel);};
+ setOpen(links.classList.contains('open'));
+ btn.addEventListener('click',()=>setOpen(!links.classList.contains('open')));
+ // Delegation also covers Supplements, which is inserted later by this script.
+ links.addEventListener('click',event=>{if(event.target.closest('a'))setOpen(false);});
+ document.addEventListener('keydown',event=>{
+  if(event.key==='Escape'&&links.classList.contains('open')&&(event.target===btn||links.contains(event.target))){event.preventDefault();setOpen(false);btn.focus();}
+ });
+}
 const io=new IntersectionObserver(entries=>entries.forEach(e=>{if(e.isIntersecting){e.target.animate([{opacity:0,transform:'translateY(18px)'},{opacity:1,transform:'none'}],{duration:650,easing:'ease-out',fill:'both'});io.unobserve(e.target)}}),{threshold:.12});document.querySelectorAll('.card,.split,.stat,.section h2').forEach(el=>io.observe(el));
 
 
@@ -18,7 +33,7 @@ const io=new IntersectionObserver(entries=>entries.forEach(e=>{if(e.isIntersecti
 
 // Champion Life Sermon Notes experience
 (() => {
-  const SERMON_URL = 'sermon-notes.html';
+  const SERMON_URL = '/sermon-notes.html';
   if (document.documentElement.dataset.sermonNotesReady === 'true') return;
   document.documentElement.dataset.sermonNotesReady = 'true';
 
@@ -114,18 +129,26 @@ const io=new IntersectionObserver(entries=>entries.forEach(e=>{if(e.isIntersecti
   setInterval(updateFloatingShortcut, 60000);
 })();
 
-// Shared outreach intake; giving destinations remain unchanged.
+// Outreach partnership and sowing use the verified SowGo destinations.
 (() => {
  if(document.documentElement.dataset.outreachPartnerReady==='true')return;
- document.documentElement.dataset.outreachPartnerReady='true';let loading;
- function open(){if(window.OutreachPartner){window.OutreachPartner.open();return;}if(!loading)loading=new Promise((resolve,reject)=>{const css=document.createElement('link');css.rel='stylesheet';css.href='/assets/css/outreach-partner.css';document.head.append(css);const js=document.createElement('script');js.src='/assets/js/outreach-partner.js';js.onload=resolve;js.onerror=reject;document.head.append(js)});loading.then(()=>window.OutreachPartner.open()).catch(()=>{location.href='/outreach-partner.html?brand=champion-life'});}
- document.addEventListener('click',e=>{const link=e.target.closest('a,button');if(!link)return;const href=String(link.getAttribute('href')||''),label=(link.textContent||'').trim().toLowerCase();if(/^\/outreach-partner(?:\.html)?\?brand=champion-life$/.test(href)||href.includes('form.jotform.com/ChampionLife/outreach-partnership')||/become (an? )?(outreach )?partner/.test(label)||/sign up.*donate now/.test(label)||link.matches('[data-outreach-partner-open]')){e.preventDefault();open();}});
- document.querySelectorAll('a').forEach(link=>{const text=(link.textContent||'').trim().toLowerCase(),onOutreach=/\/outreach(?:\.html)?$/.test(location.pathname.toLowerCase());if(/support outreach|give to outreach|outreach giving|donate to outreach/.test(text)||(onOutreach&&/^donate$/.test(text))){link.setAttribute('href','/outreach-giving.html');link.removeAttribute('target')}});
+ document.documentElement.dataset.outreachPartnerReady='true';
+ const partnerUrl='https://sowgo.org/partner/',sowUrl='https://sowgo.org/sow/';
+ const onOutreach=/\/outreach(?:\.html)?\/?$/.test(location.pathname.toLowerCase());
+ function destination(link){
+  const href=String(link.getAttribute('href')||''),label=(link.textContent||'').trim().toLowerCase();
+  let path='';try{const u=new URL(href,location.href);if(u.origin===location.origin||u.origin==='https://championlifefwb.com')path=u.pathname}catch{}
+  if(/^\/outreach-partner(?:\.html)?\/?$/.test(path)||href.includes('form.jotform.com/ChampionLife/outreach-partnership')||/become (an? )?(outreach )?partner/.test(label)||/sign up.*donate now/.test(label)||link.matches('[data-outreach-partner-open]'))return partnerUrl;
+  if(/^\/outreach-giving(?:\.html)?\/?$/.test(path)||/support outreach|give to outreach|outreach giving|donate to outreach/.test(label)||(onOutreach&&/^donate$/.test(label)))return sowUrl;
+  return null;
+ }
+ document.querySelectorAll('a').forEach(link=>{const to=destination(link);if(to){link.setAttribute('href',to);link.removeAttribute('target');if(to===sowUrl&&!link.querySelector('img,svg')&&/support outreach|give to outreach|outreach giving|donate to outreach|^donate$/.test((link.textContent||'').trim().toLowerCase()))link.textContent='Sow Into Outreach';}});
+ document.addEventListener('click',e=>{const link=e.target.closest('a,button');if(!link)return;const href=String(link.getAttribute('href')||'');if(href===partnerUrl||href===sowUrl)return;const to=destination(link);if(!to)return;if(link.tagName==='A'){link.setAttribute('href',to);link.removeAttribute('target');}else{e.preventDefault();location.assign(to);}});
 })();
 
 // Champion Life Daily Supplements global navigation
 (() => {
-  const href='daily-supplements.html';
+  const href='/daily-supplements.html';
   const nav=document.querySelector('.nav-links');
   if(nav && !nav.querySelector('a[href*="daily-supplements"]')){
     const link=document.createElement('a');link.href=href;link.textContent='Supplements';link.className='supplements-global-link';

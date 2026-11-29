@@ -4,6 +4,84 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import vm from 'node:vm';
 
 const repository = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+// Explicit reviewed Watch modules and public-domain Scripture; no general JSON/module publication.
+const watchPublicAssets = new Set([
+  "worship/bible.mjs",
+  "worship/config.mjs",
+  "worship/core.mjs",
+  "worship/engagement.mjs",
+  "worship/public-bridge.mjs",
+  "worship/scripture/1CH.json",
+  "worship/scripture/1CO.json",
+  "worship/scripture/1JO.json",
+  "worship/scripture/1KI.json",
+  "worship/scripture/1PE.json",
+  "worship/scripture/1SA.json",
+  "worship/scripture/1TH.json",
+  "worship/scripture/1TI.json",
+  "worship/scripture/2CH.json",
+  "worship/scripture/2CO.json",
+  "worship/scripture/2JO.json",
+  "worship/scripture/2KI.json",
+  "worship/scripture/2PE.json",
+  "worship/scripture/2SA.json",
+  "worship/scripture/2TH.json",
+  "worship/scripture/2TI.json",
+  "worship/scripture/3JO.json",
+  "worship/scripture/ACT.json",
+  "worship/scripture/AMO.json",
+  "worship/scripture/COL.json",
+  "worship/scripture/DAN.json",
+  "worship/scripture/DEU.json",
+  "worship/scripture/ECC.json",
+  "worship/scripture/EPH.json",
+  "worship/scripture/EST.json",
+  "worship/scripture/EXO.json",
+  "worship/scripture/EZE.json",
+  "worship/scripture/EZR.json",
+  "worship/scripture/GAL.json",
+  "worship/scripture/GEN.json",
+  "worship/scripture/HAB.json",
+  "worship/scripture/HAG.json",
+  "worship/scripture/HEB.json",
+  "worship/scripture/HOS.json",
+  "worship/scripture/ISA.json",
+  "worship/scripture/JAM.json",
+  "worship/scripture/JDG.json",
+  "worship/scripture/JER.json",
+  "worship/scripture/JOB.json",
+  "worship/scripture/JOE.json",
+  "worship/scripture/JOH.json",
+  "worship/scripture/JON.json",
+  "worship/scripture/JOS.json",
+  "worship/scripture/JUD.json",
+  "worship/scripture/LAM.json",
+  "worship/scripture/LEV.json",
+  "worship/scripture/LUK.json",
+  "worship/scripture/MAL.json",
+  "worship/scripture/MAR.json",
+  "worship/scripture/MAT.json",
+  "worship/scripture/MIC.json",
+  "worship/scripture/NAH.json",
+  "worship/scripture/NEH.json",
+  "worship/scripture/NUM.json",
+  "worship/scripture/OBA.json",
+  "worship/scripture/PHI.json",
+  "worship/scripture/PHM.json",
+  "worship/scripture/PRO.json",
+  "worship/scripture/PROVENANCE.json",
+  "worship/scripture/PSA.json",
+  "worship/scripture/REV.json",
+  "worship/scripture/ROM.json",
+  "worship/scripture/RUT.json",
+  "worship/scripture/SOL.json",
+  "worship/scripture/TIT.json",
+  "worship/scripture/ZEC.json",
+  "worship/scripture/ZEP.json",
+  "worship/scripture/index.json",
+  "worship/watch.mjs"
+]);
+
 const configPath = 'assets/js/supabase-config.js';
 
 export function previewConfiguration(env, production) {
@@ -48,6 +126,12 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
     throw new Error('Unrecognized deployment context; refusing to publish.');
   }
   const files = JSON.parse(await readFile(path.join(root, 'tools/site-build/public-files.json'), 'utf8'));
+  const branch = env.HEAD || env.BRANCH;
+  if (isolated && branch === 'codex/r2-3-multi-fund-checkout-20261129') {
+    const candidateFiles = JSON.parse(await readFile(path.join(root, 'tools/site-build/nmi-preview-files.json'), 'utf8'));
+    if (!Array.isArray(candidateFiles)) throw new Error('Invalid NMI preview file manifest.');
+    files.push(...candidateFiles);
+  }
   if (!Array.isArray(files) || new Set(files).size !== files.length || !files.includes(configPath)) {
     throw new Error('Invalid public file manifest.');
   }
@@ -55,7 +139,7 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
   for (const file of files) {
     if (typeof file !== 'string' || file.includes('\\') || file.split('/').some(p => !p || p.startsWith('.')) ||
         /^(?:audit|docs|tools|supabase|netlify|HANDOFFS)\//i.test(file) ||
-        !(/\.(?:html|css|js|png|jpe?g|webp|svg|gif|ico|pdf|woff2?|mp[34]|webm)$/i.test(file) || /^assets\/images\/food-outreach-hero-chunks\/0[0-8]\.txt$/.test(file) || file === '_redirects')) {
+        !(/\.(?:html|css|js|png|jpe?g|webp|svg|gif|ico|pdf|woff2?|mp[34]|m4a|webm)$/i.test(file) || /^assets\/images\/food-outreach-hero-chunks\/0[0-8]\.txt$/.test(file) || file === '_redirects' || watchPublicAssets.has(file))) {
       throw new Error('Non-public file in public manifest.');
     }
     let target = root;
@@ -72,7 +156,6 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
   // Candidate pins must be reviewed separately; no shared/prod fallback.
   if(isolated) {
     const targets=JSON.parse(await readFile(path.join(root,'config/platform/acceptance-targets.json'),'utf8'));
-    const branch=env.HEAD || env.BRANCH; // PR source takes precedence; unknown names stay disabled.
     const ref=targets.branches[branch];
     config=null;
     if(ref && /^[a-z0-9]{20}$/.test(ref) && !targets.denied.includes(ref) && env.CHAMPION_PREVIEW_SUPABASE_URL===`https://${ref}.supabase.co` && /^sb_publishable_[A-Za-z0-9_-]+$/.test(env.CHAMPION_PREVIEW_SUPABASE_PUBLISHABLE_KEY||'') && env.CHAMPION_PREVIEW_SUPABASE_PUBLISHABLE_KEY!==sandbox.window.CHAMPION_LIFE_SUPABASE.publishableKey) config={url:env.CHAMPION_PREVIEW_SUPABASE_URL,publishableKey:env.CHAMPION_PREVIEW_SUPABASE_PUBLISHABLE_KEY,outreachSiteKey:'1x00000000000000000000AA'};

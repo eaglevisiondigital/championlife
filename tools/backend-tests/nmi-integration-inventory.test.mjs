@@ -1,9 +1,9 @@
 // Disposable read overlays exercise fail-closed guards without changing source files.
 import assert from 'node:assert/strict';
 import {diskInventory,verifyIntegrationInventory,compositionPins,outreachPageHashes,outreachSQLHashes,selectIntegrationMigrationOrder} from './nmi-integration-inventory.mjs';
-import {nmiOrder,migrationOrder} from './migration-order.mjs';
+import {nmiOrder,migrationOrder,currentMainOrder} from './migration-order.mjs';
 const root=new URL('../../',import.meta.url),source=diskInventory(root);
-const base={...source,nmiOrder,migrationOrder};
+const base={...source,nmiOrder,migrationOrder,currentMainOrder};
 export const integrationInventory=verifyIntegrationInventory(base);
 assert.deepEqual(selectIntegrationMigrationOrder(base),migrationOrder);
 let checks=2;

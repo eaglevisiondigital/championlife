@@ -41,27 +41,31 @@ function combinedComposition(read){
  }
  return combined;
 }
-export function selectIntegrationMigrationOrder({read,files,nmiOrder}){
+export function selectIntegrationMigrationOrder({read,files,nmiOrder,currentMainOrder=[]}){
  const combined=combinedComposition(read);
- const migrationOrder=[...nmiOrder,...(combined?Object.keys(outreachSQLHashes):[])].sort();
+ const migrationOrder=[...nmiOrder,...currentMainOrder,...(combined?Object.keys(outreachSQLHashes):[])].sort();
  // Validate all physical files and hashes before any fixture receives the order.
- verifyIntegrationInventory({read,files,nmiOrder,migrationOrder});
+ verifyIntegrationInventory({read,files,nmiOrder,migrationOrder,currentMainOrder});
  return Object.freeze(migrationOrder);
 }
-export function verifyIntegrationInventory({read,files,nmiOrder,migrationOrder}){
+export function verifyIntegrationInventory({read,files,nmiOrder,migrationOrder,currentMainOrder=[]}){
  const protectedFiles=JSON.parse(read('docs/NMI-CUTOVER-PROTECTED-FILES.json'));
  assert.equal(protectedFiles.production_commit,compositionPins.production,'Protected production base');
  assert.equal(Object.keys(protectedFiles.files).length,449,'All 449 protected paths remain checked');
  assert.equal(nmiOrder.length,39,'Dedicated NMI inventory includes the checkout follow-up');
+ const currentMain=currentMainOrder.length
+  ? JSON.parse(read('tools/backend-tests/fixtures/nmi-current-main-protected.json'))
+  : null;
+ if(currentMain)assert.equal(currentMain.mainCommit,'c50b2eafa66a0de36b643efdb0c263828c6d60e1','Resolved current main pin');
  const combined=combinedComposition(read);
  // A malformed/present identity must fail; only ENOENT selects standalone mode.
- const expected=[...nmiOrder,...(combined?Object.keys(outreachSQLHashes):[])].sort();
+ const expected=[...nmiOrder,...currentMainOrder,...(combined?Object.keys(outreachSQLHashes):[])].sort();
  assert.deepEqual(migrationOrder,expected,'Exact selected migration order');
  assert.deepEqual(files().sort(),expected,'Exact physical SQL inventory');
  for(const [name,hash]of Object.entries(protectedFiles.files)){
   const content=read(name);
   if(combined&&Object.hasOwn(outreachPageHashes,name))assert.equal(sha256(content),outreachPageHashes[name],'Frozen Outreach staff file: '+name);
-  else assert.equal(blob(content),hash,'Protected production file: '+name);
+  else assert.equal(blob(content),currentMain?.files[name]??hash,'Protected production file: '+name);
  }
  if(combined)for(const [name,hash]of Object.entries(outreachSQLHashes))assert.equal(sha256(read('supabase/migrations/'+name)),hash,'Frozen Outreach SQL: '+name);
  return {mode:combined?'nmi+outreach':'nmi',protectedCount:449,migrationCount:expected.length};

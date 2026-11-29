@@ -9,6 +9,9 @@ const root = resolve(fileURLToPath(new URL("../../", import.meta.url))),
       readFileSync(root + "/tools/site-build/public-files.json", "utf8"),
     ),
   );
+for (const file of JSON.parse(readFileSync(root + "/tools/site-build/nmi-preview-files.json", "utf8"))) {
+  allowed.add(file);
+}
 allowed.add("tools/backend-tests/fixtures/payments-browser-fixture.js");
 allowed.add("tools/backend-tests/fixtures/nmi-browser-fixture.js");
 const server = createServer((req, res) => {
