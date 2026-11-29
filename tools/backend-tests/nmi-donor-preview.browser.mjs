@@ -101,7 +101,7 @@ try {
   await db.exec('set role service_role');
 
   let preview = process.env.NMI_DONOR_PREVIEW_URL;
-  if (preview && !/^https:\/\/deploy-preview-\d+--championlifechurch\.netlify\.app\/?$/.test(preview)) {
+  if (preview && !/^https:\/\/(?:deploy-preview-\d+|[a-f0-9]{24})--championlifechurch\.netlify\.app\/?$/.test(preview)) {
     throw Error('Set NMI_DONOR_PREVIEW_URL to a Champion Life deploy preview.');
   }
   if (!preview) {

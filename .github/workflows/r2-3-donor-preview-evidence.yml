@@ -1,0 +1,24 @@
+name: R2-3 hosted donor preview evidence
+on:
+  push:
+    branches: [codex/r2-3-multi-fund-checkout-20261129]
+permissions:
+  contents: read
+jobs:
+  synthetic-donor-preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts --prefix tools/backend-tests
+      - run: npm install --ignore-scripts --prefix "${{ runner.temp }}/r2-3-browser" playwright@1.62.1
+      - run: CONTEXT=deploy-preview node tools/site-build/build.mjs
+      - name: Verify the immutable Netlify deploy with disconnected fixture transport
+        env:
+          NMI_DONOR_PREVIEW_URL: https://6b0c2f989a434db068f9ce13--championlifechurch.netlify.app
+          TEST_PLAYWRIGHT_MODULE: ${{ runner.temp }}/r2-3-browser/node_modules/playwright/index.mjs
+          TEST_CHROMIUM_BIN: /usr/bin/google-chrome
+        run: node tools/backend-tests/nmi-donor-preview.browser.mjs
