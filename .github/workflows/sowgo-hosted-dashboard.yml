@@ -1,0 +1,19 @@
+name: SowGo hosted dashboard verification
+on:
+  push:
+    branches: [codex/r2-7-sowgo-hosted-20261129]
+permissions:
+  contents: read
+jobs:
+  hosted-dashboard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts --prefix tools/backend-tests
+      - run: node tools/backend-tests/sowgo-hosted-dashboard.browser.mjs
+        env:
+          CHROME_EXECUTABLE: /usr/bin/google-chrome
