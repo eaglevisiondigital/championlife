@@ -1,14 +1,11 @@
 // Loopback-only disconnected build QA. No database client/configuration or hosted deployment.
+import { checkoutPreviewFiles } from "./nmi-shared-shell-fixture.mjs";
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
 import { resolve, extname } from "node:path";
 import { fileURLToPath } from "node:url";
 const root = resolve(fileURLToPath(new URL("../../", import.meta.url))),
-  allowed = new Set(
-    JSON.parse(
-      readFileSync(root + "/tools/site-build/public-files.json", "utf8"),
-    ),
-  );
+  allowed = new Set(checkoutPreviewFiles());
 allowed.add("tools/backend-tests/fixtures/payments-browser-fixture.js");
 const server = createServer((req, res) => {
   const url = new URL(req.url, "http://127.0.0.1"),

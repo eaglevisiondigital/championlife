@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { PGlite } from "@electric-sql/pglite";
 import { readFileSync } from "node:fs";
 import { randomUUID as uid } from "node:crypto";
-import { migrationOrder } from "./migration-order.mjs";
+import { nmiMigrationOrder as migrationOrder } from "./migration-order.mjs";
 import {
   f,
   fixtureSQL,

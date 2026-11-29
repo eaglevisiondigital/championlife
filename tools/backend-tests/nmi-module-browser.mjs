@@ -5,12 +5,12 @@ import {createServer} from 'node:http';
 import {readFileSync,mkdirSync,writeFileSync,existsSync} from 'node:fs';
 import {resolve,join,dirname} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {sharedShellFixture} from './nmi-shared-shell-fixture.mjs';
+import {sharedShellFixture,checkoutPreviewFiles} from './nmi-shared-shell-fixture.mjs';
 const {chromium}=await import(process.env.TEST_PLAYWRIGHT_MODULE||'playwright');
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'../..');
 const evidence=process.env.EVIDENCE_DIR||'/private/tmp/nmi-module-browser';mkdirSync(evidence,{recursive:true});
 const read=path=>readFileSync(join(root,path),'utf8');
-const published=JSON.parse(read('tools/site-build/public-files.json'));
+const published=checkoutPreviewFiles();
 const definitions=[
  {file:'staff-giving-overview.html',name:'giving',fixture:'giving',root:'#giving-app',marker:'Foreign Missions',business:['giving-utils.js','giving-management-utils.js','giving-management.js']},
  {file:'staff-giving-summary.html',name:'reports',fixture:'giving',root:'#giving-reports-app',marker:'Missions',business:['giving-utils.js','giving-management-utils.js','giving-reports.js']},

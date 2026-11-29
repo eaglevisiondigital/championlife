@@ -34,7 +34,8 @@ export const currentMainOrder=[
   '20261117191223_outreach_volunteer_review_list_fix.sql'
 ];
 export const productionOrder=[...baselineOrder,...candidateOrder,"20261018121900_allow_huntsville_decision_registrations.sql"];
-export const forwardOrder=[productionOrder.at(-1),...currentMainOrder];
+export const forwardOrder=[productionOrder.at(-1),currentMainOrder[0]];
+export const migrationOrder=[...baselineOrder,...candidateOrder,...forwardOrder];
 export const givingOrder=[
   "20261019002847_nmi_friday_giving_core_giv_1.sql",
   "20261019002848_nmi_friday_giving_finance_management_giv_2a.sql",
@@ -53,4 +54,4 @@ export const gate0Order=["20261019012735_shared_platform_gate0.sql"];
 export const checkoutOrder=["20261129135013_nmi_giving_designation_legs.sql"];
 export const nmiOrder=[...productionOrder,...givingOrder,...integrationOrder,...executionOrder,...gate0Order,...checkoutOrder];
 // NMI fixtures use the exact current-main and candidate inventories.
-export const migrationOrder=selectIntegrationMigrationOrder({...diskInventory(new URL('../../',import.meta.url)),nmiOrder,currentMainOrder});
+export const nmiMigrationOrder=selectIntegrationMigrationOrder({...diskInventory(new URL('../../',import.meta.url)),nmiOrder,currentMainOrder});

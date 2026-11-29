@@ -1,6 +1,6 @@
 import { PGlite } from "@electric-sql/pglite";
 import { readFileSync } from "node:fs";
-import { migrationOrder } from "./migration-order.mjs";
+import { nmiMigrationOrder as migrationOrder } from "./migration-order.mjs";
 import {
   f,
   ids,

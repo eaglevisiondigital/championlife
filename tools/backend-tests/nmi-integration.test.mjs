@@ -1,9 +1,10 @@
+import {checkoutPreviewFiles} from './nmi-shared-shell-fixture.mjs';
 // Current-main + both accepted sibling branches, synthetic local database only.
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash,randomUUID as uid} from 'node:crypto';
 import {nmiDatabase,f,checkout,seedRoutes} from './nmi-fixture.mjs';
-import {productionOrder,givingOrder,integrationOrder,executionOrder,gate0Order,migrationOrder} from './migration-order.mjs';
+import {productionOrder,givingOrder,integrationOrder,executionOrder,gate0Order,nmiMigrationOrder as migrationOrder} from './migration-order.mjs';
 import {integrationInventory} from './nmi-integration-inventory.test.mjs';
 const root=new URL('../../',import.meta.url), read=p=>readFileSync(new URL(p,root));
 const hash=b=>createHash('sha1').update(Buffer.from('blob '+b.length+'\0')).update(b).digest('hex');
@@ -14,7 +15,7 @@ assert.deepEqual(gate0Order,['20261019012735_shared_platform_gate0.sql']);
 assert(read('.github/workflows/nmi-friday-integration.yml').toString().includes('npm run test:frozen:nmi --prefix tools/backend-tests'),'NMI CI retains the full current module suite after shared package adoption');
 assert.deepEqual(migrationOrder,[...migrationOrder].sort(),'Production followed by new forward versions');
 for(const row of JSON.parse(read('docs/NMI-CUTOVER-MIGRATIONS.json')))assert.equal(hash(read('supabase/migrations/'+row.candidate)),row.source_blob);
-const manifest=JSON.parse(read('tools/site-build/public-files.json'));
+const manifest=checkoutPreviewFiles();
 assert(!manifest.some(x=>/^(?:docs|tools|supabase)\//.test(x)));
 const db=await nmiDatabase(),q=(s,p=[])=>db.query(s,p);
 const as=async(u=f.admin,role='authenticated')=>{await db.exec('reset role');await q("select set_config('request.jwt.claim.sub',$1,false)",[u||'']);await db.exec('set role '+role)};

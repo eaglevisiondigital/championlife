@@ -1,6 +1,6 @@
 import {PGlite} from '@electric-sql/pglite';
 import {readFileSync} from 'node:fs';
-import {migrationOrder} from './migration-order.mjs';
+import {nmiMigrationOrder as migrationOrder} from './migration-order.mjs';
 import {paymentsFixtureSQL,f} from './payments-fixture.mjs';
 export {f};
 export const form='b1000000-0000-4000-8000-000000000001',cap='a'.repeat(64),network='b'.repeat(64);

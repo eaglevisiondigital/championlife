@@ -6,7 +6,7 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID as uid } from "node:crypto";
-import { migrationOrder } from "./migration-order.mjs";
+import { nmiMigrationOrder as migrationOrder } from "./migration-order.mjs";
 import {
   f,
   formsFixtureSQL,

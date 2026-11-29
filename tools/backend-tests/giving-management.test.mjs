@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {PGlite}from '@electric-sql/pglite';
 import {readFileSync}from 'node:fs';
 import {randomUUID as uid}from 'node:crypto';
-import {migrationOrder}from './migration-order.mjs';
+import {nmiMigrationOrder as migrationOrder}from './migration-order.mjs';
 import {f,fixtureSQL,manualPayload}from './giving-fixture.mjs';
 const db=new PGlite(),q=(s,p=[])=>db.query(s,p);let n=0;
 const ok=(v,m)=>{assert.ok(v,m);n++;console.log('PASS '+m)},deny=async(fn,m)=>{await assert.rejects(fn);ok(true,m)};

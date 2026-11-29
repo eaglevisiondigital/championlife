@@ -1,8 +1,9 @@
+import {checkoutPreviewFiles} from './nmi-shared-shell-fixture.mjs';
 import assert from 'node:assert/strict';
 import {JSDOM} from 'jsdom';
 import {readFileSync,existsSync} from 'node:fs';
 const root=new URL('../../',import.meta.url),read=p=>readFileSync(new URL(p,root),'utf8');
-const files=JSON.parse(read('tools/site-build/public-files.json'));
+const files=checkoutPreviewFiles();
 for(const file of files.filter(f=>/^(?:staff-(?:giving|payment|form|nmi)|nmi-giving|checkout|form|payment-history).*\.html$/.test(f))){
  const dom=new JSDOM(read(file));
  for(const node of dom.window.document.querySelectorAll('[src],[href]')){
