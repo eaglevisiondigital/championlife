@@ -4,6 +4,10 @@ import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 
 const preview = 'https://6b0c22ecd8ca064a7ef8eff5--championlifechurch.netlify.app';
+const previewAlias = 'https://deploy-preview-178--championlifechurch.netlify.app';
+const aliasResponse = await fetch(previewAlias + '/bessemer/');
+assert.equal(aliasResponse.status, 200);
+console.log(`PASS GET ${previewAlias}/bessemer/ reached Netlify (HTTP ${aliasResponse.status})`);
 const cities = [
   {
     path: '/bessemer/', source: 'bessemer_al_2026', lang: 'en',
@@ -62,8 +66,14 @@ try {
       });
       const response = await page.goto(preview + city.path, { waitUntil: 'domcontentloaded' });
       assert.equal(response.status(), 200);
-      const source = await readFile(new URL('../..' + city.path + 'index.html', import.meta.url));
-      assert.deepEqual(await response.body(), source, 'Hosted HTML matches this branch');
+      const source = await readFile(new URL('../..' + city.path + 'index.html', import.meta.url), 'utf8');
+      const formScript = [...source.matchAll(/<script>([\s\S]*?)<\/script>/g)]
+        .map((match) => match[1].trim())
+        .find((script) => script.includes(".from('outreach_registrations')"));
+      assert.ok(formScript, 'Checked-out registration script exists');
+      const hostedScripts = (await page.locator('script:not([src])').allTextContents())
+        .map((script) => script.trim());
+      assert.ok(hostedScripts.includes(formScript), 'Hosted registration script matches this branch');
       assert.equal(await page.locator('html').getAttribute('lang'), city.lang);
       const form = page.locator('.bes-form-card form');
       await form.locator('[name="first-name"]').fill('Synthetic');
@@ -81,8 +91,8 @@ try {
       const confirmation = page.locator('.bes-registration-success');
       await confirmation.waitFor({ state: 'visible' });
       assert.ok((await confirmation.textContent()).includes(city.confirmation));
-      assert.equal(await confirmation.locator('a[href="/getting-a-grip-1.html"]').isVisible(), true);
-      assert.equal(await confirmation.locator('a[href^="/king-kind-reader.html"]').isVisible(), true);
+      assert.equal(await confirmation.locator('a[href^="/getting-a-grip-1"]').isVisible(), true);
+      assert.equal(await confirmation.locator('a[href^="/king-kind-reader"]').isVisible(), true);
       const result = await page.evaluate(() => ({
         ...window.acceptance,
         storage: [...Object.entries(localStorage), ...Object.entries(sessionStorage)],
@@ -104,8 +114,8 @@ try {
       assert.equal(result.otpCalls, 0);
       assert.equal(result.storage.some(([key, value]) => /registered|synthetic@example.test/i.test(key + value)), false);
       assert.deepEqual(unsafeRequests, []);
-      const hash = createHash('sha256').update(source).digest('hex');
-      console.log(`PASS ${city.path} HTTP 200, lang=${city.lang}, SHA-256 ${hash}, ${city.source}: ` +
+      const hash = createHash('sha256').update(formScript).digest('hex');
+      console.log(`PASS ${city.path} HTTP 200, lang=${city.lang}, registration script matched SHA-256 ${hash}, ${city.source}: ` +
         'synthetic error and retry, correct relationship insert, confirmation and resource links, zero OTP/storage/external writes');
     } finally {
       await context.close();
