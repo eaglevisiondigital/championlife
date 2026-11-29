@@ -96,7 +96,7 @@ try {
   const read = (p) =>
     readFileSync(new URL("../../" + p, import.meta.url), "utf8");
   const h = new JSDOM(read("staff-giving-pastor.html"), {
-    url: "http://localhost/staff-giving-pastor.html?period=month",
+    url: "http://localhost/staff-giving-pastor.html?period=month&report=donor",
     runScripts: "outside-only",
     pretendToBeVisual: true,
   });
@@ -181,20 +181,37 @@ try {
     .trim()
     .split(/\r?\n/)
     .map((row) => row.split(",").map((x) => x.replace(/^"|"$/g, "")));
-  const net = csvRows[0].indexOf("Net (Minor Units)");
+  assert.deepEqual(csvRows[0], [
+    "Report",
+    "Currency",
+    "Period From",
+    "Period To (excluded)",
+    "Timezone",
+    "Fund",
+    "Gross (Minor Units)",
+    "Net (Minor Units)",
+  ]);
+  const expectedFundRows = entries
+    .map(([, name, amount]) => [name, String(amount), String(amount)])
+    .sort();
+  for (const row of csvRows.slice(1)) {
+    assert.equal(row.length, csvRows[0].length);
+    assert.deepEqual(row.slice(0, 2), ["summary", "USD"]);
+  }
+  assert.deepEqual(
+    csvRows.slice(1).map((row) => row.slice(5)).sort(),
+    expectedFundRows,
+  );
   assert.equal(
-    csvRows.slice(1).reduce((sum, row) => sum + Number(row[net]), 0),
+    csvRows.slice(1).reduce((sum, row) => sum + Number(row[7]), 0),
     20500,
   );
-  const outsideScope = ["Donors", "Household", "Last Gift"].filter((field) =>
-    csvRows[0].includes(field),
-  );
-  if (outsideScope.length) {
-    console.log("FAIL totals-only CSV includes:", outsideScope.join(", "));
-    process.exitCode = 1;
-  } else {
-    console.log("PASS totals-only CSV");
-  }
+  console.log("PASS totals-only CSV");
+  const {
+    rows: [caller],
+  } = await q("select current_user as role, auth.uid() as uid");
+  assert.deepEqual(caller, { role: "authenticated", uid: f.reporter });
+  const role = "Leadership reporter (authenticated)";
   for (const [label, check] of [
     ["donor detail", () => api("report", { report: "donor" })],
     ["refund detail", () => api("report", { report: "refund" })],
@@ -213,8 +230,17 @@ try {
         ]),
     ],
   ]) {
-    await assert.rejects(check, { code: "42501" });
-    console.log("PASS denied", label, "42501");
+    await assert.rejects(check, (error) => {
+      assert.equal(error.code, "42501", `${role}: ${label}`);
+      console.log(
+        "PASS",
+        role,
+        label,
+        "expected and observed 42501",
+        error.message,
+      );
+      return true;
+    });
   }
   assert.doesNotMatch(
     csv,

@@ -9,7 +9,10 @@
     auth = window.ChampionLifeAuth;
   const params = new URLSearchParams(location.search),
     view = root.dataset.view,
-    kind = params.get("report") || root.dataset.report || "summary";
+    kind =
+      view === "pastor"
+        ? "summary"
+        : params.get("report") || root.dataset.report || "summary";
   const catalog = [
     ["summary", "Giving Summary"],
     ["fund", "Giving by Fund"],
@@ -590,43 +593,44 @@
     table(parent, rows, keys.length ? keys : ["label", "net_minor"]);
   }
   async function exportReport() {
-    const data = await call("export", { report: kind, ...filters }),
-      keys = [...new Set(data.rows.flatMap(Object.keys))].filter(
-        (k) => !["id", "bucket"].includes(k),
-      );
-    const label = (k) =>
-      k
-        .replace(/_minor$/, " (minor units)")
-        .replaceAll("_", " ")
-        .replace(/\b\w/g, (c) => c.toUpperCase());
+    const data = await call("export", { report: kind, ...filters });
+    const reportColumns =
+      kind === "summary"
+        ? [
+            ["label", "Fund"],
+            ["gross_minor", "Gross (Minor Units)"],
+            ["net_minor", "Net (Minor Units)"],
+          ]
+        : [...new Set(data.rows.flatMap(Object.keys))]
+            .filter((key) => !["id", "bucket"].includes(key))
+            .map((key) => [
+              key,
+              key
+                .replace(/_minor$/, " (minor units)")
+                .replaceAll("_", " ")
+                .replace(/\b\w/g, (c) => c.toUpperCase()),
+            ]);
     const headers = [
       "Report",
       "Currency",
       "Period From",
       "Period To (excluded)",
       "Timezone",
-      ...keys.map(label),
+      ...reportColumns.map(([, header]) => header),
     ];
-    const rows = data.rows.map((r) =>
-      Object.fromEntries(
-        headers.map((h, i) => [
-          h,
-          i === 0
-            ? kind
-            : i === 1
-              ? data.currency
-              : i === 2
-                ? data.period.starts_at
-                : i === 3
-                  ? data.period.ends_at
-                  : i === 4
-                    ? data.period.timezone
-                    : Array.isArray(r[keys[i - 5]])
-                      ? JSON.stringify(r[keys[i - 5]])
-                      : r[keys[i - 5]],
+    const rows = data.rows.map((row) => ({
+      Report: kind,
+      Currency: data.currency,
+      "Period From": data.period.starts_at,
+      "Period To (excluded)": data.period.ends_at,
+      Timezone: data.period.timezone,
+      ...Object.fromEntries(
+        reportColumns.map(([key, header]) => [
+          header,
+          Array.isArray(row[key]) ? JSON.stringify(row[key]) : row[key],
         ]),
       ),
-    );
+    }));
     const blob = new Blob([U.csv(rows, headers)], {
         type: "text/csv;charset=utf-8",
       }),
