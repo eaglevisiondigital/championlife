@@ -27,3 +27,9 @@ button { cursor: pointer; }
 article + article { border-top: 1px solid #c7d4d0; }
 .resource-body { white-space: pre-wrap; overflow-wrap: anywhere; }
 article video { display: block; width: 100%; max-width: 42rem; }
+#view-switch { display: inline-block; margin-block: 0.75rem; }
+#view-switch[hidden] { display: none; }
+#authoring label { display: block; margin-block: 0.65rem; }
+#authoring input, #authoring textarea, #authoring select { display: block; max-width: 100%; }
+#authoring textarea { width: min(100%, 38rem); min-height: 4rem; }
+#authoring fieldset { margin-block: 0.75rem; }

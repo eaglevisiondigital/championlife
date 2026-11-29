@@ -1,6 +1,10 @@
 (() => {
   const client = window.ChampionLifeAuth?.client;
-  const tenant = new URLSearchParams(location.search).get('tenant');
+  const params = new URLSearchParams(location.search);
+  const tenant = params.get('tenant');
+  const managing = params.get('mode') === 'manage';
+  const switchView = document.getElementById('view-switch');
+  const authoring = document.getElementById('authoring');
   const title = document.getElementById('title');
   const status = document.getElementById('status');
   const form = document.getElementById('sign-in');
@@ -8,6 +12,8 @@
   const content = document.getElementById('content');
   const directory = document.getElementById('directory');
   const resources = document.getElementById('resources');
+  const directoryHeading = document.getElementById('directory-heading');
+  const resourcesHeading = document.getElementById('resources-heading');
   let revision = 0;
   let scheduledRefresh;
   let suspended = false;
@@ -18,7 +24,12 @@
     for (const dispose of disposers) dispose();
     disposers.clear();
     content.hidden = true;
+    switchView.hidden = true;
+    authoring.hidden = true;
+    authoring.replaceChildren();
     title.textContent = 'Partner Platform';
+    directoryHeading.textContent = 'Directory';
+    resourcesHeading.textContent = 'Resources';
     directory.replaceChildren();
     resources.replaceChildren();
   }
@@ -137,7 +148,7 @@
     });
   }
 
-  async function refresh() {
+  async function refresh(selected, feedback) {
     if (suspended) return;
     clear();
     const requested = revision;
@@ -153,14 +164,35 @@
         return;
       }
 
-      const { data, error } = await client.rpc('read_partner_platform', { p_tenant: tenant });
+      const view = new URLSearchParams({ tenant });
+      if (!managing) view.set('mode', 'manage');
+      switchView.href = '?' + view;
+      switchView.textContent = managing ? 'Participant view' : 'Staff authoring';
+      switchView.hidden = false;
+
+      const rpc = managing ? 'read_partner_authoring' : 'read_partner_platform';
+      const { data, error } = await client.rpc(rpc, { p_tenant: tenant });
       if (requested !== revision) return;
       if (error) throw error;
       if (!data) {
-        status.textContent = 'You don’t have access to this Partner Platform.';
+        status.textContent = managing ? 'You don’t have staff access for this tenant.' : 'You don’t have access to this Partner Platform.';
         return;
       }
 
+      if (managing) {
+        const show = window.PartnerPreviewAuthoring({
+          panel: authoring, data, client, tenant, session,
+          current: () => requested === revision, refresh, disposers
+        });
+        show(selected, feedback);
+        title.textContent = data.title;
+        status.textContent = '';
+        authoring.hidden = false;
+        return;
+      }
+
+      directoryHeading.textContent = data.title + ' directory';
+      resourcesHeading.textContent = data.title + ' resources';
       for (const name of data.directory) directory.append(element('li', name));
       if (!data.directory.length) directory.append(element('li', 'No directory listings yet.'));
       for (const resource of data.resources) {
