@@ -54,3 +54,15 @@ David's 20:44 CST amendment approves this code-only squash into `main` once CI p
 The existing `r12-2-checkout-readiness` branch initially resolved to `ada8bafdda17a56663a0275f3c69de786bdd200a`. Its one evidence file named an incorrect immutable preview identifier. This revision preserves the same handoff branch and uses the PR bot and Netlify project records to identify the preview.
 
 The exact-head build test returned `PASS site build: public artifact equality/exclusions, production defaults, preview isolation, unsafe keys/hosts, visible blocked state, no-client guard and symlink rejection`.
+
+## Fresh CI and merge readback
+
+After R12-4 held PR #178, GitHub reported PR #180 open, ready for review, and mergeable at `dd339fbea56daef7637d5c4930ffbf9d5ac9a3eb` against `main` at `c50b2eafa66a0de36b643efdb0c263828c6d60e1`. Each of the three GitHub Actions rerun requests returned `success:true`. GitHub reported the fresh attempts completed successfully as follows.
+
+| Workflow | Fresh job | Conclusion |
+| --- | --- | --- |
+| NMI Friday integration | [141611306414](https://github.com/eaglevisiondigital/championlife/actions/runs/46308221526/job/141611306414) | `completed / success` |
+| Isolated Outreach | [141611328760](https://github.com/eaglevisiondigital/championlife/actions/runs/46308221688/job/141611328760) | `completed / success` |
+| Shared Platform Gate 0 | [141611286070](https://github.com/eaglevisiondigital/championlife/actions/runs/46308221580/job/141611286070) | `completed / success` |
+
+Netlify's PR Deploy Preview check also returned `success`. GitHub then returned `merged:true` from the expected-head squash. The PR's merged timestamp is November 29 at 21:30:37 CST. Remote `main` read back as `34b1bdce899be7a9f1ab8ee89d40e3d14a765a6b`, with sole parent `c50b2eafa66a0de36b643efdb0c263828c6d60e1` and a tree identical to `dd339fb`. The actual commit includes `[skip netlify]`. Netlify still identifies production deploy `6b0c4de11dd24fb07cc5c9ef` as current and ready after the merge. [Merged PR](https://github.com/eaglevisiondigital/championlife/pull/180) · [Squash commit](https://github.com/eaglevisiondigital/championlife/commit/34b1bdce899be7a9f1ab8ee89d40e3d14a765a6b) · [Production deploy](https://app.netlify.com/projects/championlifechurch/deploys/6b0c4de11dd24fb07cc5c9ef)
