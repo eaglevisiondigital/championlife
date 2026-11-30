@@ -135,7 +135,7 @@ Each open remainder uses a named record gap or a diagnosed and owned boundary. P
 | R16-2 PR #181 description, exact immutable candidate and clean simulation | PROVEN | GitHub confirms `a5b87829c01e40ed2e0c8955ee72bc6d404d1a83` to current main; simulation matches GitHub merge ref `f903b4fcc6ea66f0794dee67a2474eb773dc0eb0`. Netlify confirms candidate deploy `6b0d6b934ca9d250a75ceb0c`. [R16-2][r16-2] |
 | R16-2 fresh exact-head candidate CI | PROVEN | All three refreshed jobs succeeded in attempt 3: Gate 0 `142118105852`, Outreach `142118127968`, NMI `142118037258`. Green candidate jobs cover local CI actions. [R16-2][r16-2] |
 | R16-2 qualified alternate hosted route | NOT PROVEN | Diagnosed and owned. Original hosted CI uses a different trigger and old preview. The four older hosts map to different builds. Acceptance engineer uses the exact-deploy pack when the approved runner reaches the origin. [R16-2][r16-2] |
-| R16-2 hosted dashboard and reciprocal city isolation | NOT PROVEN | Diagnosed and owned. The current policy lacks custom hosts and the pinned dashboard GET stops before origin at CONNECT 403. Environment owner supplies exact-host egress and acceptance engineer runs the scoped browser cases. [R16-2][r16-2] |
+| R16-2 hosted dashboard and reciprocal city isolation | NOT PROVEN | Diagnosed and owned. The exact scoped request returned `INVALID_ARGUMENT`. Observed enforcement retains zero custom hosts, and the pinned dashboard GET stops before origin at CONNECT 403. The managed environment owner applies the scope in the owner UI, then the acceptance engineer runs scoped browser cases. [R16-2][r16-2] |
 | R16-2 #179 completion merge via PR #181 | NOT PROVEN | Hosted acceptance remains open. PR #181 remains open and draft. The approved completion can resume once the gate passes and current base/head checks stand. [R16-2][r16-2] |
 | R16-2 dry-run pack and real-session coordination | PROVEN | Exact candidate pack prepared; dry-run checked detached source, browser and dependency imports. R16-5 owns the sole Huntsville lead session attempt. [R16-2][r16-2] · [R16-5][r16-5] |
 | R16-2 carried recipient and Minden staff sessions | NOT PROVEN | Diagnosed and owned. R16-5 owns the verified login path after the approved grant, egress and recipient session clear. The post-merge staff scope receipts remain with the acceptance engineer. [R16-2][r16-2] |
@@ -175,7 +175,7 @@ Each open remainder uses a named record gap or a diagnosed and owned boundary. P
 | (c) Netlify isolated draft upload | DAVID-STEP-ONLY | David's authenticated Netlify session executes the staged six-step upload below. |
 | (d) Bessemer city lead's login/Auth email | DAVID-STEP-ONLY | David provides the login privately. [R16-5][r16-5] |
 | (e) Living Word Minden host email and role choice | DAVID-STEP-ONLY | David and family supply the email privately. David chooses `host_pastor` or `local_coordinator`. [R16-5][r16-5] |
-| (f) Exact preview egress confirmation | DAVID-STEP-ONLY | Confirm the four historical destinations in this running task and separately scope the exact PR #181 immutable host. Record the enforced readback and route receipts below. [R16-2][r16-2] |
+| (f) Exact preview egress confirmation | DAVID-STEP-ONLY | The exact five-host request received `INVALID_ARGUMENT` and changed no settings. The managed environment owner applies the scope in the owner UI and records enforcement using the steps below. [R16-2][r16-2] |
 
 ## David's open items
 
@@ -239,12 +239,12 @@ Both options apply only to Minden campaign `d26b8337`, exclude export and expire
 
 ### (f) Preview access
 
-1. In this running task's Cloud Environment network settings, locate the pending scoped confirmation or the equivalent editable scope. Verify the instance and retain `Restricted` plus the `package_managers` preset.
-2. Confirm the four previously approved destinations exactly: `6b0c8ebaae33973bf3155440--championlifechurch.netlify.app`, `6b0c22ecd8ca064a7ef8ff5--championlifechurch.netlify.app`, `sowgo.org`, and `championlifefwb.com`. Include the separately scoped grant for PR #181's immutable host `6b0d6b934ca9d250a75ceb0c--championlifechurch.netlify.app`. Capture the exact confirmation response. The environment owner supplies equivalent instance-level controls if the selected instance cannot accept the request.
+1. In the authenticated Cloud Environment owner UI, open the network settings for this running managed instance. Verify the selected task and retain `Restricted` plus the `package_managers` preset.
+2. Apply the four previously approved destinations exactly: `6b0c8ebaae33973bf3155440--championlifechurch.netlify.app`, `6b0c22ecd8ca064a7ef8ff5--championlifechurch.netlify.app`, `sowgo.org`, and `championlifefwb.com`. Include the separate exact-host grant for PR #181's immutable host `6b0d6b934ca9d250a75ceb0c--championlifechurch.netlify.app`. Capture the owner UI confirmation. If the owner UI has no editable scope for this instance, the Cloud Environment configuration owner supplies or enables that instance-level control.
 3. Have the engineer re-read the same running environment. The expected state is current observations with a restricted, enforced policy listing all five hosts and `package_managers`. The observed state at the last read was revision 1, restricted and enforced with `allowed_hosts=[]` and `presets=["package_managers"]`.
 4. Have the engineer record credential-free root GETs for the four historical hosts and the PR #181 exact dashboard URL. Capture final status, CONNECT, curl exit and rendering where reached. With confirmed origin reachability, run the R16-2 exact-head hosted synthetic browser pack. The Cloud Environment owner owns a continuing proxy block. A genuine upstream access response goes to the Netlify preview owner. [R16-2 hosted one-pass procedure][r16-2]
 
-Both this handoff and R16-2 independently read the policy at the end of their checks. Each still showed restricted enforcement, the package-manager preset and zero custom hosts. The quoted GETs establish the remaining network boundary. [R16-2 route receipts][r16-2]
+Round 16 submitted the named five-host scope and retained `package_managers`. The confirmation returned `INVALID_ARGUMENT` with the exact message “The confirmation did not complete. No settings changed.” The post-request policy read returned current observations at revision 1, restricted and enforced, `allowed_hosts=[]`, and `presets=["package_managers"]`. The owner UI and enforced readback in steps 1–3 are the next route. Rerun the host probes once that readback changes. [R16-2 route receipts][r16-2]
 
 ## Decided items
 
@@ -286,4 +286,4 @@ The Round 16 evidence establishes all seven Round 15 refs, refreshed green PR #1
 [r16-4]: https://github.com/eaglevisiondigital/championlife/blob/fee24564c8ae6ad5383c70f5033dfb863043ac50/docs/acceptance/round-16/r16-4-minden-closeout.md
 [r16-5]: https://github.com/eaglevisiondigital/championlife/blob/f73016fef12dad9a97030b697d808d5cb5d11f66/docs/acceptance/round-16/r16-5-named-access.md
 [main-checks]: https://github.com/eaglevisiondigital/championlife/commit/34b1bdce899be7a9f1ab8ee89d40e3d14a765a6b/checks
-[r16-2]: https://github.com/eaglevisiondigital/championlife/blob/43812f6b05b80ffff70fd0e415216cd63f18f67d/docs/acceptance/round-16/r16-2-pr179-completion.md
+[r16-2]: https://github.com/eaglevisiondigital/championlife/blob/38e19dcc29e252e58684429b47121eef2d3b9077/docs/acceptance/round-16/r16-2-pr179-completion.md
