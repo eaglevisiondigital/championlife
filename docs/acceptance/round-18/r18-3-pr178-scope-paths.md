@@ -8,19 +8,19 @@ The Round 18 record lead attempted `codex cloud status` for the Round 17 owner t
 
 ## Current candidates and scope
 
-GitHub reported PR #178 `open`, `merged: false`, `draft: false`, `mergeable: true`, base branch `main`, and head `94f0ec3f693d969d877af8ea35a1ecd2c4ee8b9f`. GitHub's `refs/heads/main` returned `34b1bdce899be7a9f1ab8ee89d40e3d14a765a6b`. The current test-merge ref `464a3392c8cf32980bd07f4fabd1521b5fff02b7` has that main and the PR head as its parents. Its tree equals Path B. The four filenames returned by GitHub confirm the live PR carries Path B. This corrects the bundle's description of Path A as the existing PR scope. [PR files][files] · [Test merge][test-merge] · [Main][main]
+GitHub reported PR #178 `open`, `merged: false`, `draft: false`, `mergeable: true`, base branch `main`, and head `94f0ec3f693d969d877af8ea35a1ecd2c4ee8b9f`. GitHub's `refs/heads/main` was `34b1bdce899be7a9f1ab8ee89d40e3d14a765a6b` at the opening read and advanced to `b77be3c225f3abd687abb73a84e48e574ee6f977` after the authorized PR #181 merge. I refreshed both candidates against that post-merge main. The current test-merge ref `987cfb249799bb3e5e8b276457314d6b0ae2fce7` has the new main and the PR head as its parents. The test-merge tree and a fresh `git merge-tree --write-tree` both equal the refreshed Path B tree `b7c38bf1c99b5902909e32e5c422a2513ce8ef98`. The four filenames returned by GitHub confirm the live PR carries Path B. This corrects the bundle's description of Path A as the existing PR scope. [PR files][files] · [Test merge][test-merge] · [Main][main]
 
-| Path | GitHub branch and head | Exact diff from current main |
+| Path | GitHub candidate commit | Exact diff from post-merge main |
 | --- | --- | --- |
-| A | `codex/r14-3-pr178-path-a` · `c487842c3819117e67c7af639b25d7db69c2cb75` | `bessemer/index.html`, `huntsville/index.html`, `huntsville/es/index.html`. [Path A][a] |
-| B | `codex/r14-3-pr178-path-b` · `d6f4f104e86746b992710e1f417eda6d5a4ca13b` | The same three pages and `tools/backend-tests/huntsville-minimal-safety.test.mjs`. [Path B][b] |
+| A | `a006d81b6843c9b9d677b463683350b768858fc1` | `bessemer/index.html`, `huntsville/index.html`, `huntsville/es/index.html`. [Path A][a] |
+| B | `6a6293aabce1de20a1ca317ac58a8e37ee97fde0` | The same three pages and `tools/backend-tests/huntsville-minimal-safety.test.mjs`. [Path B][b] |
 
-Both existing candidates have current main as their sole parent. Both `git diff --check` commands exited `0`. The complete protected-file comparison read the Git trees and applied current main's inventory and overlay precedence. [Inventory guard][guard] · [Protected-path overlay][overlay]
+Both candidate commits resolve independently on GitHub through `codex/r18-3-pr178-scope-paths`. The branch places the three-page commit on the new main and stacks the test-only commit on it, preserving both exact diffs from main on a single handoff branch. Both `git diff --check` commands exited `0`. The complete protected-file comparison read the Git trees and applied current main's inventory and overlay precedence. [Inventory guard][guard] · [Protected-path overlay][overlay]
 
 ```text
-main 34b1bdce899be7a9f1ab8ee89d40e3d14a765a6b: Protected inventory 449/449 matched. Flagged 0/449.
-A c487842c3819117e67c7af639b25d7db69c2cb75: Protected inventory 447/449 matched. Flagged 2/449.
-B d6f4f104e86746b992710e1f417eda6d5a4ca13b: Protected inventory 447/449 matched. Flagged 2/449.
+main b77be3c225f3abd687abb73a84e48e574ee6f977: Protected inventory 449/449 matched. Flagged 0/449.
+A a006d81b6843c9b9d677b463683350b768858fc1: Protected inventory 447/449 matched. Flagged 2/449.
+B 6a6293aabce1de20a1ca317ac58a8e37ee97fde0: Protected inventory 447/449 matched. Flagged 2/449.
 bessemer/index.html expected=b4406aa63b0e2b2832b5ed74f43b2bdea69df35f actual=7351ff55988644cf4fd53c9ce30375c211e55dc1
 huntsville/index.html expected=35bd1f73473f54c48ce8fada01571570aa28c4b4 actual=8bd8215d759111c14aafcba9684c0c0de6ff5250
 ```
@@ -33,7 +33,23 @@ Both fresh local production-context builds printed `{"files":511,"context":"prod
 
 ## CI and hosted frontend acceptance
 
-The current PR checks page returned HTTP `200`. It named `isolation` as “This job succeeded,” and `Header rules` and `Redirect rules` as “This check passed.” It named `Pages changed` as “This check was neutral” with “All files already uploaded by a previous deploy with the same commits.” GitHub's status connector separately returned `netlify/championlifechurch/deploy-preview: success`. The isolation job logged `66 minimal migration safety checks passed` and `HEAD is now at 8f8c543 Merge 94f0ec3f693d969d877af8ea35a1ecd2c4ee8b9f into f451e09370471ae769e45d8ba6077e87d4d9e89c`. That historical base precedes current main. Each exact candidate status and workflow read returned `{"statuses":[]}` and `{"workflow_runs":[]}`. Fresh exact-candidate CI remains **NOT PROVEN**, owned by the repository integration and CI owner after the inventory reconciliation. [Current PR checks][checks] · [Historical isolation job][isolation]
+The current PR checks page returned HTTP `200`. It named `isolation` as “This job succeeded,” and `Header rules` and `Redirect rules` as “This check passed.” It named `Pages changed` as “This check was neutral” with “All files already uploaded by a previous deploy with the same commits.” GitHub's status connector separately returned `netlify/championlifechurch/deploy-preview: success`. The isolation job logged `66 minimal migration safety checks passed` and `HEAD is now at 8f8c543 Merge 94f0ec3f693d969d877af8ea35a1ecd2c4ee8b9f into f451e09370471ae769e45d8ba6077e87d4d9e89c`. That historical base precedes current main. The default GitHub check-run, status and workflow queries on each refreshed candidate SHA returned `{"total_count":0,"check_runs":[]}`, `{"statuses":[]}` and `{"total_count":0,"workflow_runs":[]}`. The handoff workflow separately checked out each exact candidate on a standard GitHub runner. The check-run SHA names the workflow commit, and each job verifies and logs the immutable candidate SHA before running tests. [Current PR checks][checks] · [Historical isolation job][isolation]
+
+| Exact candidate | Registration DOM and site-output job | Existing Outreach `npm test` job |
+| --- | --- | --- |
+| A `a006d81b6843c9b9d677b463683350b768858fc1` | Failure, `142204883005`. [A registration][a-registration] | Failure, `142204883020`. [A isolation][a-isolation] |
+| B `6a6293aabce1de20a1ca317ac58a8e37ee97fde0` | Failure, `142204882552`. [B registration][b-registration] | Failure, `142204883057`. [B isolation][b-isolation] |
+
+Each GitHub job in run `46519722186` checked and logged the exact candidate identity and passed its whitespace check. Both registration jobs logged `PASS private fields never stored in browser storage` and `PASS public form and confirmation no DOM console errors` before the next command hit the guard. Each of the four jobs returned the same inventory failure and exited `1`. Both candidates therefore have fresh CI evidence and remain **NOT PROVEN** for green CI. The repository integration and CI owner owns the reconciliation above. [Exact-candidate CI run][candidate-ci]
+
+```text
+Candidate a006d81b6843c9b9d677b463683350b768858fc1 with tree 9a6ac29cc54cf9fbe5152a16959c68be4850a31d
+Candidate 6a6293aabce1de20a1ca317ac58a8e37ee97fde0 with tree b7c38bf1c99b5902909e32e5c422a2513ce8ef98
+AssertionError [ERR_ASSERTION]: Protected production file: bessemer/index.html
+actual: '7351ff55988644cf4fd53c9ce30375c211e55dc1',
+expected: 'b4406aa63b0e2b2832b5ed74f43b2bdea69df35f',
+Process completed with exit code 1.
+```
 
 **Hosted frontend acceptance stands for both candidates.** Netlify returned `id: 6b0c22ecd8ca064a7ef8eff5`, `state: ready`, `context: deploy-preview`, and `commit_ref: aa33729e6f7b4895449e0f0f8fa1eeca76d6a632` for the archived immutable preview. Its named latest PR preview `6b0c2e8041f72628c8846224` also returned `ready` at `94f0ec3f693d969d877af8ea35a1ecd2c4ee8b9f`. For each candidate, all three `git diff --exit-code` comparisons over the form files exited `0`, against the archived deploy commit, harness commit `168ea7a43169c89ea6a1f6ebb413657779dae2aa`, and current PR head. GitHub job `141367651942`, run `46269716500`, returned these lines on a fresh log read. The job rendered the hosted frontend with Auth and inserts stubbed in Chromium and external writes blocked. The exact form equality carries that proof forward. [Archived Netlify deploy][preview] · [Latest PR preview][latest-preview] · [Archived Chromium job][hosted] · [Harness][harness]
 
@@ -45,24 +61,24 @@ PASS /huntsville/es/ HTTP 200, lang=es, registration script matched SHA-256 6399
 
 ## Production-build hold
 
-The R17-3 one-parent squash message simulation stands on both exact candidate trees and the same current main. Netlify documents `[skip netlify]` in a commit message for Git-triggered branch and production builds. The simulation output below proves the planned merge input on each tree. [R17-3 hold simulation][r17] · [Netlify skip documentation][skip]
+R17-3 proved the one-parent squash message input on the historical trees. Round 18 ran the same simulation fresh on both refreshed candidates against the post-merge main. Netlify documents `[skip netlify]` in a commit message for Git-triggered branch and production builds. The simulation output below proves the planned merge input on each tree. [R17-3 hold simulation][r17] · [Netlify skip documentation][skip]
 
 ```text
-A tree=f17ecff1cba4312ee4fbebb614029732a8c7c31c
-Verified one-parent squash message for 34b1bdce899be7a9f1ab8ee89d40e3d14a765a6b: Record registration as a relationship only (#178) [skip netlify]
-B tree=d07e816a3947fc6b5fc5707120e43da81d7a3106
-Verified one-parent squash message for 34b1bdce899be7a9f1ab8ee89d40e3d14a765a6b: Record registration as a relationship only (#178) [skip netlify]
+A tree=9a6ac29cc54cf9fbe5152a16959c68be4850a31d
+Verified one-parent squash message for b77be3c225f3abd687abb73a84e48e574ee6f977: Record registration as a relationship only (#178) [skip netlify]
+B tree=b7c38bf1c99b5902909e32e5c422a2513ce8ef98
+Verified one-parent squash message for b77be3c225f3abd687abb73a84e48e574ee6f977: Record registration as a relationship only (#178) [skip netlify]
 ```
 
-The current Netlify project read returned `currentDeploy.id: 6b0c4de11dd24fb07cc5c9ef`, `state: ready`. Its deploy detail returned `context: production`, `branch: main`, `build_id: 6b0c4de11dd24fb07cc5c9ed`, `commit_ref: c50b2eafa66a0de36b643efdb0c263828c6d60e1`, `skipped: null`, and `locked: null`. A fresh read of the five most recent Netlify deploys returned that one production record and four previews. It returned no skipped-production event for main `34b1bdce`. The project connector omits build settings. **Named record gap:** the project owner David supplies authenticated production-build control readback or an equivalent Netlify skipped-production build record for the planned control. The authenticated readback remains **NOT PROVEN**. [Current production deployment][prod] · [David's four-step readback][readback]
+The current Netlify project read returned `currentDeploy.id: 6b0c4de11dd24fb07cc5c9ef`, `state: ready`. Its deploy detail returned `context: production`, `branch: main`, `build_id: 6b0c4de11dd24fb07cc5c9ed`, `commit_ref: c50b2eafa66a0de36b643efdb0c263828c6d60e1`, `skipped: null`, and `locked: null`. A fresh read of the five most recent Netlify deploys returned that one production record and four previews. The post-merge Netlify project read still reports `currentDeploy.id: 6b0c4de11dd24fb07cc5c9ef`, `state: ready`. Those surfaces expose the published deploy and omit the production-specific settings or a provider record that confirms the planned hold. **Named record gap:** the project owner David supplies authenticated production-build control readback or an equivalent Netlify skipped-production build record for the planned control. The authenticated readback remains **NOT PROVEN**. [Current production deployment][prod] · [David's four-step readback][readback]
 
 ## David's scope decision
 
 Should PR #178 carry only the three registration pages or include the Huntsville safety-test update already on the PR?
 
-**Path A.** Squash the Bessemer and Huntsville English and Spanish pages to record the registration relationship, keep account access separate and retain the resource links. The archived hosted proof and planned squash marker simulation stand. The two base pins, legacy Bessemer assertion, green exact-candidate CI and authenticated hold readback remain open. The held squash records the source changes for the normal release path. Choosing A preserves the Path B head as an unmerged review record.
+**Path A.** Squash the Bessemer and Huntsville English and Spanish pages to record the registration relationship, keep account access separate and retain the resource links. The archived hosted proof and planned squash marker simulation stand. The two base pins, legacy Bessemer assertion, green exact-candidate CI and authenticated hold readback remain open. The held squash records the source changes for the normal release path. Choosing A keeps the refreshed Path B commit and historical Path B ref available for review.
 
-**Path B.** Squash the same three pages and the safety-test update. Future CI allows the exact reviewed Bessemer registration edits and checks the rest of the page against the expected full source. Both paths build the same 511 public files. The archived hosted proof and planned squash marker simulation stand. The two base pins, green exact-candidate CI and authenticated hold readback remain open. Choosing B preserves the Path A head as an unmerged review record.
+**Path B.** Squash the same three pages and the safety-test update. Future CI allows the exact reviewed Bessemer registration edits and checks the rest of the page against the expected full source. Both paths build the same 511 public files. The archived hosted proof and planned squash marker simulation stand. The two base pins, green exact-candidate CI and authenticated hold readback remain open. Choosing B keeps the refreshed Path A commit and historical Path A ref available for review.
 
 The November 29 05:39 CST merge authorization and 09:23 CST production-build hold authorization stand. David's reply is the remaining scope decision. The approved held squash can execute on that choice once the named technical gates clear, using the existing authorization.
 
@@ -77,16 +93,21 @@ Reply **A** for the three pages or **B** for the three pages and the test.
 [r17-decision]: https://github.com/eaglevisiondigital/championlife/blob/f6b5056e9f975a212491194aa56f449c67bed8cf/docs/acceptance/round-17/r17-3-pr178-scope-paths.md#davids-decision
 [files]: https://github.com/eaglevisiondigital/championlife/pull/178/files
 [checks]: https://github.com/eaglevisiondigital/championlife/pull/178/checks
-[test-merge]: https://github.com/eaglevisiondigital/championlife/commit/464a3392c8cf32980bd07f4fabd1521b5fff02b7
-[main]: https://github.com/eaglevisiondigital/championlife/commit/34b1bdce899be7a9f1ab8ee89d40e3d14a765a6b
-[a]: https://github.com/eaglevisiondigital/championlife/commit/c487842c3819117e67c7af639b25d7db69c2cb75
-[b]: https://github.com/eaglevisiondigital/championlife/commit/d6f4f104e86746b992710e1f417eda6d5a4ca13b
-[guard]: https://github.com/eaglevisiondigital/championlife/blob/34b1bdce899be7a9f1ab8ee89d40e3d14a765a6b/tools/backend-tests/nmi-integration-inventory.mjs#L49
-[overlay]: https://github.com/eaglevisiondigital/championlife/blob/34b1bdce899be7a9f1ab8ee89d40e3d14a765a6b/tools/backend-tests/fixtures/nmi-current-main-protected.json
-[legacy]: https://github.com/eaglevisiondigital/championlife/blob/c487842c3819117e67c7af639b25d7db69c2cb75/tools/backend-tests/huntsville-minimal-safety.test.mjs#L53
-[ci]: https://github.com/eaglevisiondigital/championlife/blob/d6f4f104e86746b992710e1f417eda6d5a4ca13b/.github/workflows/outreach-isolation.yml#L20
-[scripts]: https://github.com/eaglevisiondigital/championlife/blob/d6f4f104e86746b992710e1f417eda6d5a4ca13b/tools/backend-tests/package.json
-[build]: https://github.com/eaglevisiondigital/championlife/tree/d6f4f104e86746b992710e1f417eda6d5a4ca13b/tools/site-build
+[candidate-ci]: https://github.com/eaglevisiondigital/championlife/actions/runs/46519722186
+[a-registration]: https://github.com/eaglevisiondigital/championlife/actions/runs/46519722186/job/142204883005
+[a-isolation]: https://github.com/eaglevisiondigital/championlife/actions/runs/46519722186/job/142204883020
+[b-registration]: https://github.com/eaglevisiondigital/championlife/actions/runs/46519722186/job/142204882552
+[b-isolation]: https://github.com/eaglevisiondigital/championlife/actions/runs/46519722186/job/142204883057
+[test-merge]: https://github.com/eaglevisiondigital/championlife/commit/987cfb249799bb3e5e8b276457314d6b0ae2fce7
+[main]: https://github.com/eaglevisiondigital/championlife/commit/b77be3c225f3abd687abb73a84e48e574ee6f977
+[a]: https://github.com/eaglevisiondigital/championlife/commit/a006d81b6843c9b9d677b463683350b768858fc1
+[b]: https://github.com/eaglevisiondigital/championlife/commit/6a6293aabce1de20a1ca317ac58a8e37ee97fde0
+[guard]: https://github.com/eaglevisiondigital/championlife/blob/b77be3c225f3abd687abb73a84e48e574ee6f977/tools/backend-tests/nmi-integration-inventory.mjs#L49
+[overlay]: https://github.com/eaglevisiondigital/championlife/blob/b77be3c225f3abd687abb73a84e48e574ee6f977/tools/backend-tests/fixtures/nmi-current-main-protected.json
+[legacy]: https://github.com/eaglevisiondigital/championlife/blob/a006d81b6843c9b9d677b463683350b768858fc1/tools/backend-tests/huntsville-minimal-safety.test.mjs#L53
+[ci]: https://github.com/eaglevisiondigital/championlife/blob/6a6293aabce1de20a1ca317ac58a8e37ee97fde0/.github/workflows/outreach-isolation.yml#L20
+[scripts]: https://github.com/eaglevisiondigital/championlife/blob/6a6293aabce1de20a1ca317ac58a8e37ee97fde0/tools/backend-tests/package.json
+[build]: https://github.com/eaglevisiondigital/championlife/tree/6a6293aabce1de20a1ca317ac58a8e37ee97fde0/tools/site-build
 [isolation]: https://github.com/eaglevisiondigital/championlife/actions/runs/46269897326/job/141368225450
 [preview]: https://app.netlify.com/projects/championlifechurch/deploys/6b0c22ecd8ca064a7ef8eff5
 [latest-preview]: https://app.netlify.com/projects/championlifechurch/deploys/6b0c2e8041f72628c8846224
