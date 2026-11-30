@@ -1,0 +1,21 @@
+name: R18 Minden live Self signer check
+on:
+  push:
+    branches:
+      - 'codex/r18-4-minden-closeout'
+    paths:
+      - '.github/workflows/r18-minden-self.yml'
+      - 'tools/backend-tests/r18-minden-self.browser.mjs'
+permissions:
+  contents: read
+jobs:
+  self-signer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts --prefix tools/backend-tests
+      - run: CHROME_EXECUTABLE="$(command -v google-chrome)" node tools/backend-tests/r18-minden-self.browser.mjs
