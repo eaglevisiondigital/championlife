@@ -37,7 +37,7 @@ After the campaign and source bridge are verified and the login lands, the autho
 
 ## Minden host grant
 
-R14-5 and R14-6 independently read back tenant `sowgo` (`d8c16880-d116-40d2-b851-522a0e510726`), campaign `d26b8337-d215-42d3-ac3b-c771f7f07db7` (`minden_la_2026`, `minden-2026`), and host Living Word Church of Minden (`e34d3d76-fdca-48fb-947a-962f133d9567`). The campaign was `registration_open` with event end `2026-12-19T20:00:00Z`, or 2 p.m. CST. R14-6 returned `total=0, active_effective=0` campaign assignments. R14-5 returned `active_assignments=0, eligible_operator_count=1`. [R14-6 attachment evidence][r14-6] · [Pinned Minden manifest][manifest]
+R14-5 and R14-6 independently read back tenant `sowgo` (`d8c16880-d116-40d2-b851-522a0e510726`), campaign `d26b8337-d215-42d3-ac3b-c771f7f07db7` (`minden_la_2026`, `minden-2026`), and host Living Word Church of Minden (`e34d3d76-fdca-48fb-947a-962f133d9567`). The campaign was `registration_open` with event end `2026-12-19T20:00:00Z`, or 2 p.m. CST. R14-6 returned `total_assignments=0`, `active_effective=0`. R14-5 returned `active_assignments=0`, `eligible_operator_count=1`. [R14-6 attachment evidence][r14-6] · [Pinned Minden manifest][manifest]
 
 David input needed: the Waller account email for Living Word Minden.
 
@@ -65,7 +65,7 @@ The role generator used synthetic subjects and generated SQL locally. The local 
 [r14-1]: https://github.com/eaglevisiondigital/championlife/blob/17ca649ced9410a06c1eb1410fac85a56c41c82c/docs/acceptance/round-14/r14-1-round13-establishment.md#r13-9--named-account-execution
 [r14-1-sessions]: https://github.com/eaglevisiondigital/championlife/blob/17ca649ced9410a06c1eb1410fac85a56c41c82c/docs/acceptance/round-14/r14-1-round13-establishment.md#r13-3--three-real-session-remainders
 [r14-2]: https://github.com/eaglevisiondigital/championlife/tree/codex/r14-2-pr179-completion
-[r14-6]: https://github.com/eaglevisiondigital/championlife/blob/codex/r14-6-minden-closeout/docs/acceptance/round-14/r14-6-minden-closeout.md#4-host-grant-attachment-for-r14-5
+[r14-6]: https://github.com/eaglevisiondigital/championlife/blob/1cdb796a43e2bb62c21e5cde995780680a666c9d/docs/acceptance/round-14/r14-6-minden-closeout.md#4-host-grant-attachment-for-r14-5
 [r13-session]: https://github.com/eaglevisiondigital/championlife/blob/2fb2053327b723835a11e71fb143bc82d792f899/docs/acceptance/r13-3-sowgo-dashboard.md#hosted-run
 [preview]: https://6b0c22ecd8ca064a7ef8eff5--championlifechurch.netlify.app/staff-outreach-registration.html
 [staff]: https://championlifefwb.com/staff-outreach-registration.html
