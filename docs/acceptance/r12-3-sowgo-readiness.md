@@ -27,7 +27,11 @@ The Round 12 amendment authorized the merge once fresh CI passed and GitHub show
 
 ## Interactive boundary and one-pass acceptance
 
-The Round 11 preview approval covered both exact preview hosts and sowgo.org. Its finish record says the Cloud Environment request did not change enforced network policy. The Round 12 retest used the inherited proxy and normal TLS validation. Environment status showed restricted, enforced networking with the package-manager preset and no custom hosts.
+The Round 11 preview approval landed at 20:21 CST on November 29. The prompt read:
+
+> Allow this running task to verify the two exact Netlify deploy previews referenced by PRs #179 and #180 and the public SowGo Minden routes. All three destinations currently return proxy CONNECT 403. Existing package-manager grants stay in place. Public internet access. Restricted to 6b0c8eaae33973bf3155440--championlifechurch.netlify.app, 6b0c22ecd8ca064a7ef8ff5--championlifechurch.netlify.app, sowgo.org, package manager domains.
+
+The Round 11 finish record says, "Cloud Environment access request did NOT change enforced network policy; hosted checkout NOT established (proxy CONNECT 403)." The Round 12 retest used the inherited proxy and normal TLS validation. Environment status showed restricted, enforced networking with the package-manager preset and no custom hosts.
 
 | Normal GET | Interactive client result |
 | --- | --- |
@@ -41,4 +45,4 @@ The dry-run stopped at the first GET before a page was returned. The clearing ca
 2. In the authorized cross-city verification session, confirm picker entries match the approved assignments exactly and record the dashboard headings and totals for each permitted city. Confirm that direct links outside the grant disclose no records or totals. Record cross-city rendering only when that session holds both approved city assignments.
 3. After R12-5 establishes accepted Minden attendee and volunteer submissions, in an authorized Minden-only staff session, reconcile the Minden dashboard with those records and confirm that opening the Huntsville campaign link reveals no records or totals.
 
-This round's Chromium output establishes the public routes and synthetic preview behaviors. Real Huntsville, cross-city and Minden sessions remain open. Minden reconciliation depends on the accepted visitor records from R12-5.
+This round's Chromium output establishes the public routes and synthetic preview behaviors. Real Huntsville, cross-city and Minden sessions remain open. R12-5 verified the hosted public routes and confirmed from a production campaign readback that Minden registration was open, with attendee and volunteer intake enabled. Its visitor attendee and volunteer submissions both remained unestablished at the hosted boundary. Minden dashboard reconciliation remains pending those accepted records and an authorized Minden staff session.
