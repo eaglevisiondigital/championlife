@@ -2,7 +2,7 @@
 
 ## Disposition
 
-PR [#181][pr] is the completion vehicle. It is an open, mergeable draft from `codex/sowgo-dashboard-verification-20261129` at `a5b87829c01e40ed2e0c8955ee72bc6d404d1a83` into `main` at `34b1bdce899be7a9f1ab8ee89d40e3d14a765a6b`. The merge simulation passed. Green Actions evidence stands for these exact refs from Round 14. A new Round 15 Actions run and hosted city-isolation output are outstanding. The completion merge remains stopped, and the November 29 20:44 CST approval remains unspent. The PR #179 dashboard workflow and browser tests are still outside `main`. [PR files][pr-files] · [Main readback][main]
+PR [#181][pr] is the completion vehicle. It is an open, mergeable draft from `codex/sowgo-dashboard-verification-20261129` at `a5b87829c01e40ed2e0c8955ee72bc6d404d1a83` into `main` at `34b1bdce899be7a9f1ab8ee89d40e3d14a765a6b`. The merge simulation passed and all three fresh Round 15 Actions attempts passed on these exact refs. Hosted city-isolation output is outstanding. The completion merge remains stopped, and the November 29 20:44 CST approval remains unspent. The PR #179 dashboard workflow and browser tests are still outside `main`. [PR files][pr-files] · [Main readback][main]
 
 ## Round 14 record and live checks
 
@@ -32,7 +32,15 @@ The live GitHub read reconciles Round 14's three green Actions workflows and the
 | Pages changed · championlifechurch | [141848099578][deploy] | `neutral`; “All files already uploaded by a previous deploy with the same commits.” |
 | `netlify/championlifechurch/deploy-preview` | [Deploy Preview][deploy] | `success` |
 
-The live workflow list has only the same three runs. The terminal's GitHub REST and GraphQL commands returned `Forbidden`, and the available connector rerun actions cover failed or cancelled jobs. A GitHub Actions write-capable session owns the fresh-run remainder. It can rerun all jobs on the three linked workflow runs for the same refs and return the new attempt numbers and individual conclusions. Refresh both refs first. This route leaves the PR head and immutable deploy binding intact. [Actions checks][checks]
+The terminal's GitHub REST and GraphQL commands returned `Forbidden`. The GitHub connector accepted a targeted rerun for each of the three single-job workflows and returned `success: true` for each request. The new attempt used the exact same head and GitHub merge ref and made no Git ref change. The Checks API and Actions jobs API agree on the latest results. All three job logs show `HEAD is now at f903b4f Merge a5b87829c01e40ed2e0c8955ee72bc6d404d1a83 into 34b1bdce899be7a9f1ab8ee89d40e3d14a765a6b`. [Actions checks][checks]
+
+| Fresh Round 15 check | Run attempt / job | Completed UTC | Result |
+| --- | --- | --- | --- |
+| Shared Platform Gate 0 native upgrade · `native-upgrade` | [46418739224 / 2 / 142068119060][gate0-r15] | 18:09:13 | `completed / success`; “82 Gate 0 upgrade/regression checks passed” |
+| Isolated Outreach candidate · `isolation` | [46418739197 / 2 / 142068239556][outreach-r15] | 18:11:48 | `completed / success`; “61 Huntsville registration checks passed”, “94 Phase C DOM checks passed”, “95 Phase C database/security checks passed” |
+| NMI Friday integration candidate · `integration` | [46418739423 / 2 / 142068201794][nmi-r15] | 18:13:32 | `completed / success`; locked build, backend suite, frozen local suites, native concurrency, Deno check and `git diff --check` |
+
+The latest redirect and header checks and deploy-preview status remain successful, with Pages changed still neutral. The refreshed PR read still returned `state=open`, `draft=true`, `mergeable=true`, and the same head, base, and merge-ref SHAs. [PR checks][checks] · [PR metadata][pr]
 
 ## Merge simulation and scope
 
@@ -119,5 +127,8 @@ R15-5 owns the sole Robert Conover recipient-path verification attempt this roun
 [gate0]: https://github.com/eaglevisiondigital/championlife/actions/runs/46418739224/job/141848084272
 [nmi]: https://github.com/eaglevisiondigital/championlife/actions/runs/46418739423/job/141848084161
 [outreach]: https://github.com/eaglevisiondigital/championlife/actions/runs/46418739197/job/141848083830
+[gate0-r15]: https://github.com/eaglevisiondigital/championlife/actions/runs/46418739224/job/142068119060
+[outreach-r15]: https://github.com/eaglevisiondigital/championlife/actions/runs/46418739197/job/142068239556
+[nmi-r15]: https://github.com/eaglevisiondigital/championlife/actions/runs/46418739423/job/142068201794
 [r14-2]: https://github.com/eaglevisiondigital/championlife/blob/215f1bc264574428413705c0581acc4c18c3b6d9/docs/acceptance/round-14/r14-2-pr179-completion.md
 [r14-4]: https://github.com/eaglevisiondigital/championlife/blob/01447f7de535a7bf0952480aca65418f52074d30/docs/acceptance/round-14/r14-4-netlify-access-package.md#davids-preview-confirmation-procedure
