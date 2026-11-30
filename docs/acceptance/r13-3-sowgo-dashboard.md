@@ -1,0 +1,21 @@
+# R13-3 SowGo dashboard verification
+
+The [Round 12 evidence branch](https://github.com/eaglevisiondigital/championlife/blob/8d640d371b01e4ce7e65038e051d56754534367f/docs/acceptance/r12-3-sowgo-readiness.md) records squash merge `a5b87829c01e40ed2e0c8955ee72bc6d404d1a83` into `codex/sowgo-dashboard-verification-20261129`. GitHub reports [PR #179](https://github.com/eaglevisiondigital/championlife/pull/179) closed as merged with PR head `1349171af7593e781c00103c93e356b3014b5b1a`. The Round 12 task URL returned HTTP 403 with `Domain forbidden`.
+
+The Round 13 readiness run stopped before merging into `main`. The integration Chromium run exited 1 with `page.goto: net::ERR_TUNNEL_CONNECTION_FAILED`. The hosted dashboard workflow triggers on the original pull request's branch pair. `main` remained at `34b1bdce899be7a9f1ab8ee89d40e3d14a765a6b`, where the dedicated workflow and both browser scripts were absent.
+
+## Acceptance evidence
+
+The [Round 12 Chromium job](https://github.com/eaglevisiondigital/championlife/actions/runs/46286404138/job/141611227629) served the anonymous sign-in gate on deploy `6b0c22ecd8ca064a7ef8eff5`. Netlify reports that deploy ready from PR #178 at `aa33729e6f7b4895449e0f0f8fa1eeca76d6a632`. Browser-local fixtures rendered the Huntsville-only, Minden-only, and cross-city dashboards and exercised both directions of city isolation. Public GETs reached the Minden registration, event, and volunteer pages. The recorded job establishes fixture behavior and public route rendering. Authorized account checks and Minden visitor submissions need separate evidence.
+
+The Round 13 dry run stopped on the first interactive GET to the [staff dashboard preview](https://6b0c22ecd8ca064a7ef8ff5--championlifechurch.netlify.app/staff-outreach-registration.html). Curl returned exit 56, HTTP `000`, and `CONNECT tunnel failed, response 403`. Normal GETs to the SowGo `/register`, `/go`, `/minden/`, and `/minden-serve` routes returned the same result.
+
+Local verification at integration head `a5b87829c01e40ed2e0c8955ee72bc6d404d1a83` and proposed merge tree `b6ede1f32267325ca754826b81101f9da486bacb` passed syntax checks for the two browser scripts, 94 Phase C DOM assertions, 129 outreach routing and related checks, the SowGo policy suite, and 61 Huntsville registration assertions. The Huntsville suite exercised reciprocal city access restrictions using local fixtures.
+
+## Hosted run
+
+1. Start in a browser that can reach the pinned staff preview and its authorized authentication path under the enforced environment policy. Open the dashboard signed out. Capture HTTP 200 and the `Sign In to Continue` heading. The picker and totals should be absent. This step hit the proxy boundary in Round 13.
+2. Run `tools/backend-tests/sowgo-hosted-dashboard.browser.mjs` on the selected integration candidate in that environment with Chromium. Capture each fixture's picker entries, city headings, campaign totals, separate check-in region, and reciprocal direct-link denial results. The script pins deploy `6b0c22ecd8ca064a7ef8ff5`. If the target is a newer candidate deploy, verify its commit and route first and record that deploy separately.
+3. Capture the redirect, final HTTP status, and page heading for each scoped public Minden entry point. The historical public routes script also probes the Champion Life volunteer endpoint. Use that endpoint only where current environment access covers it.
+4. In each authorized staff account's own session, compare the approved campaign assignments with the dashboard picker and capture aggregate registration and separate check-in totals for assigned campaigns. Using the selected preview's campaign identifiers from authorized configuration, confirm the application denies normal navigation outside the approved scope and displays no registration records or totals. Check Huntsville-to-Minden and Minden-to-Huntsville separately. Count cross-city rendering only for an account approved for both cities.
+5. After the Minden intake handoff returns accepted attendee and volunteer records, reconcile the attendee proof to the Minden registration dashboard and the volunteer proof to the relevant volunteer workspace in an authorized Minden staff session. Record acceptance references and before-and-after counts without copying visitor records.
