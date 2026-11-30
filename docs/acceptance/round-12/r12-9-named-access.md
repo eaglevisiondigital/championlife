@@ -1,0 +1,43 @@
+# Round 12 named Outreach access
+
+## Prior record
+
+The full R11-8 task record could not be read. `codex cloud status 6b0cd995` returned HTTP 403 and `Domain forbidden`. The Round 10 and 11 named-access branches both resolve to `c50b2eafa66a0de36b643efdb0c263828c6d60e1`, the main head at the start of this round. They contain no handoff-specific scaffolding, per-account execution or remainder records, or Minden grant preparation. [Round 10 branch](https://github.com/eaglevisiondigital/championlife/tree/codex/r10-8-named-access) · [Round 11 branch](https://github.com/eaglevisiondigital/championlife/tree/r11-8-named-access) · [R12-1 establishment](https://github.com/eaglevisiondigital/championlife/blob/d7ca3e06bb59a45f87690c7b2972d329295a640d/docs/acceptance/round-12/r12-1-establishment.md)
+
+## Production grants
+
+**Grant model.** A production query found an active, verified account-only staff directory assignment and campaign administrator `manage` in each of `champion-life` and `sowgo`. Both scopes had the same seven organization-wide grants for the existing non-owner Outreach manager: `followup.manage`, `followup.read`, `outreach.manage`, `outreach.view`, `people.create`, `people.read`, and `people.update`. The account-only configuration was previously provisioned by project administration. An unlinked, verified Auth identity can satisfy `staff_assignment_active` under that existing model. The existing campaign administrator capability gates Outreach campaign registration management by exact organization. This grant has no finance, staff administration, messaging, or cross-tenant permissions. [Existing campaign authorization model](https://github.com/eaglevisiondigital/championlife/blob/c50b2eafa66a0de36b643efdb0c263828c6d60e1/supabase/migrations/20261016201932_huntsville_registration_foundation.sql) · [Current registration and staff authorization](https://github.com/eaglevisiondigital/championlife/blob/c50b2eafa66a0de36b643efdb0c263828c6d60e1/supabase/migrations/20261022201357_operations_admin_security.sql)
+
+**First supplied grant executed.** The exact supplied email identified one confirmed Auth account with prior sign-in and an active Huntsville `internal_team` campaign assignment. Its two organization directory rows, 14 permission rows and two Outreach manager rows were added atomically with the owner authorization recorded in the assignment reasons. The statement checked the Auth identity, absence of overlapping grants and existence of the exact model in both organizations before inserting. A separate production query returned `active=true`, `revision=1`, `outreach=manage`, `admin_active=true` and exactly the seven grants in both organizations. The existing Huntsville assignment was still active at revision 1 with its original capabilities. The write returned:
+
+```text
+verified_identity_count=1
+verified_org_pattern_count=2
+staff_assignments_created=2
+permissions_created=14
+outreach_managers_created=2
+```
+
+**Second supplied grant pending.** Production Auth lookup returned zero matching identities. The Supabase connector offers database queries and no Auth admin create operation. The production Auth health and dashboard requests both returned `curl: (56) CONNECT tunnel failed, response 403`, with `HTTP=000 CONNECT=403`. The enforced environment had zero credential bindings. The hosted capability needed is an authenticated production Supabase Auth administrator with the no-email account creation operation. No invitation or notice was sent. [Supabase Auth admin create](https://supabase.com/docs/reference/javascript/auth-admin-createuser)
+
+1. In an authenticated production Supabase Auth admin context, look up the supplied email. If it remains absent, use the server-side Auth admin create-user operation that sends no email. Keep account proof and any credentials in the secure owner-controlled route.
+2. When a verified Auth user exists, check that there is no conflicting directory, staff permission, or campaign-admin row. Apply the same seven-key enabled staff model and `manage` scoped to `champion-life` and `sowgo`, using the exact account ID and authorization reason. Preserve any existing unrelated grants and stop for review on a conflicting assignment.
+3. Read back confirmed Auth identity and the active directory, seven permissions, and `manage` row for each organization. Confirm the operation has no outbound notification.
+
+**Bessemer city lead.** The existing city lead pattern is an exact campaign assignment with role `outreach_coordinator` and `view`, `registration.view`, `registration.manage`, `registration.export`, and `checkin.manage`. Production showed it on `huntsville-2026`. The named Huntsville account has verified Auth, but a read-back did not find a matching assignment under that Auth ID, so this records the existing role shape without attributing the grant to that identity. The Bessemer form uses legacy source `bessemer_al_2026`. Production has no corresponding canonical campaign row or audited mapping from those legacy registrations into the city-scoped campaign model. That canonical campaign and mapping are the remaining assignability gaps. Creating an empty scoped campaign would not make the existing Bessemer registrations available. No campaign, account, or grant was created. [Bessemer legacy source](https://github.com/eaglevisiondigital/championlife/blob/c50b2eafa66a0de36b643efdb0c263828c6d60e1/supabase/migrations/20261004154340_allow_bessemer_outreach_registrations.sql) · [Campaign-scoped role model](https://github.com/eaglevisiondigital/championlife/blob/c50b2eafa66a0de36b643efdb0c263828c6d60e1/supabase/migrations/20261016201932_huntsville_registration_foundation.sql)
+
+David input needed: the login/Auth email for Pastor Chris.
+
+## Minden host grant preparation
+
+The account record needs the login/Auth email and the approved scope, both supplied by David. It also records the lead display names Pastor Trey Waller and Pastor Kelli Waller, Living Word Minden, Minden, Louisiana, and the existing production attachment points: tenant `sowgo`, campaign `minden-2026` (`d26b8337-d215-42d3-ac3b-c771f7f07db7`), and host organization Living Word Church of Minden (`e34d3d76-fdca-48fb-947a-962f133d9567`). The selected role would attach to that one campaign through `outreach_campaign_assignments(campaign_id,user_id)`. The production query found no Minden assignments and no existing production grant with either host role. Both role keys and these capability combinations are valid in the installed assignment model. These are proposed capability sets for David's two options, based on the existing registration viewer and city coordinator permission shapes. [R12-5 attachment read-back](https://github.com/eaglevisiondigital/championlife/blob/ebb521ec294a5f1d1fe8f13d0713027ea5615955/docs/R12-5-MINDEN-CLOSEOUT.md) · [Role and capability model](https://github.com/eaglevisiondigital/championlife/blob/c50b2eafa66a0de36b643efdb0c263828c6d60e1/supabase/migrations/20261016201932_huntsville_registration_foundation.sql)
+
+- `host_pastor` would grant `view` and `registration.view` on Minden for read-only roster visibility.
+- `local_coordinator` would grant `view`, `registration.view`, `registration.manage`, and `checkin.manage` on Minden for roster operations and event check-in. Export is outside this proposed scope.
+
+1. Record the family-supplied email and David's choice of `host_pastor` or `local_coordinator` in the private approval record. Verify the tenant, campaign and host IDs still match the production attachment points above.
+2. Match the exact email to a verified Auth identity. If there is no account, use the authenticated Auth admin no-email creation path and handle identity proof or login setup through the owner's secure route. Confirm the Auth identity before applying the grant.
+3. Record the approved scope and reason on one `outreach_campaign_assignments` row for that identity and the Minden campaign, using the mapped role and exact capability set above. Preserve other rows. If the exact row already matches, retain it. Resolve conflicting existing scope before making a change.
+4. Independently read back the active assignment, role, capabilities, revision and exact campaign and host link. Verify no new tenant manager or other campaign grant. In the authorized host session, check that the staff workspace renders Minden with the approved capabilities and that the campaign picker reflects the approved assignment rather than a tenant-wide role.
+
+The Waller grant remains gated on the family-supplied email and David's choice between `host_pastor` and `local_coordinator`. No role was selected and no account, grant, invitation or contact was made for the Wallers.
