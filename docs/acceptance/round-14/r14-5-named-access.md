@@ -1,0 +1,80 @@
+# Round 14 named Outreach access
+
+The production Supabase account readback completed. Four recipient-session checks remain open. This evidence uses account descriptions and counts. The access administrator retains login identifiers, approval references and any recipient-session receipts in the private access record.
+
+## Round 13 record
+
+R14-1 established the R13-9 outcome for the existing Outreach manager and the next requested manager in that order. [R14-1 establishment][r14-1]
+
+> The original Round 12 task was unavailable (`403 Forbidden`, `Domain forbidden`). The Round 12 branch contains both the initial proposed scope and a subsequent execution record. A fresh read-only production check corroborated the subsequent existing-grant record. The effective grant exceeds the initial SowGo-only proposal, and the expected staff-access audit remains unverified. Review the authorization and audit in the approved access administration channel. [Round 12 branch](https://github.com/eaglevisiondigital/championlife/tree/r12-9-named-access)
+>
+> The second supplied identity lookup returned zero matches. Both the production Auth health request and the Auth dashboard request returned `curl: (56) CONNECT tunnel failed, response 403` and `HTTP=000 CONNECT=403`. The current connector exposes SQL. The remaining capability is an approved server-side production Auth Admin context with no-email creation, followed by verified identity, a reviewed account link and an audited grant in the authorized access operator's session. Read back the active SowGo directory entry, the reviewed `outreach.view` and `outreach.manage` keys, and the separate campaign-management capability as approved. The audited editor requires an active reviewed account link and `staff.manage` for the acting account. [Auth Admin API](https://supabase.com/docs/reference/javascript/auth-admin-createuser) · [Audited staff editor](https://github.com/eaglevisiondigital/championlife/blob/34b1bdce899be7a9f1ab8ee89d40e3d14a765a6b/supabase/migrations/20260928172557_people_staff_v1.sql#L319)
+
+The earlier named checklist calls for a Huntsville-only session for the Huntsville lead and a picker comparison against the approved campaign assignments for the confirmed Outreach staff member. R13-10 records the Huntsville identity's prior sign-in and no current assignment, and gives both real-session outcomes as open. R14-2 assigned the Huntsville lead's one Round 14 session check to R14-5. [Named checklist and established remainders][r14-1-sessions] · [R14-2 integration gates][r14-2]
+
+## Hosted access readback and remaining checks
+
+The production project `exdocjbmylgxssanymjk` returned `current_user=postgres`, `authenticated_actor=false`, and `staff_workspace_context={"grants":[],"organizations":[]}` for the connector. The pinned staff preview and production staff route each exited 56 with `curl: (56) CONNECT tunnel failed, response 403` and `HTTP=000 CONNECT=403`. The production Auth health and Auth dashboard probes returned the same output. The available Supabase connector has SQL access and no Auth Admin create-user operation. The server-side Auth Admin API is the supported no-email creation path. [Staff preview][preview] · [Production staff route][staff] · [Supabase Auth Admin API][create-user]
+
+| Account | Production readback | Real-session outcome and closing owner |
+| --- | --- | --- |
+| Confirmed Outreach staff member | Authorization was confirmed in the round brief. Scoped production searches of exact display name, provider metadata, reviewed Person link and exact normalized login alias returned `candidates=0, matched_name_evidence=0, candidate_sources=[]`. The canonical login and effective campaign assignments remain a private access-record gap. | **NOT ESTABLISHED.** After the preview returned CONNECT 403, the internal Outreach access administrator must recover the canonical verified subject and approved scopes from the access record. In the recipient's authorized session, verify the picker, registration and separate check-in totals for each approved campaign and denial for unassigned campaigns. |
+| Huntsville lead | Exact supplied sign-in matched `auth_matches=1, confirmed=true, prior_sign_in=true, directory=[], permissions=[], campaign_admins=[], campaign_assignments=[]`. The signed-off Huntsville responsibility is recorded; the corresponding technical assignment is absent. | **NOT ESTABLISHED.** R14-5 attempted this check once for the round. The preview returned CONNECT 403. The authorized SowGo operator must bind the existing subject to the reviewed Huntsville-only city-lead shape, record the audited assignment, and verify in the recipient's own reachable session that Huntsville opens with registration and check-in totals and direct Minden navigation discloses neither. |
+| Existing Outreach manager | Exact supplied sign-in matched `auth_matches=1, confirmed=true, prior_sign_in=true`, two effective account-only directory rows at revision 1, and two effective campaign administrator `manage` rows. `active_reviewed_links=0, matching_staff_access_audit_count=0, matching_grant_payload_audits=0, matching_campaign_access_audit_count=0`. Both directory and both manager rows have reasons. | **NOT ESTABLISHED** for the real session and exact scope/audit approval. The preview returned CONNECT 403. The access administrator must reconcile the two-organization scope with the earlier SowGo-only proposal and match it to the prior approval and expected audited record. In a reachable recipient session verify the reviewed organization picker and Outreach management surfaces. |
+| Requested Outreach manager | Exact supplied sign-in matched `auth_matches=0`; there are zero directory, staff permission, campaign administrator or campaign assignment rows attributable to that login. The Auth health and dashboard read paths returned CONNECT 403. | **NOT ESTABLISHED.** A production Auth Admin must use server-side no-email creation if the exact login is still absent, complete account verification privately and hand the verified subject to the authorized `staff.manage` operator for the reviewed link, audited SowGo Outreach grant and campaign `manage` readback. The recipient's own reachable session must verify the resulting surfaces. |
+
+The existing manager's current organization-wide keys are `followup.manage`, `followup.read`, `outreach.manage`, `outreach.view`, `people.create`, `people.read` and `people.update` in **both** `champion-life` and `sowgo`. The account also retains the separate Huntsville `internal_team` assignment at revision 1 with `view`, `registration.view`, `registration.manage`, `registration.export` and `checkin.manage`. The Round 12 write receipt records `staff_assignments_created=2`, `permissions_created=14` and `outreach_managers_created=2`. For the pending manager, the audited pattern to review is the named SowGo directory entry and `outreach.view` and `outreach.manage`, plus the separately reviewed SowGo campaign `manage` capability. The audit and scope review should precede any reuse of the wider existing grant. [Round 12 write receipt][r12-receipt] · [Audited staff editor][staff-editor] · [Campaign authorization][campaign-rules]
+
+For the real-session run, open the pinned staff preview using the approved interactive path and verify the anonymous sign-in gate is present. After the operator has reconciled the exact verified subject and reviewed scopes, have the authorized account holder use the established sign-in path in their own session. Record the deploy, sign-in return, approved picker entries, titles and aggregate registration and check-in totals. For each outside-scope direct campaign destination, capture the denial and absence of records and counts. Verify management actions from the rendered controls without editing live visitor records. Save audit and account verification references privately. The first normal GET is the Round 14 boundary. The closing capabilities are authorized routing to the pinned preview and Auth, followed by the relevant operator and recipient sessions. [Round 13 hosted run sequence][r13-session]
+
+## Bessemer city lead
+
+David input needed: the login/Auth email for Pastor Chris (Bessemer).
+
+The Huntsville lead has no stored production row to copy. Production does show two current verified Huntsville `outreach_coordinator` assignments with the city-lead capabilities. Use that role shape for a single Bessemer campaign assignment, with `view`, `registration.view`, `registration.manage`, `registration.export` and `checkin.manage`. This shape attaches to the verified subject and the Bessemer campaign only. The current lookup returned `canonical_bessemer_campaign_count=0` and `legacy_source_bridge_exists=false`. The installed assignment model and the older Bessemer candidate use different capability vocabularies. Outreach engineering owns the production-compatible migration and release review needed to connect `bessemer_al_2026` to a canonical city campaign and reconcile the registration workspace contract before applying the city-lead assignment. [Installed campaign assignment contract][campaign-rules] · [Historical Bessemer mapping][bessemer]
+
+After the campaign and source bridge are verified and the login lands, the authorized operator resolves one verified Auth subject, checks conflicts, and records one active `outreach_coordinator` assignment with the approved effective period and the five capabilities above. Read back the campaign mapping, exact role and permissions, and attributable assignment audit. In the recipient's own staff session, verify Bessemer's roster, permitted controls and summary. Direct Huntsville and Minden navigation should disclose no data. This run requires a current Bessemer campaign ID and supported audited assignment route. [Existing assignment transaction][assign]
+
+## Minden host grant
+
+R14-5 and R14-6 independently read back tenant `sowgo` (`d8c16880-d116-40d2-b851-522a0e510726`), campaign `d26b8337-d215-42d3-ac3b-c771f7f07db7` (`minden_la_2026`, `minden-2026`), and host Living Word Church of Minden (`e34d3d76-fdca-48fb-947a-962f133d9567`). The campaign was `registration_open` with event end `2026-12-19T20:00:00Z`, or 2 p.m. CST. R14-6 returned `total=0, active_effective=0` campaign assignments. R14-5 returned `active_assignments=0, eligible_operator_count=1`. [R14-6 attachment evidence][r14-6] · [Pinned Minden manifest][manifest]
+
+David input needed: the Waller account email for Living Word Minden.
+
+- `host_pastor` gives read-only Minden roster and summary access. It uses `view` and `registration.view` from the campaign reader pattern.
+- `local_coordinator` gives Minden roster visibility, corrections and event check-in. It uses `view`, `registration.view`, `registration.manage` and `checkin.manage` from the city-coordinator pattern. CSV export stays outside this scope.
+
+Both scopes expire at the verified Minden event end. The hosted role constraint accepts both labels and evaluates the explicit capabilities. Production returned zero current examples under either exact host role label. The patterns come from the campaign reader fixture and the existing city operational role. [Campaign capabilities][campaign-rules] · [Campaign reader and coordinator tests][registration-test]
+
+1. Record David's selected role, intent and supplied email privately. Confirm the exact tenant, campaign, host and event end above. Resolve exactly one verified Auth subject. If absent, use the authorized server-side no-email creation and allow verified account ownership through the secure route before assigning access.
+2. In the approver's own authenticated context, confirm the independent approver has effective SowGo campaign `manage` and organization-wide `staff.manage`. Retain the verified approver and approval reference in the private access record.
+3. Copy the pinned SowGo manifest to the private operator workspace. Fill `approvedActorId` and exactly one assignment with `userId`, `role`, the selected exact `capabilities`, `expiresAt` equal to the verified event end, and `reason`. Run `node tools/city-lifecycle/manage.mjs assign <private-manifest.json>`. Review the generated transaction and run it via the authorized production access editor. An identical row is preserved. A differing row stops for audited review.
+4. Verify one effective Minden assignment, exact role, capabilities, expiry, tenant and host, plus the corresponding `registration.access_changed` event with `approved_by`. Confirm zero additional tenant-wide or campaign grants from this transaction. In the host's own reachable staff session capture Minden and the approved controls, with no Huntsville results or totals on direct navigation. [Pinned assignment generator][generator] · [Assignment SQL][assign]
+
+## Verification output
+
+```text
+PASS host_pastor Minden single-campaign shape, verified-target and approver guards, expiry, conflict and audit SQL generation
+PASS local_coordinator Minden single-campaign shape, verified-target and approver guards, expiry, conflict and audit SQL generation
+PASS outreach_coordinator synthetic city single-campaign shape, verified-target and approver guards, expiry, conflict and audit SQL generation
+95 Phase C database/security checks passed
+```
+
+The role generator used synthetic subjects and generated SQL locally. The local registration suite replayed the existing migrations and exercised campaign isolation, authorization and immediate revocation. Production interaction in this handoff consisted of read-only queries and route probes. The David inputs remain open, with account provisioning, assignment and login proof awaiting the capabilities above.
+
+[r14-1]: https://github.com/eaglevisiondigital/championlife/blob/17ca649ced9410a06c1eb1410fac85a56c41c82c/docs/acceptance/round-14/r14-1-round13-establishment.md#r13-9--named-account-execution
+[r14-1-sessions]: https://github.com/eaglevisiondigital/championlife/blob/17ca649ced9410a06c1eb1410fac85a56c41c82c/docs/acceptance/round-14/r14-1-round13-establishment.md#r13-3--three-real-session-remainders
+[r14-2]: https://github.com/eaglevisiondigital/championlife/tree/codex/r14-2-pr179-completion
+[r14-6]: https://github.com/eaglevisiondigital/championlife/blob/codex/r14-6-minden-closeout/docs/acceptance/round-14/r14-6-minden-closeout.md#4-host-grant-attachment-for-r14-5
+[r13-session]: https://github.com/eaglevisiondigital/championlife/blob/2fb2053327b723835a11e71fb143bc82d792f899/docs/acceptance/r13-3-sowgo-dashboard.md#hosted-run
+[preview]: https://6b0c22ecd8ca064a7ef8eff5--championlifechurch.netlify.app/staff-outreach-registration.html
+[staff]: https://championlifefwb.com/staff-outreach-registration.html
+[create-user]: https://supabase.com/docs/reference/javascript/auth-admin-createuser
+[r12-receipt]: https://github.com/eaglevisiondigital/championlife/blob/e52e08b606154d2579ce0596ed3b3927e3de3d25/docs/acceptance/round-12/r12-9-named-access.md#production-grants
+[staff-editor]: https://github.com/eaglevisiondigital/championlife/blob/34b1bdce899be7a9f1ab8ee89d40e3d14a765a6b/supabase/migrations/20260928172557_people_staff_v1.sql#L319
+[campaign-rules]: https://github.com/eaglevisiondigital/championlife/blob/34b1bdce899be7a9f1ab8ee89d40e3d14a765a6b/supabase/migrations/20261016201932_huntsville_registration_foundation.sql#L32
+[registration-test]: https://github.com/eaglevisiondigital/championlife/blob/34b1bdce899be7a9f1ab8ee89d40e3d14a765a6b/tools/backend-tests/outreach-registration.test.mjs#L16
+[bessemer]: https://github.com/eaglevisiondigital/championlife/blob/7e408d78b88d983d3558aa5ade8f5787de5e4009/docs/BESSEMER-PRODUCTION-RELEASE-CANDIDATE.md#bessemer-mapping-and-preservation-proof
+[manifest]: https://github.com/eaglevisiondigital/sowgo/blob/e778cf0a999be530a1648a45c8cb8217e719fdb7/config/outreach/minden-2026.json
+[generator]: https://github.com/eaglevisiondigital/sowgo/blob/e778cf0a999be530a1648a45c8cb8217e719fdb7/tools/city-lifecycle/manage.mjs
+[assign]: https://github.com/eaglevisiondigital/sowgo/blob/e778cf0a999be530a1648a45c8cb8217e719fdb7/tools/city-lifecycle/assign.sql
