@@ -43,15 +43,39 @@ try{
  // Preserve the original production Netlify contract; allow only exact reviewed Watch-only header additions.
  const approvedWatchNetlifyExtension="\n[[headers]]\n  for = \"/watch.html\"\n  [headers.values]\n    Cache-Control = \"no-store\"\n    Content-Security-Policy = \"default-src 'none'; script-src 'self' https://www.youtube.com 'sha256-2B7IcJY8go43Gz1AwXRH3ZlkE0Wgin7RwSF4ib81JIk='; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-src 'self' about: https://www.youtube.com https://www.facebook.com https://champion-life-sermon-booklets.netlify.app; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'\"\n\n[[headers]]\n  for = \"/watch\"\n  [headers.values]\n    Cache-Control = \"no-store\"\n    Content-Security-Policy = \"default-src 'none'; script-src 'self' https://www.youtube.com 'sha256-2B7IcJY8go43Gz1AwXRH3ZlkE0Wgin7RwSF4ib81JIk='; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-src 'self' about: https://www.youtube.com https://www.facebook.com https://champion-life-sermon-booklets.netlify.app; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'\"\n\n[[headers]]\n  for = \"/worship/*\"\n  [headers.values]\n    Cache-Control = \"no-cache\"\n";
  for(const f of ['index.html','prayer.html','stlucia/index.html','assets/js/supabase-config.js','netlify.toml']){const {execFileSync}=await import('node:child_process');const before=execFileSync('git',['show',productionMain+':'+f],{encoding:'utf8'});const actual=readFileSync(new URL('../../'+f,import.meta.url),'utf8');assert.equal(actual,f==='netlify.toml'?before+approvedWatchNetlifyExtension:before);ok(true,'production source preserved '+f+(f==='netlify.toml'?' plus exact Watch-only headers':''))}
- // Explicitly verify the only permitted changes to the original Bessemer landing page are the three King Kind reader links.
+ // Limit Bessemer changes to the reviewed reader links and relationship-only registration.
  {const {execFileSync}=await import('node:child_process');const original=execFileSync('git',['show',productionMain+':bessemer/index.html'],{encoding:'utf8'});
   const url='/king-kind-reader.html?source=bessemer';
   const expected=original
    .replace('Digital gift • Coming soon',`<a href="${url}" class="bes-status gold">Read the Free Book</a>`)
    .replace('<span class="bes-resource-disabled">Coming Soon</span>',`<a href="${url}" class="bes-resource-link">Read Book</a>`)
-   .replace('<div class="bes-next-item"><b>King Kind Digital Book</b><span>Digital gift • Coming soon</span></div>',`<a class="bes-next-item" href="${url}"><b>King Kind Digital Book</b><span>Read Free Book →</span></a>`);
+   .replace('<div class="bes-next-item"><b>King Kind Digital Book</b><span>Digital gift • Coming soon</span></div>',`<a class="bes-next-item" href="${url}"><b>King Kind Digital Book</b><span>Read Free Book →</span></a>`)
+   .replace('The email address you enter will also become the email used for your free Champion Life discipleship account.', 'Registration records your connection with the ministry. It does not create an account.')
+   .replace('class="bes-account-note" id="bessemerAccountNote">We’re also sending a secure Champion Life sign-in email so your discipleship progress can follow you across devices.', 'class="bes-account-note">Your registration is complete. You can open the resources below. Account access is a separate step.')
+   .replace('Start Lesson 1 now. Sign in from the email we send you to save progress across devices.', 'Start Lesson 1 now.')
+   .replace("  const accountNote=document.getElementById('bessemerAccountNote');\n", '')
+   .replace(`      let signInSent=true;
+      try{
+        const {error:authError}=await auth.client.auth.signInWithOtp({
+          email,
+          options:{
+            shouldCreateUser:true,
+            emailRedirectTo:location.origin+'/discipleship-login.html'
+          }
+        });
+        if(authError) signInSent=false;
+      }catch(_e){signInSent=false}
+
+      localStorage.setItem('championlife-bessemer-registered','yes');
+      localStorage.setItem('championlife-bessemer-email',email);
+      if(accountNote){
+        accountNote.textContent=signInSent
+          ? 'We also sent a secure Champion Life sign-in email to '+email+'. Use it to activate cloud progress so your discipleship follows you across devices.'
+          : 'Your registration is complete. You can start the course now. If you do not receive a sign-in email, use the My Discipleship button to request one.';
+      }
+`, '');
   assert.equal(readFileSync(new URL('../../bessemer/index.html',import.meta.url),'utf8'),expected);
-  ok(true,'Bessemer source preserves exact baseline except three reviewed King Kind reader links');
+  ok(true,'Bessemer source preserves exact baseline except reviewed reader links and relationship-only registration');
  }
  if(process.env.EVIDENCE_DIR){mkdirSync(process.env.EVIDENCE_DIR,{recursive:true});writeFileSync(process.env.EVIDENCE_DIR+'/schema-inventory.json',JSON.stringify({baseline:baselineOrder.map(file=>({file,sha256:createHash('sha256').update(read(file)).digest('hex')})),before,after:final,delta},null,2));}
  console.log(n+' minimal migration safety checks passed');
