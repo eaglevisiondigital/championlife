@@ -130,6 +130,32 @@ ok(
   "leadership no donor link",
 );
 h.close();
+h = await page(
+  "pastor",
+  ["finance.reports.read", "finance.reports.export"],
+  (_fixture, window) => window.history.replaceState(null, "", "?report=donor"),
+);
+let leadershipCsv;
+h.w.URL.createObjectURL = (blob) => {
+  const reader = new h.w.FileReader();
+  reader.addEventListener("load", () => (leadershipCsv = reader.result));
+  reader.readAsText(blob);
+  return "blob:synthetic";
+};
+click(h, "Export summary CSV");
+await tick();
+ok(
+  h.g.calls.some(({ args }) =>
+    args.p_action === "export" && args.p_payload.report === "summary"
+  ),
+  "reports-only leadership export stays on summary with a donor report query",
+);
+ok(
+  leadershipCsv?.split(/\r?\n/)[0] ===
+    '"Report","Currency","Period From","Period To (excluded)","Timezone","Fund","Gross (Minor Units)","Net (Minor Units)"',
+  "leadership CSV contains only the fund totals columns and period metadata",
+);
+h.close();
 h = await page("pastor", ["finance.reports.read", "finance.reports.export"]);
 ok(
   !h.d.querySelector("a[href*=manual]") &&
