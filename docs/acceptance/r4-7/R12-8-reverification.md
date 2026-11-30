@@ -8,9 +8,9 @@ GitHub repository `eaglevisiondigital/championlife` is public. [Repository](http
 
 GitHub read-back put `r11-7-netlify-package` at `fd3261102dfd75b5c72e565b5765de9fc2e2185f`, the Round 4 R4-7 staging commit. Its README states, “The Round 3 ZIP was unavailable. This reconstruction uses the Round 2 build specification and matches main at `c50b2eafa66a0de36b643efdb0c263828c6d60e1`. The 18 entry paths match the Round 2 ZIP.” The README prints the full archive hash in its `shasum` command and designates the upload as a David-session step. [Round 11 branch record](https://github.com/eaglevisiondigital/championlife/tree/fd3261102dfd75b5c72e565b5765de9fc2e2185f/docs/acceptance/r4-7)
 
-`codex cloud status 6b0cd995` returned `403 Forbidden` with `Domain forbidden`. The transcript’s own hash and inventory statement could only be quoted from an authenticated task export or supported task access. The hash and entry inventory below are independently established from the ZIP committed at the verified Round 11 ref.
+R12-1 attempted Codex history access for task `6b0cd995` and received HTTP `403`, `Domain forbidden`. The archived transcript’s own hash and inventory statement would require an authenticated task export or history access. The hash and inventory below come from the ZIP committed at the verified Round 11 ref. [R12-1 opening evidence](https://github.com/eaglevisiondigital/championlife/blob/fe80de73b05cd24bc21dd0d4969a745fdd5fc4bb/docs/acceptance/r12-1-round11-establishment.md)
 
-The Round 4 archive was recovered from the Round 11 ref and was byte-for-byte identical to the local copy recovered by R12-1. The original Round 4 reconstruction is carried forward as-is in Round 12. [R12-1 opening evidence](https://github.com/eaglevisiondigital/championlife/blob/d7ca3e06bb59a45f87690c7b2972d329295a640d/docs/acceptance/round-12/r12-1-establishment.md)
+The Round 4 archive was recovered from the Round 11 ref and was byte-for-byte identical to the local copy recovered by R12-1. Round 12 carries forward the original Round 4 reconstruction. [Round 4 package](https://github.com/eaglevisiondigital/championlife/blob/fd3261102dfd75b5c72e565b5765de9fc2e2185f/docs/acceptance/r4-7/global-propel-registration-draft.zip)
 
 ## Byte verification
 
@@ -28,7 +28,7 @@ isolated_backend_and_csp=PASS
 pinned_builder_archive_comparison=BYTE-FOR-BYTE PASS
 ```
 
-The entry-name comparison used the Round 2 archive at `3b41887e0009f65d5bdc4735e81b2fec3ed646dc` and read all 18 names directly from each ZIP. [Round 2 archive](https://github.com/eaglevisiondigital/championlife/blob/3b41887e0009f65d5bdc4735e81b2fec3ed646dc/docs/acceptance/r2-5/global-propel-registration-draft.zip)
+The entry-name comparison used the Round 2 archive at `3b41887e0009f65d5bdc4735e81b2fec3ed646dc` and read all 18 names directly from each ZIP. `unzip -tq` reported “No errors detected in compressed data.” `python3 docs/acceptance/r4-7/build.py` reproduced the full hash, and `cmp` exited 0 against the committed archive, the Round 11 branch’s archive, and R12-1’s recovered copy. [Round 2 archive](https://github.com/eaglevisiondigital/championlife/blob/3b41887e0009f65d5bdc4735e81b2fec3ed646dc/docs/acceptance/r2-5/global-propel-registration-draft.zip)
 
 ```text
 _headers
