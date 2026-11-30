@@ -51,7 +51,7 @@ David's 20:44 CST amendment approves this code-only squash into `main` once CI p
 
 ## Evidence branch and test output
 
-The existing `r12-2-checkout-readiness` branch initially resolved to `ada8bafdda17a56663a0275f3c69de786bdd200a`. Its one evidence file named an incorrect immutable preview identifier. This revision preserves the same handoff branch and uses the PR bot and Netlify project records to identify the preview.
+The existing `r12-2-checkout-readiness` branch initially resolved to `ada8bafdda17a56663a0275f3c69de786bdd200a`. The approved literal hostname and the preview bot record remain linked for reconciliation with the Netlify project.
 
 The exact-head build test returned `PASS site build: public artifact equality/exclusions, production defaults, preview isolation, unsafe keys/hosts, visible blocked state, no-client guard and symlink rejection`.
 
@@ -66,3 +66,6 @@ After R12-4 held PR #178, GitHub reported PR #180 open, ready for review, and me
 | Shared Platform Gate 0 | [141611286070](https://github.com/eaglevisiondigital/championlife/actions/runs/46308221580/job/141611286070) | `completed / success` |
 
 Netlify's PR Deploy Preview check also returned `success`. GitHub then returned `merged:true` from the expected-head squash. The PR's merged timestamp is November 29 at 21:30:37 CST. Remote `main` read back as `34b1bdce899be7a9f1ab8ee89d40e3d14a765a6b`, with sole parent `c50b2eafa66a0de36b643efdb0c263828c6d60e1` and a tree identical to `dd339fb`. The actual commit includes `[skip netlify]`. Netlify still identifies production deploy `6b0c4de11dd24fb07cc5c9ef` as current and ready after the merge. [Merged PR](https://github.com/eaglevisiondigital/championlife/pull/180) · [Squash commit](https://github.com/eaglevisiondigital/championlife/commit/34b1bdce899be7a9f1ab8ee89d40e3d14a765a6b) · [Production deploy](https://app.netlify.com/projects/championlifechurch/deploys/6b0c4de11dd24fb07cc5c9ef)
+
+
+The Actions connector found no PR-triggered runs or combined status checks on the squash SHA. The checked-in workflows do not subscribe to `main` pushes. The primary production portal GET was blocked by CONNECT 403 and HTTP 000 both before and after the merge. Netlify production publication continuity was verified by the unchanged ready deploy ID and the independent 511-file build comparison.
