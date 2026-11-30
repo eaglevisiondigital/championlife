@@ -2,7 +2,7 @@
 
 ## Candidate and prior record
 
-[PR #181][pr] was read from GitHub as open, draft, and mergeable. The target was `main` at `34b1bdce899be7a9f1ab8ee89d40e3d14a765a6b`. The integration branch `codex/sowgo-dashboard-verification-20261129` was at `a5b87829c01e40ed2e0c8955ee72bc6d404d1a83`. GitHub supplied synthetic merge ref `f903b4fcc6ea66f0794dee67a2474eb773dc0eb0` with those two parents. The description accurately identifies PR #179's dashboard work and says “The multi-fund checkout stays DEFAULT-DISABLED. GiveHub remains the live giving route.”
+[PR #181][pr] was read from GitHub as open, draft, and mergeable. The target was `main` at `34b1bdce899be7a9f1ab8ee89d40e3d14a765a6b`. The integration branch `codex/sowgo-dashboard-verification-20261129` was at `a5b87829c01e40ed2e0c8955ee72bc6d404d1a83`. GitHub supplied synthetic merge ref `f903b4fcc6ea66f0794dee67a2474eb773dc0eb0` with those two parents. An independent GitHub PR reread confirmed that the live description accurately identifies PR #179's dashboard work and says “The multi-fund checkout stays DEFAULT-DISABLED. GiveHub remains the live giving route.”
 
 Git transport reported the Round 15 R15-2 branch at `fec75da14916b433675e46c93821210a20e61695`. The branch head differs from the submitted bundle's claimed finish head. The [committed R15-2 report][r15] and [R15 consolidation][r157] are the sources for the following. The separate owner task's complete final text remains a record gap owned by the owner-task record holder.
 
@@ -59,7 +59,20 @@ The initial current-run policy read returned `observations_current: true`, `mode
 | Historically scoped Champion Life site | `https://championlifefwb.com/` |
 | PR #181 immutable build | `https://6b0d6b934ca9d250a75ceb0c--championlifechurch.netlify.app/staff-outreach-registration.html` |
 
-The latest current-task readback still reported observed revision `1`, `state: enforced`, and `allowed_hosts: []`. Exact-host confirmation remains open. The current failure is owned by the Cloud Environment network-policy operator, who must confirm and verify the named scope in the running instance before the acceptance engineer retries the dashboard.
+The round submitted one current-task `cloud_environment.request_changes` confirmation covering the four historically approved destinations and the separately identified immutable PR #181 host, retaining restricted access and `package_managers`. The combined request applied the same task-instance confirmation to both exact scopes. It returned `INVALID_ARGUMENT`: “The confirmation did not complete. No settings changed.”
+
+The independent post-request policy readback was:
+
+```text
+observed_spec_revision=1
+observations_current=true
+mode=restricted
+state=enforced
+allowed_hosts=[]
+presets=["package_managers"]
+```
+
+Both scopes remain unapplied. The baseline curl outputs above are the current runner transport evidence. With the same policy revision after the single confirmation, the hosted route was left at the recorded boundary. David's authenticated running-task session and the Cloud Environment network-policy operator own confirming the named scope and obtaining its enforced readback. The hosted acceptance engineer owns the subsequent exact-host probe and Chromium evidence.
 
 ### CI-hosted route
 
