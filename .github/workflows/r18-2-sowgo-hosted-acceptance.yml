@@ -1,0 +1,30 @@
+name: Round 18 SowGo hosted acceptance
+on:
+  push:
+    branches: [codex/r18-2-pr179-completion]
+    paths: [.github/workflows/r18-2-sowgo-hosted-acceptance.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  hosted-dashboard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      CHROME_EXECUTABLE: /usr/bin/google-chrome
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: a5b87829c01e40ed2e0c8955ee72bc6d404d1a83
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install the candidate lockfile
+        run: npm ci --ignore-scripts --prefix tools/backend-tests
+      - name: Run the pinned Chromium dashboard acceptance
+        run: |
+          git fetch --no-tags --depth=1 origin fec75da14916b433675e46c93821210a20e61695
+          git show fec75da14916b433675e46c93821210a20e61695:docs/acceptance/round-15/r15-2-hosted-acceptance.sh > "$RUNNER_TEMP/r18-2-hosted-acceptance.sh"
+          bash "$RUNNER_TEMP/r18-2-hosted-acceptance.sh" --hosted
