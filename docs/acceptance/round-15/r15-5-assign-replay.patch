@@ -1,0 +1,49 @@
+diff --git a/tools/city-lifecycle/assign.sql b/tools/city-lifecycle/assign.sql
+index 60c10e1..f3a32c8 100644
+--- a/tools/city-lifecycle/assign.sql
++++ b/tools/city-lifecycle/assign.sql
+@@ -7,8 +7,8 @@ declare
+   assignment jsonb;
+   actor uuid := (manifest->>'approvedActorId')::uuid;
+   target uuid;
+-  capabilities text[];
+-  expires_at timestamptz;
++  selected_capabilities text[];
++  selected_expiry timestamptz;
+ begin
+   select c.* into strict campaign from public.outreach_campaigns c
+     join public.organizations o on o.id=c.organization_id
+@@ -28,17 +28,17 @@ begin
+     ) then raise exception 'Campaign and staff administration required'; end if;
+
+     target := (assignment->>'userId')::uuid;
+-    expires_at := (assignment->>'expiresAt')::timestamptz;
+-    capabilities := array(select jsonb_array_elements_text(assignment->'capabilities'));
++    selected_expiry := (assignment->>'expiresAt')::timestamptz;
++    selected_capabilities := array(select jsonb_array_elements_text(assignment->'capabilities'));
+     if target is null or target=actor or not private.outreach_verified(target)
+-      or expires_at is null or expires_at<=now()
+-      or not array['view','registration.view']::text[] <@ capabilities
++      or selected_expiry is null or selected_expiry<=now()
++      or not array['view','registration.view']::text[] <@ selected_capabilities
+     then raise exception 'Invalid verified, time-bounded campaign assignment'; end if;
+
+     insert into public.outreach_campaign_assignments (
+       campaign_id,user_id,role_key,capabilities,expires_at,reason
+     ) values (
+-      campaign.id,target,assignment->>'role',capabilities,expires_at,assignment->>'reason'
++      campaign.id,target,assignment->>'role',selected_capabilities,selected_expiry,assignment->>'reason'
+     ) on conflict (campaign_id,user_id) do nothing;
+     if found then
+       perform private.outreach_audit(campaign.id,campaign.organization_id,'registration.access_changed',target,
+@@ -46,8 +46,8 @@ begin
+     elsif not exists (
+       select from public.outreach_campaign_assignments a
+       where a.campaign_id=campaign.id and a.user_id=target and a.active
+-        and a.role_key=assignment->>'role' and a.capabilities=capabilities
+-        and a.expires_at=expires_at and a.reason=assignment->>'reason'
++        and a.role_key=assignment->>'role' and a.capabilities=selected_capabilities
++        and a.expires_at=selected_expiry and a.reason=assignment->>'reason'
+     ) then raise exception 'Existing assignment differs; review using the staff workspace'; end if;
+   end loop;
+ end
