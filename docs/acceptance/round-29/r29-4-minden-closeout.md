@@ -1,0 +1,51 @@
+# R29-4 Minden registration close-out
+
+Minden Family Fun Day is Saturday, December 19, 2026, at Victory Park in Minden, Louisiana, hosted by Living Word Church of Minden. The clearing target for the open paths is Friday, December 18 CST.
+
+## Candidate and production baseline
+
+Round 26 committed both fixes at 8b34ce47e232d00f7dad50bba0de0d6d79a96c79. Round 27 carried those fixes unchanged at 7908b44c7637b0c292f1a75349009622699305ef. Round 28 refined the receipt and signer guidance at 6e1d88b8e070317c129d4fd461f01ca9c89daaad. Round 29 carries that source and its tests unchanged from the verified Round 28 head onto the current main base b77be3c225f3abd687abb73a84e48e574ee6f977. [Round 28 record](https://github.com/eaglevisiondigital/championlife/blob/6e1d88b8e070317c129d4fd461f01ca9c89daaad/docs/acceptance/round-28/r28-4-minden-closeout.md)
+
+The production gateway accepts households on its active v4 registration function. The metadata read returned no confirmation outbox, enqueue trigger, claim or result RPC, confirmation Edge Function or scheduled confirmation worker. The sender domain is verified with sending enabled. The candidate enqueues Minden receipts in the same database transaction as acceptance, freezes scoped event and attendee details, and retries with an idempotency key. The campaign receipt contact keys still need to be supplied through the authorized campaign configuration. [Forward SQL](../../../supabase/release/outreach-registration-confirmations-forward.sql) [Receipt renderer](../../../supabase/functions/outreach-registration-submit/confirmation.mjs)
+
+The production deploys still match the previously verified route and original Self-signer receipts. Champion Life deploy 6b0c4de11dd24fb07cc5c9ef is ready, current, and locked at c50b2eafa66a0de36b643efdb0c263828c6d60e1. SowGo deploy 6b0c4e1365298161d49aa47d is ready and current at e778cf0a999be530a1648a45c8cb8217e719fdb7. The freshly retrieved route job shows the registration and event redirects and 200 responses at the final pages. The original signer job shows the held production form's Self guidance and zero submission attempts. [Route job](https://github.com/eaglevisiondigital/championlife/actions/runs/46286404138/job/141611227629) [Original Self job](https://github.com/eaglevisiondigital/championlife/actions/runs/46519332053/job/142203494343)
+
+## Local verification
+
+| Check | Output |
+| --- | --- |
+| npm --prefix tools/backend-tests run test:registration-confirmation | Six JS subtests and eight PostgreSQL-in-process scenarios passed. The suite covers one transactional receipt for an accepted Minden household, no queue entry for another campaign or invalid signer data, a service-only claim, both attendee names, scoped host details and stable delivery retries. |
+| node tools/backend-tests/outreach-registration.dom.mjs | 107 Phase C DOM checks passed, including inline error, retained submit-area guidance, focus and scroll, correctable input, and preserved Huntsville behavior. |
+| Local Chromium, 390 × 750, real form assets and intercepted integration calls | Self with a covered minor moved Signer Relationship from y=4990.58 to y=352.58–396.58, focused it, rendered a solid 2 px outline and showed its linked Section 7 guidance while retaining the submit-area guidance. Zero POSTs. Changing to Parent cleared the error and produced one intercepted POST, two covered attendees and a check-in reference. |
+| Registration gateway, Huntsville DOM, volunteer, routing and build | 29 registration gateway checks, eight key-mode combinations and two challenge rejections, 25 Huntsville checks, 29/17/16 volunteer checks, 129 routing checks and the site build passed. |
+| node tools/backend-tests/nmi-integration.test.mjs | Exit 1 at "Protected production file: assets/css/outreach-registration.css". The registration database suite stops at the same inventory assertion before its cases. |
+
+The protected inventory matched 445 of 449 paths. The two form assets and two existing gateway files differ by the intended candidate changes. The repo integration owner owns protected-baseline review of those four files before the intake owner can bind a release to the exact assets. [Protected guard](../../../tools/backend-tests/nmi-integration-inventory.mjs)
+
+## Staged hosted proof
+
+The seven fresh GETs for the three SowGo paths, Champion Life registration and volunteer forms, Turnstile script and production Supabase application origin returned curl exit 56 with "CONNECT tunnel failed, response 403", origin 000 and proxy_connect 403. The Cloud Environment owner reconciles these exact origins. The management connector remained available for read-only production checks.
+
+1. From a signed-out browser, bind current production deploy IDs to /register → Champion Life intake, /go → /minden/, direct /minden/ and /minden-serve. Require the expected headings, the Minden host and venue, enabled intakes, waiver v1 and genuine challenge loading. The route probes reached the proxy and stopped before origin HTTP.
+2. The repo integration and intake release owners review and bind the scoped JavaScript and CSS through the production release process. Capture the prior exact deployed assets and published deploy ID, the released revisions and new deploy ID, and the pre-release reference for recovery. The authorized Supabase and project mail operators separately release the additive SQL and functions, bind the private sender and worker credentials, verify the receipt contact keys, schedule the authenticated worker, and enable live delivery. The local candidate and metadata preflight are complete. Production confirmation infrastructure is absent.
+3. In a clean signed-out mobile session use the established Morgan Synthetic and Alex Synthetic (9) household with a fresh run identifier, approved synthetic fields, and a project-controlled email address confirmed privately by the mail operator. Mark both attending and covered and choose Self. Require field outline, focus, in-viewport movement, linked Section 7 message, retained summary and input, and zero registration POSTs. Run query B before changing the form and require zero matching records. The intercepted browser run passed. The hosted proof starts after steps 1 and 2.
+4. On the same form choose Parent, complete the genuine outreach-registration challenge and submit once. Require HTTP 200, accepted=true, attendee_count=2, an R-reference and the on-page check-in receipt. Run query A with the exact fixture and reference. Require one submitted Minden household, zero matches elsewhere, two active attending people and one acknowledged Parent signature covering both with v1. Resolve any uncertain result using the reference before retrying. Local form and transactional database cases passed. The hosted POST awaits steps 1–3 and the controlled inbox.
+5. Read the actual received email in the project-controlled inbox. Match its R-reference, Champion Life sender, primary adult name and submitted email and phone, both registered names, event, Minden, December 19, Living Word Church of Minden and host pastor, and check-in usability on a phone or on paper. Capture its time and accepted contents privately. The historical reference registration predates the trigger. This proof uses a fresh household without replaying the original submission. The delivery renderer and lease path passed locally. Inbox evidence awaits step 4 and live delivery.
+6. In a separate signed-out browser use Riley Synthetic with the confirmed volunteer test mailbox, Yes attendance, No RV experience and "I will be driving myself." Complete the genuine minden_volunteer challenge. Require HTTP 200, accepted=true, a V-reference, one pending Minden application and zero elsewhere (query C), and the actual volunteer email in the controlled inbox. Local gateway and form checks passed. The hosted POST awaits step 1 and the controlled inbox.
+7. The original operator session owns recovery of the sanitized response, setting and asset revisions and deploy identifiers for the claimed later intermittent closure. The Minden acceptance engineer captures equivalent evidence if it recurs. The recorded earlier disabled-intake case is separate, and current campaign intake is open.
+
+The replay SQL and fixture fields are pinned and publicly retrievable. Actual inbox IDs, household evidence and browser results stay in the authorized workspace. [Queries A–C and fixture](https://github.com/eaglevisiondigital/championlife/blob/86553fa70f1898654269765894257a6b5abe8c0e/docs/acceptance/round-15/r15-4-minden-closeout.md#5-one-pass-hosted-proof)
+
+## December 19 status
+
+| Path | State | Closing evidence or owner |
+| --- | --- | --- |
+| Evergreen routes and original Self guidance | GREEN | Archived hosted receipts re-fetched and compared with the current published source. |
+| Campaign open, active v1 consent, named host and grant attachment | GREEN read-only | Production configuration and assignment read matched the expected campaign. R29-5 owns grant execution. |
+| Operator's accepted Parent registration | GREEN | Fresh scoped read confirmed the accepted household and v1 coverage for both attending people. |
+| Confirmation fix and received email | NOT PROVEN in production | Diagnosis confirmed. The authorized Supabase and mail owners activate the absent delivery path. The Minden acceptance engineer matches the received email by December 18 CST. |
+| Corrected field highlight, scroll and linked error | NOT PROVEN hosted | The repo integration and intake release owners clear the protected asset binding. The Minden acceptance engineer repeats the exact error path after the required origins respond by December 18 CST. |
+| Independent visitor acceptance and volunteer acceptance | NOT PROVEN hosted | The Cloud Environment owner clears the four origins. The mail operator confirms the controlled inboxes, and the Minden acceptance engineer runs the staged cases by December 18 CST. |
+| Later intermittent closure | NOT PROVEN | Named record gap with the original operator session, or the Minden acceptance engineer captures a recurrence. |
+
+The Minden approval inputs stand decided. This handoff used read-only platform queries and local synthetic tests. It performed zero live submissions, sends, grant changes or releases.
