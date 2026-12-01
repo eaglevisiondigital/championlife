@@ -1,0 +1,55 @@
+# Round 28 PR #178 scope and merge conditions
+
+David’s scope decision on November 30, 2026 stands. “Let's go with Path B: merge the same three files plus one test file.” [PR #178](https://github.com/eaglevisiondigital/championlife/pull/178)
+
+## Merge-ready conditions
+
+The selected exact candidate is `6a6293aabce1de20a1ca317ac58a8e37ee97fde0`.
+
+| Condition | State | Evidence and owner |
+| --- | --- | --- |
+| Green CI on the exact Path B head | **UNPROVEN** | The registration and Outreach isolation jobs both failed the Bessemer protection assertion on this SHA. GitHub returned zero combined statuses and zero pull-request workflow runs on this exact candidate. The repository integration and CI owner must review the protected-baseline transition within the approved four-file scope and obtain green checks on the resulting exact candidate. [Candidate matrix](https://github.com/eaglevisiondigital/championlife/actions/runs/46519722186) |
+| Authenticated production hold | **PROVEN** | The standing December 1 authenticated project readback is “Auto Publishing Locked,” with “Build status: Active.” A fresh authenticated Netlify project read returned current deploy `6b0c4de11dd24fb07cc5c9ef`, ready. Its site-scoped deploy read returned `locked=true`, `context=production`, `branch=main`, and `commit_ref=c50b2eafa66a0de36b643efdb0c263828c6d60e1`, published November 29, 2026 at 10:08:16 a.m. CST. The fresh connector fields describe the deploy. The standing dashboard receipt supplies the project build status. [Production deploy](https://app.netlify.com/projects/championlifechurch/deploys/6b0c4de11dd24fb07cc5c9ef) |
+
+The published R27-3 scope record quotes its CI conclusion and omits a separate hold-condition line. The bundle supplies the later standing authenticated receipt on the unmoved scope. R28-6 received the conditions statement. The gate remains closed on exact-head CI. This is an engineer-owned finding against Round 28’s weighting.
+
+## Four-file finding
+
+GitHub reports PR #178 open and unmerged at its own head `94f0ec3f693d969d877af8ea35a1ecd2c4ee8b9f`. The current test-merge ref `987cfb249799bb3e5e8b276457314d6b0ae2fce7` has parents `b77be3c225f3abd687abb73a84e48e574ee6f977` and `94f0ec3f693d969d877af8ea35a1ecd2c4ee8b9f`. Its tree `b7c38bf1c99b5902909e32e5c422a2513ce8ef98` matches the exact Path B tree and local `git merge-tree --write-tree b77be3c 94f0ec3f`. GitHub returned zero combined statuses on the test-merge ref. The four-file delta against current main passed `git diff --check`. [PR #178](https://github.com/eaglevisiondigital/championlife/pull/178) · [GitHub test merge](https://github.com/eaglevisiondigital/championlife/commit/987cfb249799bb3e5e8b276457314d6b0ae2fce7) · [Path B](https://github.com/eaglevisiondigital/championlife/commit/6a6293aabce1de20a1ca317ac58a8e37ee97fde0)
+
+- `bessemer/index.html`
+- `huntsville/index.html`
+- `huntsville/es/index.html`
+- `tools/backend-tests/huntsville-minimal-safety.test.mjs`
+
+Path B’s test replays 22 pinned baseline migrations and two Huntsville migrations in disposable PGlite. It checks the exact schema delta, existing data and objects, transactional rollback, RLS, least-privilege grants, a disabled draft, zero waiver/role grants, and exact protected source. The Path B edit extends the whole-file Bessemer assertion to cover the reviewed registration changes plus the previously approved King Kind reader links. The Outreach isolation workflow invokes it via `npm test --prefix tools/backend-tests`. The production publish inventory excludes the test. [Test](https://github.com/eaglevisiondigital/championlife/blob/6a6293aabce1de20a1ca317ac58a8e37ee97fde0/tools/backend-tests/huntsville-minimal-safety.test.mjs) · [Workflow](https://github.com/eaglevisiondigital/championlife/blob/6a6293aabce1de20a1ca317ac58a8e37ee97fde0/.github/workflows/outreach-isolation.yml) · [Publish inventory](https://github.com/eaglevisiondigital/championlife/blob/6a6293aabce1de20a1ca317ac58a8e37ee97fde0/tools/site-build/public-files.json)
+
+## Bessemer diagnosis
+
+The Round 27 published closing form begins, “**Diagnosed-and-owned.** The Round 26 closure is current.” Its conditions record says, “**Green CI on current-main Path B remains UNPROVEN.**” R28’s fresh file and GitHub job evidence agrees. The integrated multi-fund checkout commit `34b1bdce899be7a9f1ab8ee89d40e3d14a765a6b` introduced exact pins for the pre-change Bessemer and Huntsville English sources in `tools/backend-tests/fixtures/nmi-current-main-protected.json`. The registration commit `aa33729e6f7b4895449e0f0f8fa1eeca76d6a632` removes implicit account creation, OTP and the browser registration marker while retaining the registration relationship, confirmation and resource access in three forms. The current-main candidate replays those three page changes at `a006d81b6843c9b9d677b463683350b768858fc1`. [Round 27 closing form](https://github.com/eaglevisiondigital/championlife/blob/a2ce873418a9deade31c70e4e3cce0502d3254da/docs/acceptance/round-27/r27-3-pr178-scope-paths.md) · [Pin introduction](https://github.com/eaglevisiondigital/championlife/commit/34b1bdce899be7a9f1ab8ee89d40e3d14a765a6b) · [Page diff](https://github.com/eaglevisiondigital/championlife/commit/aa33729e6f7b4895449e0f0f8fa1eeca76d6a632)
+
+A fresh comparison of all 449 entries against Git tree blobs, with the exact current-main fixture applied, returned `449/449` on main and `447/449` on each of Path A, Path B and the GitHub test merge. The only two mismatches are the same paths as in Round 27.
+
+| Protected path | Current exact expected Git blob | Candidate Git blob |
+| --- | --- | --- |
+| `bessemer/index.html` | `b4406aa63b0e2b2832b5ed74f43b2bdea69df35f` | `7351ff55988644cf4fd53c9ce30375c211e55dc1` |
+| `huntsville/index.html` | `35bd1f73473f54c48ce8fada01571570aa28c4b4` | `8bd8215d759111c14aafcba9684c0c0de6ff5250` |
+
+| Exact candidate job | Result |
+| --- | --- |
+| Path B · registration, `142204882552` | Checkout, Node setup, candidate identity and whitespace, and package installation passed. Registration DOM/site output failed at `AssertionError [ERR_ASSERTION]: Protected production file: bessemer/index.html`, actual `7351ff55988644cf4fd53c9ce30375c211e55dc1`, expected `b4406aa63b0e2b2832b5ed74f43b2bdea69df35f`. Exit 1. [Job](https://github.com/eaglevisiondigital/championlife/actions/runs/46519722186/job/142204882552) |
+| Path B · outreach-isolation, `142204883057` | Checkout, Node setup, candidate identity and whitespace, and package installation passed. The isolated Outreach test entry point failed with the same assertion and blobs. Exit 1. [Job](https://github.com/eaglevisiondigital/championlife/actions/runs/46519722186/job/142204883057) |
+
+**Diagnosed-and-owned.** The repository integration and CI owner owns the reviewed baseline transition and green CI follow-through. A pin-only change would fail against the present main page bytes. Adding the pin fixture to the registration PR would introduce a fifth changed path. Preserve all 449 exact protections, obtain an approved reconciliation compatible with current main and the authorized path, and verify green registration and Outreach isolation CI on the resulting exact SHA. The exact pinned baseline already covers all 449 paths on main. [Guard](https://github.com/eaglevisiondigital/championlife/blob/b77be3c225f3abd687abb73a84e48e574ee6f977/tools/backend-tests/nmi-integration-inventory.mjs#L49)
+
+The Round 24 detached B rehearsal reported `66 minimal migration safety checks passed` after substituting two exact pins. The Round 25 detached B rehearsal passed the full local backend workflow and built a 511-file production artifact after the same two substitutions. Round 26 recorded those detached results and the failed published exact-candidate jobs. Round 27 recorded 25 Huntsville DOM/calendar checks, 94 Phase C DOM checks and the site-build check on unmodified Path B. These records establish the checks run on their respective trees. Fresh local runs on unmodified Path B printed `25 Huntsville DOM/calendar checks passed`, `94 Phase C DOM checks passed`, and `PASS site build: public artifact equality/exclusions, production defaults, preview isolation, unsafe keys/hosts, visible blocked state, no-client guard and symlink rejection`. The focused Huntsville safety command stopped in the earlier protected inventory check with the same exact Bessemer blobs and exit 1. [Round 24](https://github.com/eaglevisiondigital/championlife/blob/7d802fe5dce5b17624732d5b444136c1e0cb198b/docs/acceptance/round-24/r24-3-pr178-scope-paths.md) · [Round 25](https://github.com/eaglevisiondigital/championlife/blob/a0b9440a0817f6ad5cf4a3c8b69b6e2f5261c27c/docs/acceptance/round-25/r25-3-pr178-scope-paths.md) · [Round 26](https://github.com/eaglevisiondigital/championlife/blob/bf5ae028993f5a6cb2c8a9ac1535e13f361022ac/docs/acceptance/round-26/r26-3-pr178-scope-paths.md) · [Round 27](https://github.com/eaglevisiondigital/championlife/blob/a2ce873418a9deade31c70e4e3cce0502d3254da/docs/acceptance/round-27/r27-3-pr178-scope-paths.md)
+
+## Hosted frontend
+
+Archived Chromium job `141367651942` logged HTTP 200 on Bessemer, Huntsville English and Huntsville Spanish. All three reported “synthetic error and retry, correct relationship insert, confirmation and resource links, zero OTP/storage/external writes.” The harness stubbed writes. The Round 27 record matches the archived deployment source to all three exact Path B form blobs. Fresh HEAD probes to each route on immutable host `6b0c22ecd8ca064a7ef8ff5--championlifechurch.netlify.app` returned `CONNECT=403 HTTP=000 exit=56`. [Archived Chromium job](https://github.com/eaglevisiondigital/championlife/actions/runs/46269716500/job/141367651942)
+
+R28-2 received the staged replay. The environment’s network-access owner clears the exact immutable host. The frontend acceptance owner then verifies the three source blobs against the final candidate and runs `NODE_USE_ENV_PROXY=1 CHROME_BINARY=/usr/bin/chromium node tools/backend-tests/registration-preview-acceptance.mjs` in the archived harness checkout using its synthetic fixture. Capture route HTTP status, locale, registration script hash, relationship payload, retry, confirmation, resource links and zero OTP/storage/external writes for all three routes. [Harness](https://github.com/eaglevisiondigital/championlife/blob/168ea7a43169c89ea6a1f6ebb413657779dae2aa/tools/backend-tests/registration-preview-acceptance.mjs)
+
+## Path A
+
+Path A remains unchosen and unmerged at `a006d81b6843c9b9d677b463683350b768858fc1`. Its two exact-candidate jobs failed the Bessemer pin, and the Round 24 detached rehearsal failed the legacy Bessemer whole-file assertion after the two pin substitutions. Its branch and archived candidate remain in place. [Path A](https://github.com/eaglevisiondigital/championlife/commit/a006d81b6843c9b9d677b463683350b768858fc1) · [Registration job](https://github.com/eaglevisiondigital/championlife/actions/runs/46519722186/job/142204883005) · [Outreach isolation job](https://github.com/eaglevisiondigital/championlife/actions/runs/46519722186/job/142204883020)
