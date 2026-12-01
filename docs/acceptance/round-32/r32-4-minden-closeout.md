@@ -38,6 +38,8 @@ The signed-out probe chain stopped on all seven GETs at `curl: (56) CONNECT tunn
 
 The production read returned `registration_open`, attendee and volunteer intake enabled, waiver v1, zero campaign assignments, zero effective host pastor assignments and zero effective coordinator assignments. R32-5 independently read the same intake, waiver and assignment state. The intake and the named permission grants have separate acceptance conditions.
 
+Read-only preflight of all three canonical reconciliation queries succeeded with unmatched synthetic sentinels. Query A returned zero Minden, foreign-campaign, accepted, attendee and matching-signature rows. Query B returned zero Self registrations. Query C returned zero Minden, foreign-campaign and pending application rows, with `receipt_provider_state=null`. [Canonical fixtures and verification queries][queries]
+
 1. **Visitor route** `R23-4.04`. Check the three SowGo routes and both Champion Life forms from a signed-out browser. Record final headings, redirects, config, waiver v1 and challenge loading against the published deploy IDs. The route and build checks passed locally. All seven fresh GET probes stopped at the proxy.
 2. **Corrected Self error** `R27-4.SIGNER-ERROR`. On the reviewed corrected intake use the staged synthetic household with one adult and one child, both covered, and select Self. Record the linked inline message, outline, focus, scroll, retained fields and zero registration attempts. The local checks passed. The integration owner and intake release owner own clearing the exact protected path review and publishing the bound corrective intake.
 3. **Attendee acceptance** `R23-4.05`. Select Parent for the same synthetic household with a controlled inbox, complete the real challenge once, and capture HTTP 200, accepted status, two attendees and the check-in reference. Use scoped aggregate verification for one accepted household, two attendees, one Parent waiver v1 covering both and zero matches in other campaigns. The local gateway and PostgreSQL cases passed. The hosted action waits on the corrected intake, challenge and controlled inbox.
@@ -64,3 +66,4 @@ The production read returned `registration_open`, attendee and volunteer intake 
 [renderer]: ../../../supabase/functions/outreach-registration-submit/confirmation.mjs
 [routejob]: https://github.com/eaglevisiondigital/championlife/actions/runs/46286404138/job/141611227629
 [selfjob]: https://github.com/eaglevisiondigital/championlife/actions/runs/46519332053/job/142203494343
+[queries]: https://github.com/eaglevisiondigital/championlife/blob/86553fa70f1898654269765894257a6b5abe8c0e/docs/acceptance/round-15/r15-4-minden-closeout.md#5-one-pass-hosted-proof
