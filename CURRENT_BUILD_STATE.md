@@ -1,3 +1,7 @@
+## December 1, 2026 — Round 37 Minden Mac-first record
+
+The isolated `codex/r37-4-minden-go-live` branch carries the exact reviewed Round36 fixes without rewriting or rerunning them. Seven direct Mac endpoint probes reach production, and actual Chrome displays the Minden event, eight-section intake and waiver v1. Scoped provider reads confirm the historical Parent household and zero dispatch evidence. Confirmation queue/trigger/RPCs/worker remain absent. Fresh registration is blocked at Step3 pending an approved engineer-controlled inbox and receipt-reading path; no received-email PASS or production change is claimed. [Bounded finish record](docs/acceptance/round-37/r37-4-minden-go-live.md). No merge, Giving/Publisher/LIVE change or backlog expansion.
+
 ## 2026-11-19 — SowGo partner-domain and Outreach routing candidate
 
 ## Sunday LIVE candidate — November 22, 2026
