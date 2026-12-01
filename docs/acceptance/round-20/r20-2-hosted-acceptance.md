@@ -26,7 +26,8 @@ network_policy.allowed_hosts=[]
 | Corrected hostname | Custom list | Expanded effective list |
 | --- | --- | --- |
 | `6b0c8ebaae33973bf3155440--championlifechurch.netlify.app` | Absent | Absent |
-| `6b0c22ecd8ca064a7ef8ff5--championlifechurch.netlify.app` | Absent | Absent |
+| `6b0c22ecd8ca064a7ef8ff5--championlifechurch.netlify.app` (bundle spelling) | Absent | Absent |
+| `6b0c22ecd8ca064a7ef8eff5--championlifechurch.netlify.app` (Netlify-verified) | Absent | Absent |
 | `6b0d6b934ca9d250a75ceb0c--championlifechurch.netlify.app` | Absent | Absent |
 | `sowgo.org` | Absent | Absent |
 
@@ -50,7 +51,8 @@ GitHub `git ls-remote` returned `b77be3c225f3abd687abb73a84e48e574ee6f977 refs/h
 | --- | --- |
 | PR #181 immutable `6b0d6b934ca9d250a75ceb0c` | `state=ready`, `context=deploy-preview`, `commit_ref=a5b87829c01e40ed2e0c8955ee72bc6d404d1a83`. [Deploy][preview] |
 | Prior PR #180 `6b0c8ebaae33973bf3155440` | `state=ready`, `context=deploy-preview`, `commit_ref=dd339fbea56daef7637d5c4930ffbf9d5ac9a3eb`. [Deploy][preview-180] |
-| Historical `6b0c22ecd8ca064a7ef8ff5` | Fresh connector result `INVALID_ARGUMENT`; R18-2's prior provider read returned `Failed to fetch API: 404`. No binding at this ID has been established. [R18-2][r18-2] |
+| Bundle spelling `6b0c22ecd8ca064a7ef8ff5` | Fresh unscoped and site-scoped deploy lookups returned `INVALID_ARGUMENT`; R18-2 recorded an earlier `Failed to fetch API: 404`. The 23-character bundle value omits the `e` after `8`. [R18-2][r18-2] |
+| PR #178 immutable `6b0c22ecd8ca064a7ef8eff5` | Fresh unscoped lookup returned `id=6b0c22ecd8ca064a7ef8eff5`, `state=ready`, `context=deploy-preview`, `review_id=178`, `commit_ref=aa33729e6f7b4895449e0f0f8fa1eeca76d6a632`. R20-3 and its archived Chromium job establish this same deploy. [Deploy][preview-178] · [R20-3][r20-3] · [Archived job][hosted-178] |
 | Champion Life project production | `current`, `ready`, deploy `6b0c4de11dd24fb07cc5c9ef` at `c50b2eafa66a0de36b643efdb0c263828c6d60e1`. [Deployment][cl-prod] |
 | SowGo project production | `current`, `ready`, deploy `6b0c4e1365298161d49aa47d` at `e778cf0a999be530a1648a45c8cb8217e719fdb7`. [Deployment][sowgo-prod] |
 
@@ -99,10 +101,10 @@ PASS hosted fixture renders Minden, Louisiana — December 19, 2026 {"households
 1. Open **Settings → Codex Cloud → Environments** and select the **championlife** environment.
 2. In its restricted network settings, keep the `package_managers` preset and replace the custom allowlist with these exact hostnames:
    - `6b0c8ebaae33973bf3155440--championlifechurch.netlify.app`
-   - `6b0c22ecd8ca064a7ef8ff5--championlifechurch.netlify.app`
+   - `6b0c22ecd8ca064a7ef8eff5--championlifechurch.netlify.app`
    - `6b0d6b934ca9d250a75ceb0c--championlifechurch.netlify.app`
    - `sowgo.org`
-3. Select **Publish** to apply those settings. **Save draft** leaves the applied policy unchanged. The engineer can then read back the enforced host list and run the pack against the exact-main binding.
+3. Select **Publish** to apply those settings. **Save draft** leaves the applied policy unchanged. The engineer can then read back the enforced host list and run the pack against the exact-main binding. The second host above uses the canonical Netlify deploy ID established in the target readback.
 
 [main]: https://github.com/eaglevisiondigital/championlife/commit/b77be3c225f3abd687abb73a84e48e574ee6f977
 [pr181]: https://github.com/eaglevisiondigital/championlife/pull/181
@@ -118,3 +120,6 @@ PASS hosted fixture renders Minden, Louisiana — December 19, 2026 {"households
 [preview-180]: https://app.netlify.com/projects/championlifechurch/deploys/6b0c8ebaae33973bf3155440
 [cl-prod]: https://app.netlify.com/projects/championlifechurch/deploys/6b0c4de11dd24fb07cc5c9ef
 [sowgo-prod]: https://app.netlify.com/projects/sowgosite/deploys/6b0c4e1365298161d49aa47d
+[preview-178]: https://app.netlify.com/projects/championlifechurch/deploys/6b0c22ecd8ca064a7ef8eff5
+[r20-3]: https://github.com/eaglevisiondigital/championlife/blob/b050af40bac7a438fc60e706dfcf4b77d329f61a/docs/acceptance/round-20/r20-3-pr178-scope-paths.md
+[hosted-178]: https://github.com/eaglevisiondigital/championlife/actions/runs/46269716500/job/141367651942
