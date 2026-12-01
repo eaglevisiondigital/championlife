@@ -8,10 +8,10 @@ R19-5 stated, “Reviewed the prior access evidence and prepared the scoped Outr
 
 | Account label | R19-6 item's outcome and owner, verbatim |
 | --- | --- |
-| Confirmed Outreach staff member | “Outreach staff recipient verification | NOT PROVEN | Access administrator and authorized holder need canonical subject, approved scope and recipient session evidence.” |
-| Huntsville lead | “Huntsville city lead grant and recipient | NOT PROVEN | Authorized Outreach operator and holder need grant/audit and recipient verification. R19-5 owns the verification track.” |
-| Existing Outreach manager | “Existing Outreach manager recipient verification | NOT PROVEN | Access administrator and authorized holder need resolved approved scope and recipient evidence.” |
-| Requested Outreach manager | “Pending Outreach manager grant and recipient | NOT PROVEN | Auth administrator, authorized grant operator and account holder need verified identity, approved scope and recipient evidence.” |
+| Confirmed Outreach staff member | “Outreach staff recipient verification \| NOT PROVEN \| Access administrator and authorized holder need canonical subject, approved scope and recipient session evidence.” |
+| Huntsville lead | “Huntsville city lead grant and recipient \| NOT PROVEN \| Authorized Outreach operator and holder need grant/audit and recipient verification. R19-5 owns the verification track.” |
+| Existing Outreach manager | “Existing Outreach manager recipient verification \| NOT PROVEN \| Access administrator and authorized holder need resolved approved scope and recipient evidence.” |
+| Requested Outreach manager | “Pending Outreach manager grant and recipient \| NOT PROVEN \| Auth administrator, authorized grant operator and account holder need verified identity, approved scope and recipient evidence.” |
 
 R18-5 reported `auth_candidates=0, confirmed=0, prior_sign_in=0` for the confirmed staff member and the requested manager. The verified Huntsville lead had `directories=[], permissions={}, campaign_administrators=[], campaign_assignments=[], matching_campaign_audits=0`. The existing manager had “Two effective revision-1 directory rows and organization-wide permissions span `champion-life` and `sowgo`. Both organizations have campaign `manage`. One SowGo Huntsville `internal_team` assignment carries the five operations capabilities. `active_account_links=0, matching_staff_audits=0, matching_campaign_audits=0`.” [R18-5][r18-5]
 
