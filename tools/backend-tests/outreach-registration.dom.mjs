@@ -114,6 +114,21 @@ for(const failure of ['expired','error','network','timeout']){
  if(payloads.length===2)ok(JSON.stringify(payloads[0].payload)===JSON.stringify(payloads[1].payload),'exact idempotent payload survives '+failure);
  ok(x.errors.length===0,'guest '+failure+' no console exception');x.dom.window.close();
 }
+const huntsville=await guest('huntsville-2026',{...config,slug:'huntsville-2026',waiver_required:false});
+const huntsvilleForm=huntsville.d.querySelector('form');
+const huntsvilleSubmit=async()=>{huntsvilleForm.dispatchEvent(new huntsville.w.Event('submit',{bubbles:true,cancelable:true}));await tick()};
+const reportValidity=huntsvilleForm.reportValidity.bind(huntsvilleForm);
+let validityCalls=0;
+huntsvilleForm.reportValidity=()=>{validityCalls++;return reportValidity()};
+await huntsvilleSubmit();
+const huntsvilleAlert=huntsvilleForm.querySelector('[role=alert]');
+ok(!huntsvilleForm.noValidate&&validityCalls===1&&huntsvilleAlert.hidden&&!huntsvilleForm.querySelector('[aria-invalid]'),'Huntsville keeps native required-field validation');
+for(const [label,value]of Object.entries({'Primary Adult First Name':'Morgan','Primary Adult Last Name':'Fixture','Email':'synthetic@example.test','Address':'Synthetic address','Attendee First Name':'Morgan','Attendee Last Name':'Fixture','Age':'38'}))set(huntsville,label,value);
+const huntsvillePhone=set(huntsville,'Mobile Phone','123');
+await huntsvilleSubmit();
+ok(huntsvilleAlert.nextElementSibling.matches('button[type=submit]')&&!huntsvilleAlert.hidden&&huntsvilleAlert.textContent.includes('7–15 digits')&&huntsville.d.activeElement===huntsvillePhone&&!huntsvillePhone.hasAttribute('aria-invalid'),'Huntsville keeps the submit-area custom error and field focus');
+huntsville.dom.window.close();
+
 // Huntsville-specific errors use locally owned safe copy, never arbitrary server text.
 for(const [failure,expected,definitive] of [[400,'Prize preference is optional',true],[429,'wait at least one minute',true],[403,'sowgo.org/register',true],[503,'information unchanged',false],['network','information unchanged',false],['json','information unchanged',false],['bad-reference','information unchanged',false],['bad-count','information unchanged',false]]){
  const x=await guest('huntsville-2026',{...config,slug:'huntsville-2026',waiver_required:false});

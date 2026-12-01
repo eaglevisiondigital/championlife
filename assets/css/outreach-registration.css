@@ -37,12 +37,11 @@ url('../images/outreach-bikes-20260807.jpg') center right/cover no-repeat;border
  #registration-event-details{grid-template-columns:1fr;gap:6px}
  #registration-event-details .registration-highlights,#registration-event-details p:last-child{grid-column:auto}
 }
-.registration-public [aria-invalid="true"],
-.registration-app [aria-invalid="true"] {
+.registration-inline-errors [aria-invalid="true"] {
   outline: 2px solid #a21912;
   outline-offset: 2px;
 }
 
-.campaign-form > .registration-message {
+.registration-inline-errors .campaign-form > .registration-message {
   grid-column: 1 / -1;
 }
