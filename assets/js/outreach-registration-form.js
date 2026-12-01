@@ -24,6 +24,8 @@ window.OutreachRegistrationForm=(()=>{
   let mediaInitials,mediaChoice;const media=el('section',null,{class:'campaign-panel'});if(config.waiver?.media_text){media.append(el('h2',rich?'5. Media Release':'Media Release'),el('div',config.waiver.media_text,{class:'registration-waiver',tabindex:'0'}));mediaChoice=check(media,'I give permission under the media release above.');mediaChoice.required=!!config.waiver.media_required;if(config.waiver.media_initials_required){mediaInitials=field(media,'Media Release Initials','text','',!!config.waiver.media_required);mediaInitials.maxLength=20;mediaChoice.addEventListener('change',()=>{mediaInitials.required=mediaChoice.checked;if(!mediaChoice.checked)mediaInitials.value='';});}form.append(media);}let emergency;if(config.emergency_phone_required){const section=el('section',null,{class:'campaign-panel'});section.append(el('h2',rich?'6. Emergency Contact':'Emergency Contact'));emergency=field(section,'Emergency Telephone Number','tel');emergency.maxLength=40;form.append(section);}if(rich&&config.waiver)form.append(signature);
   const consents={};if(mediaChoice)consents.media=mediaChoice;if(!householdConsent){const consent=el('section',null,{class:'campaign-panel'});consent.append(el('h2','Optional Consent'),el('p','These choices are separate from the event waiver.'));for(const[k,label]of [['ministry_followup','Ministry Follow-Up'],['communications','Event Communications'],['marketing','Marketing Communications'],['media','Photo/Media Release']])if(k!=='media'||!mediaChoice)consents[k]=check(consent,label);form.append(consent);}if(rich){const review=el('section',null,{class:'campaign-panel'});review.append(el('h2','8. Review & Submit'),el('p',householdConsent?'Review your contact information, attendees, guardian authorization and waiver coverage before submitting. No payment is required.':'Review your contact information, attending members, waiver coverage and separate consent choices before submitting. No payment is required.'));form.append(review);}
   const error=el('p','',{role:'alert',class:'registration-message'});error.hidden=true;const submit=el('button','Submit Household Registration',{type:'submit',class:'campaign-gold'});form.append(error,submit);function markRequired(section){if(!rich)return;for(const label of section.querySelectorAll('label')){label.querySelector('.registration-required')?.remove();const input=label.querySelector('input,select,textarea');if(input?.required){const marker=el('span',' *',{class:'registration-required','aria-hidden':'true'});if(input.type==='checkbox')label.append(marker);else label.insertBefore(marker,input);}}}markRequired(form);root.append(form);let pending=false,frozen=null;
+  const signerSummary=minden?el('p','',{class:'registration-message',hidden:''}):null;
+  if(signerSummary)submit.before(signerSummary);
   let invalidField=null,previousDescription=null;
   function clearFieldError(){
    if(!invalidField)return;
@@ -32,6 +34,7 @@ window.OutreachRegistrationForm=(()=>{
    else invalidField.setAttribute('aria-describedby',previousDescription);
    invalidField=null;
    error.hidden=true;
+   signerSummary.hidden=true;
    submit.before(error);
   }
   function rejectField(input,message,focus=true){
@@ -49,6 +52,7 @@ window.OutreachRegistrationForm=(()=>{
    (input.closest('label')||input).after(error);
    error.textContent=message;
    error.hidden=false;
+   if(input===relation){signerSummary.textContent=message;signerSummary.hidden=false;}
    input.focus({preventScroll:true});
    input.scrollIntoView?.({block:'center'});
    return false;
@@ -129,7 +133,9 @@ window.OutreachRegistrationForm=(()=>{
   root.replaceChildren();const p=el('section',null,{class:'campaign-panel registration-confirmation',tabindex:'-1'}),rich=!!config.event_profile?.public_name;
   p.append(el('span',rich?config.event_profile.public_name:'REGISTRATION RECEIVED',{class:'eyebrow'}),el('h1',rich?"YOU’RE REGISTERED!":config.name),el('p',config.event_profile?.confirmation_message||'Your household registration has been received.'),el('p',result.reference,{class:'registration-reference'}),el('p',payload.first_name+' '+payload.last_name+' · '+result.attendee_count+' attendee(s)'));
   for(const a of payload.attendees)p.append(el('p',a.first_name+' '+a.last_name+' · '+(a.age<18?'Child':'Adult')));
-  eventDetails(p,config);p.append(el('p',config.instructions||'Bring this reference to the event registration table.'),el('p','Preregistration does not mean you are present. Event-day check-in is required for present-to-win eligibility.'),el('p','No email or text confirmation has been sent.'));
+  eventDetails(p,config);p.append(el('p',config.instructions||'Bring this reference to the event registration table.'),el('p','Preregistration does not mean you are present. Event-day check-in is required for present-to-win eligibility.'));
+  if(config.slug==='minden-2026')p.append(el('p','Save this registration reference for check-in.'));
+  else p.append(el('p','No email or text confirmation has been sent.'));
   const dates=calendar(config);if(dates){const actions=el('div',null,{class:'registration-actions'}),apple=el('button','Add to Apple Calendar',{type:'button'});apple.onclick=()=>download(dates.ics,'text/calendar;charset=utf-8',config.slug+'.ics');actions.append(el('a','Add to Google Calendar',{href:dates.google,target:'_blank',rel:'noopener noreferrer',class:'campaign-button campaign-gold'}),apple);p.append(actions);}root.append(p);p.focus();
  }
  return{mount,confirmation,eventDetails,calendar,download,field,check,select};

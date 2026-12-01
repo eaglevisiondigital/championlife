@@ -37,6 +37,10 @@ begin
     'city', concat_ws(', ', c.city, nullif(btrim(c.state_province), '')),
     'event_date', to_char(coalesce((c.event_start at time zone c.timezone)::date, v.event_date), 'YYYY-MM-DD'),
     'host_church', coalesce(h.name, nullif(btrim(c.venue->>'host'), '')),
+    'host_pastor', nullif(btrim(c.settings #>> '{registration_receipt,host_pastor}'), ''),
+    'host_pastor_email', nullif(btrim(c.settings #>> '{registration_receipt,host_pastor_email}'), ''),
+    'local_coordinator', nullif(btrim(c.settings #>> '{registration_receipt,local_coordinator}'), ''),
+    'local_coordinator_email', nullif(btrim(c.settings #>> '{registration_receipt,local_coordinator_email}'), ''),
     'reference', r.reference,
     'attendees', (
       select jsonb_agg(btrim(a.first_name) || ' ' || btrim(a.last_name) order by submitted.position)

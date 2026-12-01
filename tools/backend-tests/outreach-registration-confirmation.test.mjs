@@ -34,6 +34,10 @@ const payload = {
   city: 'Minden, LA',
   event_date: '2026-12-19',
   host_church: 'Living Word Church of Minden',
+  host_pastor: 'Pastor Synthetic',
+  host_pastor_email: 'pastor@example.test',
+  local_coordinator: 'Coordinator Synthetic',
+  local_coordinator_email: 'coordinator@example.test',
   reference,
   attendees: ['Morgan Synthetic', 'Alex <Synthetic>']
 };
@@ -79,7 +83,8 @@ test('receipts are phone-readable, printable and list the adult contact, every n
   assert.equal(mail.from, 'Champion Life <outreach@auth.championlifefwb.com>');
   assert.deepEqual(mail.to, [payload.email]);
   for (const value of [reference, payload.primary_name, payload.email, payload.phone, payload.event_name,
-    payload.city, 'Saturday, December 19, 2026', payload.host_church, 'bring a printed copy']) {
+    payload.city, 'Saturday, December 19, 2026', payload.host_church, payload.host_pastor, payload.host_pastor_email,
+    payload.local_coordinator, payload.local_coordinator_email, 'bring a printed copy']) {
     assert(mail.text.includes(value));
     assert(mail.html.includes(value));
   }

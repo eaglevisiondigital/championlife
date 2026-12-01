@@ -92,7 +92,13 @@ try {
   const host = await value("insert into public.organizations(slug,name,kind) values('synthetic-minden-host','Synthetic Host Church','church') returning id as value");
   const organization = await value("select id as value from public.organizations where slug='sowgo'");
   const campaign = await value("select id as value from public.outreach_campaigns where organization_id=$1 and code='minden_la_2026'", [organization]);
-  await query("update public.outreach_campaigns set status='registration_open', host_organization_id=$1 where id=$2", [host, campaign]);
+  const receiptContacts = {
+    host_pastor: 'Pastor Synthetic',
+    host_pastor_email: 'pastor@example.test',
+    local_coordinator: 'Coordinator Synthetic',
+    local_coordinator_email: 'coordinator@example.test'
+  };
+  await query("update public.outreach_campaigns set status='registration_open', host_organization_id=$1, settings=$3 where id=$2", [host, campaign, { registration_receipt: receiptContacts }]);
   await query("insert into public.outreach_campaigns(id,organization_id,code,name,city,country,timezone,status) values($1,$2,'synthetic_other','Different Event','Different City','US','UTC','registration_open')", [anotherCampaign, organization]);
   await query("insert into public.outreach_registration_settings(campaign_id,public_slug,enabled,waiver_required,event_profile) values($1,'minden-2026',true,true,$2),($3,'synthetic-other',true,false,'{}')", [campaign, { public_name: 'Synthetic Family Fun Day' }, anotherCampaign]);
   await query("insert into public.outreach_waiver_versions(id,campaign_id,template_key,version,effective_at,text_snapshot,created_by) values($1,$2,'synthetic-waiver',1,now(),'Synthetic waiver for the database fixture only.',$3)", [waiverVersion, campaign, operator]);
@@ -148,6 +154,7 @@ try {
     city: 'Minden, LA',
     event_date: '2026-12-19',
     host_church: 'Synthetic Host Church',
+    ...receiptContacts,
     reference: registration.reference,
     attendees: ['Primary Synthetic', 'Younger Synthetic']
   });

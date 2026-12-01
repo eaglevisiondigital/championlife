@@ -29,6 +29,14 @@ export function confirmationV1(payload) {
   const host = payload.host_church ? line(payload.host_church) : null;
   const subject = 'Outreach registration confirmed · ' + payload.reference;
   const eventDetails = [event, city, date, ...(host ? ['Host church: ' + host] : [])];
+  if (payload.host_pastor) {
+    const address = payload.host_pastor_email ? ' · ' + line(payload.host_pastor_email) : '';
+    eventDetails.push('Host pastor: ' + line(payload.host_pastor) + address);
+  }
+  if (payload.local_coordinator) {
+    const address = payload.local_coordinator_email ? ' · ' + line(payload.local_coordinator_email) : '';
+    eventDetails.push('Local coordinator: ' + line(payload.local_coordinator) + address);
+  }
   const registrationDetails = ['Registration reference: ' + payload.reference, 'Primary adult: ' + primary,
     'Email: ' + email, 'Phone: ' + phone];
   const instructions = 'Show this email on your phone or bring a printed copy to check-in.';
