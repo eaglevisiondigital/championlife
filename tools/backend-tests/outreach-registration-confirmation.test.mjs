@@ -141,6 +141,12 @@ test('a missing provider response retries under the same key, and failure to rec
 test('provider permanent rejection and invalid immutable payload are isolated from valid signup', async () => {
   const refused = fixture({provider: () => json({error: 'provider contract'}, 422)});
   assert.equal(await createConfirmationDelivery(config, refused.fetcher)(), 'failed');
+  const collision = fixture({provider: () => json({name: 'invalid_idempotent_request'}, 409)});
+  assert.equal(await createConfirmationDelivery(config, collision.fetcher)(), 'failed');
+  const concurrent = fixture({provider: () => json({name: 'concurrent_idempotent_requests'}, 409)});
+  assert.equal(await createConfirmationDelivery(config, concurrent.fetcher)(), 'pending');
+  const malformedSuccess = fixture({provider: () => json({id: [providerId]})});
+  assert.equal(await createConfirmationDelivery(config, malformedSuccess.fetcher)(), 'pending');
   const invalid = fixture({queue: [{...claim, payload: {...payload, attendees: []}}]});
   assert.equal(await createConfirmationDelivery(config, invalid.fetcher)(), 'failed');
   assert(!invalid.calls.some(call => call.name === 'emails'));

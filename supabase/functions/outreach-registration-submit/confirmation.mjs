@@ -88,13 +88,15 @@ export function createConfirmationDelivery(config, fetcher = fetch) {
           method: 'POST',
           headers: {Authorization: 'Bearer ' + config.resendKey, 'Content-Type': 'application/json', 'Idempotency-Key': claim.key},
           body,
+          redirect: 'error',
           signal: AbortSignal.timeout(8000)
         });
         const data = await response.json().catch(() => null);
-        if (response.ok && uuidPattern.test(data?.id)) {
+        if (response.ok && typeof data?.id === 'string' && uuidPattern.test(data.id)) {
           result = 'accepted';
           providerId = data.id;
-        } else if (!response.ok && response.status < 500 && ![408, 409, 429].includes(response.status)) {
+        } else if (!response.ok && response.status < 500 && ![408, 429].includes(response.status)
+                   && !(response.status === 409 && data?.name === 'concurrent_idempotent_requests')) {
           result = 'failed';
         }
       } catch {
