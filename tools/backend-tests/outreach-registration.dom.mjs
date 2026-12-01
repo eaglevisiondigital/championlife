@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';import{JSDOM,VirtualConsole}from'jsdom';import{readFileSync}from'node:fs';import{config,campaign,user,response}from'./fixtures/outreach-registration-ui.mjs';let count=0;const ok=(v,m)=>{assert.ok(v,m);count++;console.log('PASS '+m)},tick=()=>new Promise(r=>setTimeout(r,30));
 function base(){const errors=[],vc=new VirtualConsole();vc.on('jsdomError',e=>errors.push(e.message));const d=new JSDOM('<div id="outreach-registration-staff"></div>',{url:'https://preview.example.test/staff-outreach-registration.html?campaign='+campaign,runScripts:'outside-only',virtualConsole:vc}),w=d.window;for(const s of['outreach-staff-common.js','outreach-registration-form.js'])w.eval(readFileSync(new URL('../../assets/js/'+s,import.meta.url),'utf8'));return{dom:d,w,d:w.document,errors}}
-function set(t,label,value){const l=[...t.d.querySelectorAll('label')].find(l=>l.firstChild?.textContent===label||l.textContent===label);assert(l,label);const i=l.querySelector('input,select,textarea');if(i.type==='checkbox')i.checked=value;else i.value=value;return i}
+function set(t,label,value,root=t.d){
+ const wrapper=[...root.querySelectorAll('label')].find(element=>
+  [...element.childNodes].filter(node=>node.nodeType===t.w.Node.TEXT_NODE).map(node=>node.textContent).join('').trim()===label);
+ assert(wrapper,label);
+ const input=wrapper.querySelector('input,select,textarea');
+ if(input.type==='checkbox')input.checked=value;else input.value=value;
+ return input;
+}
 async function click(t,text){const b=[...t.d.querySelectorAll('button')].find(b=>b.textContent===text);assert(b,text);b.click();await tick()}
 const p=base(),root=p.d.getElementById('outreach-registration-staff'),sent=[];const editor=p.w.OutreachRegistrationForm.mount(root,config,async body=>{sent.push(body);throw Error('Synthetic connection interruption')});editor.addMember();ok(editor.rows.length===2,'family editor supports multiple attendees');const fields=editor.form.querySelectorAll('input');set(p,'Primary Adult First Name','Morgan');set(p,'Primary Adult Last Name','Fixture');set(p,'Email','synthetic@example.test');set(p,'Mobile Phone','+15555550100');set(p,'Address','Synthetic address');for(const [i,r]of editor.rows.entries()){r.first.value=i?'Alex':'Morgan';r.last.value='Fixture';r.age.value=i?'9':'38';r.relationship.value=i?'child':'self';r.guardian.value=i?'Parent':'';r.cover.checked=true}set(p,'Typed Legal Name','Morgan Fixture');set(p,'Signer Relationship','parent');set(p,'I have read and acknowledge this waiver.',true);set(p,'I am an adult with authority to sign for each selected attendee.',true);
 editor.form.dispatchEvent(new p.w.Event('submit',{bubbles:true,cancelable:true}));await tick();ok(sent.length===1&&sent[0].attendees.length===2,'public editor sends individual adult/minor payload');ok(sent[0].consents.marketing===false,'marketing is not inferred');ok(sent[0].waiver.covered_keys.length===2,'explicit coverage keys sent');ok(p.d.body.textContent.includes('Synthetic connection interruption'),'network failure visible and no false confirmation');editor.form.dispatchEvent(new p.w.Event('submit',{bubbles:true,cancelable:true}));await tick();ok(JSON.stringify(sent[0])===JSON.stringify(sent[1]),'ambiguous failure retry preserves exact payload/keys');const stored=p.w.sessionStorage.getItem('outreach-registration-keys:'+config.slug);ok(!stored.includes('Morgan')&&!stored.includes('synthetic@example'),'browser stores keys only no PII');root.replaceChildren();const refreshed=p.w.OutreachRegistrationForm.mount(root,config,async()=>{});refreshed.addMember();ok(refreshed.requestKey===editor.requestKey&&refreshed.rows[1].key===editor.rows[1].key,'refresh maintains submission and attendee identity keys');p.w.OutreachRegistrationForm.confirmation(root,config,{reference:'R-ABCDEF0123456789',attendee_count:2},sent[0]);ok(p.d.body.textContent.includes('REGISTRATION RECEIVED')&&p.d.body.textContent.includes('R-ABCDEF0123456789'),'confirmation reference and household summary');ok(p.d.body.textContent.includes('Event-day check-in is required'),'confirmation preserves present-to-win rule');ok(p.d.body.textContent.includes('No email or text confirmation has been sent.'),'no false messaging claim');ok(p.errors.length===0,'public form no console error');p.dom.window.close();
@@ -16,7 +23,7 @@ async function guest(slug='synthetic-outreach',data=config){
  t.w.supabase={createClient:(url,key,opts)=>{calls.push({url,key,opts});return{rpc:async(name,p)=>{calls.push({name,p});return{data}}}}};
  t.w.turnstile={render:(el,opts)=>{challenge=opts;return 1},reset:()=>resets++,remove:()=>{removes++;removedBeforeConfirmation=!!t.d.querySelector('form')}};
  t.w.AbortSignal.timeout=()=>new t.w.AbortController().signal;
- t.w.fetch=async(url,init)=>{calls.push({url,init});return{ok:true,status:200,json:async()=>({accepted:true,reference:'R-ABCDEF0123456789',attendee_count:1})}};
+ t.w.fetch=async(url,init)=>{calls.push({url,init});return{ok:true,status:200,json:async()=>({accepted:true,reference:'R-ABCDEF0123456789',attendee_count:JSON.parse(init.body).payload.attendees.length})}};
  t.w.eval(publicSource);await tick();return{...t,calls,get challenge(){return challenge},get resets(){return resets},get removes(){return removes},get removedBeforeConfirmation(){return removedBeforeConfirmation}};
 }
 const g=await guest('synthetic-outreach',{...config,organization_name:'SowGo',logo_asset:'assets/images/sowgo-logo-light.png',waiver_required:false});
@@ -25,12 +32,56 @@ ok(g.d.getElementById('registration-logo').getAttribute('src')==='assets/images/
 const family=await guest('synthetic-family',{...config,event_profile:{public_name:'SYNTHETIC FAMILY EVENT'}});
 ok(family.d.getElementById('registration-logo').getAttribute('src')==='assets/images/logo-gold.png'&&family.d.getElementById('registration-brand-name').textContent==='FREE FAMILY FUN'&&family.d.getElementById('registration-title').textContent==='Event Registration','family-facing event uses Champion Life public hero branding');family.dom.window.close();
 const minden=await guest('minden-2026',{
- ...config,slug:'minden-2026',event_profile:{public_name:'FAMILY FUN DAY'},venue:{name:'Victory Park'},
+ ...config,slug:'minden-2026',event_profile:{public_name:'FAMILY FUN DAY'},venue:{name:'Victory Park'},structured_address:true,emergency_phone_required:true,
  waiver:{...config.waiver,id:'2402b492-ba03-48b2-ac34-ca45e6a9530e',media_text:'Synthetic media release',media_required:true,media_initials_required:true},
 });
 ok(minden.d.getElementById('registration-hosted-by').textContent==='Hosted by Champion Life Church + Living Word Minden'&&minden.d.getElementById('registration-event-details').textContent.includes('Victory Park'),'Minden form separates its host from the event venue');
 ok(!minden.d.body.textContent.includes('Optional Consent')&&minden.d.body.textContent.includes('Synthetic media release')&&minden.d.body.textContent.includes('Media Release Initials'),'Minden uses the published waiver and separate media release without optional contact consent');
 ok([...minden.d.querySelectorAll('select option')].some(option=>option.value==='bicycle')&&![...minden.d.querySelectorAll('select option')].some(option=>option.value==='tablet'),'Minden shows its bicycle preference without adding a tablet option');
+const mindenForm=minden.d.querySelector('form'),scrolled=[];
+minden.w.HTMLElement.prototype.scrollIntoView=function(options){scrolled.push({element:this,block:options.block})};
+const submitMinden=async()=>{mindenForm.requestSubmit();await tick()};
+await submitMinden();
+const firstName=set(minden,'Primary Adult First Name','Morgan');
+ok(firstName.getAttribute('aria-invalid')==='true'&&minden.d.activeElement===firstName&&scrolled.at(-1).element===firstName,'Minden highlights, focuses and scrolls to the first missing required field');
+firstName.dispatchEvent(new minden.w.Event('input',{bubbles:true}));
+ok(!firstName.hasAttribute('aria-invalid')&&!firstName.hasAttribute('aria-describedby'),'Correcting the required field clears its error state');
+for(const [label,value] of [
+ ['Primary Adult Last Name','Fixture'],['Email','synthetic@example.test'],['Mobile Phone','+12025550100'],
+ ['Street Address','100 Synthetic Avenue'],['City','Minden'],['State / Province','LA'],['Postal / ZIP Code','71055'],
+ ['Emergency Telephone Number','+12025550101'],['Typed Legal Name','Morgan Fixture'],
+ ['I have read and acknowledge this waiver.',true],['I am an adult with authority to sign for each selected attendee.',true],
+ ['I give permission under the media release above.',true],['Media Release Initials','MF'],
+])set(minden,label,value);
+[...mindenForm.querySelectorAll('button')].find(button=>button.textContent==='Add Child').click();
+const [mindenAdult,mindenChild]=mindenForm.querySelectorAll('.registration-member');
+for(const [member,name,age] of [[mindenAdult,'Morgan','38'],[mindenChild,'Alex','9']]){
+ set(minden,'Attendee First Name',name,member).dispatchEvent(new minden.w.Event('input',{bubbles:true}));
+ set(minden,'Attendee Last Name','Fixture',member).dispatchEvent(new minden.w.Event('input',{bubbles:true}));
+ set(minden,'Age',age,member).dispatchEvent(new minden.w.Event('input',{bubbles:true}));
+}
+set(minden,'Guardian Relationship (Required for Minors)','Parent',mindenChild);
+set(minden,'Morgan Fixture',true);
+const childCoverage=set(minden,'Alex Fixture',false);
+await submitMinden();
+ok(childCoverage.getAttribute('aria-invalid')==='true'&&minden.d.activeElement===childCoverage&&scrolled.at(-1).element===childCoverage,'Minden highlights the missing attendee coverage control');
+childCoverage.checked=true;
+childCoverage.dispatchEvent(new minden.w.Event('change',{bubbles:true}));
+const signerRelationship=set(minden,'Signer Relationship','self');
+signerRelationship.setAttribute('aria-describedby','registration-title');
+minden.challenge.callback('synthetic-challenge');
+await submitMinden();
+const signerAlert=signerRelationship.closest('label').nextElementSibling;
+ok(signerRelationship.getAttribute('aria-invalid')==='true'&&signerRelationship.getAttribute('aria-describedby')===`registration-title ${signerAlert.id}`&&signerAlert.getAttribute('role')==='alert'&&!signerAlert.hidden,'Minden attaches an accessible inline error to Signer Relationship');
+ok(signerAlert.closest('section').querySelector('h2').textContent==='7. Signature'&&signerAlert.textContent.includes('choose Parent or Legal guardian'),'Minden displays the signer guidance in Section 7');
+ok(minden.d.activeElement===signerRelationship&&scrolled.at(-1).element===signerRelationship&&scrolled.at(-1).block==='center','Minden focuses and scrolls to the failing Section 7 field');
+ok(firstName.value==='Morgan'&&childCoverage.checked&&!minden.calls.some(call=>call.init),'Minden keeps the partially entered household and makes no invalid submission');
+signerRelationship.value='parent';
+signerRelationship.dispatchEvent(new minden.w.Event('change',{bubbles:true}));
+ok(!signerRelationship.hasAttribute('aria-invalid')&&signerRelationship.getAttribute('aria-describedby')==='registration-title','Correcting the signer clears the error and restores the previous description');
+await submitMinden();
+const mindenSubmission=JSON.parse(minden.calls.find(call=>call.init).init.body);
+ok(mindenSubmission.payload.waiver.signer_relationship==='parent'&&mindenSubmission.payload.attendees.length===2&&minden.d.body.textContent.includes('YOU’RE REGISTERED!'),'Minden Parent correction submits the same two attendees and renders the receipt');
 minden.dom.window.close();
 ok(g.challenge.action==='outreach-registration','guest challenge uses dedicated action');
 ok(g.challenge.size==='compact','security widget fits the 320px public form without weakening verification');

@@ -23,13 +23,40 @@ window.OutreachRegistrationForm=(()=>{
   add.onclick=()=>{if(rows.length<30)addMember(rich?'adult':undefined)};addChild.onclick=()=>{if(rows.length<30)addMember('child')};addMember(rich?'adult':undefined);
   let mediaInitials,mediaChoice;const media=el('section',null,{class:'campaign-panel'});if(config.waiver?.media_text){media.append(el('h2',rich?'5. Media Release':'Media Release'),el('div',config.waiver.media_text,{class:'registration-waiver',tabindex:'0'}));mediaChoice=check(media,'I give permission under the media release above.');mediaChoice.required=!!config.waiver.media_required;if(config.waiver.media_initials_required){mediaInitials=field(media,'Media Release Initials','text','',!!config.waiver.media_required);mediaInitials.maxLength=20;mediaChoice.addEventListener('change',()=>{mediaInitials.required=mediaChoice.checked;if(!mediaChoice.checked)mediaInitials.value='';});}form.append(media);}let emergency;if(config.emergency_phone_required){const section=el('section',null,{class:'campaign-panel'});section.append(el('h2',rich?'6. Emergency Contact':'Emergency Contact'));emergency=field(section,'Emergency Telephone Number','tel');emergency.maxLength=40;form.append(section);}if(rich&&config.waiver)form.append(signature);
   const consents={};if(mediaChoice)consents.media=mediaChoice;if(!householdConsent){const consent=el('section',null,{class:'campaign-panel'});consent.append(el('h2','Optional Consent'),el('p','These choices are separate from the event waiver.'));for(const[k,label]of [['ministry_followup','Ministry Follow-Up'],['communications','Event Communications'],['marketing','Marketing Communications'],['media','Photo/Media Release']])if(k!=='media'||!mediaChoice)consents[k]=check(consent,label);form.append(consent);}if(rich){const review=el('section',null,{class:'campaign-panel'});review.append(el('h2','8. Review & Submit'),el('p',householdConsent?'Review your contact information, attendees, guardian authorization and waiver coverage before submitting. No payment is required.':'Review your contact information, attending members, waiver coverage and separate consent choices before submitting. No payment is required.'));form.append(review);}
-  const error=el('p','',{role:'alert',class:'registration-message'});error.hidden=true;const submit=el('button','Submit Household Registration',{type:'submit',class:'campaign-gold'});form.append(error,submit);function markRequired(section){if(!rich)return;for(const label of section.querySelectorAll('label')){label.querySelector('.registration-required')?.remove();const input=label.querySelector('input,select,textarea');if(input?.required){const marker=el('span',' *',{class:'registration-required','aria-hidden':'true'});if(input.type==='checkbox')label.append(marker);else label.insertBefore(marker,input);}}}markRequired(form);root.append(form);let pending=false,frozen=null;
-  const rejectField=(input,message)=>{error.hidden=false;error.textContent=message;input.focus();return false;};
+  const error=el('p','',{id:'registration-error-'+uid(),role:'alert',class:'registration-message'});error.hidden=true;const submit=el('button','Submit Household Registration',{type:'submit',class:'campaign-gold'});form.append(error,submit);function markRequired(section){if(!rich)return;for(const label of section.querySelectorAll('label')){label.querySelector('.registration-required')?.remove();const input=label.querySelector('input,select,textarea');if(input?.required){const marker=el('span',' *',{class:'registration-required','aria-hidden':'true'});if(input.type==='checkbox')label.append(marker);else label.insertBefore(marker,input);}}}markRequired(form);root.append(form);let pending=false,frozen=null;
+  form.noValidate=true;
+  let invalidField=null,previousDescription=null;
+  function clearFieldError(){
+   if(!invalidField)return;
+   invalidField.removeAttribute('aria-invalid');
+   if(previousDescription===null)invalidField.removeAttribute('aria-describedby');
+   else invalidField.setAttribute('aria-describedby',previousDescription);
+   invalidField=null;
+   error.hidden=true;
+   submit.before(error);
+  }
+  function rejectField(input,message){
+   clearFieldError();
+   invalidField=input;
+   previousDescription=input.getAttribute('aria-describedby');
+   input.setAttribute('aria-invalid','true');
+   input.setAttribute('aria-describedby',[previousDescription,error.id].filter(Boolean).join(' '));
+   (input.closest('label')||input).after(error);
+   error.textContent=message;
+   error.hidden=false;
+   input.focus({preventScroll:true});
+   input.scrollIntoView?.({block:'center'});
+   return false;
+  }
+  const clearOnCorrection=event=>{if(event.target===invalidField)clearFieldError();};
+  form.addEventListener('input',clearOnCorrection);
+  form.addEventListener('change',clearOnCorrection);
   function validHouseholdFields(){
    // Mirror existing SQL input constraints; do not add eligibility or consent rules.
    const bounded=(input,min,max,message)=>{const n=Array.from(input.value.trim()).length;return n>=min&&n<=max||rejectField(input,message);};
    for(const input of[first,last,...rows.flatMap(r=>[r.first,r.last])])if(!bounded(input,1,100,'Enter each first and last name using 1–100 characters.'))return false;
-   if(!bounded(email,1,254,'Enter an email address using no more than 254 characters.')||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.value.trim()))return rejectField(email,'Enter a complete email address, such as name@example.com.');
+   if(!bounded(email,1,254,'Enter an email address using no more than 254 characters.'))return false;
+   if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.value.trim()))return rejectField(email,'Enter a complete email address, such as name@example.com.');
    for(const input of[phone,emergency].filter(Boolean)){const value=input.value.trim(),digits=value.replace(/[^0-9]/g,'').length;if(!/^[+0-9(). -]+$/.test(value)||value.length>40||digits<7||digits>15)return rejectField(input,'Enter a phone number with 7–15 digits. Spaces, +, parentheses, periods and hyphens are allowed; omit extensions.');}
    for(const input of Object.values(addressInputs))if(!bounded(input,input.required?1:0,150,'Complete the required address fields; each field can contain up to 150 characters.'))return false;
    if(rich&&Array.from(Object.values(addressInputs).map(i=>i.value.trim()).filter(Boolean).join(', ')).length>500)return rejectField(addressInputs.street,'Use no more than 500 characters for the complete address.');
@@ -40,12 +67,28 @@ window.OutreachRegistrationForm=(()=>{
    }
    return true;
   }
-  form.onsubmit=async event=>{event.preventDefault();if(pending||!form.reportValidity())return;error.hidden=true;if(householdConsent&&!validHouseholdFields())return;
+  form.onsubmit=async event=>{event.preventDefault();if(pending)return;clearFieldError();error.hidden=true;
+   const nativeInvalid=form.querySelector('input:invalid,select:invalid,textarea:invalid');
+   if(nativeInvalid){rejectField(nativeInvalid,nativeInvalid.validationMessage);return;}
+   if(householdConsent&&!validHouseholdFields())return;
    const attendees=rows.map(row=>({client_key:row.key,first_name:row.first.value.trim(),last_name:row.last.value.trim(),age:Number(row.age.value),relationship:row.relationship.value,guardian_relationship:row.guardian.value.trim(),attending:row.attending.checked,prize_participation:householdConsent?!!row.choice.value:row.prize.checked,bike_interest:householdConsent?row.choice.value==='bicycle':row.bike.checked,tablet_only:householdConsent?row.choice.value==='tablet':row.tablet.checked,prize_choice:householdConsent?null:row.choice.value||null,answers:Object.fromEntries(Object.entries(row.extra).map(([id,{input,type}])=>[id,type==='boolean'?(input.value===''?null:input.value==='true'):input.value]))}));
-   if(attendees.some(a=>a.age<18&&(!a.guardian_relationship||!['child','dependent'].includes(a.relationship)))){error.hidden=false;error.textContent='For each minor, choose Child or Dependent and describe your guardian relationship.';return;}
-   const covered=rows.filter(r=>r.cover?.checked).map(r=>r.key);const signing=!!config.waiver&&(!optionalWaiver||optionalWaiver.checked);if(signing&&(covered.length===0||config.waiver_required&&rows.some(r=>r.attending.checked&&!r.cover.checked))){error.hidden=false;error.textContent='Explicitly select waiver coverage for every attending member.';return;}
-   if(householdConsent&&signing&&attendees.some(a=>covered.includes(a.client_key)&&a.age<18)&&!['parent','legal_guardian'].includes(relation.value)){error.hidden=false;error.textContent='For a waiver covering children, choose Parent or Legal guardian as the signer relationship. An adult with that authority must sign.';relation.focus();return;}
-   if(householdConsent&&signing&&relation.value==='self'&&(covered.length!==1||signer.value.trim().toLowerCase()!==attendees.filter(a=>covered.includes(a.client_key)).map(a=>a.first_name+' '+a.last_name)[0]?.toLowerCase())){error.hidden=false;error.textContent='Self can cover only the person signing. For a household, choose your actual authorized signer relationship and confirm your authority.';relation.focus();return;}
+   const invalidMinor=attendees.findIndex(a=>a.age<18&&(!a.guardian_relationship||!['child','dependent'].includes(a.relationship)));
+   if(invalidMinor!==-1){
+    const row=rows[invalidMinor];
+    const input=['child','dependent'].includes(row.relationship.value)?row.guardian:row.relationship;
+    rejectField(input,'For each minor, choose Child or Dependent and describe your guardian relationship.');return;
+   }
+   const covered=rows.filter(r=>r.cover?.checked).map(r=>r.key);const signing=!!config.waiver&&(!optionalWaiver||optionalWaiver.checked);
+   const uncovered=rows.find(r=>r.attending.checked&&!r.cover?.checked);
+   if(signing&&(covered.length===0||config.waiver_required&&uncovered)){
+    rejectField((uncovered||rows[0]).cover,'Explicitly select waiver coverage for every attending member.');return;
+   }
+   if(householdConsent&&signing&&attendees.some(a=>covered.includes(a.client_key)&&a.age<18)&&!['parent','legal_guardian'].includes(relation.value)){
+    rejectField(relation,'For a waiver covering children, choose Parent or Legal guardian as the signer relationship. An adult with that authority must sign.');return;
+   }
+   if(householdConsent&&signing&&relation.value==='self'&&(covered.length!==1||signer.value.trim().toLowerCase()!==attendees.filter(a=>covered.includes(a.client_key)).map(a=>a.first_name+' '+a.last_name)[0]?.toLowerCase())){
+    rejectField(relation,'Self can cover only the person signing. For a household, choose your actual authorized signer relationship and confirm your authority.');return;
+   }
    const payload={...(rich?{address_details:Object.fromEntries(Object.entries(addressInputs).map(([k,i])=>[k,i.value.trim()]))}:{}),...(emergency?{emergency_phone:emergency.value.trim()}:{}),request_key:requestKey,first_name:first.value.trim(),last_name:last.value.trim(),email:email.value.trim(),phone:phone.value.trim(),address:address?.value.trim()||'',attendees,consents:{...(householdConsent?{ministry_followup:false,communications:false,marketing:false}:{}),...Object.fromEntries(Object.entries(consents).map(([k,v])=>[k,v.checked]))},waiver:signing?{request_key:signatureKey,version_id:config.waiver.id,signer_name:signer.value.trim(),signer_relationship:relation.value,acknowledged:ack.checked,authority_acknowledged:authority.checked,covered_keys:covered,...(mediaChoice?{media_consent:mediaChoice.checked,media_initials:mediaInitials?.value.trim()||''}:{})}:null};
    // After an ambiguous network result retry EXACT bytes, with the same identity keys.
    if(frozen&&JSON.stringify(payload)!==JSON.stringify(frozen)){error.hidden=false;error.textContent='A submission is pending confirmation. Restore the submitted values and retry before starting a different household.';return;}frozen=payload;pending=true;submit.disabled=true;
