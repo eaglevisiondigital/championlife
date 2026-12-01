@@ -1,0 +1,24 @@
+{
+  "files": {
+    "_headers": "a9ffe7dffb9e6eae48af7e28d3ad2a10aac9fa70f37309ce1cc19ce669f47248",
+    "assets/css/styles-base-20260915.css": "eebed7553d9805a66dd787e9a988ff2d7063669f4091842b87803e444e246098",
+    "assets/css/styles.css": "b8acd59baefcd15f9ad6fbd7752a8bf08dc2c73d82e23fd65f6f88ceba6f5380",
+    "assets/images/bessemer-qr.svg": "39d3fcefea2330dedbb60516c5d79ea00c1cd87a0ea71fc1e91a9f063a19feec",
+    "assets/images/footer-raise-reign-reach.png": "5aed7045392d9d02cf839c52611bf4c7eba54b7b0fc2ed1c23642215818ab8df",
+    "assets/images/king-kind-cover.svg": "44b0f4fac636d11440e3d0585b63f82b02bb53dd399114d05904eb5674f957f4",
+    "assets/images/lockliel-powered-logo.webp": "d6edec937a7a13886f80598f19fa057ab84a0cc77c1511833cec2c18c58c4075",
+    "assets/images/logo-gold.png": "0a58d621918aeffc58ab72a30311054432461014b52eae5dd973da1f3cc59a69",
+    "assets/images/sowgo-go-qr.svg": "33e2aaceaa460a2c686e134bc881464efb72c6e3b03f53b475e69a95e40a9630",
+    "assets/js/champion-life-auth.js": "f1d277ea1cb5cf608de471b0a62f6ae41c9ecdc3b675960628083ee4e1df3cb4",
+    "assets/js/site.js": "dd764c9e7a010e8ccdaa3721c8259f9c1c744d108575f74effdc9f1a4b83dc8c",
+    "assets/js/supabase-config.js": "73aefd36ab471a581d54db5e38c38a363a42b0e126e0757e871b529fd2156349",
+    "bessemer/index.html": "7b0e46d18ef2d16dcd396f9d6f405944a5e7d1fd761d89da6e1ee67c743f2555",
+    "huntsville/es/index.html": "5c8a18dad930048b0c4339ba54b6657b4c81ef145f112b905256f6c6276d7385",
+    "huntsville/index.html": "7757fa1acc0b24fad56744bf963c5e2965561b4a20887087953448f2cd36f63d",
+    "index.html": "aab5a4a39413287b357b955d094f95b62cbbe73f8e149e78f146d35bbd4decad",
+    "robots.txt": "331ea9090db0c9f6f597bd9840fd5b171830f6e0b3ba1cb24dfa91f0c95aedc1"
+  },
+  "repository": "eaglevisiondigital/championlife",
+  "scope": "city frontend rendering; storage disabled",
+  "source": "b77be3c225f3abd687abb73a84e48e574ee6f977"
+}
