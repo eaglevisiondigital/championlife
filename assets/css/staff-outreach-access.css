@@ -1,0 +1,14 @@
+#staff-outreach-access{max-width:860px}
+.outreach-access-form{display:grid;gap:1rem;margin:1.5rem 0}
+.outreach-access-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem}
+.outreach-access-form label,.outreach-access-review label{display:grid;gap:.4rem;font-weight:600;font-size:1rem}
+.outreach-access-form input,.outreach-access-form select,.outreach-access-form textarea,.outreach-access-review textarea{box-sizing:border-box;width:100%;max-width:100%;padding:.7rem;border:1px solid #8795a7;border-radius:.4rem;background:#fff;color:#142c48;font:inherit}
+.outreach-access-review label{margin-top:1rem}
+.outreach-access-form .outreach-access-check,.outreach-access-review .outreach-access-check{display:flex;align-items:flex-start;font-weight:400;gap:.65rem}
+.outreach-access-check input{width:1.2rem;height:1.2rem;flex:none;margin-top:.2rem}
+.outreach-access-review{padding:1.4rem;border:1px solid #a6b2c1;border-radius:.7rem;background:#fff;color:#142c48;margin:1rem 0}
+.outreach-access-review h2{margin-top:0}
+.outreach-access-review li{margin:.45rem 0}
+.outreach-access-actions{display:flex;flex-wrap:wrap;gap:.7rem;margin-top:1rem}
+#staff-outreach-access [role=alert]{padding:1rem;border-left:4px solid #a64932;background:#fff3ee;color:#502219}
+@media(max-width:600px){.outreach-access-fields{grid-template-columns:1fr}.outreach-access-review{padding:1rem}.outreach-access-actions button{width:100%;min-height:44px}}
