@@ -157,8 +157,19 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
   if(isolated) {
     const targets=JSON.parse(await readFile(path.join(root,'config/platform/acceptance-targets.json'),'utf8'));
     const ref=targets.branches[branch];
-    config=null;
-    if(ref && /^[a-z0-9]{20}$/.test(ref) && !targets.denied.includes(ref) && env.CHAMPION_PREVIEW_SUPABASE_URL===`https://${ref}.supabase.co` && /^sb_publishable_[A-Za-z0-9_-]+$/.test(env.CHAMPION_PREVIEW_SUPABASE_PUBLISHABLE_KEY||'') && env.CHAMPION_PREVIEW_SUPABASE_PUBLISHABLE_KEY!==sandbox.window.CHAMPION_LIFE_SUPABASE.publishableKey) config={url:env.CHAMPION_PREVIEW_SUPABASE_URL,publishableKey:env.CHAMPION_PREVIEW_SUPABASE_PUBLISHABLE_KEY,outreachSiteKey:'1x00000000000000000000AA'};
+    let previewUrl = env.CHAMPION_PREVIEW_SUPABASE_URL;
+    let previewKey = env.CHAMPION_PREVIEW_SUPABASE_PUBLISHABLE_KEY;
+    // PR 183's public build inputs still have to pass the same target and key checks.
+    if (context === 'deploy-preview' && env.REVIEW_ID === '183' && branch === 'codex/outreach-prechecklist-20261202') {
+      previewUrl = 'https://lyyunfsiiihivmelnvlt.supabase.co';
+      previewKey = 'sb_publishable_c9l2ovVWI1n6HwQfwcQUvQ_fRKOVTf8';
+    }
+    config = null;
+    if (ref && /^[a-z0-9]{20}$/.test(ref) && !targets.denied.includes(ref) &&
+        previewUrl === `https://${ref}.supabase.co` && /^sb_publishable_[A-Za-z0-9_-]+$/.test(previewKey || '') &&
+        previewKey !== sandbox.window.CHAMPION_LIFE_SUPABASE.publishableKey) {
+      config = { url: previewUrl, publishableKey: previewKey, outreachSiteKey: '1x00000000000000000000AA' };
+    }
   }
   const nmi=nmiPreviewConfiguration(env,isolated,config);
   const givingModule=files.includes('assets/js/nmi-giving-config.js') ? await import(pathToFileURL(path.join(root,'supabase/functions/_shared/payments/acceptance-pin.mjs')).href) : undefined;

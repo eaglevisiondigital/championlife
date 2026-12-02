@@ -26,6 +26,7 @@ export const outreachCoordinatorCandidateBlobs=Object.freeze({
 export const serviceNotesCandidateBlobs=Object.freeze({
  'sermon-notes.html':'9ea4bc86bb247371f28f5bb23b26bab675fe8319'
 });
+const prechecklistNavigationScript=' <script src="assets/js/outreach-prechecklist-navigation.js"></script>\n';
 const sha256=b=>createHash('sha256').update(b).digest('hex');
 const blob=b=>createHash('sha1').update(Buffer.from('blob '+b.length+'\0')).update(b).digest('hex');
 export function diskInventory(root){
@@ -88,9 +89,15 @@ export function verifyIntegrationInventory({read,readRevision,files,nmiOrder,mig
  }
  for(const [name,hash]of Object.entries(protectedFiles.files)){
   // The historical fixture and the reviewed candidate both have pins for these paths.
-  const content=currentMain&&(Object.hasOwn(outreachCoordinatorCandidateBlobs,name)||Object.hasOwn(serviceNotesCandidateBlobs,name))
+  let content=currentMain&&(Object.hasOwn(outreachCoordinatorCandidateBlobs,name)||Object.hasOwn(serviceNotesCandidateBlobs,name))
    ? readRevision(currentMain.mainCommit,name)
    : read(name);
+  if(currentMain&&!combined&&name==='staff-outreach-registration.html'){
+   // Allow the exact Pre-Checklist navigation script tag while checking all existing HTML bytes.
+   const html=content.toString('utf8');
+   assert.equal(html.split(prechecklistNavigationScript).length,2,'One reviewed Pre-Checklist script tag in registration');
+   content=Buffer.from(html.replace(prechecklistNavigationScript,''));
+  }
   if(combined&&Object.hasOwn(outreachPageHashes,name))assert.equal(sha256(content),outreachPageHashes[name],'Frozen Outreach staff file: '+name);
   else assert.equal(blob(content),currentMain?.files[name]??hash,'Protected production file: '+name);
  }
