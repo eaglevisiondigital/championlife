@@ -1,6 +1,17 @@
+"$schema" = "https://open-api.netlify.com/netlify.schema.json"
+
 [build]
   command = "node tools/site-build/build.mjs"
   publish = "dist"
+
+[context."codex/outreach-prechecklist-20261202"]
+  command = '''
+if [ "$CONTEXT" = "deploy-preview" ] && [ "$REVIEW_ID" = "183" ]; then
+  export CHAMPION_PREVIEW_SUPABASE_URL=https://lyyunfsiiihivmelnvlt.supabase.co
+  export CHAMPION_PREVIEW_SUPABASE_PUBLISHABLE_KEY=sb_publishable_c9l2ovVWI1n6HwQfwcQUvQ_fRKOVTf8
+fi
+node tools/site-build/build.mjs
+'''
 
 [[headers]]
   for = "/*"
