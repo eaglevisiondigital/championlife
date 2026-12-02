@@ -1,4 +1,4 @@
-import {createConfirmationWorker} from '../outreach-registration-submit/confirmation.mjs';
+import {createConfirmationWorker} from './confirmation.mjs';
 const env = (name: string) => Deno.env.get(name) || '';
 
 Deno.serve(createConfirmationWorker({

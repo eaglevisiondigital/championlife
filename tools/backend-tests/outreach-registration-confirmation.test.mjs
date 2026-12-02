@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {createRegistrationHandler} from '../../supabase/functions/outreach-registration-submit/gateway.mjs';
+import {createConfirmationWorker} from '../../supabase/functions/outreach-registration-confirmations/confirmation.mjs';
 import {
   confirmationV1,
-  createConfirmationDelivery,
-  createConfirmationWorker
+  createConfirmationDelivery
 } from '../../supabase/functions/outreach-registration-submit/confirmation.mjs';
 
 const id = '11111111-2222-4333-8444-555555555555';
@@ -76,17 +76,24 @@ function fixture({provider = () => json({id: providerId}), reject = false, queue
   };
 }
 
-test('receipts are phone-readable, printable and list the adult contact, every name and the event', () => {
+test('both receipt formats use public host contact information and preserve the delivery address', () => {
   const mail = confirmationV1({
     ...payload, address: 'private home address', age: 9, waiver: 'private waiver', emergency_phone: 'private number'
   });
   assert.equal(mail.from, 'Champion Life <outreach@auth.championlifefwb.com>');
   assert.deepEqual(mail.to, [payload.email]);
-  for (const value of [reference, payload.primary_name, payload.email, payload.phone, payload.event_name,
-    payload.city, 'Saturday, December 19, 2026', payload.host_church, payload.host_pastor, payload.host_pastor_email,
-    payload.local_coordinator, payload.local_coordinator_email, 'bring a printed copy']) {
-    assert(mail.text.includes(value));
-    assert(mail.html.includes(value));
+  assert.equal(mail.cc, undefined);
+  assert.equal(mail.bcc, undefined);
+  for (const body of [mail.text, mail.html]) {
+    for (const value of [reference, payload.primary_name, payload.phone, payload.event_name,
+      payload.city, 'Saturday, December 19, 2026', payload.host_church, 'championlifefwb.com', 'bring a printed copy']) {
+      assert(body.includes(value));
+    }
+    for (const value of [payload.email, payload.host_pastor_email, payload.local_coordinator_email]) {
+      assert(!body.includes(value));
+    }
+    assert.doesNotMatch(body, /mailto:|Host pastor:|Local coordinator:/i);
+    assert.equal((body.match(/\+\d+/g) || []).join(), payload.phone);
   }
   assert.match(mail.text, /- Morgan Synthetic\n- Alex <Synthetic>/);
   assert.match(mail.html, /<li>Morgan Synthetic<\/li><li>Alex &lt;Synthetic&gt;<\/li>/);
@@ -169,4 +176,59 @@ test('the retry endpoint requires its scheduler credential and returns counts wi
   assert.deepEqual(await response.json(), {counts: {accepted: 1, pending: 0, failed: 0, held: 0, uncertain: 0}});
   assert.deepEqual(calls[0].body, {p_slug: null, p_reference: null});
   assert.equal(calls.at(-1).name, 'outreach_registration_confirmation_claim');
+});
+
+test('the worker records one result for each claimed row before claiming again', async t => {
+  const cases = [
+    {name: 'provider accepts', state: 'accepted', providerId, sends: true},
+    {name: 'provider rejects permanently', state: 'failed', sends: true,
+      provider: () => json({error: 'provider contract'}, 422)},
+    {name: 'provider connection fails', state: 'pending', sends: true,
+      provider: () => {throw Error('Synthetic connection loss');}},
+    {name: 'provider response is malformed', state: 'pending', sends: true,
+      provider: () => new Response('unparseable')},
+    {name: 'snapshot is malformed', state: 'failed', sends: false,
+      job: {...claim, payload: {...payload, attendees: []}}},
+    {name: 'claimed key is invalid', state: 'failed', sends: false,
+      job: {...claim, key: 'wrong-provider-key'}}
+  ];
+  for (const scenario of cases) {
+    await t.test(scenario.name, async () => {
+      const {fetcher, calls} = fixture({queue: [scenario.job || claim], provider: scenario.provider});
+      const request = new Request(origin, {
+        method: 'POST', headers: {authorization: 'Bearer ' + config.invokeSecret}
+      });
+      const response = await createConfirmationWorker(config, fetcher)(request);
+      assert.equal(response.status, 200);
+      assert.deepEqual(await response.json(), {
+        counts: {accepted: 0, pending: 0, failed: 0, held: 0, uncertain: 0, [scenario.state]: 1}
+      });
+      assert.deepEqual(calls.map(call => call.name), [
+        'outreach_registration_confirmation_claim',
+        ...(scenario.sends ? ['emails'] : []),
+        'outreach_registration_confirmation_result',
+        'outreach_registration_confirmation_claim'
+      ]);
+      assert.deepEqual(calls.at(-2).body, {
+        p_registration_id: id, p_lease: lease,
+        p_state: scenario.state, p_provider_id: scenario.providerId || null
+      });
+    });
+  }
+});
+
+test('the worker reports an uncertain result write and stops claiming rows', async () => {
+  const {fetcher, calls} = fixture({failResult: true});
+  const request = new Request(origin, {
+    method: 'POST', headers: {authorization: 'Bearer ' + config.invokeSecret}
+  });
+  const response = await createConfirmationWorker(config, fetcher)(request);
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), {
+    counts: {accepted: 0, pending: 0, failed: 0, held: 0, uncertain: 1}
+  });
+  assert.deepEqual(calls.map(call => call.name), ['outreach_registration_confirmation_claim',
+    'emails', 'outreach_registration_confirmation_result']);
+  assert.deepEqual(calls.at(-1).body,
+    {p_registration_id: id, p_lease: lease, p_state: 'accepted', p_provider_id: providerId});
 });
