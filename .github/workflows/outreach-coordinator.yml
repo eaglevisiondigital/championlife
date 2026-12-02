@@ -22,10 +22,14 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - run: npm ci --ignore-scripts --prefix tools/backend-tests
+      - name: Existing application and public artifact baseline
+        run: npm test --prefix tools/backend-tests
       - name: Administrator and navigation behavior
         run: |
           node tools/backend-tests/outreach-access-setup.dom.mjs

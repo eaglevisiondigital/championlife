@@ -16,9 +16,14 @@ assert(text.includes('data:image/png;base64,')&&text.includes('data:image/webp;b
 assert(text.includes('Light Be — Part Two'));
 const manifest=JSON.parse(read('tools/site-build/public-files.json'));
 assert.equal(manifest.filter(v=>v===target.replace(/^\//,'')).length,1,'Sunday booklet appears once in the explicit public manifest');
-assert.equal(manifest.length,511,'510 prior explicit public files plus one new booklet');
+const coordinator=['staff-outreach-access.html','assets/js/staff-outreach-access.js','assets/css/staff-outreach-access.css'];
+assert.equal(manifest.length,514,'511 reviewed public files plus the three explicit outreach coordinator setup files');
+// Canonical JSON of the 511-entry c50 production manifest preserves every prior path and its order.
+assert.equal(createHash('sha256').update(JSON.stringify(manifest.slice(0,-coordinator.length))).digest('hex'),'597d38432276ea625eed57854c094a0a0d4c891f2ca26c9266c050f2987a4a3e','All 511 prior public entries remain unchanged');
+assert.equal(new Set(manifest).size,manifest.length,'No duplicate public manifest entries');
 const p1=['outreach-login.html','assets/css/outreach-login.css','assets/js/outreach-staff-session.js','outreach-team.html','assets/css/outreach-team-portal.css','assets/js/outreach-team-portal.js','staff-outreach-team-travel.html','assets/css/outreach-team-travel.css','assets/js/outreach-team-travel.js'];
-assert.deepEqual(manifest.slice(-p1.length),p1,'Existing protected P1 manifest tail remains exact');
+assert.deepEqual(manifest.slice(-(p1.length+coordinator.length)),[...p1,...coordinator],'Existing protected P1 entries remain exact, followed only by the three reviewed coordinator setup files');
+for(const file of coordinator)assert.equal(manifest.filter(v=>v===file).length,1,'Exactly one reviewed coordinator setup entry: '+file);
 const notes=read('sermon-notes.html');
 assert(notes.includes('src="'+target+'"')&&notes.includes('href="'+target+'"')&&!notes.includes('https://www.inrevival.com/sermon'),'Current notes embed and direct link use only the new Sunday booklet');
 for(const prior of ['wednesday-2026-11-18-service-notes/','light-be-part-one/'])assert(notes.includes(prior),'Archive unchanged '+prior);
