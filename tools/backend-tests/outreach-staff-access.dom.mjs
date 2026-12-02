@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
 import {JSDOM} from 'jsdom';
-const read=p=>readFileSync(new URL('../../'+p,import.meta.url),'utf8');
+import {diskInventory,readOutreachCoordinatorCandidate} from './nmi-integration-inventory.mjs';
+const candidate=readOutreachCoordinatorCandidate(diskInventory(new URL('../../',import.meta.url)).read);
 const tick=()=>new Promise(resolve=>setTimeout(resolve,10));let checks=0;
 const ok=(v,m)=>{assert.ok(v,m);checks++;console.log('PASS '+m)};
 async function fixture({keys=['people.read','outreach.view','outreach.manage'],opted=true,scope=null,responseOrg=null,delay=false,error=false}={}){
@@ -21,7 +21,7 @@ async function fixture({keys=['people.read','outreach.view','outreach.manage'],o
   throw Error('Unexpected fixture RPC '+name);
  }};
  w.ChampionLifeAuth={client,getUser:async()=>state.user,getSession:async()=>state.user?{user:state.user}:null};
- w.eval(read('assets/js/outreach-staff-common.js'));w.eval(read('assets/js/outreach-people.js'));await tick();await tick();
+ w.eval(candidate['assets/js/outreach-staff-common.js'].toString('utf8'));w.eval(candidate['assets/js/outreach-people.js'].toString('utf8'));await tick();await tick();
  const link=w.document.getElementById('volunteer-staff-link');
  return{w,state,link,close:()=>w.close()};
 }
