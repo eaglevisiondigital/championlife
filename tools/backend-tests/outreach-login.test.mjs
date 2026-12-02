@@ -53,12 +53,14 @@ const manifest=JSON.parse(await read('tools/site-build/public-files.json'));
 }
 const approvedP1=['outreach-login.html','assets/css/outreach-login.css','assets/js/outreach-staff-session.js','outreach-team.html','assets/css/outreach-team-portal.css','assets/js/outreach-team-portal.js','staff-outreach-team-travel.html','assets/css/outreach-team-travel.css','assets/js/outreach-team-travel.js'];
 const approvedCoordinator=['staff-outreach-access.html','assets/js/staff-outreach-access.js','assets/css/staff-outreach-access.css'];
-ok(manifest.length===514,'511 approved public files plus the three explicit outreach coordinator setup files contains 514 entries');
+ok(manifest.length===515,'514 approved public files plus the exact December 2 booklet contains 515 entries');
+ok(manifest.at(-1)==='booklets/rich-refreshed-blessed-part-three/index.html','only the December 2 booklet is appended after reviewed public entries');
+const priorManifest=manifest.slice(0,-1);
 // Canonical JSON of the 511-entry c50 production manifest preserves every prior path and its order.
-ok(createHash('sha256').update(JSON.stringify(manifest.slice(0,-approvedCoordinator.length))).digest('hex')==='597d38432276ea625eed57854c094a0a0d4c891f2ca26c9266c050f2987a4a3e','all 511 prior public entries remain unchanged');
+ok(createHash('sha256').update(JSON.stringify(priorManifest.slice(0,-approvedCoordinator.length))).digest('hex')==='597d38432276ea625eed57854c094a0a0d4c891f2ca26c9266c050f2987a4a3e','all 511 prior public entries remain unchanged');
 ok(new Set(manifest).size===manifest.length,'no duplicate public manifest entries');
 ok(manifest.filter(file=>file.startsWith('worship/')).length===75,'exactly 75 reviewed Watch-only public assets are present');
-ok(JSON.stringify(manifest.slice(-(approvedP1.length+approvedCoordinator.length)))===JSON.stringify([...approvedP1,...approvedCoordinator]),'the nine reviewed P1 files retain their fixed order, followed only by the three reviewed coordinator setup files');
+ok(JSON.stringify(priorManifest.slice(-(approvedP1.length+approvedCoordinator.length)))===JSON.stringify([...approvedP1,...approvedCoordinator]),'the nine reviewed P1 files and three reviewed coordinator setup files retain their fixed order');
 for(const file of approvedP1)ok(manifest.filter(v=>v===file).length===1,'exactly one reviewed P1 public entry: '+file);
 for(const file of approvedCoordinator)ok(manifest.filter(v=>v===file).length===1,'exactly one reviewed coordinator setup entry: '+file);
 console.log(n+' Outreach login preservation/branding/context checks passed (synthetic Auth only)');
