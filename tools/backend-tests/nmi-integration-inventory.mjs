@@ -22,6 +22,10 @@ export const outreachCoordinatorCandidateBlobs=Object.freeze({
  'assets/js/outreach-people.js':'c107a6ba149811a70caee19cd56a43dfe4109a60',
  'assets/js/outreach-staff-common.js':'ac5ab82d40bd20aac4181acdc72167a7dc0eafff'
 });
+// Exact owner-requested December 2 notes rollover; historical production pins remain immutable.
+export const serviceNotesCandidateBlobs=Object.freeze({
+ 'sermon-notes.html':'9ea4bc86bb247371f28f5bb23b26bab675fe8319'
+});
 const prechecklistNavigationScript=' <script src="assets/js/outreach-prechecklist-navigation.js"></script>\n';
 const sha256=b=>createHash('sha256').update(b).digest('hex');
 const blob=b=>createHash('sha1').update(Buffer.from('blob '+b.length+'\0')).update(b).digest('hex');
@@ -79,10 +83,13 @@ export function verifyIntegrationInventory({read,readRevision,files,nmiOrder,mig
  const expected=[...nmiOrder,...currentMainOrder,...(combined?Object.keys(outreachSQLHashes):[])].sort();
  assert.deepEqual(migrationOrder,expected,'Exact selected migration order');
  assert.deepEqual(files().sort(),expected,'Exact physical SQL inventory');
- if(currentMain)readOutreachCoordinatorCandidate(read);
+ if(currentMain){
+  readOutreachCoordinatorCandidate(read);
+  for(const [name,hash]of Object.entries(serviceNotesCandidateBlobs))assert.equal(blob(read(name)),hash,'Service notes candidate file: '+name);
+ }
  for(const [name,hash]of Object.entries(protectedFiles.files)){
   // The historical fixture and the reviewed candidate both have pins for these paths.
-  let content=currentMain&&Object.hasOwn(outreachCoordinatorCandidateBlobs,name)
+  let content=currentMain&&(Object.hasOwn(outreachCoordinatorCandidateBlobs,name)||Object.hasOwn(serviceNotesCandidateBlobs,name))
    ? readRevision(currentMain.mainCommit,name)
    : read(name);
   if(currentMain&&!combined&&name==='staff-outreach-registration.html'){

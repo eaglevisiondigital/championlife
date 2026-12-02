@@ -223,7 +223,7 @@ function renderBooklet(kind){
  select.onchange=()=>{bookletSelection=select.value;bookletKey=null;renderBooklet(serviceKind(Date.now(),location.search));};
  label.append(select);
  const heading=document.createElement('h4');heading.textContent=booklet.title;
- const notice=document.createElement('p');notice.textContent='Published '+booklet.date+' · '+(booklet.current?'Sunday worship sermon booklet.':'Archived sermon booklet.');
+ const notice=document.createElement('p');notice.textContent='Published '+booklet.date+' · '+(booklet.current?'Current sermon booklet.':'Archived sermon booklet.');
  const link=document.createElement('a');link.href=booklet.url;link.target='_blank';link.rel='noopener noreferrer';
  link.textContent=booklet.current?'Open Current Sermon Booklet (New Tab) ↗':'Open Archived Sermon Booklet (New Tab) ↗';
  const frame=document.createElement('iframe');frame.className='publisher-live-frame';frame.title=booklet.title+' — '+booklet.date;
