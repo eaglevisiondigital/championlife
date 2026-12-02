@@ -28,17 +28,9 @@ export function confirmationV1(payload) {
   const city = line(payload.city);
   const host = payload.host_church ? line(payload.host_church) : null;
   const subject = 'Outreach registration confirmed · ' + payload.reference;
-  const eventDetails = [event, city, date, ...(host ? ['Host church: ' + host] : [])];
-  if (payload.host_pastor) {
-    const address = payload.host_pastor_email ? ' · ' + line(payload.host_pastor_email) : '';
-    eventDetails.push('Host pastor: ' + line(payload.host_pastor) + address);
-  }
-  if (payload.local_coordinator) {
-    const address = payload.local_coordinator_email ? ' · ' + line(payload.local_coordinator_email) : '';
-    eventDetails.push('Local coordinator: ' + line(payload.local_coordinator) + address);
-  }
+  const eventDetails = [event, city, date, ...(host ? ['Host church: ' + host] : []), 'championlifefwb.com'];
   const registrationDetails = ['Registration reference: ' + payload.reference, 'Primary adult: ' + primary,
-    'Email: ' + email, 'Phone: ' + phone];
+    'Phone: ' + phone];
   const instructions = 'Show this email on your phone or bring a printed copy to check-in.';
   const paragraphs = values => values.map(value => '<p>' + escapeHtml(value) + '</p>').join('');
 
@@ -79,15 +71,18 @@ export function createConfirmationDelivery(config, fetcher = fetch) {
   return async (slug = null, reference = null) => {
     const claim = await rpc('outreach_registration_confirmation_claim', {p_slug: slug, p_reference: reference});
     if (claim.state !== 'claimed') return claim.state;
-    if (!uuidPattern.test(claim.registration_id) || !uuidPattern.test(claim.lease)
-        || claim.key !== 'outreach-registration-v1/' + claim.registration_id) {
+    if (typeof claim.registration_id !== 'string' || !uuidPattern.test(claim.registration_id)
+        || typeof claim.lease !== 'string' || !uuidPattern.test(claim.lease)) {
       throw Error('Invalid registration confirmation claim');
     }
     let result = 'failed', providerId = null, body;
     try {
+      if (claim.key !== 'outreach-registration-v1/' + claim.registration_id) {
+        throw Error('Invalid registration confirmation key');
+      }
       body = JSON.stringify(confirmationV1(claim.payload));
     } catch {
-      // A malformed immutable snapshot requires operator review before any send.
+      // An invalid key or snapshot requires operator review before any send.
     }
     if (body) {
       result = 'pending';
