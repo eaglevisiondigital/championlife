@@ -6,7 +6,9 @@ on:
       - '.github/workflows/outreach-coordinator.yml'
       - 'supabase/release/outreach-staff-access-v1-forward-candidate.sql'
       - 'supabase/release/outreach-volunteer-coordinator-*'
+      - 'supabase/release/outreach-prechecklist-*'
       - 'supabase/functions/outreach-volunteer-coordinator-worker/**'
+      - 'supabase/functions/outreach-prechecklist-submit/**'
       - 'staff-outreach-access.html'
       - 'assets/js/staff-outreach-access.js'
       - 'assets/js/outreach-people.js'
@@ -43,6 +45,10 @@ jobs:
         run: TEST_POSTGRES_BIN="$(pg_config --bindir)" TEST_NATIVE_PG=1 node tools/backend-tests/outreach-volunteer-coordinator.test.mjs
       - name: Independent worker and stop races
         run: TEST_POSTGRES_BIN="$(pg_config --bindir)" node tools/backend-tests/outreach-volunteer-coordinator.concurrent.mjs
+      - name: Pre-checklist submission and campaign access
+        run: |
+          node tools/backend-tests/outreach-prechecklist-gateway.test.mjs
+          TEST_POSTGRES_BIN="$(pg_config --bindir)" TEST_NATIVE_PG=1 node tools/backend-tests/outreach-prechecklist.test.mjs
       - name: Existing intake and public artifact boundaries
         run: |
           node tools/backend-tests/outreach-volunteer-gateway.test.mjs

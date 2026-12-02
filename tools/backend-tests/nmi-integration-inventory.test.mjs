@@ -41,5 +41,11 @@ if(integrationInventory.mode==='nmi+outreach'){
 }else{
  // Removing the marker never admits sibling inventory, even with correct source pins.
  reject({},/Exact physical SQL inventory/,{files:()=>[...source.files(),...Object.keys(outreachSQLHashes)]});
+ if(currentMainOrder.length){
+  const page='staff-outreach-registration.html';
+  const html=source.read(page).toString('utf8');
+  reject({[page]:html.replace('Registration Navigation','Changed Navigation')},/Protected production file: staff-outreach-registration.html/);
+  reject({[page]:html.replace('outreach-prechecklist-navigation.js','other-navigation.js')},/One reviewed Pre-Checklist script tag/);
+ }
 }
 console.log(`PASS NMI inventory guards: ${checks} checks; ${integrationInventory.mode}; ${integrationInventory.protectedCount} protected paths; ${integrationInventory.migrationCount} exact SQL; malformed/wrong pins, changed files and extra SQL rejected`);
