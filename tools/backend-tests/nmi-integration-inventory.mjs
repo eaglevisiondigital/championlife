@@ -1,5 +1,6 @@
 // Test-artifact inventory only. Never used to authorize a deployment or payment.
 import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
 import {readFileSync,readdirSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 export const compositionPins=Object.freeze({
@@ -17,10 +18,25 @@ export const outreachSQLHashes=Object.freeze({
  '20261019004613_unified_outreach_operations.sql':'e6ebf423e395f65cac1d0e60913c6877c78bfdbbd193b714e7d9d56dc870ddfb',
  '20261019004614_unified_outreach_security.sql':'a361cff97ec94cad6994d23529d89990f71d772dc2341caa64f63673f9d92030'
 });
+export const outreachCoordinatorCandidateBlobs=Object.freeze({
+ 'assets/js/outreach-people.js':'c107a6ba149811a70caee19cd56a43dfe4109a60',
+ 'assets/js/outreach-staff-common.js':'ac5ab82d40bd20aac4181acdc72167a7dc0eafff'
+});
 const sha256=b=>createHash('sha256').update(b).digest('hex');
 const blob=b=>createHash('sha1').update(Buffer.from('blob '+b.length+'\0')).update(b).digest('hex');
 export function diskInventory(root){
- return {read:name=>readFileSync(new URL(name,root)),files:()=>readdirSync(new URL('supabase/migrations/',root)).filter(x=>x.endsWith('.sql'))};
+ return {
+  read:name=>readFileSync(new URL(name,root)),
+  readRevision:(revision,name)=>execFileSync('git',['show',revision+':'+name],{cwd:root}),
+  files:()=>readdirSync(new URL('supabase/migrations/',root)).filter(x=>x.endsWith('.sql'))
+ };
+}
+export function readOutreachCoordinatorCandidate(read){
+ return Object.fromEntries(Object.entries(outreachCoordinatorCandidateBlobs).map(([name,hash])=>{
+  const content=read(name);
+  assert.equal(blob(content),hash,'Outreach coordinator candidate file: '+name);
+  return [name,content];
+ }));
 }
 function combinedComposition(read){
  let marker,hasMarker=false;
@@ -41,14 +57,14 @@ function combinedComposition(read){
  }
  return combined;
 }
-export function selectIntegrationMigrationOrder({read,files,nmiOrder,currentMainOrder=[]}){
+export function selectIntegrationMigrationOrder({read,readRevision,files,nmiOrder,currentMainOrder=[]}){
  const combined=combinedComposition(read);
  const migrationOrder=[...nmiOrder,...currentMainOrder,...(combined?Object.keys(outreachSQLHashes):[])].sort();
  // Validate all physical files and hashes before any fixture receives the order.
- verifyIntegrationInventory({read,files,nmiOrder,migrationOrder,currentMainOrder});
+ verifyIntegrationInventory({read,readRevision,files,nmiOrder,migrationOrder,currentMainOrder});
  return Object.freeze(migrationOrder);
 }
-export function verifyIntegrationInventory({read,files,nmiOrder,migrationOrder,currentMainOrder=[]}){
+export function verifyIntegrationInventory({read,readRevision,files,nmiOrder,migrationOrder,currentMainOrder=[]}){
  const protectedFiles=JSON.parse(read('docs/NMI-CUTOVER-PROTECTED-FILES.json'));
  assert.equal(protectedFiles.production_commit,compositionPins.production,'Protected production base');
  assert.equal(Object.keys(protectedFiles.files).length,449,'All 449 protected paths remain checked');
@@ -62,8 +78,12 @@ export function verifyIntegrationInventory({read,files,nmiOrder,migrationOrder,c
  const expected=[...nmiOrder,...currentMainOrder,...(combined?Object.keys(outreachSQLHashes):[])].sort();
  assert.deepEqual(migrationOrder,expected,'Exact selected migration order');
  assert.deepEqual(files().sort(),expected,'Exact physical SQL inventory');
+ if(currentMain)readOutreachCoordinatorCandidate(read);
  for(const [name,hash]of Object.entries(protectedFiles.files)){
-  const content=read(name);
+  // The historical fixture and the reviewed candidate both have pins for these paths.
+  const content=currentMain&&Object.hasOwn(outreachCoordinatorCandidateBlobs,name)
+   ? readRevision(currentMain.mainCommit,name)
+   : read(name);
   if(combined&&Object.hasOwn(outreachPageHashes,name))assert.equal(sha256(content),outreachPageHashes[name],'Frozen Outreach staff file: '+name);
   else assert.equal(blob(content),currentMain?.files[name]??hash,'Protected production file: '+name);
  }

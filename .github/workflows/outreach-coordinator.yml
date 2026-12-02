@@ -1,0 +1,52 @@
+name: Outreach coordinator access and delivery
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/outreach-coordinator.yml'
+      - 'supabase/release/outreach-staff-access-v1-forward-candidate.sql'
+      - 'supabase/release/outreach-volunteer-coordinator-*'
+      - 'supabase/functions/outreach-volunteer-coordinator-worker/**'
+      - 'staff-outreach-access.html'
+      - 'assets/js/staff-outreach-access.js'
+      - 'assets/js/outreach-people.js'
+      - 'assets/css/staff-outreach-access.css'
+      - 'tools/backend-tests/outreach-*'
+  push:
+    branches: [codex/outreach-coordinator-access-mail-20261201]
+permissions:
+  contents: read
+jobs:
+  scoped-access-and-delivery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts --prefix tools/backend-tests
+      - name: Existing application and public artifact baseline
+        run: npm test --prefix tools/backend-tests
+      - name: Administrator and navigation behavior
+        run: |
+          node tools/backend-tests/outreach-access-setup.dom.mjs
+          node tools/backend-tests/outreach-staff-access.dom.mjs
+          node tools/backend-tests/outreach-people.dom.mjs
+      - name: Worker request boundaries
+        run: node tools/backend-tests/outreach-volunteer-coordinator-http.test.mjs
+      - name: Native authorization and blocked-write checks
+        run: TEST_POSTGRES_BIN="$(pg_config --bindir)" TEST_NATIVE_PG=1 node tools/backend-tests/outreach-staff-access.test.mjs
+      - name: Native durable notification and retry checks
+        run: TEST_POSTGRES_BIN="$(pg_config --bindir)" TEST_NATIVE_PG=1 node tools/backend-tests/outreach-volunteer-coordinator.test.mjs
+      - name: Independent worker and stop races
+        run: TEST_POSTGRES_BIN="$(pg_config --bindir)" node tools/backend-tests/outreach-volunteer-coordinator.concurrent.mjs
+      - name: Existing intake and public artifact boundaries
+        run: |
+          node tools/backend-tests/outreach-volunteer-gateway.test.mjs
+          node tools/backend-tests/outreach-volunteer.dom.mjs
+          node tools/backend-tests/outreach-volunteer-staff.dom.mjs
+          node tools/backend-tests/site-build.test.mjs
+          git diff --check

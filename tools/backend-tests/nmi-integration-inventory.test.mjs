@@ -1,6 +1,6 @@
 // Disposable read overlays exercise fail-closed guards without changing source files.
 import assert from 'node:assert/strict';
-import {diskInventory,verifyIntegrationInventory,compositionPins,outreachPageHashes,outreachSQLHashes,selectIntegrationMigrationOrder} from './nmi-integration-inventory.mjs';
+import {diskInventory,verifyIntegrationInventory,compositionPins,outreachPageHashes,outreachSQLHashes,outreachCoordinatorCandidateBlobs,selectIntegrationMigrationOrder} from './nmi-integration-inventory.mjs';
 import {nmiOrder,nmiMigrationOrder as migrationOrder,currentMainOrder} from './migration-order.mjs';
 const root=new URL('../../',import.meta.url),source=diskInventory(root);
 const base={...source,nmiOrder,migrationOrder,currentMainOrder};
@@ -25,6 +25,15 @@ for(const path of ['staff-people.html','supabase/migrations/'+Object.keys(outrea
 reject({},/Exact physical SQL inventory/,{files:()=>[...source.files(),'20990101000000_unreviewed.sql']});
 reject({},/Exact selected migration order/,{migrationOrder:[...migrationOrder].reverse()});
 reject({'index.html':'changed protected page'},/Protected production file: index.html/);
+if(currentMainOrder.length){
+ for(const path of Object.keys(outreachCoordinatorCandidateBlobs)){
+  reject({[path]:'changed candidate file'},new RegExp('Outreach coordinator candidate file: '+path));
+  reject({},new RegExp('Protected production file: '+path),{
+   readRevision:(revision,name)=>name===path?Buffer.from('changed historical file'):source.readRevision(revision,name)
+  });
+ }
+ console.log('PASS historical Outreach pins and both reviewed coordinator candidate pins');
+}
 if(integrationInventory.mode==='nmi+outreach'){
  for(const path of Object.keys(outreachPageHashes)){reject({[path]:'changed sibling page'},new RegExp('Frozen Outreach staff file: '+path));assert.throws(()=>selectIntegrationMigrationOrder({...base,read:name=>name===path?Buffer.from('changed'):source.read(name)}),/Frozen Outreach staff file/);checks++;}
  for(const path of Object.keys(outreachSQLHashes)){const file='supabase/migrations/'+path;reject({[file]:'changed sibling SQL'},new RegExp('Frozen Outreach SQL: '+path));assert.throws(()=>selectIntegrationMigrationOrder({...base,read:name=>name===file?Buffer.from('changed'):source.read(name)}),/Frozen Outreach SQL/);checks++;}

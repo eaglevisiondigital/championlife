@@ -509,5 +509,8 @@
   "assets/js/outreach-team-portal.js",
   "staff-outreach-team-travel.html",
   "assets/css/outreach-team-travel.css",
-  "assets/js/outreach-team-travel.js"
+  "assets/js/outreach-team-travel.js",
+  "staff-outreach-access.html",
+  "assets/js/staff-outreach-access.js",
+  "assets/css/staff-outreach-access.css"
 ]
