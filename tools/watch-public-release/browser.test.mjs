@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {readFileSync,writeFileSync,mkdirSync,existsSync} from 'node:fs';
 import {resolve,join,extname} from 'node:path';
 import {pathToFileURL} from 'node:url';
+import {catalog} from './sermon-catalog.fixture.mjs';
 const root=resolve(process.env.WATCH_ROOT||'.');
 const evidence=resolve(process.env.WATCH_EVIDENCE||'/tmp/champion-watch-browser');
 const {chromium,webkit}=await import(pathToFileURL(resolve(process.env.WATCH_PLAYWRIGHT||'tools/backend-tests/node_modules/playwright/index.mjs')));
@@ -36,7 +37,11 @@ async function fixture(browser,v,clock='2026-11-22T16:35:00Z',initial={live:true
     if(state.response==='http')return route.fulfill({status:503,contentType:'application/json',body:'{}'});
     return route.fulfill({contentType:'application/json',body:JSON.stringify(state.response)});
    }
+   if(u.pathname==='/api/sermon-notes/catalog')return route.fulfill({json:catalog});
    if(u.pathname.startsWith('/api/')||/auth|supabase|notebook\.js|installation\.js/.test(u.pathname)){trace.privateRequests++;return route.abort();}
+   if([catalog.current,...catalog.archive].some(booklet=>booklet.href===u.pathname)){
+    return route.fulfill({contentType:'text/html',body:'<body>Fictional booklet fixture. This is not content acceptance.</body>'});
+   }
    const p=resolve(root,'.'+decodeURIComponent(u.pathname));
    if(!p.startsWith(root+'/')||!existsSync(p)){trace.unexpected.push(u.pathname);return route.fulfill({status:404,body:'Fixture unavailable'});}
    return route.fulfill({body:readFileSync(p),contentType:mime(p),headers:csp?{'Content-Security-Policy':csp}:{}});
@@ -44,7 +49,6 @@ async function fixture(browser,v,clock='2026-11-22T16:35:00Z',initial={live:true
   if(u.hostname==='www.youtube.com'&&u.pathname==='/iframe_api')return route.fulfill({contentType:'text/javascript',body:`window.__owned=[];window.YT={Player:function(frame,options){this.getIframe=()=>frame;this.destroy=()=>frame.remove();window.__owned.push({frame,options,player:this});}};window.onYouTubeIframeAPIReady();`});
   if(u.hostname==='www.youtube.com'&&u.pathname.startsWith('/embed/')){trace.players++;return route.fulfill({contentType:'text/html',body:'<body style="background:#111;color:white">SYNTHETIC PROVIDER: no real playback</body>'});}
   if(u.hostname==='www.youtube.com'&&u.pathname==='/live_chat')return route.fulfill({contentType:'text/html',body:'SYNTHETIC CONVERSATION'});
-  if(u.hostname==='champion-life-sermon-booklets.netlify.app')return route.fulfill({contentType:'text/html',body:'<body>Fictional booklet fixture. This is not content acceptance.</body>'});
   trace.unexpected.push(u.origin+u.pathname);return route.abort();
  });
  const page=await context.newPage();page.setDefaultTimeout(10000);page.on('pageerror',e=>trace.errors.push(e.message));
@@ -54,8 +58,9 @@ async function fixture(browser,v,clock='2026-11-22T16:35:00Z',initial={live:true
  return {context,page,trace,state};
 }
 try{
- for(const [engineName,engine]of [['chromium',chromium],['webkit',webkit]]){
-  const browser=await engine.launch();
+ const engines=process.env.WATCH_CHROMIUM_ONLY==='1'?[['chromium',chromium]]:[['chromium',chromium],['webkit',webkit]];
+ for(const [engineName,engine]of engines){
+  const browser=await engine.launch({executablePath:engineName==='chromium'?process.env.WATCH_CHROMIUM_EXECUTABLE:undefined});
   try{
    for(const v of delta?[]:viewports){
     current=engineName+'-'+v.name;
@@ -70,10 +75,10 @@ try{
      ok(await page.locator('#worship-player').getAttribute('src').then(s=>s.includes('/embed/'+video)),'public detector supplies exact video');
      ok(await page.locator('#worship-workspace').getAttribute('data-service-kind')==='sunday-worship','current Sunday worship context remains after start');
      ok(await page.locator('#pastor').isVisible(),'worship booklet panel available');
-     ok(await page.locator('#booklet-selection').inputValue()==='sunday-worship','Sunday archive selected for worship');
-     ok(await page.locator('#published-booklet-host').textContent().then(t=>t.includes('2026-11-15')&&t.includes('Archived')),'Sunday archive has honest date and archive label');
-     await page.locator('#booklet-selection').selectOption('wednesday-worship');
-     ok(await page.locator('#published-booklet-host iframe').getAttribute('src')==='https://champion-life-sermon-booklets.netlify.app/booklets/wednesday-2026-11-18-service-notes/','Wednesday exact approved archive');
+     ok(await page.locator('#booklet-selection').inputValue()===catalog.archive[0].slug,'Latest Sunday booklet selected for worship');
+     ok(await page.locator('#published-booklet-host').textContent().then(t=>t.includes('2026-11-22')&&t.includes('Archived')),'Sunday booklet has honest date and archive label');
+     await page.locator('#booklet-selection').selectOption(catalog.archive[1].slug);
+     ok(await page.locator('#published-booklet-host iframe').getAttribute('src')===catalog.archive[1].href,'Wednesday archive uses same-origin catalog link');
      ok(await page.locator('#published-booklet-host iframe').getAttribute('sandbox')==='allow-scripts','booklet has opaque sandbox');
      const frame=await page.locator('#worship-player').elementHandle(),mounted=trace.players;
      await page.locator('#guest-notes').fill('Synthetic confidential note — MiXeD Case');
@@ -132,7 +137,7 @@ try{
      }
      if(['scheduled','pre-live','unavailable'].includes(scenario.expected))ok(await page.locator('#worship-player').isHidden(),'offline/unavailable has no misleading player');
      if(scenario.prayer){ok(await page.locator('#pastor').isHidden(),'prayer hides sermon panel');ok(await page.locator('#published-booklet-host iframe').count()===0,'prayer removes stale booklet iframe');}
-     if(scenario.wednesday)ok(await page.locator('#booklet-selection').inputValue()==='wednesday-worship','Wednesday selects Wednesday archive');
+     if(scenario.wednesday)ok(await page.locator('#booklet-selection').inputValue()===catalog.current.slug,'Wednesday selects current Wednesday booklet');
      ok(trace.writes===0&&trace.privateRequests===0&&trace.errors.length===0,'scenario preserves anonymous readonly boundary');
      results.push({case:current,state:scenario.expected,trace,synthetic:true});
     }finally{await context.close();}

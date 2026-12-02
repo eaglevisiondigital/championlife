@@ -1,48 +1,67 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
+import test from 'node:test';
 import vm from 'node:vm';
-const read=p=>readFileSync(new URL('../../'+p,import.meta.url),'utf8');
-const source=readFileSync(new URL('../../booklets/light-be-part-two/index.html',import.meta.url));
-const text=source.toString('utf8');
-const target='/booklets/light-be-part-two/index.html';
-const currentTarget='/booklets/rich-refreshed-blessed-part-three/index.html';
-const currentSource=readFileSync(new URL('../..'+currentTarget,import.meta.url));
-const currentText=currentSource.toString('utf8');
-assert.equal(createHash('sha256').update(currentSource).digest('hex'),'af3c9111f5d50f6afb294e7c73b1e2e889269b2b0f5149df9b56cab4cd2dd875','Exact December 2 Pastor Roddy source, including embedded artwork');
-assert.equal((currentText.match(/class="face page\b/g)||[]).length,6,'Exactly six original December 2 booklet pages');
-for(const id of ['book','prevBtn','nextBtn','counter','flipper','dots'])assert(currentText.includes('id="'+id+'"'),'Required December 2 page control '+id);
-const currentScripts=[...currentText.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)];
-assert.equal(currentScripts.length,1);new vm.Script(currentScripts[0][1],{filename:'rich-refreshed-blessed-part-three-original.js'});
-const hash=createHash('sha256').update(source).digest('hex');
-assert.equal(hash,'9465d539bc7c267a68cc24031d9de5f84a37bfec51037c15571931e89d72e4e1','Exact byte-for-byte Pastor Roddy source, including embedded artwork');
-assert.equal((text.match(/class="face page\b/g)||[]).length,6,'Exactly six original booklet pages');
-for(const id of ['book','prevBtn','nextBtn','counter','flipper','dots'])assert(text.includes('id="'+id+'"'),'Required page control '+id);
-const scripts=[...text.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)];
-assert.equal(scripts.length,1);new vm.Script(scripts[0][1],{filename:'light-be-part-two-original.js'});
-assert(text.includes('data:image/png;base64,')&&text.includes('data:image/webp;base64,'),'Original image assets remain embedded');
-assert(text.includes('Light Be — Part Two'));
-const manifest=JSON.parse(read('tools/site-build/public-files.json'));
-assert.equal(manifest.filter(v=>v===target.replace(/^\//,'')).length,1,'Sunday booklet appears once in the explicit public manifest');
-const coordinator=['staff-outreach-access.html','assets/js/staff-outreach-access.js','assets/css/staff-outreach-access.css'];
-assert.equal(manifest.length,515,'514 reviewed public files plus the exact December 2 booklet');
-assert.equal(manifest.at(-1),currentTarget.slice(1),'Only the new December 2 booklet is appended');
-const priorManifest=manifest.slice(0,-1);
-// Canonical JSON of the 511-entry c50 production manifest preserves every prior path and its order.
-assert.equal(createHash('sha256').update(JSON.stringify(priorManifest.slice(0,-coordinator.length))).digest('hex'),'597d38432276ea625eed57854c094a0a0d4c891f2ca26c9266c050f2987a4a3e','All 511 prior public entries remain unchanged');
-assert.equal(new Set(manifest).size,manifest.length,'No duplicate public manifest entries');
-const p1=['outreach-login.html','assets/css/outreach-login.css','assets/js/outreach-staff-session.js','outreach-team.html','assets/css/outreach-team-portal.css','assets/js/outreach-team-portal.js','staff-outreach-team-travel.html','assets/css/outreach-team-travel.css','assets/js/outreach-team-travel.js'];
-assert.deepEqual(priorManifest.slice(-(p1.length+coordinator.length)),[...p1,...coordinator],'Existing protected P1 and reviewed coordinator setup entries retain their exact order');
-for(const file of coordinator)assert.equal(manifest.filter(v=>v===file).length,1,'Exactly one reviewed coordinator setup entry: '+file);
-const notes=read('sermon-notes.html');
-assert(notes.includes('src="'+currentTarget+'"')&&notes.includes('href="'+currentTarget+'"')&&!notes.includes('https://www.inrevival.com/sermon'),'Current notes embed and direct link use the December 2 booklet');
-assert(notes.includes('December 2, 2026')&&notes.includes('Wednesday Worship'),'Current notes identify the correct date and service');
-assert(notes.includes('href="'+target+'"')&&!notes.includes('src="'+target+'"'),'November 22 booklet remains linked in the archive');
-for(const prior of ['wednesday-2026-11-18-service-notes/','light-be-part-one/'])assert(notes.includes(prior),'Archive unchanged '+prior);
-const bridge=read('worship/public-bridge.mjs');
-assert(bridge.includes("date:'2026-11-22',title:'Light Be — Part Two',url:'"+target+"',current:false"),'November 22 Watch booklet remains archived');
-assert(bridge.includes("date:'2026-12-02',title:'Rich, Refreshed, Blessed — Part Three',url:'"+currentTarget+"',current:true"),'Current Wednesday Watch service selects December 2 booklet');
-assert(bridge.includes("date:'2026-11-15'")&&bridge.includes("date:'2026-11-18'"),'Sunday and Wednesday archives preserved');
-const watch=read('worship/watch.mjs');assert(watch.includes("frame.setAttribute('sandbox','allow-scripts')"),'Live notebook retains isolated sermon iframe');
-const headers=read('netlify.toml');assert.equal((headers.match(/frame-src 'self' about:/g)||[]).length,2,'Watch CSP allows only same-origin booklets plus existing providers');
-console.log('PASS: exact Pastor HTML SHA256, six interactive pages, full script syntax, archives, current links, explicit manifest, protected P1 tail, and Watch iframe boundaries');
+
+const root = new URL('../../', import.meta.url);
+const read = path => readFileSync(new URL(path, root));
+const hash = bytes => createHash('sha256').update(bytes).digest('hex');
+const originals = [
+  {
+    slug: 'light-be-part-two',
+    sha256: '9465d539bc7c267a68cc24031d9de5f84a37bfec51037c15571931e89d72e4e1',
+    title: 'Light Be — Part Two'
+  },
+  {
+    slug: 'rich-refreshed-blessed-part-three',
+    sha256: 'af3c9111f5d50f6afb294e7c73b1e2e889269b2b0f5149df9b56cab4cd2dd875'
+  }
+];
+
+for (const { slug, sha256, title } of originals) {
+  test(`${slug} preserves the original Pastor Roddy HTML`, () => {
+    const source = read(`booklets/${slug}/index.html`);
+    const html = source.toString('utf8');
+    assert.equal(hash(source), sha256, 'Exact source bytes, including embedded artwork');
+    assert.equal((html.match(/class="face page\b/g) || []).length, 6);
+    for (const id of ['book', 'prevBtn', 'nextBtn', 'counter', 'flipper', 'dots']) {
+      assert.ok(html.includes(`id="${id}"`), `Required page control ${id}`);
+    }
+    const scripts = [...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)];
+    assert.equal(scripts.length, 1);
+    new vm.Script(scripts[0][1], { filename: `${slug}-original.js` });
+    if (title) {
+      assert.ok(html.includes(title));
+      assert.ok(html.includes('data:image/png;base64,') && html.includes('data:image/webp;base64,'));
+    }
+  });
+}
+
+test('reviewed public manifest keeps its original entries and order', () => {
+  const manifest = JSON.parse(read('tools/site-build/public-files.json'));
+  const coordinator = ['staff-outreach-access.html', 'assets/js/staff-outreach-access.js', 'assets/css/staff-outreach-access.css'];
+  const p1 = ['outreach-login.html', 'assets/css/outreach-login.css', 'assets/js/outreach-staff-session.js', 'outreach-team.html', 'assets/css/outreach-team-portal.css', 'assets/js/outreach-team-portal.js', 'staff-outreach-team-travel.html', 'assets/css/outreach-team-travel.css', 'assets/js/outreach-team-travel.js'];
+  const decemberBooklet = `booklets/${originals[1].slug}/index.html`;
+  // Canonical JSON of the 511-entry c50 production manifest pins every earlier path.
+  assert.equal(hash(JSON.stringify(manifest.slice(0, 511))), '597d38432276ea625eed57854c094a0a0d4c891f2ca26c9266c050f2987a4a3e');
+  assert.deepEqual(manifest.slice(511 - p1.length, 515), [...p1, ...coordinator, decemberBooklet]);
+  assert.deepEqual(manifest.slice(515).sort(), ['assets/js/sermon-notes.js', 'assets/js/staff-sermon-notes.js', 'staff-sermon-notes.html']);
+  assert.equal(new Set(manifest).size, manifest.length);
+  for (const { slug } of originals) {
+    assert.ok(manifest.includes(`booklets/${slug}/index.html`));
+  }
+});
+
+test('sermon displays retain opaque booklet frames and same-origin catalog access', () => {
+  const notes = read('sermon-notes.html').toString('utf8');
+  assert.match(notes, /<iframe\b[^>]*\bsandbox="allow-scripts"/);
+  assert.match(notes, /\bPrevious Sermon Booklets\b/);
+  assert.match(notes, /id="sermon-archive"/);
+  assert.match(notes, /src="\/assets\/js\/sermon-notes\.js"/);
+  assert.doesNotMatch(notes, /champion-life-sermon-booklets\.netlify\.app/);
+  const watch = read('worship/watch.mjs').toString('utf8');
+  assert.ok(watch.includes("frame.setAttribute('sandbox','allow-scripts')"));
+  const headers = read('netlify.toml').toString('utf8');
+  assert.equal((headers.match(/frame-src 'self' about:/g) || []).length, 2);
+});

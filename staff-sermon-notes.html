@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+ <meta charset="utf-8">
+ <meta name="viewport" content="width=device-width,initial-scale=1">
+ <meta name="referrer" content="no-referrer">
+ <meta name="robots" content="noindex,nofollow">
+ <title>Publish Sermon Notes · Champion Life</title>
+ <link rel="icon" type="image/png" href="/assets/images/logo-gold.png">
+ <link rel="stylesheet" href="/assets/css/outreach-campaigns.css">
+ <link rel="stylesheet" href="/assets/css/staff-portal.css">
+</head>
+<body class="staff-portal">
+ <a class="staff-skip" href="#staff-main">Skip to Workspace</a>
+ <div class="campaign-shell">
+  <aside class="campaign-sidebar" aria-label="Staff Navigation">
+   <a class="campaign-brand" href="/" aria-label="Champion Life Home"><img src="/assets/images/logo-gold.png" alt="Champion Life"></a>
+   <div><p class="eyebrow">Staff Workspace</p><nav aria-label="Staff Workspace">
+    <a href="/staff-people.html">People &amp; Follow-Up</a>
+    <a href="/staff-sermon-notes.html" aria-current="page">Sermon Notes</a>
+   </nav></div>
+   <div class="staff-sidebar-footer"><span>Raise. Reign. Reach.</span><a href="/">Back to Champion Life <span aria-hidden="true">↗</span></a><a class="staff-propel-credit" href="https://kingdompropel.com/" target="_blank" rel="noopener noreferrer" aria-label="Powered by Kingdom Propel (opens in new tab)"><span>Powered by</span><img src="/assets/images/propel-logo-header-transparent.png" alt="Propel by Eagle Vision" width="164" height="34"></a></div>
+  </aside>
+  <div class="staff-body">
+   <header class="staff-topbar"><span>Champion Life <span class="staff-topbar-divider" aria-hidden="true">/</span> Staff Portal</span><div id="staff-session" class="staff-session" hidden><span class="staff-session-identity"><span>Signed In As</span><span id="staff-session-email"></span></span><button id="staff-logout" type="button">Log Out</button></div></header>
+   <p id="staff-session-message" class="staff-session-message" role="status"></p>
+   <main id="staff-main" class="staff-main" tabindex="-1">
+    <header class="staff-page-heading"><h1>Publish Sermon Notes</h1></header>
+    <p id="sermon-notes-status" class="staff-status" role="status">Checking access…</p>
+    <div id="sermon-notes-intake"></div>
+    <template id="sermon-notes-form">
+     <form class="campaign-panel campaign-form">
+      <label>Service date<input type="date" name="serviceDate" required></label>
+      <label>Service type<select name="serviceType" required><option value="sunday">Sunday</option><option value="wednesday">Wednesday</option></select></label>
+      <label>Title<input type="text" name="title" maxlength="200" required></label>
+      <label>Speaker<input type="text" name="speaker" maxlength="120" required></label>
+      <label class="full">Paste HTML notes<textarea name="notes" rows="8" spellcheck="false" autocapitalize="off" aria-describedby="sermon-notes-file-help"></textarea></label>
+      <label class="full">Or upload an HTML or TXT file<input type="file" name="notesFile" accept=".html,.htm,.txt" aria-describedby="sermon-notes-file-help"></label>
+      <p class="full staff-status" id="sermon-notes-file-help">Use one of the two notes inputs. Maximum size is 2 MB.</p>
+      <div class="full"><button type="submit" class="campaign-gold">Publish notes</button></div>
+     </form>
+    </template>
+   </main>
+   <footer class="campaign-footer">Champion Life · Raise. Reign. Reach.</footer>
+  </div>
+ </div>
+ <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+ <script defer src="/assets/js/supabase-config.js"></script>
+ <script defer src="/assets/js/champion-life-auth.js"></script>
+ <script defer src="/assets/js/staff-session.js"></script>
+ <script defer src="/assets/js/staff-sermon-notes.js"></script>
+</body>
+</html>

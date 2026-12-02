@@ -38,13 +38,33 @@ export function discoveryReceipt(data,now=Date.now()){
  }
  return {state:'scheduled',checkedAt:now,provider:'youtube',identity:null,videoId:null};
 }
-export const archiveBooklets=Object.freeze([
- Object.freeze({id:'wednesday-2026-12-02',kind:'wednesday-worship',date:'2026-12-02',title:'Rich, Refreshed, Blessed — Part Three',url:'/booklets/rich-refreshed-blessed-part-three/index.html',current:true}),
- Object.freeze({id:'sunday-2026-11-22',kind:'sunday-worship',date:'2026-11-22',title:'Light Be — Part Two',url:'/booklets/light-be-part-two/index.html',current:false}),
- Object.freeze({id:'sunday-2026-11-15',kind:'sunday-worship',date:'2026-11-15',title:'Light Be — Part One',url:'https://champion-life-sermon-booklets.netlify.app/booklets/light-be-part-one/',current:false}),
- Object.freeze({id:'wednesday-2026-11-18',kind:'wednesday-worship',date:'2026-11-18',title:'Rich, Refreshed, Blessed — Part Two',url:'https://champion-life-sermon-booklets.netlify.app/booklets/wednesday-2026-11-18-service-notes/',current:false})
-]);
-export function bookletFor(kind,selection){
+function publicBooklet(entry,current){
+ const {slug,serviceDate,serviceType,title,speaker,href}=entry||{};
+ if(typeof slug!=='string'||!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)||
+    typeof serviceDate!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(serviceDate)||!Number.isFinite(Date.parse(serviceDate))||
+    !['sunday','wednesday'].includes(serviceType)||typeof title!=='string'||!title||
+    typeof speaker!=='string'||!speaker||
+    ![`/booklets/${slug}/`,`/booklets/${slug}/index.html`].includes(href)){
+  throw Error('Invalid sermon booklet');
+ }
+ return {slug,serviceDate,serviceType,title,speaker,href,current};
+}
+export async function loadBookletCatalog(fetchCatalog=fetch){
+ const response=await fetchCatalog('/api/sermon-notes/catalog',{
+  cache:'no-store',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(8000)
+ });
+ if(!response.ok)throw Error('Sermon notes catalog unavailable');
+ const catalog=await response.json();
+ if(!catalog||!Array.isArray(catalog.archive))throw Error('Invalid sermon notes catalog');
+ return {
+  current:catalog.current===null?null:publicBooklet(catalog.current,true),
+  archive:catalog.archive.map(entry=>publicBooklet(entry,false))
+ };
+}
+export function bookletFor(kind,selection,booklets){
  if(!['sunday-worship','wednesday-worship'].includes(kind))return null;
- return selection ? archiveBooklets.find(b=>b.id===selection)||null : archiveBooklets.find(b=>b.kind===kind)||null;
+ const match=selection
+  ? booklets.find(booklet=>booklet.slug===selection)
+  : booklets.find(booklet=>`${booklet.serviceType}-worship`===kind);
+ return match||null;
 }

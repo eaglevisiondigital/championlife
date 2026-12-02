@@ -22,9 +22,15 @@ export const outreachCoordinatorCandidateBlobs=Object.freeze({
  'assets/js/outreach-people.js':'c107a6ba149811a70caee19cd56a43dfe4109a60',
  'assets/js/outreach-staff-common.js':'ac5ab82d40bd20aac4181acdc72167a7dc0eafff'
 });
-// Exact owner-requested December 2 notes rollover; historical production pins remain immutable.
-export const serviceNotesCandidateBlobs=Object.freeze({
+const serviceNotesBaseline = 'f48bdc0b0c37410646e6aceb16efa159c20c1da3';
+const serviceNotesBaselineBlobs=Object.freeze({
+ 'netlify.toml':'c298ec64fc19ec3cc589ac1339dcfd1340c17e82',
  'sermon-notes.html':'9ea4bc86bb247371f28f5bb23b26bab675fe8319'
+});
+// Current intake candidate. Verify both prior versions at their original revisions.
+export const serviceNotesCandidateBlobs=Object.freeze({
+ 'netlify.toml':'af7171563a4f0b182a58a6537ad3135876f1894c',
+ 'sermon-notes.html':'ce5c89d987fc9fc549ab50b5b593f8b0aedb9916'
 });
 const sha256=b=>createHash('sha256').update(b).digest('hex');
 const blob=b=>createHash('sha1').update(Buffer.from('blob '+b.length+'\0')).update(b).digest('hex');
@@ -84,6 +90,7 @@ export function verifyIntegrationInventory({read,readRevision,files,nmiOrder,mig
  assert.deepEqual(files().sort(),expected,'Exact physical SQL inventory');
  if(currentMain){
   readOutreachCoordinatorCandidate(read);
+  for(const [name,hash]of Object.entries(serviceNotesBaselineBlobs))assert.equal(blob(readRevision(serviceNotesBaseline,name)),hash,'December 2 service notes baseline file: '+name);
   for(const [name,hash]of Object.entries(serviceNotesCandidateBlobs))assert.equal(blob(read(name)),hash,'Service notes candidate file: '+name);
  }
  for(const [name,hash]of Object.entries(protectedFiles.files)){
