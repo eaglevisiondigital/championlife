@@ -26,6 +26,13 @@ export const outreachCoordinatorCandidateBlobs=Object.freeze({
 export const serviceNotesCandidateBlobs=Object.freeze({
  'sermon-notes.html':'9ea4bc86bb247371f28f5bb23b26bab675fe8319'
 });
+export const gpGivingCandidateBlobs=Object.freeze({
+ 'watch.html':'45475c9539e30146dd09ec7ed7424207b17f96c0',
+ 'worship/watch.mjs':'2e53ac7c8aac5b840e5d7e496822309dc302080c',
+ 'give.html':'dce798c99976feaabe47d0e444edc5835ebc798a',
+ 'giving-portal.html':'5181299b659aad45bf3209b4734b5689cbfb09c6',
+ 'tap/index.html':'5b91338f4e8876e31ef74c4c3fe952ab67e538ad'
+});
 // Keep the historical pins while allowing the reviewed registration takedown.
 const christmasDinnerRegistrationPage='christmas-dinner-2026.html';
 const christmasDinnerEventsBlob='0b2f621add409ee0cd628186617599d5980a2a60';
@@ -64,14 +71,14 @@ function combinedComposition(read){
  }
  return combined;
 }
-export function selectIntegrationMigrationOrder({read,readRevision,files,nmiOrder,currentMainOrder=[]}){
+export function selectIntegrationMigrationOrder({read,readRevision,files,nmiOrder,currentMainOrder=[],gpGivingOrder=[]}){
  const combined=combinedComposition(read);
  const migrationOrder=[...nmiOrder,...currentMainOrder,...(combined?Object.keys(outreachSQLHashes):[])].sort();
  // Validate all physical files and hashes before any fixture receives the order.
- verifyIntegrationInventory({read,readRevision,files,nmiOrder,migrationOrder,currentMainOrder});
+ verifyIntegrationInventory({read,readRevision,files,nmiOrder,migrationOrder,currentMainOrder,gpGivingOrder});
  return Object.freeze(migrationOrder);
 }
-export function verifyIntegrationInventory({read,readRevision,files,nmiOrder,migrationOrder,currentMainOrder=[]}){
+export function verifyIntegrationInventory({read,readRevision,files,nmiOrder,migrationOrder,currentMainOrder=[],gpGivingOrder=[]}){
  const protectedFiles=JSON.parse(read('docs/NMI-CUTOVER-PROTECTED-FILES.json'));
  assert.equal(protectedFiles.production_commit,compositionPins.production,'Protected production base');
  assert.equal(Object.keys(protectedFiles.files).length,449,'All 449 protected paths remain checked');
@@ -84,7 +91,11 @@ export function verifyIntegrationInventory({read,readRevision,files,nmiOrder,mig
  // A malformed/present identity must fail; only ENOENT selects standalone mode.
  const expected=[...nmiOrder,...currentMainOrder,...(combined?Object.keys(outreachSQLHashes):[])].sort();
  assert.deepEqual(migrationOrder,expected,'Exact selected migration order');
- assert.deepEqual(files().sort(),expected,'Exact physical SQL inventory');
+ const physicalOrder=[...expected,...gpGivingOrder].sort();
+ assert.deepEqual(files().sort(),physicalOrder,'Exact physical SQL inventory');
+ assert.equal(new Set(physicalOrder.map(name=>name.split('_')[0])).size,physicalOrder.length,'Unique migration versions');
+ const gpGivingPages=gpGivingOrder.length?gpGivingCandidateBlobs:{};
+ for(const [name,hash]of Object.entries(gpGivingPages))assert.equal(blob(read(name)),hash,'GP giving candidate file: '+name);
  if(currentMain){
   readOutreachCoordinatorCandidate(read);
   for(const [name,hash]of Object.entries(serviceNotesCandidateBlobs))assert.equal(blob(read(name)),hash,'Service notes candidate file: '+name);
@@ -93,7 +104,7 @@ export function verifyIntegrationInventory({read,readRevision,files,nmiOrder,mig
  }
  for(const [name,hash]of Object.entries(protectedFiles.files)){
   // The historical fixture and the reviewed candidate both have pins for these paths.
-  const content=currentMain&&(Object.hasOwn(outreachCoordinatorCandidateBlobs,name)||Object.hasOwn(serviceNotesCandidateBlobs,name)
+  const content=currentMain&&(Object.hasOwn(outreachCoordinatorCandidateBlobs,name)||Object.hasOwn(serviceNotesCandidateBlobs,name)||Object.hasOwn(gpGivingPages,name)
    ||name==='events.html'||name===christmasDinnerRegistrationPage)
    ? readRevision(currentMain.mainCommit,name)
    : read(name);
@@ -101,5 +112,5 @@ export function verifyIntegrationInventory({read,readRevision,files,nmiOrder,mig
   else assert.equal(blob(content),currentMain?.files[name]??hash,'Protected production file: '+name);
  }
  if(combined)for(const [name,hash]of Object.entries(outreachSQLHashes))assert.equal(sha256(read('supabase/migrations/'+name)),hash,'Frozen Outreach SQL: '+name);
- return {mode:combined?'nmi+outreach':'nmi',protectedCount:449,migrationCount:expected.length};
+ return {mode:combined?'nmi+outreach':'nmi',protectedCount:449,migrationCount:expected.length,physicalMigrationCount:physicalOrder.length};
 }

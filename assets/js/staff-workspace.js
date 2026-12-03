@@ -53,6 +53,7 @@
       {label:'Recurring Operations',href:'staff-payment-recurring.html',capability:'paymentsview'},
       {label:'Payment Transactions',href:'staff-payment-transactions.html',capability:'paymentsview'},
       {label:'Reports',href:'staff-giving-reports.html',capability:'financereports'},
+      {label:'Giving Rehearsal Reports',href:'staff-gp-giving-reports.html',capability:'gpfinancereports'},
       {label:'Leadership Dashboard',href:'staff-giving-pastor.html',capability:'financereports'},
       {label:'Statements',href:'staff-giving-statements.html',capability:'financestatements'}
     ] }
@@ -126,6 +127,7 @@
     if(formsKeys[capability])return (s.forms?.organizations||[]).some(o=>o.permissions.includes(formsKeys[capability])||(o.scoped_forms||[]).some(f=>f.permissions.includes(formsKeys[capability])));
     if(capability==='workspace'&&(s.forms?.organizations||[]).length)return true;
     if(capability==='financeentryonly')return (s.giving?.organizations||[]).some(o=>o.permissions.includes('finance.gifts.create')&&!o.permissions.includes('finance.gifts.read'));
+    if(capability==='gpfinancereports')return (s.giving?.organizations||[]).some(o=>o.permissions.includes('finance.reports.read')||o.permissions.includes('finance.statements.generate'));
     const financeKeys={financestatements:'finance.statements.generate',financereports:'finance.reports.read',financegifts:'finance.gifts.read',financecreate:'finance.gifts.create',financeentryonly:'finance.gifts.create',financefunds:'finance.read',financepledges:'finance.pledges.read',financerecurring:'finance.recurring.read',financebatches:'finance.reconciliation.read',financemerchants:'finance.merchant.configure'};
     if(financeKeys[capability])return (s.giving?.organizations||[]).some(o=>o.permissions.includes(financeKeys[capability]));
     if(capability==='workspace'&&(s.giving?.organizations||[]).length)return true;

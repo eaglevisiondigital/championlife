@@ -1,0 +1,64 @@
+.gp-quick-giving {
+  margin-block: 14px;
+}
+
+.gp-quick-giving-amounts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.gp-quick-giving-amounts a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-block-size: 44px;
+  min-inline-size: 52px;
+  padding: 7px 14px;
+  border: 1px solid #b89b55;
+  border-radius: 6px;
+  background: #f7f0df;
+  color: #272014;
+  font: 700 14px/1.2 system-ui, sans-serif;
+  text-decoration: none;
+}
+
+.gp-quick-giving-amounts a:hover {
+  background: #eed9a1;
+}
+
+.gp-quick-giving :is(a, summary):focus-visible {
+  outline: 3px solid #b2842b;
+  outline-offset: 3px;
+}
+
+.gp-quick-giving details {
+  font: 650 13px/1.4 system-ui, sans-serif;
+}
+
+.gp-quick-giving summary {
+  width: fit-content;
+  min-block-size: 44px;
+  padding-block-start: 13px;
+  cursor: pointer;
+}
+
+.gp-quick-giving details a {
+  display: inline-block;
+  margin-block-end: 4px;
+}
+
+.gp-quick-giving img {
+  display: block;
+  width: min(160px, 100%);
+  height: auto;
+  image-rendering: pixelated;
+}
+
+.gp-givehub-selection {
+  margin: 0;
+  padding: 14px 18px;
+  background: #fff9ec;
+  color: #272014;
+  text-align: center;
+}

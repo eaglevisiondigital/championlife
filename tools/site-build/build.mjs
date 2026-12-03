@@ -2,6 +2,7 @@ import { readFile, writeFile, mkdir, copyFile, rm, lstat } from 'node:fs/promise
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import vm from 'node:vm';
+import { gpLoopbackOrigin, gpUuid } from '../../supabase/functions/_shared/giving/gp-giving-rehearsal.mjs';
 
 const repository = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 // Explicit reviewed Watch modules and public-domain Scripture; no general JSON/module publication.
@@ -83,6 +84,34 @@ const watchPublicAssets = new Set([
 ]);
 
 const configPath = 'assets/js/supabase-config.js';
+const gpConfigPath = 'assets/js/gp-giving-config.js';
+const quickGivingModules = new Set(['assets/js/gp-quick-giving.mjs', 'assets/js/vendor/uqr-0.1.2.mjs']);
+
+function publicRehearsalKey(value) {
+  if (/^sb_publishable_[a-zA-Z0-9_-]+$/.test(value)) return true;
+  if (!/^[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+$/.test(value)) return false;
+  try {
+    return JSON.parse(Buffer.from(value.split('.')[1], 'base64url').toString()).role === 'anon';
+  } catch {
+    return false;
+  }
+}
+
+function gpRehearsalRequested(env) {
+  return env.CONTEXT === 'dev' && !env.NETLIFY && env.GP_GIVING_REHEARSAL_ENABLED === 'true';
+}
+
+export function gpRehearsalConfiguration(env, production) {
+  if (!gpRehearsalRequested(env)) return null;
+  const project = env.GP_GIVING_LOCAL_SUPABASE_URL || '';
+  const publishableKey = env.GP_GIVING_LOCAL_PUBLISHABLE_KEY || '';
+  const organizationId = env.GP_GIVING_ORGANIZATION_ID || '';
+  if (!gpLoopbackOrigin(project) || !publicRehearsalKey(publishableKey) ||
+      publishableKey === production.publishableKey || !gpUuid.test(organizationId)) {
+    throw new Error('Invalid local GP Giving rehearsal configuration.');
+  }
+  return { project, publishableKey, organizationId };
+}
 
 export function previewConfiguration(env, production) {
   const url = env.CHAMPION_PREVIEW_SUPABASE_URL || '';
@@ -126,6 +155,11 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
     throw new Error('Unrecognized deployment context; refusing to publish.');
   }
   const files = JSON.parse(await readFile(path.join(root, 'tools/site-build/public-files.json'), 'utf8'));
+  if (gpRehearsalRequested(env)) {
+    const rehearsalFiles = JSON.parse(await readFile(path.join(root, 'tools/site-build/gp-giving-rehearsal-files.json'), 'utf8'));
+    if (!Array.isArray(rehearsalFiles)) throw new Error('Invalid GP Giving rehearsal file manifest.');
+    files.push(...rehearsalFiles);
+  }
   const branch = env.HEAD || env.BRANCH;
   if (isolated && branch === 'codex/r2-3-multi-fund-checkout-20261129') {
     const candidateFiles = JSON.parse(await readFile(path.join(root, 'tools/site-build/nmi-preview-files.json'), 'utf8'));
@@ -139,7 +173,7 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
   for (const file of files) {
     if (typeof file !== 'string' || file.includes('\\') || file.split('/').some(p => !p || p.startsWith('.')) ||
         /^(?:audit|docs|tools|supabase|netlify|HANDOFFS)\//i.test(file) ||
-        !(/\.(?:html|css|js|png|jpe?g|webp|svg|gif|ico|pdf|woff2?|mp[34]|m4a|webm)$/i.test(file) || /^assets\/images\/food-outreach-hero-chunks\/0[0-8]\.txt$/.test(file) || file === '_redirects' || watchPublicAssets.has(file))) {
+        !(/\.(?:html|css|js|png|jpe?g|webp|svg|gif|ico|pdf|woff2?|mp[34]|m4a|webm)$/i.test(file) || /^assets\/images\/food-outreach-hero-chunks\/0[0-8]\.txt$/.test(file) || file === '_redirects' || watchPublicAssets.has(file) || quickGivingModules.has(file))) {
       throw new Error('Non-public file in public manifest.');
     }
     let target = root;
@@ -152,6 +186,7 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
   const sourceConfig = await readFile(path.join(root, configPath), 'utf8');
   const sandbox = { window: {} };
   vm.runInNewContext(sourceConfig, sandbox, { timeout: 1000 });
+  const gpRehearsal = gpRehearsalConfiguration(env, sandbox.window.CHAMPION_LIFE_SUPABASE);
   let config = isolated ? previewConfiguration(env, sandbox.window.CHAMPION_LIFE_SUPABASE) : null;
   // Candidate pins must be reviewed separately; no shared/prod fallback.
   if(isolated) {
@@ -170,6 +205,8 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
     if(giving&&file==='assets/js/nmi-giving-config.js')await writeFile(destination,'// Public dedicated acceptance config only.\nwindow.CHAMPION_NMI_GIVING = '+JSON.stringify(giving)+';\n');
     else if(file==='assets/js/staff-workspace.js')await writeFile(destination,(await readFile(path.join(root,file),'utf8')).replace('/* GATE0_ROUTES */ []',JSON.stringify(files.filter(p=>/^staff-[a-z0-9-]+\.html$/.test(p)))));
     else if(nmi&&file==='assets/js/nmi-config.js')await writeFile(destination,'// Isolated sandbox public key only; never a REST credential.\nwindow.CHAMPION_NMI_SANDBOX = '+JSON.stringify(nmi)+';\n');
+    else if(gpRehearsal&&file===gpConfigPath)await writeFile(destination,'window.CHAMPION_GP_GIVING = '+JSON.stringify(gpRehearsal)+';\n');
+    else if(gpRehearsal&&file===configPath)await writeFile(destination,previewScript({url:gpRehearsal.project,publishableKey:gpRehearsal.publishableKey}));
     else if (isolated && file === configPath) await writeFile(destination, previewScript(config));
     else if(file==='assets/js/forms-config.js'&&env.FORMS_PUBLIC_SITE_KEY){
       const siteKey=env.FORMS_PUBLIC_SITE_KEY;
@@ -186,7 +223,7 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
     if(giving){const csp="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net https://secure.networkmerchants.com https://challenges.cloudflare.com; frame-src https://secure.nmi.com https://challenges.cloudflare.com; connect-src 'self' "+giving.project+" https://secure.nmi.com https://secure.networkmerchants.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";const prior=await readFile(path.join(output,'_headers'),'utf8');await writeFile(path.join(output,'_headers'),prior+'\n/assets/js/nmi-giving-config.js\n  Cache-Control: no-store\n/nmi-giving.html\n  Content-Security-Policy: '+csp+'\n/nmi-giving\n  Content-Security-Policy: '+csp+'\n');}
     await writeFile(path.join(output, 'robots.txt'), 'User-agent: *\nDisallow: /\n');
   }
-  return { files: files.length, context: context || 'local', backend: isolated ? (config ? 'isolated-preview' : 'blocked') : 'unchanged-production-default', output };
+  return { files: files.length, context: context || 'local', backend: gpRehearsal ? 'local-gp-rehearsal' : isolated ? (config ? 'isolated-preview' : 'blocked') : 'unchanged-production-default', output };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

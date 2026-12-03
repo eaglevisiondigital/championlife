@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Giving rehearsal | Champion Life</title>
+  <link rel="stylesheet" href="/assets/css/styles.css">
+  <link rel="stylesheet" href="/assets/css/gp-giving-checkout.css">
+</head>
+<body>
+  <main class="gp-checkout">
+    <h1>Giving rehearsal</h1>
+    <p>Use a rehearsal account and sample amounts. For actual gifts, <a href="/giving-portal.html">open GiveHub</a>.</p>
+    <p id="gp-checkout-message" role="status">Checking rehearsal access…</p>
+
+    <form id="gp-checkout-sign-in" hidden>
+      <label>Email <input name="email" type="email" autocomplete="username" required></label>
+      <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+      <button class="btn dark" type="submit">Sign in</button>
+    </form>
+
+    <section id="gp-checkout-ready" hidden aria-label="Rehearsal checkout">
+      <p><a id="gp-checkout-enroll" href="/gp-giving-enrollment.html">Set up a rehearsal card</a></p>
+      <form id="gp-checkout-designations">
+        <fieldset>
+          <legend>Designations</legend>
+          <div id="gp-checkout-lines"></div>
+          <button type="button" id="gp-checkout-add">Add designation</button>
+          <button class="btn dark" type="submit">Review gift</button>
+        </fieldset>
+      </form>
+      <section id="gp-checkout-review" hidden aria-labelledby="gp-checkout-review-title">
+        <h2 id="gp-checkout-review-title">Rehearsal designations</h2>
+        <ul id="gp-checkout-leg-list"></ul>
+        <p id="gp-checkout-total"></p>
+        <button class="btn dark" type="button" id="gp-checkout-submit">Submit rehearsal gift</button>
+        <button class="btn dark" type="button" id="gp-checkout-settle" hidden>Simulate settlement</button>
+        <button type="button" id="gp-checkout-new">Start a new rehearsal gift</button>
+      </section>
+    </section>
+  </main>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="/assets/js/gp-giving-config.js"></script>
+  <script type="module" src="/assets/js/gp-giving-checkout.js"></script>
+</body>
+</html>

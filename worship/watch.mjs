@@ -3,7 +3,9 @@ import {publicConfig,publicSchedule as scheduled,serviceKind,inFallbackWindow,di
 import {mountBible} from './bible.mjs';
 import {mountSchedule} from './config.mjs';
 import {conversationPlan,desktopChatEnvironment,playerWidthLimit} from './engagement.mjs';
+import {mountQuickGiving,watchGivingStream} from '../assets/js/gp-quick-giving.mjs';
 const config=publicConfig,$=id=>document.getElementById(id),workspace=$('worship-workspace');
+const quickGiving=document.querySelector('[data-gp-quick-giving="watch"]');
 let fallback=false,bookletSelection=null,bookletKey=null;
 const mediaActive=false,mediaRequested=false,mediaSelection=null,invalidMedia=false,invalidService=false,requestedService=null;
 let admitted={},receipts={},session=null,resource=null,resourceRevision=null,provider='youtube',viewerMode='watch-only',mountedKey=null,blockedKey=null,mediaGeneration=0,apiPromise=null;
@@ -190,6 +192,8 @@ function paint(){
  else if(!mediaActive&&r?.identity&&['live','completed'].includes(state)&&!narrow)mountMedia(r);
  else if(mountedKey)stopPlayback();
  const mobileFacebook=provider==='facebook'&&!desktopChatEnvironment(),show=!!mountedKey&&mountedKey.startsWith(provider+':')&&!narrow;frameFor(provider).hidden=!show;$('waiting-design').hidden=show;$('facebook-mobile-handoff').hidden=true;
+ const givingIdentity=selected?.identity??(candidate||['live','completed'].includes(state)?r?.identity:null);
+ mountQuickGiving(quickGiving,{source:'watch',stream:watchGivingStream({provider,identity:givingIdentity,gathering:schedule.gathering})});
  applyContext();conversations(now);viewportGeometry();
  boundaryTimer=setTimeout(paint,Math.max(1,Math.min(2147483647,Math.min(schedule.nextBoundary,r?.state==='live'&&r.checkedAt+90000>now?r.checkedAt+90000:Infinity)-now)));
 }

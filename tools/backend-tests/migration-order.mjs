@@ -53,5 +53,12 @@ export const executionOrder=["20261019010048_nmi_sandbox_execution.sql","2026101
 export const gate0Order=["20261019012735_shared_platform_gate0.sql"];
 export const checkoutOrder=["20261129135013_nmi_giving_designation_legs.sql"];
 export const nmiOrder=[...productionOrder,...givingOrder,...integrationOrder,...executionOrder,...gate0Order,...checkoutOrder];
+// GP fixtures apply these migrations after the frozen NMI fixture baseline.
+export const gpGivingOrder=Object.freeze([
+  '20261203055101_gp_giving_text_rehearsal.sql',
+  '20261203055109_gp_giving_vault_enrollment.sql',
+  '20261203055257_gp_giving_ledger.sql',
+  '20261203055314_gp_giving_reports.sql',
+]);
 // NMI fixtures use the exact current-main and candidate inventories.
-export const nmiMigrationOrder=selectIntegrationMigrationOrder({...diskInventory(new URL('../../',import.meta.url)),nmiOrder,currentMainOrder});
+export const nmiMigrationOrder=selectIntegrationMigrationOrder({...diskInventory(new URL('../../',import.meta.url)),nmiOrder,currentMainOrder,gpGivingOrder});

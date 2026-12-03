@@ -1,0 +1,44 @@
+#gp-giving-reports {
+  width: min(68rem, calc(100% - 2rem));
+  margin: 2rem auto;
+}
+
+#gp-giving-reports .giving-table-wrap table {
+  min-width: 28rem;
+}
+
+#gp-giving-reports .giving-table-wrap {
+  margin-block: 1rem;
+}
+
+#gp-giving-reports [hidden] {
+  display: none;
+}
+
+@media print {
+  #gp-giving-reports {
+    width: auto;
+    margin: 0;
+  }
+
+  #gp-giving-reports .gp-no-print {
+    display: none;
+  }
+
+  #gp-giving-reports .giving-panel,
+  #gp-giving-reports .giving-table-wrap {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    box-shadow: none;
+    overflow: visible;
+  }
+
+  #gp-giving-reports .giving-table-wrap table {
+    min-width: 0;
+  }
+
+  #gp-giving-reports tr {
+    break-inside: avoid;
+  }
+}

@@ -1,9 +1,9 @@
 // Disposable read overlays exercise fail-closed guards without changing source files.
 import assert from 'node:assert/strict';
-import {diskInventory,verifyIntegrationInventory,compositionPins,outreachPageHashes,outreachSQLHashes,outreachCoordinatorCandidateBlobs,serviceNotesCandidateBlobs,selectIntegrationMigrationOrder} from './nmi-integration-inventory.mjs';
-import {nmiOrder,nmiMigrationOrder as migrationOrder,currentMainOrder} from './migration-order.mjs';
+import {diskInventory,verifyIntegrationInventory,compositionPins,outreachPageHashes,outreachSQLHashes,outreachCoordinatorCandidateBlobs,serviceNotesCandidateBlobs,gpGivingCandidateBlobs,selectIntegrationMigrationOrder} from './nmi-integration-inventory.mjs';
+import {nmiOrder,nmiMigrationOrder as migrationOrder,currentMainOrder,gpGivingOrder} from './migration-order.mjs';
 const root=new URL('../../',import.meta.url),source=diskInventory(root);
-const base={...source,nmiOrder,migrationOrder,currentMainOrder};
+const base={...source,nmiOrder,migrationOrder,currentMainOrder,gpGivingOrder};
 export const integrationInventory=verifyIntegrationInventory(base);
 assert.deepEqual(selectIntegrationMigrationOrder(base),migrationOrder);
 let checks=2;
@@ -25,6 +25,20 @@ for(const path of ['staff-people.html','supabase/migrations/'+Object.keys(outrea
 reject({},/Exact physical SQL inventory/,{files:()=>[...source.files(),'20990101000000_unreviewed.sql']});
 reject({},/Exact selected migration order/,{migrationOrder:[...migrationOrder].reverse()});
 reject({'index.html':'changed protected page'},/Protected production file: index.html/);
+reject({},/Exact physical SQL inventory/,{files:()=>source.files().filter(name=>name!==gpGivingOrder[0])});
+reject({},/Exact selected migration order/,{migrationOrder:[...migrationOrder,...gpGivingOrder]});
+const duplicateVersion='20261203055101_gp_giving_duplicate.sql';
+reject({},/Unique migration versions/,{
+ files:()=>[...source.files(),duplicateVersion],gpGivingOrder:[...gpGivingOrder,duplicateVersion]
+});
+for(const path of Object.keys(gpGivingCandidateBlobs)){
+ reject({[path]:'changed candidate file'},new RegExp('GP giving candidate file: '+path));
+}
+for(const path of ['watch.html','give.html','giving-portal.html','tap/index.html']){
+ reject({},new RegExp('Protected production file: '+path),{
+  readRevision:(revision,name)=>name===path?Buffer.from('changed historical file'):source.readRevision(revision,name)
+ });
+}
 if(currentMainOrder.length){
  for(const path of Object.keys(outreachCoordinatorCandidateBlobs)){
   reject({[path]:'changed candidate file'},new RegExp('Outreach coordinator candidate file: '+path));
@@ -49,4 +63,4 @@ if(integrationInventory.mode==='nmi+outreach'){
  // Removing the marker never admits sibling inventory, even with correct source pins.
  reject({},/Exact physical SQL inventory/,{files:()=>[...source.files(),...Object.keys(outreachSQLHashes)]});
 }
-console.log(`PASS NMI inventory guards: ${checks} checks; ${integrationInventory.mode}; ${integrationInventory.protectedCount} protected paths; ${integrationInventory.migrationCount} exact SQL; malformed/wrong pins, changed files and extra SQL rejected`);
+console.log(`PASS NMI inventory guards: ${checks} checks; ${integrationInventory.mode}; ${integrationInventory.protectedCount} protected paths; ${integrationInventory.migrationCount} frozen SQL; ${integrationInventory.physicalMigrationCount} exact physical SQL; malformed/wrong pins, changed files and extra SQL rejected`);
