@@ -45,12 +45,13 @@ for (const cfg of [null, previewConfiguration(valid, production),previewConfigur
 // Existing production files remain byte-identical. New shell receives only the reviewed route inventory.
 const manifest = JSON.parse(await readFile(path.join(root, 'tools/site-build/public-files.json')));
 // Released main pages must survive the development branch's explicit publish allowlist.
-for (const file of ['christmas-dinner-2026.html', 'assets/css/christmas-dinner-2026.css',
+assert(!manifest.includes('christmas-dinner-2026.html'), 'Closed registration route stays unpublished');
+for (const file of ['assets/css/christmas-dinner-2026.css',
   'assets/js/christmas-dinner-2026.js', 'bessemer/index.html', 'assets/images/bessemer-qr.svg']) assert(manifest.includes(file), file);
 const events = new JSDOM(await readFile(path.join(root, 'events.html'), 'utf8'));
 assert.equal(events.window.document.querySelectorAll('#events-app').length, 0);
 assert.equal(events.window.document.querySelectorAll('.christmas-feature').length, 1);
-assert.equal(events.window.document.querySelector('[data-registration-cta]').getAttribute('href'), '/christmas-dinner-2026.html');
+assert.equal(events.window.document.querySelector('[data-registration-cta]'), null);
 for (const script of ['site.js', 'christmas-dinner-2026.js'])
   assert.equal(events.window.document.querySelectorAll(`script[src="assets/js/${script}"]`).length, 1, script);
 events.window.close();
