@@ -59,15 +59,15 @@ const discipleship = new JSDOM(await readFile(path.join(root, 'my-discipleship.h
 for (const file of peopleRoutes.slice(0, 2)) assert(discipleship.window.document.querySelector(`a[href="${file}"]`));
 discipleship.window.close();
 // Released main pages must survive the development branch's explicit publish allowlist.
-assert(!manifest.includes('christmas-dinner-2026.html'), 'Closed registration route stays unpublished');
-for (const file of ['assets/css/christmas-dinner-2026.css',
-  'assets/js/christmas-dinner-2026.js', 'bessemer/index.html', 'assets/images/bessemer-qr.svg']) assert(manifest.includes(file), file);
+const retiredChristmasDinnerFiles = ['christmas-dinner-2026.html', 'assets/css/christmas-dinner-2026.css', 'assets/js/christmas-dinner-2026.js'];
+for (const file of retiredChristmasDinnerFiles) assert(!manifest.includes(file), `Retired registration file stays unpublished: ${file}`);
+for (const file of ['bessemer/index.html', 'assets/images/bessemer-qr.svg']) assert(manifest.includes(file), file);
 const events = new JSDOM(await readFile(path.join(root, 'events.html'), 'utf8'));
 assert.equal(events.window.document.querySelectorAll('#events-app').length, 0);
 assert.equal(events.window.document.querySelectorAll('.christmas-feature').length, 1);
 assert.equal(events.window.document.querySelector('[data-registration-cta]'), null);
-for (const script of ['site.js', 'christmas-dinner-2026.js'])
-  assert.equal(events.window.document.querySelectorAll(`script[src="assets/js/${script}"]`).length, 1, script);
+assert.equal(events.window.document.querySelectorAll('script[src="assets/js/site.js"]').length, 1);
+assert.equal(events.window.document.querySelectorAll('script#christmas-event-status').length, 1);
 events.window.close();
 const forms = new JSDOM(await readFile(path.join(root, 'netlify-forms.html'), 'utf8'));
 assert.equal(forms.window.document.querySelectorAll('form[name="christmas-dinner-2026"]').length, 1);
@@ -99,6 +99,7 @@ for (const file of await inventory(path.join(root, 'dist'))) {
   assert(!/(?:^|\/)(?:docs|audit|tools|supabase|netlify|HANDOFFS)(?:\/|$)|\.(?:md|sql|map|log|pem|key|toml)$/i.test(file), file);
   if (/\.(?:js|html|css)$/.test(file)) {
     const text = await readFile(path.join(root, 'dist', file), 'utf8');
+    assert(!/christmas-dinner-2026\.(?:css|js)\b/i.test(text), 'Retired Christmas Dinner asset reference in ' + file);
     assert(!text.includes(production.url), 'Production backend reference in preview: ' + file);
     assert(!/sb_secret_|-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/.test(text), 'Privileged credential pattern in ' + file);
   }

@@ -46,8 +46,10 @@ export const basicsWorksheetCandidateBlobs=Object.freeze({
  'netlify-forms.html':'cb8234112b672f9b85789f3f783052fb4b273e98'
 });
 // Keep the historical pins while allowing the reviewed registration takedown.
-const christmasDinnerRegistrationPage='christmas-dinner-2026.html';
-const christmasDinnerEventsBlob='0b2f621add409ee0cd628186617599d5980a2a60';
+const retiredChristmasDinnerPaths=[
+ 'christmas-dinner-2026.html', 'assets/css/christmas-dinner-2026.css', 'assets/js/christmas-dinner-2026.js'
+];
+const christmasDinnerEventsBlob='a573fdf587aa6458e1f0397013160ba47b90b0fa';
 const sha256=b=>createHash('sha256').update(b).digest('hex');
 const blob=b=>createHash('sha1').update(Buffer.from('blob '+b.length+'\0')).update(b).digest('hex');
 export function diskInventory(root){
@@ -111,8 +113,8 @@ export function verifyIntegrationInventory({read,readRevision,files,nmiOrder,mig
   readOutreachCoordinatorCandidate(beforeRound1,{round1:false});
   for(const [name,hash]of Object.entries(serviceNotesCandidateBlobs))assert.equal(blob(read(name)),hash,'Service notes candidate file: '+name);
   for(const [name,hash]of Object.entries(basicsWorksheetCandidateBlobs))assert.equal(blob(read(name)),hash,'Basics worksheet candidate file: '+name);
-  assert.equal(blob(read('events.html')),christmasDinnerEventsBlob,'Events page with Christmas Dinner registration link removed');
-  assert.throws(()=>read(christmasDinnerRegistrationPage),{code:'ENOENT'},'Christmas Dinner registration page was removed');
+  assert.equal(blob(read('events.html')),christmasDinnerEventsBlob,'Events page after Christmas Dinner registration cleanup');
+  for(const name of retiredChristmasDinnerPaths)assert.throws(()=>read(name),{code:'ENOENT'},'Retired Christmas Dinner file: '+name);
  }
  if(peopleRound1Order.length)for(const [name,hash]of Object.entries(peopleRound1CandidateBlobs)){
   const label=Object.hasOwn(outreachCoordinatorCandidateBlobs,name)?'Outreach coordinator candidate file: ':'Round 1 candidate file: ';
@@ -121,7 +123,7 @@ export function verifyIntegrationInventory({read,readRevision,files,nmiOrder,mig
  for(const [name,hash]of Object.entries(protectedFiles.files)){
   // The historical fixture and the reviewed candidate both have pins for these paths.
   const content=currentMain&&(Object.hasOwn(outreachCoordinatorCandidateBlobs,name)||Object.hasOwn(serviceNotesCandidateBlobs,name)
-   ||Object.hasOwn(basicsWorksheetCandidateBlobs,name)||name==='events.html'||name===christmasDinnerRegistrationPage)
+   ||Object.hasOwn(basicsWorksheetCandidateBlobs,name)||name==='events.html'||retiredChristmasDinnerPaths.includes(name))
    ? readRevision(currentMain.mainCommit,name)
    : beforeRound1(name);
   if(combined&&Object.hasOwn(outreachPageHashes,name))assert.equal(sha256(content),outreachPageHashes[name],'Frozen Outreach staff file: '+name);
