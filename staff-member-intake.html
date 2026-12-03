@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Staff Member Intake | Champion Life Church</title>
+  <link rel="stylesheet" href="/assets/css/outreach-campaigns.css">
+  <link rel="stylesheet" href="/assets/css/staff-portal.css">
+  <link rel="stylesheet" href="/assets/css/member-intake.css">
+</head>
+<body class="staff-portal">
+  <a class="staff-skip" href="#staff-main">Skip to member intake</a>
+  <div class="campaign-shell">
+    <aside class="campaign-sidebar" aria-label="Staff navigation">
+      <a class="campaign-brand" href="/" aria-label="Champion Life home"><img src="/assets/images/logo-gold.png" alt="Champion Life"></a>
+      <nav aria-label="Staff workspace">
+        <a href="/staff-people.html">People &amp; Follow-Up</a>
+        <a href="/staff-member-intake.html" aria-current="page">Member intake</a>
+      </nav>
+    </aside>
+    <div class="staff-body">
+      <header class="staff-topbar">
+        <span>Champion Life <span class="staff-topbar-divider" aria-hidden="true">/</span> Staff Portal</span>
+        <div id="staff-session" class="staff-session" hidden>
+          <span class="staff-session-identity"><span>Signed in as</span><span id="staff-session-email"></span></span>
+          <button id="staff-logout" type="button">Sign out</button>
+        </div>
+      </header>
+      <p class="staff-session-message" id="staff-session-message" role="status"></p>
+      <main id="staff-main" class="staff-main intake-main" tabindex="-1">
+        <header class="staff-page-heading">
+          <h1>Member intake</h1>
+          <p>Register or update a person and their household for the selected organization.</p>
+        </header>
+        <div id="member-intake" class="intake-mount" data-mode="staff">
+          <p role="status">Loading member intake…</p>
+        </div>
+        <noscript><p>Enable JavaScript to open member intake.</p></noscript>
+      </main>
+    </div>
+  </div>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="/assets/js/supabase-config.js"></script>
+  <script src="/assets/js/champion-life-auth.js"></script>
+  <script src="/assets/js/staff-session.js"></script>
+  <script src="/assets/js/member-intake.js"></script>
+</body>
+</html>

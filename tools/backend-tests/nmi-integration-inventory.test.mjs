@@ -1,9 +1,9 @@
 // Disposable read overlays exercise fail-closed guards without changing source files.
 import assert from 'node:assert/strict';
-import {diskInventory,verifyIntegrationInventory,compositionPins,outreachPageHashes,outreachSQLHashes,outreachCoordinatorCandidateBlobs,serviceNotesCandidateBlobs,basicsWorksheetCandidateBlobs,selectIntegrationMigrationOrder} from './nmi-integration-inventory.mjs';
-import {nmiOrder,nmiMigrationOrder as migrationOrder,currentMainOrder} from './migration-order.mjs';
+import {diskInventory,verifyIntegrationInventory,compositionPins,outreachPageHashes,outreachSQLHashes,outreachCoordinatorCandidateBlobs,serviceNotesCandidateBlobs,basicsWorksheetCandidateBlobs,peopleRound1Base,peopleRound1CandidateBlobs,selectIntegrationMigrationOrder} from './nmi-integration-inventory.mjs';
+import {nmiOrder,nmiMigrationOrder as migrationOrder,currentMainOrder,peopleRound1Order} from './migration-order.mjs';
 const root=new URL('../../',import.meta.url),source=diskInventory(root);
-const base={...source,nmiOrder,migrationOrder,currentMainOrder};
+const base={...source,nmiOrder,migrationOrder,currentMainOrder,peopleRound1Order};
 export const integrationInventory=verifyIntegrationInventory(base);
 assert.deepEqual(selectIntegrationMigrationOrder(base),migrationOrder);
 let checks=2;
@@ -29,7 +29,7 @@ if(currentMainOrder.length){
  for(const path of Object.keys(outreachCoordinatorCandidateBlobs)){
   reject({[path]:'changed candidate file'},new RegExp('Outreach coordinator candidate file: '+path));
   reject({},new RegExp('Protected production file: '+path),{
-   readRevision:(revision,name)=>name===path?Buffer.from('changed historical file'):source.readRevision(revision,name)
+   readRevision:(revision,name)=>revision!==peopleRound1Base&&name===path?Buffer.from('changed historical file'):source.readRevision(revision,name)
   });
  }
  console.log('PASS historical Outreach pins and both reviewed coordinator candidate pins');
@@ -48,6 +48,14 @@ if(currentMainOrder.length){
  }
  console.log('PASS historical Basics pins and exact worksheet candidate pins');
 }
+for(const path of Object.keys(peopleRound1CandidateBlobs)){
+ const coordinator=Object.hasOwn(outreachCoordinatorCandidateBlobs,path);
+ if(!coordinator)reject({[path]:'changed Round 1 file'},/Round 1 candidate file/);
+ reject({},coordinator?/Outreach coordinator candidate file/:/Protected production file/,{
+  readRevision:(revision,name)=>revision===peopleRound1Base&&name===path?Buffer.from('changed Round 1 base'):source.readRevision(revision,name)
+ });
+}
+reject({},/Exact physical SQL inventory/,{files:()=>source.files().filter(x=>x!==peopleRound1Order[0])});
 if(integrationInventory.mode==='nmi+outreach'){
  for(const path of Object.keys(outreachPageHashes)){reject({[path]:'changed sibling page'},new RegExp('Frozen Outreach staff file: '+path));assert.throws(()=>selectIntegrationMigrationOrder({...base,read:name=>name===path?Buffer.from('changed'):source.read(name)}),/Frozen Outreach staff file/);checks++;}
  for(const path of Object.keys(outreachSQLHashes)){const file='supabase/migrations/'+path;reject({[file]:'changed sibling SQL'},new RegExp('Frozen Outreach SQL: '+path));assert.throws(()=>selectIntegrationMigrationOrder({...base,read:name=>name===file?Buffer.from('changed'):source.read(name)}),/Frozen Outreach SQL/);checks++;}
