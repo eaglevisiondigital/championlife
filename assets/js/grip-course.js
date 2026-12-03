@@ -260,10 +260,17 @@
       'Phone: ' + (profile.phone || ''),
       ''
     ];
-    document.querySelectorAll('.grip-question').forEach((q, idx) => {
+    let questionNumber = 0;
+    form.querySelectorAll('.grip-question-group-heading, .grip-question').forEach(q => {
+      if (q.classList.contains('grip-question-group-heading')) {
+        lines.push(q.textContent.trim(), '');
+        questionNumber = 0;
+        return;
+      }
+      questionNumber++;
       const label = q.querySelector('label');
       const input = q.querySelector('[data-grip-answer]');
-      lines.push((idx + 1) + '. ' + (label ? label.dataset.questionText || label.textContent.trim() : ''));
+      lines.push(questionNumber + '. ' + (label ? label.dataset.questionText || label.textContent.trim() : ''));
       lines.push('Answer: ' + (input ? input.value.trim() : ''));
       lines.push('');
     });
@@ -295,7 +302,12 @@
       return;
     }
     const subject = encodeURIComponent('My Getting a Grip Lesson ' + lesson + ' Answers');
-    const body = encodeURIComponent(qaText().slice(0, 6500));
+    const text = qaText();
+    if (text.length > 6500) {
+      window.alert('This lesson is too long to open as a complete email. Use Download My Answers and attach the file instead.');
+      return;
+    }
+    const body = encodeURIComponent(text);
     window.location.href = 'mailto:' + encodeURIComponent(email) + '?subject=' + subject + '&body=' + body;
   }
 
@@ -306,7 +318,7 @@
     e.preventDefault();
     clearMessage();
     if (!form.reportValidity()) {
-      setMessage('error', 'Please complete your contact information and all 20 lesson questions before submitting.');
+      setMessage('error', 'Please complete your contact information and all ' + questionInputs().length + ' lesson questions before submitting.');
       return;
     }
 
@@ -347,6 +359,20 @@
       }
     }
   });
+
+  const videoChoices = [...document.querySelectorAll('[data-grip-video]')];
+  const activeVideoLabel = document.querySelector('[data-grip-video-label]');
+  const castLink = videoPanel?.querySelector('.grip-tv');
+  const currentVideo = videoShell?.querySelector('iframe');
+  videoChoices.forEach(button => button.addEventListener('click', () => {
+    const id = button.dataset.gripVideo;
+    if (!currentVideo || !/^[A-Za-z0-9_-]{11}$/.test(id) || button.getAttribute('aria-pressed') === 'true') return;
+    currentVideo.title = button.dataset.gripVideoTitle;
+    currentVideo.src = 'https://www.youtube.com/embed/' + id;
+    if (activeVideoLabel) activeVideoLabel.textContent = 'Week ' + button.dataset.gripVideoWeek + ' Video';
+    if (castLink) castLink.href = 'https://www.youtube.com/watch?v=' + id;
+    videoChoices.forEach(choice => choice.setAttribute('aria-pressed', String(choice === button)));
+  }));
 
   stickyBtn?.addEventListener('click', () => {
     videoPanel?.classList.toggle('not-sticky');
