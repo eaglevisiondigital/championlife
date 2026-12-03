@@ -45,6 +45,17 @@ export const basicsWorksheetCandidateBlobs=Object.freeze({
  'getting-a-grip.html':'13ba95d691ab69e40850ce5338ce8fa6bf6f9435',
  'netlify-forms.html':'cb8234112b672f9b85789f3f783052fb4b273e98'
 });
+// Exact SowGo Advance Round candidate assets. Historical production pins remain checked.
+export const sowgoAdvanceCandidateBlobs=Object.freeze({
+ 'assets/css/outreach-registration.css':'7c7242bfe2894984d521f33437991c9a522e9d27',
+ 'assets/js/outreach-registration-form.js':'a4d432861d9e86c7f811c58b898f019a163be02a',
+ 'assets/js/outreach-registration-public.js':'ee871720292eaf331835f708395fabd6e48e69f1',
+ 'assets/js/outreach-registration-staff.js':'dc8a1a9601357bbef28c4fd2c46438d0713a6e16',
+ 'outreach-register.html':'cc8461f2d4ff0427e4dfe44dbab4bcc0a4032d8f',
+ 'staff-outreach-registration.html':'41c4f1f1bab8576074cfe9b0a87fd69dc82aea0d',
+ 'supabase/functions/outreach-registration-submit/gateway.mjs':'f521aa3292c591dbc8280c401b94f518b48756ee',
+ 'supabase/functions/outreach-registration-submit/index.ts':'3dacbbb0572b749d4865e3fbbf6168f15ac5be9f'
+});
 // Keep the historical pins while allowing the reviewed registration takedown.
 const retiredChristmasDinnerPaths=[
  'christmas-dinner-2026.html', 'assets/css/christmas-dinner-2026.css', 'assets/js/christmas-dinner-2026.js'
@@ -113,6 +124,10 @@ export function verifyIntegrationInventory({read,readRevision,files,nmiOrder,mig
   readOutreachCoordinatorCandidate(beforeRound1,{round1:false});
   for(const [name,hash]of Object.entries(serviceNotesCandidateBlobs))assert.equal(blob(read(name)),hash,'Service notes candidate file: '+name);
   for(const [name,hash]of Object.entries(basicsWorksheetCandidateBlobs))assert.equal(blob(read(name)),hash,'Basics worksheet candidate file: '+name);
+  if(!combined)for(const [name,hash]of Object.entries(sowgoAdvanceCandidateBlobs)){
+   assert(Object.hasOwn(protectedFiles.files,name),'SowGo candidate must retain a historical pin: '+name);
+   assert.equal(blob(read(name)),hash,'SowGo Advance candidate file: '+name);
+  }
   assert.equal(blob(read('events.html')),christmasDinnerEventsBlob,'Events page after Christmas Dinner registration cleanup');
   for(const name of retiredChristmasDinnerPaths)assert.throws(()=>read(name),{code:'ENOENT'},'Retired Christmas Dinner file: '+name);
  }
@@ -123,7 +138,8 @@ export function verifyIntegrationInventory({read,readRevision,files,nmiOrder,mig
  for(const [name,hash]of Object.entries(protectedFiles.files)){
   // The historical fixture and the reviewed candidate both have pins for these paths.
   const content=currentMain&&(Object.hasOwn(outreachCoordinatorCandidateBlobs,name)||Object.hasOwn(serviceNotesCandidateBlobs,name)
-   ||Object.hasOwn(basicsWorksheetCandidateBlobs,name)||name==='events.html'||retiredChristmasDinnerPaths.includes(name))
+   ||Object.hasOwn(basicsWorksheetCandidateBlobs,name)||(!combined&&Object.hasOwn(sowgoAdvanceCandidateBlobs,name))
+   ||name==='events.html'||retiredChristmasDinnerPaths.includes(name))
    ? readRevision(currentMain.mainCommit,name)
    : beforeRound1(name);
   if(combined&&Object.hasOwn(outreachPageHashes,name))assert.equal(sha256(content),outreachPageHashes[name],'Frozen Outreach staff file: '+name);

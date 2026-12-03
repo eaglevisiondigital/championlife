@@ -102,7 +102,30 @@ try{
  ok(!(await q('select public.staff_workspace_context() v')).rows[0].v.grants.some(g=>g.permission.startsWith('finance.')||g.permission==='staff.manage'),'opt-in projects no finance or permission-administration grants');
  const future=uuid(),foreign=uuid();await admin("insert into outreach_campaigns(id,organization_id,code,name,city,country,timezone,status)values($1,$2,'synthetic_future_access','Synthetic future','Synthetic','US','America/Chicago','approved'),($3,$4,'synthetic_foreign_access','Synthetic foreign','Synthetic','US','America/Chicago','approved')",[future,org,foreign,otherOrg]);
  await as(coordinator.user);ok(Array.isArray(await team('members',{},future)),'opt-in applies to future campaigns of the exact organization');await denied(()=>team('members',{},foreign),'same account cannot cross into another organization');
- ok((await team('context',{},future)).application_review_allowed===false,'Minden-only application adapter remains limited to Minden');
+ ok((await team('context',{},future)).application_review_allowed===false,'baseline Minden-only application adapter excludes the future campaign');
+ await admin('insert into outreach_volunteer_settings(campaign_id,event_date) values($1,current_date),($2,current_date)',[future,foreign]);
+ const futureApplication=uuid(),foreignApplication=uuid();
+ for(const [campaign,organization,id] of [[future,org,futureApplication],[foreign,otherOrg,foreignApplication]]){
+  await admin("insert into outreach_volunteer_applications(id,campaign_id,organization_id,request_key,request_snapshot,first_name,last_name,email) values($1,$2,$3,$4,'{}','Synthetic','Applicant',$5)",[id,campaign,organization,uuid(),id+'@example.test']);
+  await admin("insert into private.outreach_volunteer_mail(application_id,payload) values($1,'{}')",[id]);
+ }
+ await db.exec(read('supabase/release/outreach-volunteer-campaign-scope-forward-candidate.sql'));
+ await as(coordinator.user);
+ assert.deepEqual(new Set((await volunteer('campaigns')).map(c=>c.id)),new Set([minden,future]));
+ ok(true,'volunteer picker lists only configured campaigns in the reviewed organization');
+ ok((await volunteer('list')).campaign_id===minden,'legacy volunteer links retain Minden scope');
+ const futureList=await volunteer('list',{campaign_id:future});
+ ok(futureList.received===1&&futureList.applications[0].id===futureApplication&&!futureList.intake_control_available,'explicit campaign selects only its own volunteer applications and controls');
+ ok((await team('context',{},future)).application_review_allowed===true,'Team context enables review for a configured same-organization campaign');
+ await denied(()=>volunteer('list',{campaign_id:foreign}),'foreign configured volunteer campaign remains out of scope');
+ await denied(()=>volunteer('detail',{campaign_id:future,id:foreignApplication}),'foreign applicant ID cannot cross the selected campaign');
+ await denied(()=>volunteer('review',{campaign_id:minden,id:futureApplication,status:'under_review',revision:1}),'same-organization application cannot be reviewed from the wrong campaign');
+ await denied(()=>volunteer('settings',{campaign_id:future,enabled:true,revision:1}),'an unpublished public volunteer route cannot be enabled');
+ await denied(()=>volunteer('mail_authorize',{campaign_id:future,id:futureApplication}),'Minden confirmation sender cannot be used on a different campaign');
+ ok((await volunteer('review',{campaign_id:future,id:futureApplication,status:'under_review',revision:1})).status==='under_review','review updates only the selected campaign application');
+ await as(unopted.user);
+ ok((await volunteer('campaigns')).length===0,'unopted staff see no volunteer campaign metadata');
+ await as(coordinator.user);
  const regContext=await registration('context',{},future);ok(regContext.admin===true&&regContext.can_manage_access===false,'coordinator can configure campaigns while permission administration stays unavailable');
  ok(regContext.capabilities.includes('registration.export'),'registration export reflects the separate people.export grant');
  ok((await registration('configure',{revision:0,public_slug:'synthetic-coordinator-future',enabled:false,address_required:false,waiver_required:false,household_limit:6,instructions:'Synthetic reviewed operational configuration'},future)).saved,'coordinator can save actual campaign settings without creating campaign-admin or staff.manage grants');

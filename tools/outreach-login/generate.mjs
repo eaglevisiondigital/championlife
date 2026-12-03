@@ -38,10 +38,10 @@ export function adaptStaffSession(source){
 }
 export function adaptStaffSuite(source){
  let result=replaceExact(source,'assets/js/staff-session.js','assets/js/outreach-staff-session.js',1);
- result=replaceExact(result,"['staff-people.html','staff-outreach-registration.html','staff-outreach-partners.html']","['staff-outreach-team-travel.html']",1);
+ result=replaceExact(result,"['staff-people.html','staff-outreach-partners.html']","['staff-outreach-team-travel.html','staff-outreach-registration.html']",1);
  result=replaceExact(result,'championlife-auth-next',context.storage,2);
  result=replaceExact(result,"location:{replace:","location:{pathname:'/'+page,search:'',replace:",1);
- result=replaceExact(result,'discipleship-login.html?next=%2Fstaff-people.html','outreach-login.html?next=%2Fstaff-outreach-team-travel.html',1);
+ result=replaceExact(result,"'discipleship-login.html?next=%2Fstaff-people.html'","'outreach-login.html?next='+encodeURIComponent('/'+page)",1);
  result=replaceExact(result,'staff session and account-switch assertions','Outreach staff session and account-switch assertions',1);
  return '// Generated from staff-session.dom.mjs by ../outreach-login/generate.mjs; synthetic Auth only.\n'+result;
 }
