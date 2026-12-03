@@ -32,8 +32,10 @@ export const basicsVideoCandidateBlobs=Object.freeze({
  'getting-a-grip.html':'37bb874b8f99ce41dea084e1d63477c6ad5b2957'
 });
 // Keep the historical pins while allowing the reviewed registration takedown.
-const christmasDinnerRegistrationPage='christmas-dinner-2026.html';
-const christmasDinnerEventsBlob='0b2f621add409ee0cd628186617599d5980a2a60';
+const retiredChristmasDinnerPaths=[
+ 'christmas-dinner-2026.html', 'assets/css/christmas-dinner-2026.css', 'assets/js/christmas-dinner-2026.js'
+];
+const christmasDinnerEventsBlob='a573fdf587aa6458e1f0397013160ba47b90b0fa';
 const sha256=b=>createHash('sha256').update(b).digest('hex');
 const blob=b=>createHash('sha1').update(Buffer.from('blob '+b.length+'\0')).update(b).digest('hex');
 export function diskInventory(root){
@@ -94,13 +96,13 @@ export function verifyIntegrationInventory({read,readRevision,files,nmiOrder,mig
   readOutreachCoordinatorCandidate(read);
   for(const [name,hash]of Object.entries(serviceNotesCandidateBlobs))assert.equal(blob(read(name)),hash,'Service notes candidate file: '+name);
   for(const [name,hash]of Object.entries(basicsVideoCandidateBlobs))assert.equal(blob(read(name)),hash,'Basics video candidate file: '+name);
-  assert.equal(blob(read('events.html')),christmasDinnerEventsBlob,'Events page with Christmas Dinner registration link removed');
-  assert.throws(()=>read(christmasDinnerRegistrationPage),{code:'ENOENT'},'Christmas Dinner registration page was removed');
+  assert.equal(blob(read('events.html')),christmasDinnerEventsBlob,'Events page after Christmas Dinner registration cleanup');
+  for(const name of retiredChristmasDinnerPaths)assert.throws(()=>read(name),{code:'ENOENT'},'Retired Christmas Dinner file: '+name);
  }
  for(const [name,hash]of Object.entries(protectedFiles.files)){
   // The historical fixture and the reviewed candidate both have pins for these paths.
   const content=currentMain&&(Object.hasOwn(outreachCoordinatorCandidateBlobs,name)||Object.hasOwn(serviceNotesCandidateBlobs,name)
-   ||Object.hasOwn(basicsVideoCandidateBlobs,name)||name==='events.html'||name===christmasDinnerRegistrationPage)
+   ||Object.hasOwn(basicsVideoCandidateBlobs,name)||name==='events.html'||retiredChristmasDinnerPaths.includes(name))
    ? readRevision(currentMain.mainCommit,name)
    : read(name);
   if(combined&&Object.hasOwn(outreachPageHashes,name))assert.equal(sha256(content),outreachPageHashes[name],'Frozen Outreach staff file: '+name);

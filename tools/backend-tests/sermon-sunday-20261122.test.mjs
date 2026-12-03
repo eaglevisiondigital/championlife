@@ -25,11 +25,11 @@ assert(text.includes('Light Be — Part Two'));
 const manifest=JSON.parse(read('tools/site-build/public-files.json'));
 assert.equal(manifest.filter(v=>v===target.replace(/^\//,'')).length,1,'Sunday booklet appears once in the explicit public manifest');
 const coordinator=['staff-outreach-access.html','assets/js/staff-outreach-access.js','assets/css/staff-outreach-access.css'];
-assert.equal(manifest.length,514,'Reviewed public files after Christmas Dinner registration removal');
+assert.equal(manifest.length,512,'Reviewed public files after Christmas Dinner registration removal');
 assert.equal(manifest.at(-1),currentTarget.slice(1),'Only the new December 2 booklet is appended');
 const priorManifest=manifest.slice(0,-1);
-// Canonical JSON of the c50 production manifest with the Christmas Dinner registration page removed.
-assert.equal(createHash('sha256').update(JSON.stringify(priorManifest.slice(0,-coordinator.length))).digest('hex'),'2b62f68b594324c191338284ef34fdcb386e3545fe0c9dd91e86570d27d7439a','All 510 remaining production entries retain their order');
+// Canonical JSON of the c50 production manifest with the Christmas Dinner registration page and assets removed.
+assert.equal(createHash('sha256').update(JSON.stringify(priorManifest.slice(0,-coordinator.length))).digest('hex'),'1ba7ee8559041d3cc16d2baa1424a7c5b014d4a06693db1fe72c133aa2d82e38','All 508 remaining production entries retain their order');
 assert.equal(new Set(manifest).size,manifest.length,'No duplicate public manifest entries');
 const p1=['outreach-login.html','assets/css/outreach-login.css','assets/js/outreach-staff-session.js','outreach-team.html','assets/css/outreach-team-portal.css','assets/js/outreach-team-portal.js','staff-outreach-team-travel.html','assets/css/outreach-team-travel.css','assets/js/outreach-team-travel.js'];
 assert.deepEqual(priorManifest.slice(-(p1.length+coordinator.length)),[...p1,...coordinator],'Existing protected P1 and reviewed coordinator setup entries retain their exact order');
