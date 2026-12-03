@@ -25,6 +25,7 @@ jobs:
       - run: node tools/nmi-component/build.mjs && git diff --exit-code -- assets/js/nmi-component.js
       - run: npm test --prefix tools/backend-tests
       - run: npm run test:frozen:nmi --prefix tools/backend-tests
+      - run: npm run test:gp-giving --prefix tools/backend-tests
       - run: |
           export TEST_POSTGRES_BIN="$(pg_config --bindir)"
           npm run test:giving-concurrency --prefix tools/backend-tests
@@ -35,5 +36,5 @@ jobs:
           npm run test:nmi-execution-concurrency --prefix tools/backend-tests
           npm run test:huntsville-native --prefix tools/backend-tests
           npm run test:concurrency --prefix tools/backend-tests
-      - run: deno check supabase/functions/payments-nmi/index.ts supabase/functions/payments-nmi-webhook/index.ts supabase/functions/forms-submit/index.ts supabase/functions/forms-file-access/index.ts supabase/functions/payments-webhook/index.ts supabase/functions/nmi-giving/index.ts supabase/functions/nmi-giving-webhook/index.ts
+      - run: deno check supabase/functions/payments-nmi/index.ts supabase/functions/payments-nmi-webhook/index.ts supabase/functions/forms-submit/index.ts supabase/functions/forms-file-access/index.ts supabase/functions/payments-webhook/index.ts supabase/functions/nmi-giving/index.ts supabase/functions/nmi-giving-webhook/index.ts supabase/functions/gp-giving-checkout/index.ts supabase/functions/gp-giving-enrollment/index.ts supabase/functions/gp-giving-text/index.ts
       - run: git diff --check

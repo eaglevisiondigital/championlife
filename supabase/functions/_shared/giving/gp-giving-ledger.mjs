@@ -1,0 +1,96 @@
+// Server-only checkout and transaction orchestration. The gateway supplies the
+// authenticated tenant, person and vault reference. The database resolves MIDs.
+
+export function createGpGivingLedgerStore({ rpc }) {
+  return {
+    listFunds: (organizationId) => rpc('funds', organizationId, {}),
+    createCheckout: ({ organizationId, ...intent }) => rpc('create', organizationId, intent),
+    getCheckout: ({ organizationId, ...identity }) => rpc('get', organizationId, identity),
+    getLeg: ({ organizationId, ...identity }) => rpc('leg', organizationId, identity),
+    claim: ({ organizationId, ...operation }) => rpc('claim', organizationId, operation),
+    finish: ({ organizationId, ...result }) => rpc('finish', organizationId, result),
+    observe: ({ organizationId, ...result }) => rpc('observe', organizationId, result),
+  };
+}
+
+export function createGpGivingLedger({ store, processor }) {
+  async function runOperation(identity, operation, vaultReference) {
+    const claim = await store.claim({ ...identity, operation, vaultReference });
+    if (!claim) return;
+
+    const { mid, amountCents, idempotencyKey, transactionReference, leaseToken } = claim;
+    let result;
+    if (operation === 'charge') {
+      result = await processor.charge({ vaultReference, mid, amountCents, idempotencyKey });
+    } else if (operation === 'refund') {
+      result = await processor.refund({ transactionReference, mid, amountCents, idempotencyKey });
+    } else {
+      result = await processor.void({ transactionReference, mid, idempotencyKey });
+    }
+
+    await store.finish({
+      ...identity,
+      operation,
+      leaseToken,
+      state: result.state,
+      transactionReference: result.transactionReference,
+      operationReference: result.refundReference ?? result.voidReference ?? result.transactionReference,
+      failureCode: result.failureCode,
+    });
+  }
+
+  async function observeLeg(identity, leg) {
+    const { transactionReference, mid } = leg;
+    const result = await processor.status({ transactionReference, mid });
+    await store.observe({ ...identity, ...result });
+  }
+
+  return {
+    listFunds: ({ organizationId }) => store.listFunds(organizationId),
+    createCheckout: (intent) => store.createCheckout(intent),
+    getCheckout: (identity) => store.getCheckout(identity),
+
+    async submitCheckout({ vaultReference, ...identity }) {
+      const checkout = await store.getCheckout(identity);
+      for (const leg of checkout.legs) {
+        if (leg.state === 'pending') {
+          await runOperation({ ...identity, legId: leg.id }, 'charge', vaultReference);
+        }
+      }
+      return store.getCheckout(identity);
+    },
+
+    async reconcileLeg({ legId, ...identity }) {
+      const legIdentity = { ...identity, legId };
+      const leg = await store.getLeg(legIdentity);
+      if (leg.state === 'submitted' || leg.state === 'settled') {
+        await observeLeg(legIdentity, leg);
+      }
+      return store.getCheckout(identity);
+    },
+
+    async settleCheckout(identity) {
+      const checkout = await store.getCheckout(identity);
+      for (const line of checkout.legs) {
+        if (line.state !== 'submitted') continue;
+        const legIdentity = { ...identity, legId: line.id };
+        const leg = await store.getLeg(legIdentity);
+        if (leg.state !== 'submitted') continue;
+        const { transactionReference, mid, amountCents } = leg;
+        await processor.settle(transactionReference, mid, { amountCents });
+        await observeLeg(legIdentity, leg);
+      }
+      return store.getCheckout(identity);
+    },
+
+    async refundLeg({ legId, ...identity }) {
+      await runOperation({ ...identity, legId }, 'refund');
+      return store.getCheckout(identity);
+    },
+
+    async voidLeg({ legId, ...identity }) {
+      await runOperation({ ...identity, legId }, 'void');
+      return store.getCheckout(identity);
+    },
+  };
+}
