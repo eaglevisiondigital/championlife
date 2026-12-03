@@ -11,3 +11,24 @@ Champion Life and SowGo use separate organization-owned legal/merchant routes re
 Gateway metadata defaults disabled/unverified, can represent sandbox/live environments, and contains only nonsecret account labels/capabilities. Real secret bindings, tokenization and processor transports are a later gate. The processor-neutral model includes extension labels for Stripe Connect, PayPal, Square and external connectors without inventing implemented adapters.
 
 Future form versions and text keywords resolve through this same route boundary. Keywords can override a destination only within the same organization; a keyword can choose the actual MID, not merely a report tag. Import mappings must explicitly review historical fund/merchant/donor identities. See [Core](GIVING-CORE-GIV-1.md), [Adapters](GIVING-PROVIDER-ADAPTERS.md) and the preserved [approved future requirements](GIV-1-FUTURE-APPROVED-REQUIREMENTS.md).
+
+## SowGo nonprofit identity review
+
+The held SowGo identity workspace uses the existing Merchant Configuration page
+and `public.sowgo_nonprofit_identity(p_org, p_action, p_payload)`. Only a verified
+finance user with current organization-wide `finance.merchant.configure` for the
+canonical SowGo organization can read or record the review.
+
+- `get` accepts an empty object and returns the current review and revision.
+  Revision zero means the platform has no reviewed registration record.
+- `record` requires the current `revision`, a `reason`, and an `identity`
+  containing the registered legal name, approved receipt name, registration
+  jurisdiction, registration reference, and a reference to reviewed evidence.
+  Store evidence through the authorized records process and enter its reference here.
+- `withdraw` requires the current `revision` and a review reason. The previous
+  review stays in restricted history, and the current review is withdrawn.
+
+The candidate records an authorized staff review. Legal registration, tax status,
+recipient approval and merchant boarding still depend on their respective external
+evidence. The review has no effect on giving destinations, processor or settlement
+routing, existing receipt rendering, public copy or checkout.
