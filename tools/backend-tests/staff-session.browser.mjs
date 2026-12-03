@@ -36,6 +36,7 @@ for(const[engine,options]of[[chromium,{channel:'chrome'}],[webkit,{}]]){
      if(name==='outreach_registration_workspace')return route.fulfill({json:fixture.response(name,payload)});
      if(name==='outreach_team_workspace')return route.fulfill({status:403,json:{code:'42501'}});
      if(name==='outreach_prechecklist_workspace')return route.fulfill({json:{campaigns:[]}});
+     if(name==='outreach_prechecklist_setup')return route.fulfill({status:403,json:{code:'42501'}});
      if(name==='outreach_partner_workspace')return route.fulfill({json:[]});
     }
     unexpected.push(req.method()+' '+u.origin+u.pathname);return route.abort();

@@ -52,7 +52,7 @@ export const sowgoAdvanceCandidateBlobs=Object.freeze({
  'assets/js/outreach-registration-public.js':'ee871720292eaf331835f708395fabd6e48e69f1',
  'assets/js/outreach-registration-staff.js':'dc8a1a9601357bbef28c4fd2c46438d0713a6e16',
  'outreach-register.html':'cc8461f2d4ff0427e4dfe44dbab4bcc0a4032d8f',
- 'staff-outreach-registration.html':'41c4f1f1bab8576074cfe9b0a87fd69dc82aea0d',
+ 'staff-outreach-registration.html':'c2dfe4b2a3f8844cf863980aba9606d2023bf491',
  'supabase/functions/outreach-registration-submit/gateway.mjs':'f521aa3292c591dbc8280c401b94f518b48756ee',
  'supabase/functions/outreach-registration-submit/index.ts':'3dacbbb0572b749d4865e3fbbf6168f15ac5be9f'
 });
