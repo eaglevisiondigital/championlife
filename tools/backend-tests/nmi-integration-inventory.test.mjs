@@ -1,6 +1,6 @@
 // Disposable read overlays exercise fail-closed guards without changing source files.
 import assert from 'node:assert/strict';
-import {diskInventory,verifyIntegrationInventory,compositionPins,outreachPageHashes,outreachSQLHashes,outreachCoordinatorCandidateBlobs,serviceNotesCandidateBlobs,basicsVideoCandidateBlobs,selectIntegrationMigrationOrder} from './nmi-integration-inventory.mjs';
+import {diskInventory,verifyIntegrationInventory,compositionPins,outreachPageHashes,outreachSQLHashes,outreachCoordinatorCandidateBlobs,serviceNotesCandidateBlobs,basicsWorksheetCandidateBlobs,selectIntegrationMigrationOrder} from './nmi-integration-inventory.mjs';
 import {nmiOrder,nmiMigrationOrder as migrationOrder,currentMainOrder} from './migration-order.mjs';
 const root=new URL('../../',import.meta.url),source=diskInventory(root);
 const base={...source,nmiOrder,migrationOrder,currentMainOrder};
@@ -40,13 +40,13 @@ if(currentMainOrder.length){
   });
  }
  console.log('PASS historical service notes pin and exact December 2 candidate pin');
- for(const path of Object.keys(basicsVideoCandidateBlobs)){
-  reject({[path]:'changed candidate file'},new RegExp('Basics video candidate file: '+path));
+ for(const path of Object.keys(basicsWorksheetCandidateBlobs)){
+  reject({[path]:'changed candidate file'},new RegExp('Basics worksheet candidate file: '+path));
   reject({},new RegExp('Protected production file: '+path),{
    readRevision:(revision,name)=>name===path?Buffer.from('changed historical file'):source.readRevision(revision,name)
   });
  }
- console.log('PASS historical Basics pins and both exact video candidate pins');
+ console.log('PASS historical Basics pins and exact worksheet candidate pins');
 }
 if(integrationInventory.mode==='nmi+outreach'){
  for(const path of Object.keys(outreachPageHashes)){reject({[path]:'changed sibling page'},new RegExp('Frozen Outreach staff file: '+path));assert.throws(()=>selectIntegrationMigrationOrder({...base,read:name=>name===path?Buffer.from('changed'):source.read(name)}),/Frozen Outreach staff file/);checks++;}
