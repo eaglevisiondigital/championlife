@@ -44,6 +44,20 @@ for (const cfg of [null, previewConfiguration(valid, production),previewConfigur
 
 // Existing production files remain byte-identical. New shell receives only the reviewed route inventory.
 const manifest = JSON.parse(await readFile(path.join(root, 'tools/site-build/public-files.json')));
+const peopleRoutes = ['family-hub.html', 'member-intake.html', 'staff-member-intake.html', 'staff-serving.html'];
+for (const file of peopleRoutes) {
+  assert(manifest.includes(file), file);
+  const page = new JSDOM(await readFile(path.join(root, file), 'utf8'), { url: 'https://example.test/' + file });
+  assert.match(page.window.document.querySelector('meta[name="robots"]')?.content ?? '', /noindex/);
+  for (const asset of page.window.document.querySelectorAll('script[src], link[href]')) {
+    const url = new URL(asset.getAttribute('src') ?? asset.getAttribute('href'), page.window.location.href);
+    if (url.origin === page.window.location.origin) assert(manifest.includes(url.pathname.slice(1)), `${file} uses unpublished ${url.pathname}`);
+  }
+  page.window.close();
+}
+const discipleship = new JSDOM(await readFile(path.join(root, 'my-discipleship.html'), 'utf8'));
+for (const file of peopleRoutes.slice(0, 2)) assert(discipleship.window.document.querySelector(`a[href="${file}"]`));
+discipleship.window.close();
 // Released main pages must survive the development branch's explicit publish allowlist.
 const retiredChristmasDinnerFiles = ['christmas-dinner-2026.html', 'assets/css/christmas-dinner-2026.css', 'assets/js/christmas-dinner-2026.js'];
 for (const file of retiredChristmasDinnerFiles) assert(!manifest.includes(file), `Retired registration file stays unpublished: ${file}`);
