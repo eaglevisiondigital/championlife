@@ -26,10 +26,19 @@ export const outreachCoordinatorCandidateBlobs=Object.freeze({
 export const serviceNotesCandidateBlobs=Object.freeze({
  'sermon-notes.html':'9ea4bc86bb247371f28f5bb23b26bab675fe8319'
 });
-// Exact owner-requested Lesson 11 video update; historical production pins remain immutable.
-export const basicsVideoCandidateBlobs=Object.freeze({
- 'getting-a-grip-11.html':'acd3036c5ba1c0eda19d715cef377c9be3986d17',
- 'getting-a-grip.html':'37bb874b8f99ce41dea084e1d63477c6ad5b2957'
+// Exact owner-requested Basics worksheet integration; historical production pins remain immutable.
+export const basicsWorksheetCandidateBlobs=Object.freeze({
+ 'assets/css/grip-course.css':'64d04e9553ca928820146d9fee64fde0a0283f3d',
+ 'assets/js/grip-course.js':'fad1b1da66d29c1128de9b1791c4da7eb16d9134',
+ 'getting-a-grip-10.html':'150434e2ccae52f79728301643f9cc002d777ba5',
+ 'getting-a-grip-11.html':'a1d8231fa30ba1a421aedf961d1ca15f0f3bbb0d',
+ 'getting-a-grip-5.html':'81b528ec55f2c916863a1ddc829a597c60f1acb2',
+ 'getting-a-grip-6.html':'faa7bc9c374738deded20aed4decc06b24587418',
+ 'getting-a-grip-7.html':'7e32d6200faea18a72ee35aea27d1008ab325002',
+ 'getting-a-grip-8.html':'8f55aac57e343898933b3a011d712b1dd3ca5bdd',
+ 'getting-a-grip-9.html':'c65b62bccc07f99ff31703aeeea755585412e98c',
+ 'getting-a-grip.html':'13ba95d691ab69e40850ce5338ce8fa6bf6f9435',
+ 'netlify-forms.html':'cb8234112b672f9b85789f3f783052fb4b273e98'
 });
 // Keep the historical pins while allowing the reviewed registration takedown.
 const retiredChristmasDinnerPaths=[
@@ -95,14 +104,14 @@ export function verifyIntegrationInventory({read,readRevision,files,nmiOrder,mig
  if(currentMain){
   readOutreachCoordinatorCandidate(read);
   for(const [name,hash]of Object.entries(serviceNotesCandidateBlobs))assert.equal(blob(read(name)),hash,'Service notes candidate file: '+name);
-  for(const [name,hash]of Object.entries(basicsVideoCandidateBlobs))assert.equal(blob(read(name)),hash,'Basics video candidate file: '+name);
+  for(const [name,hash]of Object.entries(basicsWorksheetCandidateBlobs))assert.equal(blob(read(name)),hash,'Basics worksheet candidate file: '+name);
   assert.equal(blob(read('events.html')),christmasDinnerEventsBlob,'Events page after Christmas Dinner registration cleanup');
   for(const name of retiredChristmasDinnerPaths)assert.throws(()=>read(name),{code:'ENOENT'},'Retired Christmas Dinner file: '+name);
  }
  for(const [name,hash]of Object.entries(protectedFiles.files)){
   // The historical fixture and the reviewed candidate both have pins for these paths.
   const content=currentMain&&(Object.hasOwn(outreachCoordinatorCandidateBlobs,name)||Object.hasOwn(serviceNotesCandidateBlobs,name)
-   ||Object.hasOwn(basicsVideoCandidateBlobs,name)||name==='events.html'||retiredChristmasDinnerPaths.includes(name))
+   ||Object.hasOwn(basicsWorksheetCandidateBlobs,name)||name==='events.html'||retiredChristmasDinnerPaths.includes(name))
    ? readRevision(currentMain.mainCommit,name)
    : read(name);
   if(combined&&Object.hasOwn(outreachPageHashes,name))assert.equal(sha256(content),outreachPageHashes[name],'Frozen Outreach staff file: '+name);
