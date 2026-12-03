@@ -184,6 +184,9 @@ test('browser selects tagged designation and enters a second amount before submi
     await mountGpGivingCheckout(window);
     const doc = window.document;
     const form = doc.querySelector('#gp-checkout-designations');
+    const enrollment = new URL(doc.querySelector('#gp-checkout-enroll').href);
+    assert.equal(enrollment.pathname, '/gp-giving-enrollment.html');
+    assert.deepEqual(Object.fromEntries(enrollment.searchParams), { source: 'app', stream: 'tap', fund: 'main', amount_cents: '2500' });
     assert.equal(form.querySelector('select').value, f.mainFund);
     assert.ok(form.querySelector('select').disabled);
     assert.equal(form.querySelector('input').value, '25.00');

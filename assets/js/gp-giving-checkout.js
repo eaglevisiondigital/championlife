@@ -26,6 +26,11 @@ export async function mountGpGivingCheckout(win) {
   const settle = element('settle');
   const lines = element('lines');
   const quick = quickGivingSelection(win.location.search);
+  if (quick) {
+    const query = new URLSearchParams({ source: quick.source, stream: quick.stream, fund: quick.fund });
+    if (quick.amountCents !== null) query.set('amount_cents', String(quick.amountCents));
+    element('enroll').href = '/gp-giving-enrollment.html?' + query;
+  }
   let funds = [];
   let selectedFund;
   let session;

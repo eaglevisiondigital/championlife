@@ -218,8 +218,8 @@ const script = read('../../assets/js/gp-giving-enrollment.js');
 const statusMessage = (window) => window.document.getElementById('gp-enrollment-status').textContent;
 const form = (window) => window.document.getElementById('gp-enrollment-form');
 
-function loadPage({ hash = '', browserConfig, auth, onFetch }) {
-  const dom = new JSDOM(page, { url: origin + '/gp-giving-enrollment.html' + hash, runScripts: 'outside-only' });
+function loadPage({ search = '', hash = '', browserConfig, auth, onFetch }) {
+  const dom = new JSDOM(page, { url: origin + '/gp-giving-enrollment.html' + search + hash, runScripts: 'outside-only' });
   dom.window.CHAMPION_GP_GIVING = browserConfig;
   dom.window.ChampionLifeAuth = auth;
   dom.window.fetch = onFetch;
@@ -260,11 +260,13 @@ test('SMS page scrubs its capability and hands it directly to the rehearsal API'
   window.close();
 });
 
-test('web page reuses the signed-in rehearsal session', async () => {
+test('web page reuses the signed-in rehearsal session and preserves quick-give attribution', async () => {
   const browserConfig = { project, publishableKey: config.publicKey, organizationId: f.org };
   let reply;
   const sent = new Promise((resolve) => { reply = resolve; });
+  const search = '?source=watch&stream=youtube-aBcDeFgHiJ7&fund=main&amount_cents=2500';
   const window = loadPage({
+    search,
     browserConfig,
     auth: { getSession: async () => session },
     onFetch: (url, params) => {
@@ -279,6 +281,9 @@ test('web page reuses the signed-in rehearsal session', async () => {
   assert.equal(call.headers.Authorization, actorAuthorization);
   assert.equal(JSON.parse(call.body).setupToken, undefined);
   await new Promise((resolve) => setTimeout(resolve, 0));
-  assert.equal(window.document.getElementById('gp-enrollment-checkout').hidden, false);
+  const checkout = window.document.getElementById('gp-enrollment-checkout');
+  assert.equal(checkout.hidden, false);
+  assert.equal(checkout.href, origin + '/gp-giving-checkout.html' + search);
+  assert.equal(window.document.getElementById('gp-enrollment-sign-in').href, checkout.href);
   window.close();
 });

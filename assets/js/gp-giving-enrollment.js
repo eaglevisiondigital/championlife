@@ -15,6 +15,11 @@
     status.textContent = 'This setup link is unavailable. Text GIVE to request a new link.';
     return;
   }
+  if (setup === null) {
+    const checkoutUrl = '/gp-giving-checkout.html' + location.search;
+    checkout.href = checkoutUrl;
+    signIn.href = checkoutUrl;
+  }
 
   function loadScript(src) {
     return new Promise((resolve, reject) => {
