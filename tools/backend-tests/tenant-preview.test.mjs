@@ -5,13 +5,14 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import { JSDOM } from 'jsdom';
-import { buildSite, isTenantPreviewBrowserKey } from '../site-build/build.mjs';
+import { buildSite, isTenantPreviewBrowserKey, readTenantPreviewAssets } from '../site-build/build.mjs';
+import { tenantSitesPath } from '../site-build/tenant-preview-sites.mjs';
 
 const repository = fileURLToPath(new URL('../../', import.meta.url));
 const source = file => readFile(path.join(repository, file), 'utf8');
 const configPath = 'assets/js/supabase-config.js';
 const manifestPath = 'tools/site-build/tenant-preview-files.json';
-const files = JSON.parse(await source(manifestPath));
+const files = await readTenantPreviewAssets(repository);
 const productionFiles = JSON.parse(await source('tools/site-build/public-files.json'));
 const production = { window: {} };
 vm.runInNewContext(await source(configPath), production);
@@ -62,7 +63,7 @@ for (const invalid of [
 ]) assert(!isTenantPreviewBrowserKey(invalid));
 const fixture = await mkdtemp(path.join(os.tmpdir(), 'tenant-preview-'));
 try {
-  for (const file of [manifestPath, ...files]) {
+  for (const file of [manifestPath, tenantSitesPath, ...files]) {
     await cp(path.join(repository, file), path.join(fixture, file));
   }
   for (const env of [
@@ -95,6 +96,7 @@ try {
     await assert.rejects(readFile(path.join(result.output, route)), { code: 'ENOENT' });
   }
   assert(!productionFiles.includes('tenant-owner-invite.html'));
+  assert(!productionFiles.some(file => /^tenants\/|tenant-(?:preview-site|courses|quick-giving|watch|config)\./.test(file)));
   await writeFile(path.join(fixture, loginFile), (await source(loginFile)).replace('/my-discipleship.html', '/changed.html'));
   await assert.rejects(buildSite({ root: fixture, env: preview }), /changed canonical sign-in page/);
   assert.equal(await readFile(path.join(result.output, loginFile), 'utf8'), login);

@@ -49,6 +49,30 @@ assert.equal(JSON.parse(mutation.options.body).p_owner_email, owner.email);
 assert.equal(JSON.parse(mutation.options.body).p_token_hash, createHash('sha256').update(token).digest('hex'));
 assert.ok(!mutation.options.body.includes(token));
 
+const configuredOwner = Object.fromEntries(Object.entries(args).filter(([key]) => key === 'site-origin' || key.startsWith('owner-')));
+await assert.rejects(provisionPreviewTenant({ ...configuredOwner, site: 'missing' }, serviceKey, request), /Choose a tenant slug/);
+await assert.rejects(provisionPreviewTenant({ ...configuredOwner, site: 'lockliel', slug: 'overridden' }, serviceKey, request), /either --site or explicit/);
+for (const [slug, name, kind] of [['remnant-nation', 'Remnant Nation', 'church'], ['lockliel', 'LOCKLIEL', 'ministry']]) {
+  const site = { ...configuredOwner, site: slug };
+  const sitePath = `/tenants/${slug}/`;
+  await assert.rejects(provisionPreviewTenant(site, serviceKey, (url, options) => {
+    assert(!url.includes('/rpc/'));
+    return url.endsWith(sitePath) ? new Response('', { status: 404 }) : request(url, options);
+  }), /Build and serve the selected tenant/);
+  const result = await provisionPreviewTenant(site, serviceKey, (url, options) => {
+    if (url.endsWith(sitePath)) return new Response(`<body data-tenant-slug="${slug}">`);
+    if (!url.includes('/rpc/')) return request(url, options);
+    const payload = JSON.parse(options.body);
+    assert.equal(payload.p_slug, slug);
+    assert.equal(payload.p_name, name);
+    assert.equal(payload.p_kind, kind);
+    assert.equal(payload.p_giving_label, `${name} Quick Giving`);
+    assert.equal(payload.p_owner_email, owner.email);
+    return Response.json({ organization_id: organizationId, slug, invite_expires_at: '2026-12-05T18:00:00Z' });
+  });
+  assert.equal(result.slug, slug);
+}
+
 const tick = () => new Promise(resolve => setImmediate(resolve));
 async function browser(url, { user = owner, storedToken, outsidePreview = false, canManage = true } = {}) {
   const dom = new JSDOM(html, { runScripts: 'outside-only', url });
