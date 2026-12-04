@@ -36,3 +36,18 @@ export function withoutOutreachPrechecklistFiles(manifest) {
   assert.deepEqual(additions.sort(), prechecklistFiles, 'Exactly eight Pre-Checklist entries appear once');
   return manifest.filter(file => !prechecklistFiles.includes(file));
 }
+
+const partnerPlatformFiles = [
+  'assets/css/partner-platform.css',
+  'assets/js/partner-courses.js',
+  'assets/js/partner-platform-access.js',
+  'assets/js/partner-platform-navigation.js',
+  'assets/js/partner-platform.js',
+  'partner-platform.html'
+];
+
+export function withoutPartnerPlatformFiles(manifest) {
+  const additions = manifest.filter(file => partnerPlatformFiles.includes(file));
+  assert.deepEqual(additions.sort(), partnerPlatformFiles, 'Exactly six Partner Platform entries appear once');
+  return manifest.filter(file => !partnerPlatformFiles.includes(file));
+}

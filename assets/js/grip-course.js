@@ -1,31 +1,39 @@
 
 (() => {
-  const form = document.querySelector('.grip-course-form');
-  if (!form) return;
+ function mount(root = document, { partner, signal } = {}) {
+  const form = root.querySelector('.grip-course-form');
+  if (!form || signal?.aborted) return;
 
   const lesson = form.dataset.lesson || '1';
-  const storageKey = 'championlife-grip-lesson-' + lesson + '-draft-v1';
-  const progressKey = 'championlife-grip-progress-v1';
-  const learnerKey = 'championlife-grip-learner-id-v1';
+  const storageScope = partner ? `partner-${partner.scope}` : 'championlife';
+  const storageKey = storageScope + '-grip-lesson-' + lesson + '-draft-v1';
+  const progressKey = storageScope + '-grip-progress-v1';
+  const learnerKey = storageScope + '-grip-learner-id-v1';
 
-  const saveStatus = document.querySelector('[data-grip-save-status]');
-  const answeredEl = document.querySelector('[data-grip-answered]');
-  const progressFill = document.querySelector('[data-grip-progress-fill]');
-  const formMessage = document.querySelector('[data-grip-form-message]');
-  const card = document.querySelector('.grip-form-card');
-  const videoPanel = document.querySelector('.grip-video-panel');
-  const videoShell = document.querySelector('.grip-video-shell');
-  const stickyBtn = document.querySelector('[data-grip-sticky]');
-  const miniBtn = document.querySelector('[data-grip-mini]');
-  const fullscreenBtn = document.querySelector('[data-grip-fullscreen]');
-  const clearBtn = document.querySelector('[data-grip-clear]');
-  const printBtn = document.querySelector('[data-grip-print]');
-  const downloadBtn = document.querySelector('[data-grip-download]');
-  const emailBtn = document.querySelector('[data-grip-email]');
-  const auth = window.ChampionLifeAuth || null;
+  const saveStatus = root.querySelector('[data-grip-save-status]');
+  const answeredEl = root.querySelector('[data-grip-answered]');
+  const progressFill = root.querySelector('[data-grip-progress-fill]');
+  const formMessage = root.querySelector('[data-grip-form-message]');
+  const card = root.querySelector('.grip-form-card');
+  const videoPanel = root.querySelector('.grip-video-panel');
+  const videoShell = root.querySelector('.grip-video-shell');
+  const stickyBtn = root.querySelector('[data-grip-sticky]');
+  const miniBtn = root.querySelector('[data-grip-mini]');
+  const fullscreenBtn = root.querySelector('[data-grip-fullscreen]');
+  const clearBtn = root.querySelector('[data-grip-clear]');
+  const printBtn = root.querySelector('[data-grip-print]');
+  const downloadBtn = root.querySelector('[data-grip-download]');
+  const emailBtn = root.querySelector('[data-grip-email]');
+  const auth = partner?.auth || window.ChampionLifeAuth || null;
+  const listen = (element, event, callback) => element?.addEventListener(event, callback, signal ? { signal } : undefined);
 
   let cloudUser = null;
   let remoteSaveTimer = null;
+  let localTimer;
+  signal?.addEventListener('abort', () => {
+    clearTimeout(localTimer);
+    clearTimeout(remoteSaveTimer);
+  }, { once: true });
 
   function localLearnerId() {
     let id = localStorage.getItem(learnerKey);
@@ -138,9 +146,9 @@
   }
 
   function cloudStateBox() {
-    let box = document.querySelector('[data-grip-cloud-state]');
+    let box = root.querySelector('[data-grip-cloud-state]');
     if (box) return box;
-    const profile = document.querySelector('.grip-profile');
+    const profile = root.querySelector('.grip-profile');
     if (!profile) return null;
     box = document.createElement('div');
     box.className = 'grip-cloud-state';
@@ -152,6 +160,11 @@
   function renderCloudState() {
     const box = cloudStateBox();
     if (!box) return;
+    if (partner) {
+      box.className = cloudUser ? 'grip-cloud-state signed-in' : 'grip-cloud-state';
+      box.textContent = cloudUser ? 'Course progress syncs to your account.' : 'Course progress is unavailable.';
+      return;
+    }
     if (cloudUser) {
       box.className = 'grip-cloud-state signed-in';
       box.innerHTML =
@@ -173,7 +186,7 @@
   }
 
   async function syncRemote(completed=false) {
-    if (!auth || !cloudUser) return;
+    if (!auth || !cloudUser || signal?.aborted) return false;
     try {
       if (learnerField) learnerField.value = cloudUser.id;
       await auth.saveLesson({
@@ -187,8 +200,10 @@
         const time = new Date().toLocaleTimeString([], {hour:'numeric', minute:'2-digit'});
         saveStatus.textContent = completed ? 'Submitted & synced · ' + time : 'Cloud saved · ' + time;
       }
+      return true;
     } catch (e) {
       if (saveStatus) saveStatus.textContent = 'Saved locally · cloud retry needed';
+      return false;
     }
   }
 
@@ -198,7 +213,6 @@
     remoteSaveTimer = setTimeout(() => syncRemote(false), 1000);
   }
 
-  let localTimer;
   function scheduleSave() {
     clearTimeout(localTimer);
     localTimer = setTimeout(() => {
@@ -214,12 +228,13 @@
     }
     try {
       cloudUser = await auth.getUser();
+      if (signal?.aborted) return;
       renderCloudState();
       if (!cloudUser) return;
 
       if (learnerField) learnerField.value = cloudUser.id;
       const data = await auth.loadLesson(Number(lesson));
-      if (!data) return;
+      if (!data || signal?.aborted) return;
 
       const profile = data.profile || {};
       const map = {
@@ -311,10 +326,10 @@
     window.location.href = 'mailto:' + encodeURIComponent(email) + '?subject=' + subject + '&body=' + body;
   }
 
-  form.addEventListener('input', scheduleSave);
-  form.addEventListener('change', scheduleSave);
+  listen(form, 'input', scheduleSave);
+  listen(form, 'change', scheduleSave);
 
-  form.addEventListener('submit', async (e) => {
+  listen(form, 'submit', async (e) => {
     e.preventDefault();
     clearMessage();
     if (!form.reportValidity()) {
@@ -334,22 +349,27 @@
     }
 
     try {
-      const body = new URLSearchParams(new FormData(form)).toString();
-      const res = await fetch('/', {
-        method:'POST',
-        headers:{'Content-Type':'application/x-www-form-urlencoded'},
-        body
-      });
-      if (!res.ok) throw new Error('Submission failed');
+      if (partner) {
+        if (!await syncRemote(true)) throw new Error('Submission failed');
+      } else {
+        const body = new URLSearchParams(new FormData(form)).toString();
+        const res = await fetch('/', {
+          method:'POST',
+          headers:{'Content-Type':'application/x-www-form-urlencoded'},
+          body
+        });
+        if (!res.ok) throw new Error('Submission failed');
+        if (cloudUser) await syncRemote(true);
+      }
 
-      if (cloudUser) await syncRemote(true);
+      if (signal?.aborted) return;
       updateCourseProgressLocal();
       saveDraft();
       if (card) card.classList.add('completed');
 
-      const where = cloudUser ? 'Champion Life and your discipleship account' : 'Champion Life and this device';
+      const where = partner ? 'your account' : cloudUser ? 'Champion Life and your discipleship account' : 'Champion Life and this device';
       setMessage('success', 'Lesson ' + lesson + ' has been submitted and saved to ' + where + '.');
-      document.querySelector('.grip-complete')?.scrollIntoView({behavior:'smooth', block:'center'});
+      root.querySelector('.grip-complete')?.scrollIntoView({behavior:'smooth', block:'center'});
     } catch (err) {
       setMessage('error', 'We could not submit the lesson right now. Your answers are still saved on this device. Please try again.');
     } finally {
@@ -360,11 +380,11 @@
     }
   });
 
-  const videoChoices = [...document.querySelectorAll('[data-grip-video]')];
-  const activeVideoLabel = document.querySelector('[data-grip-video-label]');
+  const videoChoices = [...root.querySelectorAll('[data-grip-video]')];
+  const activeVideoLabel = root.querySelector('[data-grip-video-label]');
   const castLink = videoPanel?.querySelector('.grip-tv');
   const currentVideo = videoShell?.querySelector('iframe');
-  videoChoices.forEach(button => button.addEventListener('click', () => {
+  videoChoices.forEach(button => listen(button, 'click', () => {
     const id = button.dataset.gripVideo;
     if (!currentVideo || !/^[A-Za-z0-9_-]{11}$/.test(id) || button.getAttribute('aria-pressed') === 'true') return;
     currentVideo.title = button.dataset.gripVideoTitle;
@@ -374,26 +394,26 @@
     videoChoices.forEach(choice => choice.setAttribute('aria-pressed', String(choice === button)));
   }));
 
-  stickyBtn?.addEventListener('click', () => {
+  listen(stickyBtn, 'click', () => {
     videoPanel?.classList.toggle('not-sticky');
     const off = videoPanel?.classList.contains('not-sticky');
     stickyBtn.textContent = off ? 'Keep Video Visible' : 'Video Stays Visible';
   });
 
-  miniBtn?.addEventListener('click', () => {
+  listen(miniBtn, 'click', () => {
     videoPanel?.classList.toggle('is-mini');
     const mini = videoPanel?.classList.contains('is-mini');
     miniBtn.textContent = mini ? 'Expand Video' : 'Minimize Video';
   });
 
-  fullscreenBtn?.addEventListener('click', async () => {
+  listen(fullscreenBtn, 'click', async () => {
     try {
       if (videoShell?.requestFullscreen) await videoShell.requestFullscreen();
       else if (videoShell?.webkitRequestFullscreen) videoShell.webkitRequestFullscreen();
     } catch (e) {}
   });
 
-  clearBtn?.addEventListener('click', () => {
+  listen(clearBtn, 'click', () => {
     if (!confirm('Clear the saved answers for this lesson on this device? Cloud-saved answers will remain in your account.')) return;
     localStorage.removeItem(storageKey);
     form.reset();
@@ -404,11 +424,14 @@
     updateProgress();
   });
 
-  printBtn?.addEventListener('click', () => window.print());
-  downloadBtn?.addEventListener('click', downloadAnswers);
-  emailBtn?.addEventListener('click', emailAnswers);
+  listen(printBtn, 'click', () => window.print());
+  listen(downloadBtn, 'click', downloadAnswers);
+  listen(emailBtn, 'click', emailAnswers);
 
   restoreDraft();
   updateProgress();
   restoreRemote();
+ }
+ window.GripCourse = { mount };
+ mount();
 })();

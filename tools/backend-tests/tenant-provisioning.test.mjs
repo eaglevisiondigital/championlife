@@ -3,7 +3,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 import { localPostgres } from './local-postgres.mjs';
-import { nmiMigrationOrder, tenantMigrationOrder } from './migration-order.mjs';
+import { nmiMigrationOrder, partnerPlatformMigrationOrder, tenantMigrationOrder } from './migration-order.mjs';
 import { verifyTenantLegacyLearning } from './tenant-legacy-isolation.fixture.mjs';
 
 // Disposable PostgreSQL with synthetic Auth claims and identities. No hosted endpoints.
@@ -116,7 +116,8 @@ async function assertVisibleOrganization(org, other, label) {
 try {
   await db.exec(read('tools/backend-tests/fixtures/supabase-test-bootstrap.sql'));
   await db.exec(read('supabase/bootstrap/automatic-rls.sql'));
-  for (const file of nmiMigrationOrder.filter(file => !tenantMigrationOrder.includes(file))) {
+  const laterMigrations = new Set([...tenantMigrationOrder, ...partnerPlatformMigrationOrder]);
+  for (const file of nmiMigrationOrder.filter(file => !laterMigrations.has(file))) {
     await db.exec(read(`supabase/migrations/${file}`));
   }
   await query(`insert into auth.users(id,email,email_confirmed_at) values
