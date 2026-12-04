@@ -83,6 +83,7 @@ const watchPublicAssets = new Set([
 ]);
 
 const configPath = 'assets/js/supabase-config.js';
+const guestFlowConfigPath = 'assets/js/guest-flow-config.js';
 const tenantPreviewContext = 'tenant-preview';
 const tenantPreviewManifest = 'tenant-preview-files.json';
 
@@ -244,6 +245,11 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
     else if (previewLogin && file === 'discipleship-login.html') await writeFile(destination, previewLogin);
     else if(nmi&&file==='assets/js/nmi-config.js')await writeFile(destination,'// Isolated sandbox public key only; never a REST credential.\nwindow.CHAMPION_NMI_SANDBOX = '+JSON.stringify(nmi)+';\n');
     else if ((isolated || tenantPreview) && file === configPath) await writeFile(destination, previewScript(config));
+    else if (file === guestFlowConfigPath && env.GUEST_FLOW_PUBLIC_SITE_KEY && (!isolated || config)) {
+      const siteKey = env.GUEST_FLOW_PUBLIC_SITE_KEY;
+      if (!/^[A-Za-z0-9_-]{12,80}$/.test(siteKey) || /^[123]x0+AA$/.test(siteKey)) throw new Error('Invalid Guest Flow public challenge configuration.');
+      await writeFile(destination, '// Public Guest Flow challenge configuration.\nwindow.CHAMPION_LIFE_GUEST_FLOW = ' + JSON.stringify({ siteKey }) + ';\n');
+    }
     else if(file==='assets/js/forms-config.js'&&env.FORMS_PUBLIC_SITE_KEY){
       const siteKey=env.FORMS_PUBLIC_SITE_KEY;
       if(!/^[A-Za-z0-9_-]{12,80}$/.test(siteKey)||(/^[123]x0+AA$/.test(siteKey)&&(!isolated||!config)))throw new Error('Invalid Forms public challenge configuration.');

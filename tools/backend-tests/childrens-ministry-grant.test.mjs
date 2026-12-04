@@ -3,10 +3,12 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 import { localPostgres } from './local-postgres.mjs';
+import { childrensMinistryMigrationOrder } from './migration-order.mjs';
 
 const db = process.env.TEST_NATIVE_PG === '1' ? await localPostgres() : new PGlite();
 const root = new URL('../../', import.meta.url);
 const migrations = new URL('supabase/migrations/', root);
+const [accessMigration] = childrensMinistryMigrationOrder;
 const read = (path, base = root) => readFileSync(new URL(path, base), 'utf8');
 const query = (sql, args = []) => db.query(sql, args);
 const first = async (sql, args) => (await query(sql, args)).rows[0];
@@ -30,7 +32,7 @@ try {
     add column banned_until timestamptz`);
   await db.exec(read('supabase/bootstrap/automatic-rls.sql'));
   for (const migration of readdirSync(migrations)
-    .filter(name => name.endsWith('.sql') && name <= '20261204000100_childrens_ministry_access.sql').sort()) {
+    .filter(name => name.endsWith('.sql') && name <= accessMigration).sort()) {
     await db.exec(read(migration, migrations));
   }
   const people = [

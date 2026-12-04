@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 import { localPostgres } from './local-postgres.mjs';
-import { nmiMigrationOrder } from './migration-order.mjs';
+import { childrensMinistryMigrationOrder, nmiMigrationOrder } from './migration-order.mjs';
 
 const db = process.env.TEST_NATIVE_PG === '1' ? await localPostgres() : new PGlite();
 const root = new URL('../../', import.meta.url);
@@ -41,7 +41,7 @@ const context = () => value('select public.childrens_ministry_context() as value
 try {
   await db.exec(read('tools/backend-tests/fixtures/supabase-test-bootstrap.sql'));
   await db.exec(read('supabase/bootstrap/automatic-rls.sql'));
-  const accessMigration = '20261204000100_childrens_ministry_access.sql';
+  const [accessMigration] = childrensMinistryMigrationOrder;
   for (const file of nmiMigrationOrder.filter(file => file <= accessMigration)) {
     await db.exec(read(`supabase/migrations/${file}`));
   }
@@ -69,10 +69,13 @@ try {
     const { id: rule } = await value(`select public.set_portal_tag_rule($1, $2, $3, true, 0) as value`, [org, area, tags[name]]);
     if (name === 'Publisher') await query('insert into private.childrens_ministry_publisher_rules values ($1)', [rule]);
   }
+  tags['Full Platform'] = await value(`select tag_id as value from private.guest_staff_access_tags
+    where organization_id = $1 and access_key = 'full_platform'`, [org]);
 
   const fixtures = {};
   for (const [name, tag, verified, chain] of [
     ['teacher', 'Teacher', true, {}], ['publisher', 'Publisher', true, {}],
+    ['full-platform', 'Full Platform', true, {}],
     ['untagged', 'Ordinary', true, {}], ['unverified', 'Publisher', false, {}],
     ['unlinked', 'Teacher', true, { linked: false }], ['directory-mismatch', 'Teacher', true, { matchingDirectory: false }],
   ]) {
@@ -83,11 +86,11 @@ try {
     fixtures[name] = { user, id };
   }
   const roster = (await query(`select user_id from private.childrens_ministry_roster($1)`, [org])).rows.map(row => row.user_id);
-  assert.deepEqual(new Set(roster), new Set([fixtures.teacher.user, fixtures.publisher.user]));
+  assert.deepEqual(new Set(roster), new Set([fixtures.teacher.user, fixtures.publisher.user, fixtures['full-platform'].user]));
 
   for (const [name, { user }] of Object.entries(fixtures)) {
     await as('authenticated', user);
-    const admitted = name === 'teacher' || name === 'publisher';
+    const admitted = name === 'teacher' || name === 'publisher' || name === 'full-platform';
     assert.deepEqual(await context(), admitted ? [{ ...tenant, can_publish: name === 'publisher' }] : [], name);
     assert.deepEqual((await query(`select id from public.portal_areas where id = $1`, [area])).rows, admitted ? [{ id: area }] : [], name);
     await assert.rejects(() => query('select * from private.childrens_ministry_roster($1)', [org]), { code: '42501' });

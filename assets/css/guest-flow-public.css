@@ -1,0 +1,31 @@
+.guest-flow-fields {
+  border: 0;
+  margin: 0;
+  min-inline-size: 0;
+  padding: 0;
+}
+
+.baptism-form-grid > .guest-flow-opt-in {
+  align-items: start;
+  display: flex;
+  flex-direction: row;
+  gap: 0.6rem;
+}
+
+.guest-flow-opt-in input {
+  margin-top: 0.28rem;
+}
+
+.guest-flow-challenge {
+  margin-top: 1.25rem;
+}
+
+[data-guest-security]:empty,
+[data-guest-status]:empty {
+  display: none;
+}
+
+[data-guest-flow] button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}

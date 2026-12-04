@@ -1,6 +1,6 @@
 alter table public.portal_areas drop constraint portal_areas_area_key_check;
 alter table public.portal_areas add constraint portal_areas_area_key_check
-  check (area_key in ('church_member', 'dream_team', 'sowgo_partner', 'partner_platform', 'childrens_ministry'));
+  check (area_key in ('church_member', 'dream_team', 'sowgo_partner', 'partner_platform', 'guest_team', 'childrens_ministry'));
 
 insert into public.portal_areas (organization_id, area_key, title, organization_label)
 select id, 'childrens_ministry', 'Children''s Ministry', name

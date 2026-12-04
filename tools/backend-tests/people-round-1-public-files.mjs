@@ -64,3 +64,22 @@ export function withoutChildrensMinistryFiles(manifest) {
   assert.deepEqual(additions.sort(), childrensMinistryFiles, 'Exactly four Children’s Ministry entries appear once');
   return manifest.filter(file => !childrensMinistryFiles.includes(file));
 }
+
+const guestFlowFiles = [
+  'assets/css/guest-flow-public.css',
+  'assets/css/staff-guests.css',
+  'assets/js/guest-dream-track.js',
+  'assets/js/guest-flow-config.js',
+  'assets/js/guest-flow-public.js',
+  'assets/js/guest-team-navigation.js',
+  'assets/js/staff-guests.js',
+  'connect-card.html',
+  'guest-dream-track.html',
+  'staff-guests.html'
+];
+
+export function withoutGuestFlowFiles(manifest) {
+  const additions = manifest.filter(file => guestFlowFiles.includes(file));
+  assert.deepEqual(additions.sort(), guestFlowFiles, 'Exactly ten guest flow entries appear once');
+  return manifest.filter(file => !guestFlowFiles.includes(file));
+}
