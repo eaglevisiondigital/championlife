@@ -22,6 +22,23 @@ export const outreachCoordinatorCandidateBlobs=Object.freeze({
  'assets/js/outreach-people.js':'c107a6ba149811a70caee19cd56a43dfe4109a60',
  'assets/js/outreach-staff-common.js':'ac5ab82d40bd20aac4181acdc72167a7dc0eafff'
 });
+export const peopleRound1Base='22f23f4e00520a81ed276c16d01d2cde09edc4b7';
+export const peopleRound1CandidateBlobs=Object.freeze({
+ 'assets/js/outreach-people.js':'36acd268bc251428be526e02212ef249b0e85f87',
+ 'my-discipleship.html':'d96e484ff70be431707514fcb275b15ba054b823'
+});
+// Preserve the Round 1 and prior release pins beneath the reviewed Tenant 2 files.
+export const tenantPreviewBase='3513bf732a6cb32584fc2c0ec3d7f44435e5bdd8';
+export const tenantPreviewCandidateBlobs=Object.freeze({
+ 'assets/js/outreach-people.js':'bcd4e0f839fdd31a5c4f18107045f5892e314a16',
+ 'staff-people.html':'cdac09333f0ba79492103710451aea35aee96051'
+});
+// Preserve the exact shared component revisions from main beneath the reviewed Partner Platform edits.
+export const partnerPlatformBase='3ea5865a6e18c9f0d256102076d02526e0faac39';
+export const partnerPlatformCandidateBlobs=Object.freeze({
+ 'assets/js/grip-course.js':'a71a7631a54f7f84c1316a635db5f0f9653d159d',
+ 'watch.html':'67c7813cc819bb58ca3420f645f9b03cd25bdc23'
+});
 // Exact owner-requested December 2 notes rollover; historical production pins remain immutable.
 export const serviceNotesCandidateBlobs=Object.freeze({
  'sermon-notes.html':'9ea4bc86bb247371f28f5bb23b26bab675fe8319'
@@ -29,9 +46,36 @@ export const serviceNotesCandidateBlobs=Object.freeze({
 // The Watch live detector candidate keeps its historical production pin.
 const watchLiveDetector='netlify/functions/youtube-live.js';
 const watchLiveDetectorCandidateBlob='eed9f11c2cf11dcfc24c38afea57d16f661ccc80';
+// Exact owner-requested Basics worksheet integration; historical production pins remain immutable.
+export const basicsWorksheetCandidateBlobs=Object.freeze({
+ 'assets/css/grip-course.css':'64d04e9553ca928820146d9fee64fde0a0283f3d',
+ 'assets/js/grip-course.js':'fad1b1da66d29c1128de9b1791c4da7eb16d9134',
+ 'getting-a-grip-10.html':'150434e2ccae52f79728301643f9cc002d777ba5',
+ 'getting-a-grip-11.html':'a1d8231fa30ba1a421aedf961d1ca15f0f3bbb0d',
+ 'getting-a-grip-5.html':'81b528ec55f2c916863a1ddc829a597c60f1acb2',
+ 'getting-a-grip-6.html':'faa7bc9c374738deded20aed4decc06b24587418',
+ 'getting-a-grip-7.html':'7e32d6200faea18a72ee35aea27d1008ab325002',
+ 'getting-a-grip-8.html':'8f55aac57e343898933b3a011d712b1dd3ca5bdd',
+ 'getting-a-grip-9.html':'c65b62bccc07f99ff31703aeeea755585412e98c',
+ 'getting-a-grip.html':'13ba95d691ab69e40850ce5338ce8fa6bf6f9435',
+ 'netlify-forms.html':'cb8234112b672f9b85789f3f783052fb4b273e98'
+});
+// Exact SowGo Advance Round candidate assets. Historical production pins remain checked.
+export const sowgoAdvanceCandidateBlobs=Object.freeze({
+ 'assets/css/outreach-registration.css':'7c7242bfe2894984d521f33437991c9a522e9d27',
+ 'assets/js/outreach-registration-form.js':'a4d432861d9e86c7f811c58b898f019a163be02a',
+ 'assets/js/outreach-registration-public.js':'ee871720292eaf331835f708395fabd6e48e69f1',
+ 'assets/js/outreach-registration-staff.js':'dc8a1a9601357bbef28c4fd2c46438d0713a6e16',
+ 'outreach-register.html':'cc8461f2d4ff0427e4dfe44dbab4bcc0a4032d8f',
+ 'staff-outreach-registration.html':'c2dfe4b2a3f8844cf863980aba9606d2023bf491',
+ 'supabase/functions/outreach-registration-submit/gateway.mjs':'f521aa3292c591dbc8280c401b94f518b48756ee',
+ 'supabase/functions/outreach-registration-submit/index.ts':'3dacbbb0572b749d4865e3fbbf6168f15ac5be9f'
+});
 // Keep the historical pins while allowing the reviewed registration takedown.
-const christmasDinnerRegistrationPage='christmas-dinner-2026.html';
-const christmasDinnerEventsBlob='0b2f621add409ee0cd628186617599d5980a2a60';
+const retiredChristmasDinnerPaths=[
+ 'christmas-dinner-2026.html', 'assets/css/christmas-dinner-2026.css', 'assets/js/christmas-dinner-2026.js'
+];
+const christmasDinnerEventsBlob='a573fdf587aa6458e1f0397013160ba47b90b0fa';
 const sha256=b=>createHash('sha256').update(b).digest('hex');
 const blob=b=>createHash('sha1').update(Buffer.from('blob '+b.length+'\0')).update(b).digest('hex');
 export function diskInventory(root){
@@ -41,10 +85,11 @@ export function diskInventory(root){
   files:()=>readdirSync(new URL('supabase/migrations/',root)).filter(x=>x.endsWith('.sql'))
  };
 }
-export function readOutreachCoordinatorCandidate(read){
+export function readOutreachCoordinatorCandidate(read,{round1=true,tenantPreview=false}={}){
  return Object.fromEntries(Object.entries(outreachCoordinatorCandidateBlobs).map(([name,hash])=>{
   const content=read(name);
-  assert.equal(blob(content),hash,'Outreach coordinator candidate file: '+name);
+  const expected=(tenantPreview?tenantPreviewCandidateBlobs[name]:null)??(round1?peopleRound1CandidateBlobs[name]:null)??hash;
+  assert.equal(blob(content),expected,'Outreach coordinator candidate file: '+name);
   return [name,content];
  }));
 }
@@ -67,14 +112,14 @@ function combinedComposition(read){
  }
  return combined;
 }
-export function selectIntegrationMigrationOrder({read,readRevision,files,nmiOrder,currentMainOrder=[]}){
+export function selectIntegrationMigrationOrder({read,readRevision,files,nmiOrder,currentMainOrder=[],peopleRound1Order=[],tenantMigrationOrder=[],partnerPlatformMigrationOrder=[]}){
  const combined=combinedComposition(read);
- const migrationOrder=[...nmiOrder,...currentMainOrder,...(combined?Object.keys(outreachSQLHashes):[])].sort();
+ const migrationOrder=[...nmiOrder,...currentMainOrder,...peopleRound1Order,...tenantMigrationOrder,...partnerPlatformMigrationOrder,...(combined?Object.keys(outreachSQLHashes):[])].sort();
  // Validate all physical files and hashes before any fixture receives the order.
- verifyIntegrationInventory({read,readRevision,files,nmiOrder,migrationOrder,currentMainOrder});
+ verifyIntegrationInventory({read,readRevision,files,nmiOrder,migrationOrder,currentMainOrder,peopleRound1Order,tenantMigrationOrder,partnerPlatformMigrationOrder});
  return Object.freeze(migrationOrder);
 }
-export function verifyIntegrationInventory({read,readRevision,files,nmiOrder,migrationOrder,currentMainOrder=[]}){
+export function verifyIntegrationInventory({read,readRevision,files,nmiOrder,migrationOrder,currentMainOrder=[],peopleRound1Order=[],tenantMigrationOrder=[],partnerPlatformMigrationOrder=[]}){
  const protectedFiles=JSON.parse(read('docs/NMI-CUTOVER-PROTECTED-FILES.json'));
  assert.equal(protectedFiles.production_commit,compositionPins.production,'Protected production base');
  assert.equal(Object.keys(protectedFiles.files).length,449,'All 449 protected paths remain checked');
@@ -85,22 +130,48 @@ export function verifyIntegrationInventory({read,readRevision,files,nmiOrder,mig
  if(currentMain)assert.equal(currentMain.mainCommit,'c50b2eafa66a0de36b643efdb0c263828c6d60e1','Resolved current main pin');
  const combined=combinedComposition(read);
  // A malformed/present identity must fail; only ENOENT selects standalone mode.
- const expected=[...nmiOrder,...currentMainOrder,...(combined?Object.keys(outreachSQLHashes):[])].sort();
+ const expected=[...nmiOrder,...currentMainOrder,...peopleRound1Order,...tenantMigrationOrder,...partnerPlatformMigrationOrder,...(combined?Object.keys(outreachSQLHashes):[])].sort();
  assert.deepEqual(migrationOrder,expected,'Exact selected migration order');
  assert.deepEqual(files().sort(),expected,'Exact physical SQL inventory');
+ const beforePartnerPlatform=name=>partnerPlatformMigrationOrder.length&&Object.hasOwn(partnerPlatformCandidateBlobs,name)
+  ? readRevision(partnerPlatformBase,name)
+  : read(name);
+ const beforeTenantPreview=name=>tenantMigrationOrder.length&&Object.hasOwn(tenantPreviewCandidateBlobs,name)
+  ? readRevision(tenantPreviewBase,name)
+  : beforePartnerPlatform(name);
+ const beforeRound1=name=>peopleRound1Order.length&&Object.hasOwn(peopleRound1CandidateBlobs,name)
+  ? readRevision(peopleRound1Base,name)
+  : beforeTenantPreview(name);
  if(currentMain){
-  readOutreachCoordinatorCandidate(read);
+  readOutreachCoordinatorCandidate(beforeRound1,{round1:false});
   for(const [name,hash]of Object.entries(serviceNotesCandidateBlobs))assert.equal(blob(read(name)),hash,'Service notes candidate file: '+name);
   assert.equal(blob(read(watchLiveDetector)),watchLiveDetectorCandidateBlob,'Watch live detector candidate file: '+watchLiveDetector);
-  assert.equal(blob(read('events.html')),christmasDinnerEventsBlob,'Events page with Christmas Dinner registration link removed');
-  assert.throws(()=>read(christmasDinnerRegistrationPage),{code:'ENOENT'},'Christmas Dinner registration page was removed');
+  for(const [name,hash]of Object.entries(basicsWorksheetCandidateBlobs))assert.equal(blob(beforePartnerPlatform(name)),hash,'Basics worksheet candidate file: '+name);
+  if(!combined)for(const [name,hash]of Object.entries(sowgoAdvanceCandidateBlobs)){
+   assert(Object.hasOwn(protectedFiles.files,name),'SowGo candidate must retain a historical pin: '+name);
+   assert.equal(blob(read(name)),hash,'SowGo Advance candidate file: '+name);
+  }
+  assert.equal(blob(read('events.html')),christmasDinnerEventsBlob,'Events page after Christmas Dinner registration cleanup');
+  for(const name of retiredChristmasDinnerPaths)assert.throws(()=>read(name),{code:'ENOENT'},'Retired Christmas Dinner file: '+name);
+ }
+ if(peopleRound1Order.length)for(const [name,hash]of Object.entries(peopleRound1CandidateBlobs)){
+  const label=Object.hasOwn(outreachCoordinatorCandidateBlobs,name)?'Outreach coordinator candidate file: ':'Round 1 candidate file: ';
+  assert.equal(blob(beforeTenantPreview(name)),hash,label+name);
+ }
+ if(tenantMigrationOrder.length)for(const [name,hash]of Object.entries(tenantPreviewCandidateBlobs)){
+  assert.equal(blob(read(name)),hash,'Tenant preview candidate file: '+name);
+ }
+ if(partnerPlatformMigrationOrder.length)for(const [name,hash]of Object.entries(partnerPlatformCandidateBlobs)){
+  assert(Object.hasOwn(protectedFiles.files,name),'Partner Platform candidate must retain a historical pin: '+name);
+  assert.equal(blob(read(name)),hash,'Partner Platform candidate file: '+name);
  }
  for(const [name,hash]of Object.entries(protectedFiles.files)){
   // The historical fixture and the reviewed candidate both have pins for these paths.
   const content=currentMain&&(Object.hasOwn(outreachCoordinatorCandidateBlobs,name)||Object.hasOwn(serviceNotesCandidateBlobs,name)
-   ||name===watchLiveDetector||name==='events.html'||name===christmasDinnerRegistrationPage)
+   ||Object.hasOwn(basicsWorksheetCandidateBlobs,name)||(!combined&&Object.hasOwn(sowgoAdvanceCandidateBlobs,name))
+   ||name===watchLiveDetector||name==='events.html'||retiredChristmasDinnerPaths.includes(name))
    ? readRevision(currentMain.mainCommit,name)
-   : read(name);
+   : beforeRound1(name);
   if(combined&&Object.hasOwn(outreachPageHashes,name))assert.equal(sha256(content),outreachPageHashes[name],'Frozen Outreach staff file: '+name);
   else assert.equal(blob(content),currentMain?.files[name]??hash,'Protected production file: '+name);
  }

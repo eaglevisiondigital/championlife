@@ -1,8 +1,10 @@
 import {fingerprint} from '../outreach-partner-submit/gateway.mjs';
+import {createConfirmationDelivery, mindenRegistrationSlug} from './confirmation.mjs';
 const message='We could not complete registration. Check your information and try again.';
-export function createRegistrationHandler(config,fetcher=fetch){
+export function createRegistrationHandler(config,fetcher=fetch,waitUntil){
  const origins=new Set(config.origins||[]),dummy=/^[123]x0+AA$/.test(config.turnstileSecret||'');
  const ready=/^https:\/\/[a-z0-9]{20}\.supabase\.co$/.test(config.url||'')&&!!config.serviceKey&&(config.pepper||'').length>=32&&!!config.turnstileSecret&&!!config.action&&(config.hostnames||[]).length>0&&origins.size>0&&[...origins].every(o=>{try{return new URL(o).origin===o&&o.startsWith('https://')}catch{return false}})&&(!dummy||(config.mode==='acceptance'&&['https://bkbmjisprwmkptywtmih.supabase.co','https://niyovbgoalulzkhbvebt.supabase.co'].includes(config.url)));
+ const deliverConfirmation=createConfirmationDelivery(config,fetcher);
  return async req=>{
   const origin=req.headers.get('origin'),headers={'Content-Type':'application/json','Cache-Control':'no-store','Vary':'Origin'},reply=(status,v)=>new Response(JSON.stringify(v),{status,headers});
   if(!origins.has(origin))return reply(403,{accepted:false,message});
@@ -26,7 +28,13 @@ export function createRegistrationHandler(config,fetcher=fetch){
    if(v.success!==true||(!acceptanceDummy&&(v.action!==config.action||!config.hostnames.includes(v.hostname))))return reply(400,{accepted:false,message});
    submitted=true;const response=await fetcher(config.url+'/rest/v1/rpc/outreach_registration_gateway',{method:'POST',headers:{'Content-Type':'application/json',apikey:config.serviceKey,Authorization:'Bearer '+config.serviceKey},body:JSON.stringify({p_slug:input.slug,p_payload:input.payload,p_network:network}),signal:AbortSignal.timeout(15000)});
    if(!response.ok)throw Error('database');const data=await response.json();
-   if(data?.accepted===true&&/^R-[A-F0-9]{16}$/.test(data.reference)&&Number.isInteger(data.attendee_count))return reply(200,{accepted:true,reference:data.reference,attendee_count:data.attendee_count});
+   if(data?.accepted===true&&/^R-[A-F0-9]{16}$/.test(data.reference)&&Number.isInteger(data.attendee_count)){
+    if(input.slug===mindenRegistrationSlug&&deliverConfirmation&&waitUntil){
+     // Scheduling or provider failure cannot undo a committed registration. The worker also drains the durable queue.
+     try{waitUntil(deliverConfirmation(input.slug,data.reference).catch(()=>{}));}catch{}
+    }
+    return reply(200,{accepted:true,reference:data.reference,attendee_count:data.attendee_count});
+   }
    return reply(data?.reason==='rate'?429:400,{accepted:false,message});
   }catch{return reply(submitted?503:400,{accepted:false,message})}finally{clearTimeout(timer);if(reader){await reader.cancel().catch(()=>{});reader.releaseLock()}}
  };

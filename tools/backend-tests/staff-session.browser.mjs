@@ -34,12 +34,15 @@ for(const[engine,options]of[[chromium,{channel:'chrome'}],[webkit,{}]]){
      if(name==='staff_workspace_context')return route.fulfill({json:{organizations:[{id:'org',name:'Champion Life · Synthetic preview'}],grants:permissions.map(permission=>({organization_id:'org',permission,department_ids:null}))}});
      if(name==='people_workspace')return route.fulfill({json:payload.p_action==='list'?(payload.p_payload.search==='no-match'?[]:[{id:'11111111-1111-4111-8111-111111111111',first_name:sessionUser.id===identities[0].id?'Church':'Owner',last_name:'Fixture',email:'fixture@example.test',relationships:['volunteer']}]):{person:{first_name:'Synthetic',last_name:'Fixture'},relationships:[]}});
      if(name==='outreach_registration_workspace')return route.fulfill({json:fixture.response(name,payload)});
+     if(name==='outreach_team_workspace')return route.fulfill({status:403,json:{code:'42501'}});
+     if(name==='outreach_prechecklist_workspace')return route.fulfill({json:{campaigns:[]}});
+     if(name==='outreach_prechecklist_setup')return route.fulfill({status:403,json:{code:'42501'}});
      if(name==='outreach_partner_workspace')return route.fulfill({json:[]});
     }
     unexpected.push(req.method()+' '+u.origin+u.pathname);return route.abort();
    }
    if(u.origin!==origin||req.method()!=='GET'){unexpected.push(req.method()+' '+u.origin+u.pathname);return route.abort()}
-   if(u.pathname==='/start'||u.pathname==='/discipleship-login.html')return route.fulfill({contentType:'text/html',body:'<!doctype html><title>Offline staff login</title><h1>Sign in</h1><p>Synthetic local acceptance only.</p>'});
+   if(['/start','/discipleship-login.html','/outreach-login.html'].includes(u.pathname))return route.fulfill({contentType:'text/html',body:'<!doctype html><title>Offline staff login</title><h1>Sign in</h1><p>Synthetic local acceptance only.</p>'});
    if(u.pathname==='/assets/js/supabase-config.js')return route.fulfill({contentType:'text/javascript',body:'window.CHAMPION_LIFE_SUPABASE='+JSON.stringify({url:backend,publishableKey:'synthetic-key-no-authority'})});
    const f=path.resolve(root,'.'+u.pathname);if(!f.startsWith(root))return route.abort();
    try{return route.fulfill({body:await readFile(f),contentType:{'.html':'text/html','.js':'text/javascript','.css':'text/css','.png':'image/png'}[path.extname(f)]||'application/octet-stream'})}catch{return route.fulfill({status:404,body:'Not found'})}
@@ -52,7 +55,8 @@ for(const[engine,options]of[[chromium,{channel:'chrome'}],[webkit,{}]]){
   ok(!await page.locator('#financial-outreach-link').isVisible(),'Church fixture has no finance navigation');
   await page.goto(origin+'/staff-outreach-registration.html?campaign='+fixture.campaign);await page.getByText('Household Lookup',{exact:true}).waitFor();
   ok(await page.locator('#staff-session-email').textContent()===identities[0].email,'shared registration identity');
-  await page.getByRole('button',{name:'Log Out',exact:true}).click();await page.waitForURL('**/discipleship-login.html?next=%2Fstaff-people.html');
+  const outreachReturn=encodeURIComponent('/staff-outreach-registration.html?campaign='+fixture.campaign);
+  await page.getByRole('button',{name:'Log Out',exact:true}).click();await page.waitForURL('**/outreach-login.html?next='+outreachReturn);
   ok(logoutCalls.length===1&&logoutCalls[0]==='local','SDK submits current-session logout only');
   ok(await page.evaluate(key=>localStorage.getItem(key)===null,key),'SDK removes its stored session');
   ok(await page.evaluate(()=>localStorage.getItem('unrelated-setting')==='preserve'&&sessionStorage.getItem('unrelated-draft')==='preserve'),'SDK preserves unrelated local/session storage');

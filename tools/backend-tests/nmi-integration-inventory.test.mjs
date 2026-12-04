@@ -1,9 +1,9 @@
 // Disposable read overlays exercise fail-closed guards without changing source files.
 import assert from 'node:assert/strict';
-import {diskInventory,verifyIntegrationInventory,compositionPins,outreachPageHashes,outreachSQLHashes,outreachCoordinatorCandidateBlobs,serviceNotesCandidateBlobs,selectIntegrationMigrationOrder} from './nmi-integration-inventory.mjs';
-import {nmiOrder,nmiMigrationOrder as migrationOrder,currentMainOrder} from './migration-order.mjs';
+import {diskInventory,verifyIntegrationInventory,compositionPins,outreachPageHashes,outreachSQLHashes,outreachCoordinatorCandidateBlobs,serviceNotesCandidateBlobs,basicsWorksheetCandidateBlobs,sowgoAdvanceCandidateBlobs,peopleRound1Base,peopleRound1CandidateBlobs,selectIntegrationMigrationOrder,tenantPreviewBase,tenantPreviewCandidateBlobs,partnerPlatformBase,partnerPlatformCandidateBlobs} from './nmi-integration-inventory.mjs';
+import {nmiOrder,nmiMigrationOrder as migrationOrder,currentMainOrder,peopleRound1Order,tenantMigrationOrder,partnerPlatformMigrationOrder} from './migration-order.mjs';
 const root=new URL('../../',import.meta.url),source=diskInventory(root);
-const base={...source,nmiOrder,migrationOrder,currentMainOrder};
+const base={...source,nmiOrder,migrationOrder,currentMainOrder,peopleRound1Order,tenantMigrationOrder,partnerPlatformMigrationOrder};
 export const integrationInventory=verifyIntegrationInventory(base);
 assert.deepEqual(selectIntegrationMigrationOrder(base),migrationOrder);
 let checks=2;
@@ -27,9 +27,10 @@ reject({},/Exact selected migration order/,{migrationOrder:[...migrationOrder].r
 reject({'index.html':'changed protected page'},/Protected production file: index.html/);
 if(currentMainOrder.length){
  for(const path of Object.keys(outreachCoordinatorCandidateBlobs)){
-  reject({[path]:'changed candidate file'},new RegExp('Outreach coordinator candidate file: '+path));
+  const label=Object.hasOwn(tenantPreviewCandidateBlobs,path)?'Tenant preview candidate file: ':'Outreach coordinator candidate file: ';
+  reject({[path]:'changed candidate file'},new RegExp(label+path));
   reject({},new RegExp('Protected production file: '+path),{
-   readRevision:(revision,name)=>name===path?Buffer.from('changed historical file'):source.readRevision(revision,name)
+   readRevision:(revision,name)=>revision!==peopleRound1Base&&revision!==tenantPreviewBase&&name===path?Buffer.from('changed historical file'):source.readRevision(revision,name)
   });
  }
  console.log('PASS historical Outreach pins and both reviewed coordinator candidate pins');
@@ -46,6 +47,52 @@ if(currentMainOrder.length){
   readRevision:(revision,name)=>name===watchLiveDetector?Buffer.from('changed historical file'):source.readRevision(revision,name)
  });
  console.log('PASS historical Watch live detector pin and exact candidate pin');
+ for(const path of Object.keys(basicsWorksheetCandidateBlobs)){
+  if(Object.hasOwn(partnerPlatformCandidateBlobs,path)){
+   reject({},new RegExp('Basics worksheet candidate file: '+path),{
+    readRevision:(revision,name)=>revision===partnerPlatformBase&&name===path?Buffer.from('changed worksheet snapshot'):source.readRevision(revision,name)
+   });
+  }else{
+   reject({[path]:'changed candidate file'},new RegExp('Basics worksheet candidate file: '+path));
+  }
+  reject({},new RegExp('Protected production file: '+path),{
+   readRevision:(revision,name)=>revision!==partnerPlatformBase&&name===path?Buffer.from('changed historical file'):source.readRevision(revision,name)
+  });
+ }
+ console.log('PASS historical Basics pins and exact worksheet candidate pins');
+ if(integrationInventory.mode==='nmi'){
+  for(const path of Object.keys(sowgoAdvanceCandidateBlobs)){
+   reject({[path]:'changed SowGo candidate file'},new RegExp('SowGo Advance candidate file: '+path));
+   reject({},new RegExp('Protected production file: '+path),{
+    readRevision:(revision,name)=>name===path?Buffer.from('changed historical file'):source.readRevision(revision,name)
+   });
+  }
+  console.log('PASS historical Outreach registration pins and exact SowGo Advance candidate pins');
+ }
+}
+for(const path of Object.keys(peopleRound1CandidateBlobs)){
+ const coordinator=Object.hasOwn(outreachCoordinatorCandidateBlobs,path);
+ if(!coordinator)reject({[path]:'changed Round 1 file'},/Round 1 candidate file/);
+ reject({},coordinator?/Outreach coordinator candidate file/:/Protected production file/,{
+  readRevision:(revision,name)=>revision===peopleRound1Base&&name===path?Buffer.from('changed Round 1 base'):source.readRevision(revision,name)
+ });
+}
+reject({},/Exact physical SQL inventory/,{files:()=>source.files().filter(x=>x!==peopleRound1Order[0])});
+for(const path of Object.keys(tenantPreviewCandidateBlobs)){
+ reject({[path]:'changed Tenant 2 file'},new RegExp('Tenant preview candidate file: '+path));
+}
+reject({},/Outreach coordinator candidate file: assets\/js\/outreach-people.js/,{
+ readRevision:(revision,name)=>revision===tenantPreviewBase&&name==='assets/js/outreach-people.js'?Buffer.from('changed Round 1 snapshot'):source.readRevision(revision,name)
+});
+for(const file of tenantMigrationOrder)reject({},/Exact physical SQL inventory/,{files:()=>source.files().filter(x=>x!==file)});
+for(const file of partnerPlatformMigrationOrder)reject({},/Exact physical SQL inventory/,{files:()=>source.files().filter(x=>x!==file)});
+for(const path of Object.keys(partnerPlatformCandidateBlobs)){
+ reject({[path]:'changed Partner Platform file'},new RegExp('Partner Platform candidate file: '+path));
+ if(!Object.hasOwn(basicsWorksheetCandidateBlobs,path)){
+  reject({},new RegExp('Protected production file: '+path),{
+   readRevision:(revision,name)=>revision===partnerPlatformBase&&name===path?Buffer.from('changed pre-Partner Platform file'):source.readRevision(revision,name)
+  });
+ }
 }
 if(integrationInventory.mode==='nmi+outreach'){
  for(const path of Object.keys(outreachPageHashes)){reject({[path]:'changed sibling page'},new RegExp('Frozen Outreach staff file: '+path));assert.throws(()=>selectIntegrationMigrationOrder({...base,read:name=>name===path?Buffer.from('changed'):source.read(name)}),/Frozen Outreach staff file/);checks++;}
