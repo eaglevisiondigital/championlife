@@ -101,7 +101,8 @@
         lastSubmission = undefined;
         form.hidden = true;
         confirmation.hidden = false;
-        confirmation.focus();
+        confirmation.focus({ preventScroll: true });
+        confirmation.scrollIntoView({ block: 'center', behavior: 'instant' });
         return;
       }
 

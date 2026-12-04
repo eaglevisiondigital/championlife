@@ -9,6 +9,7 @@ const fieldLimits = {
 };
 const requestIdPattern = /^[a-f\d]{8}-[a-f\d]{4}-4[a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\d]{12}$/i;
 const tokenPattern = /^[a-f\d]{64}$/;
+const syntheticEmail = /^guest-preview(?:[+.][a-z\d-]+)?@example\.invalid$/i;
 const cookieName = '__Secure-champion_guest_return';
 const cookiePath = '/.netlify/functions/guest-intake';
 const maxBodyBytes = 16_384;
@@ -132,7 +133,7 @@ export async function handleGuestIntake(request, { url, key, fetcher = fetch, ex
       if (!returnTokenHash) return guestIntakeResponse({ ok: true, details: null });
       const { ok, result } = await callRpc(backend, 'guest_intake_prefill', { p_token_hash: returnTokenHash });
       if (!ok) return guestIntakeUnavailable();
-      const details = result ? Object.fromEntries(
+      const details = result && (!syntheticOnly || syntheticEmail.test(result.email)) ? Object.fromEntries(
         ['firstName', 'lastName', 'email', 'phone', 'street', 'city', 'state', 'zip', 'gender', 'localArea']
           .map(field => [field, typeof result[field] === 'string' ? result[field] : ''])
       ) : null;
@@ -142,9 +143,19 @@ export async function handleGuestIntake(request, { url, key, fetcher = fetch, ex
 
     const payload = normalizedSubmission(input);
     if (!payload || payload.error) return invalid(payload?.error);
-    if (syntheticOnly && (!returnTokenHash || payload.visitNumber === 1 || payload.email) &&
-        !/^guest-preview(?:[+.][a-z\d-]+)?@example\.invalid$/i.test(payload.email)) {
-      return guestIntakeError(403, 'synthetic_preview', 'Use a synthetic guest in this preview.');
+    if (syntheticOnly) {
+      let email = payload.email;
+      if (returnTokenHash && payload.visitNumber > 1) {
+        const { ok, result } = await callRpc(backend, 'guest_intake_prefill', { p_token_hash: returnTokenHash });
+        if (!ok) return guestIntakeUnavailable();
+        if (!syntheticEmail.test(result?.email)) {
+          return guestIntakeError(403, 'synthetic_preview', 'Use a synthetic guest in this preview.');
+        }
+        email ||= result.email;
+      }
+      if (!syntheticEmail.test(email)) {
+        return guestIntakeError(403, 'synthetic_preview', 'Use a synthetic guest in this preview.');
+      }
     }
     const newReturnToken = payload.visitNumber === 1 ? await deriveReturnToken(key, payload.requestId) : '';
     const { ok, result } = await callRpc(backend, 'record_guest_intake', { p_payload: {

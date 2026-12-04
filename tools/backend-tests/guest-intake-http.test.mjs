@@ -95,3 +95,51 @@ test('invalid, cross-origin, honeypot and synthetic preview requests cannot writ
   assert.equal((await handleGuestIntake(request({ ...sample, website: 'bot' }), options)).status, 200);
   assert.equal((await netlifyGuestIntake(request(sample), { deploy: { context: 'deploy-preview' } })).status, 503);
 });
+
+test('Deploy Preview requires an exact origin and a dedicated non-production database binding', async (t) => {
+  const previewOrigin = 'https://deploy-preview-201--championlifechurch.netlify.app';
+  const previewRequest = body => new Request(`${previewOrigin}/.netlify/functions/guest-intake`, {
+    method: 'POST', headers: { Origin: previewOrigin, 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+  });
+  const values = {
+    GUEST_INTAKE_PREVIEW_ORIGIN: previewOrigin,
+    GUEST_INTAKE_PREVIEW_SUPABASE_URL: 'https://abcdefghijklmnopqrst.supabase.co',
+    GUEST_INTAKE_PREVIEW_SUPABASE_SERVICE_ROLE_KEY: 'preview-test-key',
+    SUPABASE_URL: 'https://exdocjbmylgxssanymjk.supabase.co',
+    SUPABASE_SERVICE_ROLE_KEY: 'production-test-key'
+  };
+  const oldNetlify = globalThis.Netlify;
+  globalThis.Netlify = { env: { get: name => values[name] } };
+  t.after(() => { globalThis.Netlify = oldNetlify; });
+
+  const fetcher = t.mock.method(globalThis, 'fetch', (url, options) => {
+    assert.equal(url.origin, values.GUEST_INTAKE_PREVIEW_SUPABASE_URL);
+    assert.equal(options.headers.Authorization, 'Bearer preview-test-key');
+    return Response.json({ registrationId: 'internal-registration', issueReturnToken: true });
+  });
+  const preview = { deploy: { context: 'deploy-preview', published: false } };
+  assert.equal((await netlifyGuestIntake(previewRequest(sample), preview)).status, 200);
+  assert.equal((await netlifyGuestIntake(previewRequest({ ...sample, email: 'outside-preview@example.com' }), preview)).status, 403);
+  assert.equal((await netlifyGuestIntake(request(sample), preview)).status, 503);
+  assert.equal((await netlifyGuestIntake(previewRequest(sample), { deploy: { context: 'production', published: true } })).status, 503);
+  values.GUEST_INTAKE_PREVIEW_SUPABASE_URL = values.SUPABASE_URL;
+  assert.equal((await netlifyGuestIntake(previewRequest(sample), preview)).status, 503);
+  values.GUEST_INTAKE_PREVIEW_SUPABASE_URL = 'https://bkbmjisprwmkptywtmih.supabase.co';
+  assert.equal((await netlifyGuestIntake(previewRequest(sample), preview)).status, 503);
+  assert.equal(fetcher.mock.callCount(), 1);
+});
+
+test('preview return cookies cannot prefill or update guests outside the synthetic fixture', async () => {
+  const options = {
+    ...backend, syntheticOnly: true,
+    fetcher: async url => {
+      assert.equal(url.pathname, '/rest/v1/rpc/guest_intake_prefill');
+      return Response.json({ firstName: 'Fixture', email: 'unrelated-fixture@example.com' });
+    }
+  };
+  const headers = { Cookie: `__Secure-champion_guest_return=${'a'.repeat(64)}` };
+  const prefill = await handleGuestIntake(request({ action: 'prefill' }, headers), options);
+  assert.deepEqual(await prefill.json(), { ok: true, details: null });
+  const returnVisit = await handleGuestIntake(request({ ...sample, visitNumber: 2 }, headers), options);
+  assert.equal(returnVisit.status, 403);
+});
