@@ -24,7 +24,7 @@ for(const[engine,options]of[[chromium,{channel:'chrome'}],[webkit,{}]]){
  const ctx=await browser.newContext({viewport:{width,height:900},acceptDownloads:true}),page=await ctx.newPage(),errors=[],unexpected=[];page.on('pageerror',e=>errors.push(e.message));
  await ctx.route('**/*',async route=>{const u=new URL(route.request().url());if(u.hostname==='cdn.jsdelivr.net'&&u.pathname.startsWith('/npm/@supabase/supabase-js@2'))return route.fulfill({contentType:'text/javascript',body:''});if(u.origin!==origin||route.request().method()!=='GET'){unexpected.push(u.origin+u.pathname);return route.abort()}
  // Session-header navigation is covered separately by staff-session tests.
- if(u.pathname==='/assets/js/staff-session.js')return route.fulfill({contentType:'text/javascript',body:'/* module-isolated regression */'});
+ if(['/assets/js/staff-session.js','/assets/js/outreach-staff-session.js'].includes(u.pathname))return route.fulfill({contentType:'text/javascript',body:'/* module-isolated regression */'});
  if(u.pathname==='/assets/js/champion-life-auth.js')return route.fulfill({contentType:'text/javascript',body:authScript});
  if(u.pathname==='/assets/js/supabase-config.js')return route.fulfill({contentType:'text/javascript',body:'/* offline test: no backend configuration */'});
  const filename=path.resolve(root,'.'+u.pathname);if(!filename.startsWith(root))return route.abort();try{const body=await readFile(filename);const type={'.html':'text/html','.js':'text/javascript','.css':'text/css','.png':'image/png','.svg':'image/svg+xml'}[path.extname(filename)]||'application/octet-stream';return route.fulfill({contentType:type,body})}catch{return route.fulfill({status:404,body:'Not found'})}});

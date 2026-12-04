@@ -19,3 +19,20 @@ export function charterPublicFiles(manifest) {
   assert.deepEqual(additions.sort(), peopleFiles, 'Exactly the ten Round 1 entries appear once');
   return manifest.filter(file => !peopleFiles.includes(file));
 }
+
+const prechecklistFiles = [
+  'assets/css/outreach-prechecklist-public.css',
+  'assets/css/outreach-prechecklist-staff.css',
+  'assets/js/outreach-prechecklist-navigation.js',
+  'assets/js/outreach-prechecklist-public.js',
+  'assets/js/outreach-prechecklist-staff.js',
+  'assets/js/outreach-prechecklist-template.js',
+  'outreach-prechecklist.html',
+  'staff-outreach-prechecklist.html'
+];
+
+export function withoutOutreachPrechecklistFiles(manifest) {
+  const additions = manifest.filter(file => prechecklistFiles.includes(file));
+  assert.deepEqual(additions.sort(), prechecklistFiles, 'Exactly eight Pre-Checklist entries appear once');
+  return manifest.filter(file => !prechecklistFiles.includes(file));
+}

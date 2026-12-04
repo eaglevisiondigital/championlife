@@ -60,5 +60,81 @@ const h=await page('gifts',undefined,(g,w)=>{
 h.g.deny=true;h.w.dispatchEvent(new h.w.Event('focus'));await tick();release();await tick();
 ok(hasSharedRecovery(h.d)&&!h.d.querySelector('#giving-app table'),'permission revocation during in-flight read keeps protected content cleared');h.close();
 }
+{
+ const writes=[];
+ let record;
+ const h=await page('merchants',undefined,(fixture,w)=>{
+  const rpc=w.ChampionLifeAuth.client.rpc;
+  w.ChampionLifeAuth.client.rpc=async(name,args={})=>{
+   if(name==='sowgo_nonprofit_identity'){
+    record??={organization_id:args.p_org,identity:null,revision:0,status:'unrecorded'};
+    if(args.p_action!=='get'){
+     writes.push(args);
+     record={...record,identity:args.p_payload.identity||null,revision:record.revision+1,
+      status:args.p_action==='record'?'review_recorded':'withdrawn'};
+    }
+    return {data:record};
+   }
+   const response=await rpc(name,args);
+   if(name==='giving_workspace'&&args.p_action==='context'&&response.data.organizations.length)
+    response.data.organizations[0].name='SowGo';
+   return response;
+  };
+ });
+ ok(h.d.body.textContent.includes('No legal or receipt identity has been recorded.'),'SowGo merchant workspace starts with no presumed identity');
+ let form=h.d.querySelector('form[aria-label="SowGo nonprofit identity"]');
+ const values={legal_name:'Synthetic Legal',receipt_name:'Synthetic Receipt',registration_jurisdiction:'Synthetic Jurisdiction',
+  registration_reference:'REGISTRY-SYNTHETIC',evidence_reference:'REFERENCE-SYNTHETIC',identity_review_reason:'Synthetic reviewed evidence'};
+ for(const [name,value]of Object.entries(values))input(h,name,value,form);
+ form.requestSubmit();
+ ok(h.d.querySelector('dialog[open]')&&writes.length===0,'identity evidence is reviewed before a write');
+ click(h,'Confirm record');await tick();
+ ok(writes[0].p_action==='record'&&writes[0].p_payload.revision===0&&writes[0].p_payload.identity.receipt_name===values.receipt_name,
+  'record submits current revision and separate receipt name');
+ form=h.d.querySelector('form[aria-label="SowGo nonprofit identity"]');
+ input(h,'identity_review_reason','Withdraw synthetic identity review',form);
+ click(h,'Withdraw identity review');click(h,'Confirm record');await tick();
+ ok(writes[1].p_action==='withdraw'&&writes[1].p_payload.revision===1&&h.d.body.textContent.includes('The previous identity review was withdrawn.'),
+  'merchant workspace withdraws a current review without routing changes');
+ h.close();
+}
+{
+ let resolveIdentityUser;
+ const otherOrg='synthetic-second-finance-org';
+ const h=await page('merchants',undefined,(fixture,w)=>{
+  const originalUser=w.ChampionLifeAuth.getUser,rpc=w.ChampionLifeAuth.client.rpc;
+  let holdNextUser=false;
+  w.ChampionLifeAuth.getUser=async()=>{
+   if(holdNextUser){
+    holdNextUser=false;
+    return new Promise(resolve=>{resolveIdentityUser=async()=>resolve(await originalUser());});
+   }
+   return originalUser();
+  };
+  w.ChampionLifeAuth.client.rpc=async(name,args={})=>{
+   if(name==='sowgo_nonprofit_identity'){
+    holdNextUser=true;
+    return {data:{organization_id:args.p_org,identity:{legal_name:'Synthetic protected identity'},
+     revision:1,status:'review_recorded'}};
+   }
+   const response=await rpc(name,args);
+   if(name==='giving_workspace'&&args.p_action==='context'){
+    const authorized=response.data.organizations[0];
+    authorized.name='SowGo';
+    response.data.organizations.push({...authorized,id:otherOrg,name:'Other finance'});
+   }
+   return response;
+  };
+ });
+ ok(typeof resolveIdentityUser==='function','identity response waits for current Auth verification');
+ h.d.querySelector('select[name=organization]').value=otherOrg;
+ h.d.querySelector('select[name=organization]').dispatchEvent(new h.w.Event('change'));
+ await tick();
+ await resolveIdentityUser();
+ await tick();
+ ok(!h.d.querySelector('form[aria-label="SowGo nonprofit identity"]')&&!h.d.body.textContent.includes('Synthetic protected identity')&&h.d.body.textContent.includes('Other finance')&&!h.d.querySelector('.giving-error'),
+  'switching organization during identity Auth verification preserves the new workspace without the prior legal record');
+ h.close();
+}
 const css=read('assets/css/giving.css');ok(css.includes('repeat(4,minmax(0,1fr))')&&css.includes('@media(max-width:768px)')&&css.includes('@media(max-width:450px)'),'responsive scoped metric grid breakpoints');ok(css.includes('overscroll-behavior-inline:contain'),'safe narrow table scroll');
 console.log(n+' GIV-2A DOM/UX checks passed');

@@ -1,6 +1,6 @@
 // Disposable read overlays exercise fail-closed guards without changing source files.
 import assert from 'node:assert/strict';
-import {diskInventory,verifyIntegrationInventory,compositionPins,outreachPageHashes,outreachSQLHashes,outreachCoordinatorCandidateBlobs,serviceNotesCandidateBlobs,basicsWorksheetCandidateBlobs,peopleRound1Base,peopleRound1CandidateBlobs,selectIntegrationMigrationOrder,tenantPreviewBase,tenantPreviewCandidateBlobs} from './nmi-integration-inventory.mjs';
+import {diskInventory,verifyIntegrationInventory,compositionPins,outreachPageHashes,outreachSQLHashes,outreachCoordinatorCandidateBlobs,serviceNotesCandidateBlobs,basicsWorksheetCandidateBlobs,sowgoAdvanceCandidateBlobs,peopleRound1Base,peopleRound1CandidateBlobs,selectIntegrationMigrationOrder,tenantPreviewBase,tenantPreviewCandidateBlobs} from './nmi-integration-inventory.mjs';
 import {nmiOrder,nmiMigrationOrder as migrationOrder,currentMainOrder,peopleRound1Order,tenantMigrationOrder} from './migration-order.mjs';
 const root=new URL('../../',import.meta.url),source=diskInventory(root);
 const base={...source,nmiOrder,migrationOrder,currentMainOrder,peopleRound1Order,tenantMigrationOrder};
@@ -48,6 +48,15 @@ if(currentMainOrder.length){
   });
  }
  console.log('PASS historical Basics pins and exact worksheet candidate pins');
+ if(integrationInventory.mode==='nmi'){
+  for(const path of Object.keys(sowgoAdvanceCandidateBlobs)){
+   reject({[path]:'changed SowGo candidate file'},new RegExp('SowGo Advance candidate file: '+path));
+   reject({},new RegExp('Protected production file: '+path),{
+    readRevision:(revision,name)=>name===path?Buffer.from('changed historical file'):source.readRevision(revision,name)
+   });
+  }
+  console.log('PASS historical Outreach registration pins and exact SowGo Advance candidate pins');
+ }
 }
 for(const path of Object.keys(peopleRound1CandidateBlobs)){
  const coordinator=Object.hasOwn(outreachCoordinatorCandidateBlobs,path);
