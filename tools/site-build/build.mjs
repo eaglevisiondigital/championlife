@@ -137,7 +137,7 @@ function tenantPreviewLogin(source) {
       '<p>Use the email address associated with your staff access or invitation.</p>'],
     [/const fallback = '\/my-discipleship\.html';/g, "const fallback = '/staff-people.html';"],
     [/if \(url\.origin !== location\.origin \|\| !\/\^https\?:\$\/\.test\(url\.protocol\) \|\|/g,
-      "if (url.origin !== location.origin || !/^https?:$/.test(url.protocol) ||\n          !['/staff-people.html', '/tenant-owner-invite.html'].includes(url.pathname) ||"],
+      "if (url.origin !== location.origin || !/^https?:$/.test(url.protocol) ||\n          !['/staff-ministry.html', '/staff-people.html', '/staff-team-serving.html', '/staff-youth-giving.html', '/tenant-owner-invite.html'].includes(url.pathname) ||"],
     [/\(fragment\.has\('type'\) && !\['magiclink','email'\]\.includes\(fragment\.get\('type'\)\)\)/g,
       "(params.has('type') || (fragment.has('type') && (fragment.getAll('type').length!==1 || !['magiclink','email','signup'].includes(fragment.get('type')))))"],
     [/Check your email for your Champion Life sign-in code or secure sign-in link\./g,
@@ -243,6 +243,11 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
     if(giving&&file==='assets/js/nmi-giving-config.js')await writeFile(destination,'// Public dedicated acceptance config only.\nwindow.CHAMPION_NMI_GIVING = '+JSON.stringify(giving)+';\n');
     else if(file==='assets/js/staff-workspace.js')await writeFile(destination,(await readFile(path.join(root,file),'utf8')).replace('/* GATE0_ROUTES */ []',JSON.stringify(files.filter(p=>/^staff-[a-z0-9-]+\.html$/.test(p)))));
     else if (previewLogin && file === 'discipleship-login.html') await writeFile(destination, previewLogin);
+    else if (tenantPreview && file === 'staff-people.html') {
+      const source = await readFile(path.join(root, file), 'utf8');
+      await writeFile(destination, source.replace('</nav></div>',
+        ' <a href="staff-ministry.html">Ministry Workspace</a>\n   </nav></div>'));
+    }
     else if(nmi&&file==='assets/js/nmi-config.js')await writeFile(destination,'// Isolated sandbox public key only; never a REST credential.\nwindow.CHAMPION_NMI_SANDBOX = '+JSON.stringify(nmi)+';\n');
     else if ((isolated || tenantPreview) && file === configPath) await writeFile(destination, previewScript(config));
     else if (file === guestFlowConfigPath && env.GUEST_FLOW_PUBLIC_SITE_KEY && (!isolated || config)) {

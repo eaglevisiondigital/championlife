@@ -55,4 +55,68 @@ await as(1);const make=()=>admin('invite',{email:'dream-3@example.test'});inv=aw
 await as(1);await admin('send_unavailable',{invite_id:replacement.id,token:replacement.token});check((await admin('list')).invites.find(x=>x.id===replacement.id).status==='failed','delivery unavailable never falsely sent');await deny(()=>q('select course_invite_delivery($1,$2,true)',[replacement.id,replacement.delivery_id]),'browser cannot forge provider sent receipt');await db.exec('reset role');await db.exec('set role service_role');await q('select course_invite_delivery($1,$2,true)',[replacement.id,replacement.delivery_id]);await as(3);s=await learner('claim_pending');check(s.enrolled,'Auth email verified recipient automatically resumes provider-accepted invite');
 await as(1);inv=await admin('invite',{name:'New synthetic',email:'new-dream@example.test'});await db.exec('reset role');check((await q("select count(*)::int n from auth.users where email='new-dream@example.test'")).rows[0].n===0,'invitation does not create account or silently link contact');check(!(await q('select token_hash from course_invites where id=$1',[inv.id])).rows[0].token_hash.includes(inv.token),'raw token not stored');await q("insert into auth.users(id,email,email_confirmed_at)values($1,'new-dream@example.test',now())",[id(6)]);await as(6);check((await learner('claim_invite',{token:inv.token})).enrolled,'newly authenticated recipient claims');
 await db.exec('reset role');await deny(()=>q("update course_attempts set correct=true"),'attempts immutable even privileged accidental update');await deny(()=>q('delete from course_audit'),'audit immutable');check((await q('select count(*)::int n from organization_staff_permissions')).rows[0].n===1,'course enrollment and badge confer no staff permissions');check((await q('select count(*)::int n from portal_account_links')).rows[0].n===0,'no portal/Person identity merge');
+
+for (const migration of [
+ 'supabase/migrations/20261203000100_global_propel_people_serving_foundation.sql',
+ 'supabase/release/dream-track-badge-recognition-forward-candidate.sql',
+]) {
+ await db.exec(readFileSync(new URL('../../' + migration, import.meta.url), 'utf8'));
+}
+await q(
+ "insert into organization_staff_permissions (organization_id,user_id,permission) select $1,$2,unnest(array['people.read','people.create'])",
+ [org, id(1)],
+);
+await q("select set_config('request.jwt.claim.sub',$1,false)", [id(1)]);
+async function recognitionRecipient(number, verified) {
+ const user = id(number);
+ await q('insert into auth.users (id,email,email_confirmed_at) values ($1,$2,$3)',
+  [user, 'recognition-' + number + '@example.test', verified ? new Date() : null]);
+ const person = (await q(
+  "insert into organization_people (organization_id,user_id,first_name,last_name) values ($1,$2,'Synthetic','Recipient') returning id",
+  [org, user],
+ )).rows[0].id;
+ await q(
+  "insert into portal_account_links (organization_id,person_id,user_id,verification_note) values ($1,$2,$3,'Synthetic test identity')",
+  [org, person, user],
+ );
+ await q(
+  "insert into organization_staff_directory (organization_id,person_id,user_id,display_name) values ($1,$2,$3,'Synthetic Recipient')",
+  [org, person, user],
+ );
+ return person;
+}
+const recognizedPerson = await recognitionRecipient(7, true);
+const unverifiedPerson = await recognitionRecipient(8, false);
+const award = (person, organization = org) =>
+ q('select public.award_dream_track_badge($1,$2,$3) as awarded_at',
+  [organization, person, 'Synthetic ministry leadership recognition']);
+const ownsRecognition = async () => (await q('select public.own_dream_track_badge() as awarded')).rows[0].awarded;
+await as(0);
+await deny(ownsRecognition, 'anonymous visitor cannot read a Dream Track recognition');
+await as(7);
+await deny(() => award(recognizedPerson), 'recipient cannot award a Dream Track recognition');
+await as(1);
+await deny(() => award(recognizedPerson, other), 'course manager cannot award across organizations');
+await deny(() => award(unverifiedPerson), 'recognition requires the verified people chain');
+const firstAward = (await award(recognizedPerson)).rows[0].awarded_at;
+assert.deepEqual((await award(recognizedPerson)).rows[0].awarded_at, firstAward);
+await as(7);
+check(await ownsRecognition(), 'recipient sees independently awarded recognition');
+const recognitionAndNoCompletion = await learner('dashboard');
+check(!recognitionAndNoCompletion.enrolled && !recognitionAndNoCompletion.completion,
+ 'recognition creates no enrollment or course completion');
+await deny(() => q('select * from private.dream_track_badge_recognitions'), 'award audit is not browser-readable');
+await as(4);
+check(!await ownsRecognition(), 'other learners do not see the recognition');
+await as(0);
+await db.exec('reset role');
+const { rows: recognitionAudit } = await q(
+ 'select awarded_by, reason from private.dream_track_badge_recognitions where organization_id=$1 and person_id=$2',
+ [org, recognizedPerson],
+);
+assert.deepEqual(recognitionAudit, [{ awarded_by: id(1), reason: 'Synthetic ministry leadership recognition' }]);
+await q('update portal_account_links set active=false where organization_id=$1 and person_id=$2', [org, recognizedPerson]);
+await as(7);
+check(!await ownsRecognition(), 'a severed people chain prevents reading a prior recognition');
+
 console.log(`${count} Dream Track backend checks passed`);await db.close();
