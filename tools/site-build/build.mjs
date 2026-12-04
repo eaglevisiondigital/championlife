@@ -85,6 +85,13 @@ const watchPublicAssets = new Set([
 const configPath = 'assets/js/supabase-config.js';
 const tenantPreviewContext = 'tenant-preview';
 const tenantPreviewManifest = 'tenant-preview-files.json';
+const gpPreviewBranch = 'codex/gp-preview-hosted-20261204';
+const gpTenantAssets = [
+  'assets/css/tenant-courses.css',
+  'assets/css/tenant-preview-site.css',
+  'assets/css/tenant-quick-giving.css',
+  'assets/js/tenant-courses.js'
+];
 
 export async function readTenantPreviewAssets(root = repository) {
   const { tenantWatchAssets } = await import('./tenant-watch.mjs');
@@ -149,6 +156,49 @@ function tenantPreviewLogin(source) {
   return source;
 }
 
+function gpPreviewLogin(source) {
+  const replacements = [
+    [/^      <span class="eyebrow">Champion Life Discipleship<\/span>\n      <h1>[^\n]+<\/h1>\n      <p>[^\n]+<\/p>/gm,
+      `      <span class="eyebrow">Global Propel preview</span>
+      <h1>Sign in</h1>
+      <p>Use the email and password for your preview test account.</p>`],
+    [/        <button class="btn gold" id="sendCodeBtn"[^\n]+\n        <p class="auth-note">[^\n]+<\/p>/g,
+      `        <label class="auth-field"><span>Password</span><input id="loginPassword" type="password" autocomplete="current-password"></label>
+        <button class="btn gold" id="sendCodeBtn" type="button">Sign In</button>`],
+    [/const fallback = '\/my-discipleship\.html';/g, "const fallback = '/partner-platform.html';"],
+    [/  sendBtn\.addEventListener\('click', async \(\) => \{[\s\S]*?\n  \}\);/g,
+      `  const passwordInput = document.getElementById('loginPassword');
+  passwordInput.addEventListener('keydown', event => { if (event.key === 'Enter') sendBtn.click(); });
+  sendBtn.addEventListener('click', async () => {
+    if (initializing || verifying || !auth) return;
+    clearMessage();
+    const email = emailInput.value.trim().toLowerCase();
+    if (!email || !emailInput.checkValidity() || !passwordInput.value) {
+      showMessage('error', 'Enter a valid email address and password.');
+      return;
+    }
+    verifying = true;
+    sendBtn.disabled = true;
+    try {
+      const { data, error } = await auth.client.auth.signInWithPassword({ email, password: passwordInput.value });
+      if (error || !data?.session) throw new Error();
+      goNext();
+    } catch {
+      showMessage('error', 'Could not sign in with that email and password.');
+    } finally {
+      passwordInput.value = '';
+      sendBtn.disabled = false;
+      verifying = false;
+    }
+  });`]
+  ];
+  for (const [pattern, replacement] of replacements) {
+    if ([...source.matchAll(pattern)].length !== 1) throw new Error('Review the changed canonical sign-in page before building the GP preview.');
+    source = source.replace(pattern, () => replacement);
+  }
+  return source;
+}
+
 export function previewConfiguration(env, production) {
   const url = env.CHAMPION_PREVIEW_SUPABASE_URL || '';
   const publishableKey = env.CHAMPION_PREVIEW_SUPABASE_PUBLISHABLE_KEY || '';
@@ -186,6 +236,11 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
   const context = env.CONTEXT || '';
   const tenantPreview = context === tenantPreviewContext;
   const isolated = context === 'deploy-preview' || context === 'branch-deploy';
+  const branch = env.HEAD || env.BRANCH;
+  const gpPreview = context === 'deploy-preview' && branch === gpPreviewBranch;
+  if (branch === gpPreviewBranch && !gpPreview) {
+    throw new Error('GP preview branch requires the deploy-preview context.');
+  }
   if ((env.NETLIFY === 'true' && (!context || tenantPreview)) ||
       (context && !['production', 'deploy-preview', 'branch-deploy', 'dev', tenantPreviewContext].includes(context))) {
     throw new Error('Unrecognized deployment context; refusing to publish.');
@@ -193,8 +248,12 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
   const output = tenantPreview ? path.join(root, '.supabase', 'tenant-preview') : path.join(root, 'dist');
   const files = tenantPreview ? await readTenantPreviewAssets(root) :
     JSON.parse(await readFile(path.join(root, 'tools/site-build/public-files.json'), 'utf8'));
-  const previewWatchAssets = tenantPreview ? (await import('./tenant-watch.mjs')).tenantWatchAssets : [];
-  const branch = env.HEAD || env.BRANCH;
+  const previewWatchAssets = tenantPreview || gpPreview ? (await import('./tenant-watch.mjs')).tenantWatchAssets : [];
+  if (gpPreview) {
+    for (const file of [...gpTenantAssets, ...previewWatchAssets]) {
+      if (!files.includes(file)) files.push(file);
+    }
+  }
   if (isolated && branch === 'codex/r2-3-multi-fund-checkout-20261129') {
     const candidateFiles = JSON.parse(await readFile(path.join(root, 'tools/site-build/nmi-preview-files.json'), 'utf8'));
     if (!Array.isArray(candidateFiles)) throw new Error('Invalid NMI preview file manifest.');
@@ -229,11 +288,16 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
     config=null;
     if(ref && /^[a-z0-9]{20}$/.test(ref) && !targets.denied.includes(ref) && env.CHAMPION_PREVIEW_SUPABASE_URL===`https://${ref}.supabase.co` && /^sb_publishable_[A-Za-z0-9_-]+$/.test(env.CHAMPION_PREVIEW_SUPABASE_PUBLISHABLE_KEY||'') && env.CHAMPION_PREVIEW_SUPABASE_PUBLISHABLE_KEY!==sandbox.window.CHAMPION_LIFE_SUPABASE.publishableKey) config={url:env.CHAMPION_PREVIEW_SUPABASE_URL,publishableKey:env.CHAMPION_PREVIEW_SUPABASE_PUBLISHABLE_KEY,outreachSiteKey:'1x00000000000000000000AA'};
   }
+  if (gpPreview && (!config || config.url === sandbox.window.CHAMPION_LIFE_SUPABASE.url)) {
+    throw new Error('GP preview requires its pinned Supabase branch and a publishable key.');
+  }
   const nmi=nmiPreviewConfiguration(env,isolated,config);
   const givingModule=files.includes('assets/js/nmi-giving-config.js') ? await import(pathToFileURL(path.join(root,'supabase/functions/_shared/payments/acceptance-pin.mjs')).href) : undefined;
   const giving=givingPreviewConfiguration(env,isolated,config,givingModule);
-  const previewLogin = tenantPreview ? tenantPreviewLogin(await readFile(path.join(root, 'discipleship-login.html'), 'utf8')) : null;
-  const tenantSites = tenantPreview ? await import('./tenant-preview-sites.mjs') : null;
+  const previewLogin = gpPreview || tenantPreview
+    ? (gpPreview ? gpPreviewLogin : tenantPreviewLogin)(await readFile(path.join(root, 'discipleship-login.html'), 'utf8'))
+    : null;
+  const tenantSites = gpPreview || tenantPreview ? await import('./tenant-preview-sites.mjs') : null;
   const tenantPages = tenantSites ? tenantSites.renderTenantPreviewSites(await tenantSites.readTenantPreviewSites(root)) : null;
   await rm(output, { recursive: true, force: true });
   for (const file of files) {
