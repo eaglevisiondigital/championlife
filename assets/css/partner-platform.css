@@ -1,0 +1,46 @@
+:root {
+  color-scheme: light;
+  font-family: system-ui, sans-serif;
+  background: #f5f7fa;
+  color: #172232;
+}
+
+body { margin: 0; background: #f5f7fa; color: #172232; font-family: inherit; }
+
+.partner-workspace {
+  --tenant-accent: #526e87;
+  box-sizing: border-box;
+  max-width: 76rem;
+  min-height: 100vh;
+  margin: auto;
+  padding: clamp(1rem, 4vw, 3rem);
+}
+
+.partner-header {
+  border-top: .35rem solid var(--tenant-accent);
+  border-radius: .75rem;
+  background: #fff;
+  padding: 1.25rem clamp(1rem, 3vw, 2rem) 0;
+}
+
+.partner-tenant { font-weight: 700; margin: 0 auto 0 0; }
+.partner-header h1 { font-size: clamp(2rem, 5vw, 3.5rem); margin: 1.15rem 0; }
+.partner-account, .partner-header nav { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; }
+.partner-header nav a { border-bottom: .2rem solid transparent; color: #243d54; padding: .75rem .2rem; text-decoration: none; }
+.partner-header nav [aria-current] { border-color: var(--tenant-accent); font-weight: 700; }
+.partner-account button { font: inherit; color: inherit; background: transparent; border: 1px solid #728198; border-radius: .4rem; padding: .4rem .7rem; cursor: pointer; }
+.partner-section { margin-top: 1.25rem; }
+.partner-section.worship { padding-top: 1rem; border-radius: .75rem; }
+@media (min-width: 981px) {
+  .partner-section.worship .left-workspace { display: flex; }
+}
+.partner-course-list { display: grid; gap: 1rem; margin: 1rem 0; padding: 0; list-style: none; }
+.partner-course-list li { background: #fff; border: 1px solid #d9e0e6; border-radius: .65rem; padding: 1.15rem; }
+.partner-course-list h3 { margin: 0 0 .45rem; }
+.partner-course-list a, .partner-organizations a { color: #224f75; text-decoration: underline; }
+.partner-course-page .page-hero { margin-top: 1rem; border-radius: .75rem; padding: clamp(2rem, 5vw, 4rem) 0; color: #fff; }
+.partner-course-page > a { text-decoration: underline; }
+.partner-organizations { padding-inline-start: 1.5rem; }
+.partner-organizations li { margin-block: .55rem; }
+.partner-action { display: inline-block; background: #253e54; color: #fff; border-radius: .45rem; padding: .7rem 1rem; font-weight: 700; text-decoration: none; }
+.partner-action:focus-visible, .partner-header :focus-visible { outline: 2px solid #185488; outline-offset: 3px; }

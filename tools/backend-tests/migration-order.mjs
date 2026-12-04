@@ -62,6 +62,13 @@ export const tenantMigrationOrder=[
   '20261203160000_tenant_provisioning.sql',
   '20261203160100_tenant_legacy_isolation.sql'
 ];
+export const partnerPlatformMigrationOrder=[
+  '20261203160200_partner_platform.sql',
+  '20261203160300_partner_courses.sql'
+];
 export const nmiOrder=[...productionOrder,...givingOrder,...integrationOrder,...executionOrder,...gate0Order,...checkoutOrder];
 // NMI fixtures use the exact current-main and candidate inventories.
-export const nmiMigrationOrder=selectIntegrationMigrationOrder({...diskInventory(new URL('../../',import.meta.url)),nmiOrder,currentMainOrder,peopleRound1Order,tenantMigrationOrder});
+export const nmiMigrationOrder=selectIntegrationMigrationOrder({
+  ...diskInventory(new URL('../../',import.meta.url)),
+  nmiOrder,currentMainOrder,peopleRound1Order,tenantMigrationOrder,partnerPlatformMigrationOrder
+});
