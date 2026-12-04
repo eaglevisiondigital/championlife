@@ -1,10 +1,10 @@
 import {resourceURL,worshipKind,videoId} from './core.mjs';
-import {publicConfig,publicSchedule as scheduled,serviceKind,inFallbackWindow,discoveryReceipt,bookletFor,archiveBooklets} from './public-bridge.mjs';
+import {publicConfig,publicSchedule as scheduled,serviceKind,inFallbackWindow,discoveryReceipt,bookletFor,loadBookletCatalog} from './public-bridge.mjs';
 import {mountBible} from './bible.mjs';
 import {mountSchedule} from './config.mjs';
 import {conversationPlan,desktopChatEnvironment,playerWidthLimit} from './engagement.mjs';
 const config=publicConfig,$=id=>document.getElementById(id),workspace=$('worship-workspace');
-let fallback=false,bookletSelection=null,bookletKey=null;
+let fallback=false,bookletSelection=null,bookletKey=null,booklets=[];
 const mediaActive=false,mediaRequested=false,mediaSelection=null,invalidMedia=false,invalidService=false,requestedService=null;
 let admitted={},receipts={},session=null,resource=null,resourceRevision=null,provider='youtube',viewerMode='watch-only',mountedKey=null,blockedKey=null,mediaGeneration=0,apiPromise=null;
 let youtube=$('worship-player'),facebook=$('facebook-player'),boundaryTimer,pollTimer,expiryTimer,request=0,contextKey=null,active=true,blockedMessage='';
@@ -207,26 +207,31 @@ window.addEventListener('resize',paint);window.visualViewport?.addEventListener(
 window.addEventListener('pagehide',()=>{active=false;request++;clearTimeout(boundaryTimer);clearTimeout(pollTimer);clearTimeout(expiryTimer);guestDrafts.clear();$('guest-notes').value='';stopPlayback();});
 window.addEventListener('pageshow',e=>{if(e.persisted)location.reload();});
 mountSchedule($('gatherings'),config);cloud(null);mountBible($('bible'));paint();void refresh();
+void loadBookletCatalog().then(({current,archive})=>{
+ if(!active)return;
+ booklets=current?[current,...archive]:archive;
+ renderBooklet(serviceKind(Date.now(),location.search));
+}).catch(()=>{/* Broadcast and prayer remain usable if notes are unavailable. */});
 
 function renderBooklet(kind){
- const root=$('published-booklet-host'),booklet=bookletFor(kind,bookletSelection),key=booklet?.url||'prayer';
+ const root=$('published-booklet-host'),booklet=bookletFor(kind,bookletSelection,booklets),key=booklet?.href||'prayer';
  if(key===bookletKey)return;
  bookletKey=key;root.replaceChildren();if(!booklet)return;
  const label=document.createElement('label');label.textContent='Choose sermon booklet';
  const select=document.createElement('select');select.id='booklet-selection';select.setAttribute('aria-label','Published Sermon Booklet');
- for(const b of archiveBooklets){
-  const option=document.createElement('option');option.value=b.id;
-  option.textContent=(b.current?'Current — ':'Archive — ')+b.title+' · '+b.date;
+ for(const b of booklets){
+  const option=document.createElement('option');option.value=b.slug;
+  option.textContent=(b.current?'Current — ':'Archive — ')+b.title+' · '+b.serviceDate;
   select.append(option);
  }
- select.value=booklet.id;
+ select.value=booklet.slug;
  select.onchange=()=>{bookletSelection=select.value;bookletKey=null;renderBooklet(serviceKind(Date.now(),location.search));};
  label.append(select);
  const heading=document.createElement('h4');heading.textContent=booklet.title;
- const notice=document.createElement('p');notice.textContent='Published '+booklet.date+' · '+(booklet.current?'Current sermon booklet.':'Archived sermon booklet.');
- const link=document.createElement('a');link.href=booklet.url;link.target='_blank';link.rel='noopener noreferrer';
+ const notice=document.createElement('p');notice.textContent='Published '+booklet.serviceDate+' · '+(booklet.current?'Current sermon booklet.':'Archived sermon booklet.');
+ const link=document.createElement('a');link.href=booklet.href;link.target='_blank';link.rel='noopener noreferrer';
  link.textContent=booklet.current?'Open Current Sermon Booklet (New Tab) ↗':'Open Archived Sermon Booklet (New Tab) ↗';
- const frame=document.createElement('iframe');frame.className='publisher-live-frame';frame.title=booklet.title+' — '+booklet.date;
- frame.loading='lazy';frame.referrerPolicy='no-referrer';frame.setAttribute('sandbox','allow-scripts');frame.src=booklet.url;
+ const frame=document.createElement('iframe');frame.className='publisher-live-frame';frame.title=booklet.title+' — '+booklet.serviceDate;
+ frame.loading='lazy';frame.referrerPolicy='no-referrer';frame.setAttribute('sandbox','allow-scripts');frame.src=booklet.href;
  root.append(label,heading,notice,link,frame);
 }

@@ -18,6 +18,7 @@ linear-gradient(180deg,#f7f3eb,#f4f0e8)}
 .sermon-hero p{max-width:760px;margin:0 auto;color:#5d5b56;font-size:clamp(17px,2vw,21px);line-height:1.6}
 .sermon-toolbar{display:flex;justify-content:center;gap:12px;flex-wrap:wrap;margin-top:24px}
 .sermon-toolbar .btn{min-width:170px}
+.sermon-toolbar .btn[hidden]{display:none}
 .sermon-embed-section{padding:12px 0 70px}
 .sermon-frame-shell{position:relative;background:#fff;border-radius:24px;overflow:hidden;
 box-shadow:0 28px 70px rgba(0,0,0,.14);border:1px solid rgba(0,0,0,.07)}
@@ -59,64 +60,48 @@ padding:16px 20px;background:#111;color:#fff;border-bottom:1px solid rgba(255,25
       <h1>Sermon Notes</h1>
       <p>Use today’s notes during service, revisit the message during the week, and continue building your faith in the Word.</p>
       <div class="sermon-toolbar">
-        <a class="btn gold" href="#sermon-notes-frame">Read Today’s Booklet Here</a>
-        <a class="btn dark" href="/booklets/rich-refreshed-blessed-part-three/index.html" target="_blank" rel="noopener noreferrer">Open Full Booklet</a>
+        <a class="btn gold" href="#sermon-notes-frame" data-sermon-current hidden>Read Today’s Booklet Here</a>
+        <a class="btn dark" data-sermon-current data-sermon-booklet-link target="_blank" rel="noopener noreferrer" hidden>Open Full Booklet</a>
         <a class="btn dark" href="watch.html">Watch Live</a>
       </div>
     </div>
   </section>
 
-  <section class="sermon-embed-section">
+  <p class="sermon-help" id="sermon-notes-status" role="status" hidden></p>
+  <section class="sermon-embed-section" data-sermon-current hidden>
     <div class="container">
       <div class="sermon-frame-shell" id="sermon-notes-frame">
         <div class="sermon-frame-label">
-          <strong>Rich, Refreshed, Blessed — Part Three · December 2, 2026</strong>
-          <span>Pastor Roddy Shaffer · Wednesday Worship</span>
+          <strong id="sermon-notes-title"></strong>
+          <span id="sermon-notes-byline"></span>
         </div>
         <iframe
           class="sermon-frame"
-          src="/booklets/rich-refreshed-blessed-part-three/index.html"
-          title="Rich, Refreshed, Blessed — Part Three — December 2 sermon booklet"
+          id="sermon-booklet"
+          title="Current sermon booklet"
           loading="eager"
+          sandbox="allow-scripts"
           referrerpolicy="strict-origin-when-cross-origin"
           allow="clipboard-read; clipboard-write"
         ></iframe>
       </div>
       <p class="sermon-help">
         If the notes do not display correctly on your device,
-        <a href="/booklets/rich-refreshed-blessed-part-three/index.html" target="_blank" rel="noopener">open the sermon notes directly</a>.
+        <a data-sermon-booklet-link target="_blank" rel="noopener noreferrer">open the sermon notes directly</a>.
       </p>
     </div>
   </section>
 
-  <section class="sermon-archive-section" aria-labelledby="sermonArchiveHeading">
+  <section class="sermon-archive-section" aria-labelledby="sermonArchiveHeading" hidden>
     <div class="container">
       <h2 class="sermon-archive-heading" id="sermonArchiveHeading">Previous Sermon Booklets</h2>
       <p class="sermon-archive-intro">Revisit recent interactive messages without losing the notes from previous services.</p>
-      <div class="sermon-archive-grid">
-        <article class="sermon-archive-card">
-          <small>Sunday, November 22, 2026</small>
-          <h3>Light Be — Part Two</h3>
-          <p>Sunday worship’s interactive sermon booklet, preserved for you to revisit.</p>
-          <a href="/booklets/light-be-part-two/index.html" target="_blank" rel="noopener noreferrer">Open Light Be — Part Two</a>
-        </article>
-        <article class="sermon-archive-card">
-          <small>Wednesday, November 18, 2026</small>
-          <h3>Rich, Refreshed, Blessed — Part Two</h3>
-          <p>Wednesday evening’s interactive sermon booklet, preserved as its own archived resource.</p>
-          <a href="https://champion-life-sermon-booklets.netlify.app/booklets/wednesday-2026-11-18-service-notes/" target="_blank" rel="noopener noreferrer">Open Wednesday’s Archived Booklet</a>
-        </article>
-        <article class="sermon-archive-card">
-          <small>Previous Message</small>
-          <h3>Light Be — Part One</h3>
-          <p>Return to the earlier installment in this message series.</p>
-          <a href="https://champion-life-sermon-booklets.netlify.app/booklets/light-be-part-one/" target="_blank" rel="noopener noreferrer">Open Light Be — Part One</a>
-        </article>
-      </div>
+      <div class="sermon-archive-grid" id="sermon-archive"></div>
     </div>
   </section>
 </main>
 <footer class="footer"><div class="container footer-container"><div class="footer-grid"><div class="footer-brand-panel"><img class="footer-vision-image" src="assets/images/footer-raise-reign-reach.png" alt="Champion Life Church — Raise, Reign, Reach"></div><div class="footer-column"><h4>Explore</h4><a href="about.html">About</a><a href="watch.html">Watch</a><a href="ministries.html">Ministries</a><a href="outreach.html">Outreach</a></div><div class="footer-column"><h4>Connect</h4><a href="plan-your-visit.html">Plan Your Visit</a><a href="next-steps.html">Next Steps</a><a href="prayer.html">Prayer</a><a href="contact.html">Contact</a></div><div class="footer-column footer-contact"><h4>Champion Life Church</h4><address>650 Denton Blvd NW<br>Fort Walton Beach, FL 32547</address><a class="footer-phone" href="tel:+18507785322">(850) 778-5322</a><div class="footer-social"><a href="https://www.facebook.com/ChampionLifeFWB" target="_blank" rel="noopener">Facebook</a><a href="https://www.instagram.com/_championlife_/" target="_blank" rel="noopener">Instagram</a><a href="https://www.youtube.com/@ChampionLifeFWB" target="_blank" rel="noopener">YouTube</a></div></div></div><div class="subfooter"><span>© 2026 Champion Life Church</span><span class="subfooter-separator">•</span><span>Legal name: Living Faith</span><nav class="footer-legal" aria-label="Legal"><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a></nav></div></div></footer>
 <script src="assets/js/site.js"></script>
+<script type="module" src="/assets/js/sermon-notes.js"></script>
 </body>
 </html>

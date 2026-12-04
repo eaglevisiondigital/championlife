@@ -54,13 +54,17 @@ const manifest=charterPublicFiles(JSON.parse(await read('tools/site-build/public
 }
 const approvedP1=['outreach-login.html','assets/css/outreach-login.css','assets/js/outreach-staff-session.js','outreach-team.html','assets/css/outreach-team-portal.css','assets/js/outreach-team-portal.js','staff-outreach-team-travel.html','assets/css/outreach-team-travel.css','assets/js/outreach-team-travel.js'];
 const approvedCoordinator=['staff-outreach-access.html','assets/js/staff-outreach-access.js','assets/css/staff-outreach-access.css'];
-ok(manifest.length===512,'reviewed public files after Christmas Dinner registration removal');
-ok(manifest.at(-1)==='booklets/rich-refreshed-blessed-part-three/index.html','only the December 2 booklet is appended after reviewed public entries');
-const priorManifest=manifest.slice(0,-1);
+const approvedSermonIntake=['assets/js/sermon-notes.js','assets/js/staff-sermon-notes.js','staff-sermon-notes.html'];
+const preIntakeManifest=manifest.slice(0,-approvedSermonIntake.length);
+ok(preIntakeManifest.length===512,'512 reviewed public files after Christmas Dinner registration removal');
+ok(preIntakeManifest.at(-1)==='booklets/rich-refreshed-blessed-part-three/index.html','the exact December 2 booklet retains its reviewed public entry');
+ok(JSON.stringify(manifest.slice(-approvedSermonIntake.length))===JSON.stringify(approvedSermonIntake),'only the three reviewed sermon intake files follow the December 2 booklet');
+const priorManifest=preIntakeManifest.slice(0,-1);
 // Canonical JSON of the c50 production manifest with the Christmas Dinner registration page and assets removed.
 ok(createHash('sha256').update(JSON.stringify(priorManifest.slice(0,-approvedCoordinator.length))).digest('hex')==='1ba7ee8559041d3cc16d2baa1424a7c5b014d4a06693db1fe72c133aa2d82e38','all 508 remaining production entries retain their order');
 ok(new Set(manifest).size===manifest.length,'no duplicate public manifest entries');
-ok(manifest.filter(file=>file.startsWith('worship/')).length===75,'exactly 75 reviewed Watch-only public assets are present');
+ok(priorManifest.filter(file=>file.startsWith('worship/')).length===75,'exactly 75 previously reviewed Watch-only public assets are present');
+ok(manifest.filter(file=>file.startsWith('worship/')).length===75,'exactly 75 reviewed Watch-only public assets are present in the full manifest');
 ok(JSON.stringify(priorManifest.slice(-(approvedP1.length+approvedCoordinator.length)))===JSON.stringify([...approvedP1,...approvedCoordinator]),'the nine reviewed P1 files and three reviewed coordinator setup files retain their fixed order');
 for(const file of approvedP1)ok(manifest.filter(v=>v===file).length===1,'exactly one reviewed P1 public entry: '+file);
 for(const file of approvedCoordinator)ok(manifest.filter(v=>v===file).length===1,'exactly one reviewed coordinator setup entry: '+file);
