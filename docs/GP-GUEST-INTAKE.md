@@ -1,6 +1,6 @@
 # Champion Life Connection Card finish record
 
-Candidate base `59805ee`. The homepage and Plan Your Visit both open `/connection-card.html`. The form uses the GiveHub Connection Card fields and Champion Life styling. The separate GiveHub prayer link remains in place.
+Candidate base `ccd00d2`. The homepage and Plan Your Visit both open `/connection-card.html`. The form uses the GiveHub Connection Card fields and Champion Life styling. The homepage prayer link opens `/prayer.html#prayer-request`. Next Steps, DOT, and TAP continue to use the existing guest-flow Connection Card at `/guest-visit-connection-card.html`.
 
 ## Visit behavior
 

@@ -26,7 +26,7 @@ export function guestIntakeError(status, code, message, headers) {
 }
 
 export function guestIntakeUnavailable() {
-  return guestIntakeError(503, 'unavailable', 'The connection card is temporarily unavailable. Please try again.');
+  return guestIntakeError(503, 'unavailable', 'The Connection Card is temporarily unavailable. Please try again.');
 }
 
 export function hasPrayerRequest(notes) {
@@ -91,17 +91,17 @@ async function callRpc({ url, key, fetcher }, rpc, parameters) {
 
 export function guestIntakeRequestError(request, expectedOrigin = new URL(request.url).origin) {
   if (request.method !== 'POST') {
-    return guestIntakeError(405, 'method_not_allowed', 'Please submit the connection card using the form.', { Allow: 'POST' });
+    return guestIntakeError(405, 'method_not_allowed', 'Please submit the Connection Card using the form.', { Allow: 'POST' });
   }
   const origin = request.headers.get('origin');
   if ((origin && origin !== expectedOrigin) || request.headers.get('sec-fetch-site') === 'cross-site') {
-    return guestIntakeError(403, 'form_origin', 'Please open the connection card on the Champion Life website.');
+    return guestIntakeError(403, 'form_origin', 'Please open the Connection Card on the Champion Life website.');
   }
   if (request.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/json') {
-    return guestIntakeError(415, 'content_type', 'Please submit the connection card using the form.');
+    return guestIntakeError(415, 'content_type', 'Please submit the Connection Card using the form.');
   }
   if (Number(request.headers.get('content-length')) > maxBodyBytes) {
-    return guestIntakeError(413, 'submission_too_long', 'Please shorten your connection card and try again.');
+    return guestIntakeError(413, 'submission_too_long', 'Please shorten your Connection Card and try again.');
   }
   return null;
 }
@@ -114,7 +114,7 @@ export async function handleGuestIntake(request, { url, key, fetcher = fetch, ex
   try {
     const body = await request.text();
     if (encoder.encode(body).byteLength > maxBodyBytes) {
-      return guestIntakeError(413, 'submission_too_long', 'Please shorten your connection card and try again.');
+      return guestIntakeError(413, 'submission_too_long', 'Please shorten your Connection Card and try again.');
     }
     input = JSON.parse(body);
   } catch {
