@@ -39,9 +39,9 @@ export function withoutOutreachPrechecklistFiles(manifest) {
 
 const partnerPlatformFiles = [
   'assets/css/partner-platform.css',
+  'assets/js/account-navigation.js',
   'assets/js/partner-courses.js',
   'assets/js/partner-platform-access.js',
-  'assets/js/partner-platform-navigation.js',
   'assets/js/partner-platform.js',
   'partner-platform.html'
 ];
@@ -50,4 +50,17 @@ export function withoutPartnerPlatformFiles(manifest) {
   const additions = manifest.filter(file => partnerPlatformFiles.includes(file));
   assert.deepEqual(additions.sort(), partnerPlatformFiles, 'Exactly six Partner Platform entries appear once');
   return manifest.filter(file => !partnerPlatformFiles.includes(file));
+}
+
+const childrensMinistryFiles = [
+  'assets/css/childrens-ministry.css',
+  'assets/js/childrens-ministry-access.js',
+  'assets/js/childrens-ministry.js',
+  'childrens-ministry.html'
+];
+
+export function withoutChildrensMinistryFiles(manifest) {
+  const additions = manifest.filter(file => childrensMinistryFiles.includes(file));
+  assert.deepEqual(additions.sort(), childrensMinistryFiles, 'Exactly four Children’s Ministry entries appear once');
+  return manifest.filter(file => !childrensMinistryFiles.includes(file));
 }

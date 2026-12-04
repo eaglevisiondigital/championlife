@@ -44,7 +44,7 @@ for (const cfg of [null, previewConfiguration(valid, production),previewConfigur
 
 // Existing production files remain byte-identical. New shell receives only the reviewed route inventory.
 const manifest = JSON.parse(await readFile(path.join(root, 'tools/site-build/public-files.json')));
-const peopleRoutes = ['family-hub.html', 'member-intake.html', 'staff-member-intake.html', 'staff-serving.html'];
+const peopleRoutes = ['family-hub.html', 'member-intake.html', 'staff-member-intake.html', 'staff-serving.html', 'childrens-ministry.html'];
 for (const file of peopleRoutes) {
   assert(manifest.includes(file), file);
   const page = new JSDOM(await readFile(path.join(root, file), 'utf8'), { url: 'https://example.test/' + file });
@@ -58,6 +58,66 @@ for (const file of peopleRoutes) {
 const discipleship = new JSDOM(await readFile(path.join(root, 'my-discipleship.html'), 'utf8'));
 for (const file of peopleRoutes.slice(0, 2)) assert(discipleship.window.document.querySelector(`a[href="${file}"]`));
 discipleship.window.close();
+const redirects = await readFile(path.join(root, '_redirects'), 'utf8');
+assert.match(redirects, /^\/childrens-ministry \/childrens-ministry\.html 200$/m);
+
+// A destination only appears after checking the signed-in account on the server.
+const navScripts = ['partner-platform-access', 'childrens-ministry-access', 'account-navigation'];
+const navSources = await Promise.all(navScripts.map(name => readFile(path.join(root, `assets/js/${name}.js`), 'utf8')));
+const tick = () => new Promise(resolve => setTimeout(resolve, 10));
+for (const page of ['family-hub.html', 'my-discipleship.html']) {
+  const dom = new JSDOM(await readFile(path.join(root, page), 'utf8'), { url: `https://example.test/${page}`, runScripts: 'outside-only' });
+  const { window } = dom;
+  const nav = window.document.querySelector('[data-account-navigation]');
+  const kidsLink = () => nav.querySelector('a[href="/childrens-ministry"]');
+  const partnerLink = () => nav.querySelector('a[href="/partner-platform.html"]');
+  const eligible = { id: 'synthetic-org', name: 'Example Church', can_publish: false };
+  let session = null;
+  let kidsResult = [];
+  let authChanged;
+  let resolvePending;
+  const calls = [];
+  window.ChampionLifeAuth = {
+    getSession: async () => session,
+    client: {
+      auth: { onAuthStateChange(callback) { authChanged = callback; } },
+      async rpc(name) {
+        calls.push(name);
+        if (name === 'partner_platform_context') return { data: [eligible] };
+        assert.equal(name, 'childrens_ministry_context');
+        if (kidsResult === null) return new Promise(resolve => { resolvePending = resolve; });
+        return { data: kidsResult };
+      }
+    }
+  };
+  try {
+    assert(nav.hidden && !nav.children.length);
+    for (const script of navSources) window.eval(script);
+    await tick();
+    assert.deepEqual(calls, [], 'Signed-out account never asks for team access');
+    session = { user: { id: 'synthetic-user' } };
+    authChanged('SIGNED_IN', session);
+    await tick();
+    assert.equal(Boolean(partnerLink()), page === 'family-hub.html', 'Partner entry still follows its own gate');
+    assert.equal(kidsLink(), null, 'Signed-in account without team access gets no link');
+    kidsResult = [eligible];
+    authChanged('USER_UPDATED', session);
+    await tick();
+    assert(kidsLink());
+    assert.equal(window.ChildrensMinistryAccess.url('synthetic-org', 'synthetic-week'), '/childrens-ministry?organization=synthetic-org#week-synthetic-week');
+    kidsResult = null;
+    authChanged('TOKEN_REFRESHED', session);
+    await tick();
+    assert.equal(kidsLink(), null, 'Old link cleared before rechecking');
+    session = null;
+    authChanged('SIGNED_OUT', null);
+    resolvePending({ data: [eligible] });
+    await tick();
+    assert(nav.hidden && !nav.children.length, 'An in-flight result cannot restore navigation after sign-out');
+  } finally {
+    dom.window.close();
+  }
+}
 // Released main pages must survive the development branch's explicit publish allowlist.
 const retiredChristmasDinnerFiles = ['christmas-dinner-2026.html', 'assets/css/christmas-dinner-2026.css', 'assets/js/christmas-dinner-2026.js'];
 for (const file of retiredChristmasDinnerFiles) assert(!manifest.includes(file), `Retired registration file stays unpublished: ${file}`);
