@@ -52,6 +52,16 @@ export const executionOrder=["20261019010048_nmi_sandbox_execution.sql","2026101
 // Primary-owned dependency, appended after all twelve Giving forward files.
 export const gate0Order=["20261019012735_shared_platform_gate0.sql"];
 export const checkoutOrder=["20261129135013_nmi_giving_designation_legs.sql"];
+export const peopleRound1Order=[
+  '20261203000100_global_propel_people_serving_foundation.sql',
+  '20261203000200_global_propel_family_hub.sql',
+  '20261203000300_member_household_intake.sql',
+  '20261203000400_dream_team_person_applications.sql'
+];
+export const tenantMigrationOrder=[
+  '20261203160000_tenant_provisioning.sql',
+  '20261203160100_tenant_legacy_isolation.sql'
+];
 export const nmiOrder=[...productionOrder,...givingOrder,...integrationOrder,...executionOrder,...gate0Order,...checkoutOrder];
 // NMI fixtures use the exact current-main and candidate inventories.
-export const nmiMigrationOrder=selectIntegrationMigrationOrder({...diskInventory(new URL('../../',import.meta.url)),nmiOrder,currentMainOrder});
+export const nmiMigrationOrder=selectIntegrationMigrationOrder({...diskInventory(new URL('../../',import.meta.url)),nmiOrder,currentMainOrder,peopleRound1Order,tenantMigrationOrder});

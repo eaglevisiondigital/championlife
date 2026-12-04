@@ -113,3 +113,9 @@
 .grip-cloud-state.signed-in{background:rgba(52,112,48,.2);border-color:rgba(112,181,103,.35)}
 .grip-cloud-state.signed-in a{background:#fff}
 @media(max-width:650px){.grip-cloud-state{align-items:flex-start;flex-direction:column}.grip-cloud-state a{width:100%}}
+
+/* Keep multi-video control and worksheet sections in the existing course style. */
+.grip-video-choices{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.grip-video-choices .btn[aria-pressed="true"]{background:#e2be5a;color:#16191e;border-color:#e2be5a}
+.grip-question-group-heading{margin:0;padding:8px 0 0;font-size:1.15rem;color:#222}
+@media(max-width:760px){.grip-video-panel.is-mini .grip-video-choices{grid-template-columns:1fr}}
