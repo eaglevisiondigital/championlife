@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Guest Team · Staff Workspace</title>
+  <link rel="stylesheet" href="assets/css/outreach-campaigns.css">
+  <link rel="stylesheet" href="assets/css/staff-portal.css">
+  <link rel="stylesheet" href="assets/css/staff-guests.css">
+</head>
+<body class="staff-portal">
+  <a class="staff-skip" href="#staff-main">Skip to Guest Team</a>
+  <div class="campaign-shell">
+    <aside class="campaign-sidebar" aria-label="Staff Navigation">
+      <a class="campaign-brand" href="staff-people.html">
+        <span class="people-workspace-name">Staff Workspace</span>
+      </a>
+      <nav aria-label="Staff Workspace">
+        <a href="staff-people.html">People &amp; Follow-Up</a>
+        <a href="staff-guests.html" id="guest-workspace-current" aria-current="page" hidden>Guest Team</a>
+      </nav>
+      <div class="staff-sidebar-footer">
+        <a class="staff-propel-credit" href="https://kingdompropel.com/" target="_blank" rel="noopener noreferrer" aria-label="Powered by Kingdom Propel (opens in new tab)">
+          <span>Powered by</span><img src="assets/images/propel-logo-header-transparent.png" alt="Propel by Eagle Vision" width="164" height="34">
+        </a>
+      </div>
+    </aside>
+    <div class="staff-body">
+      <header class="staff-topbar">
+        <span>Staff Workspace <span class="staff-topbar-divider" aria-hidden="true">/</span> Guest Team</span>
+        <div id="staff-session" class="staff-session" hidden>
+          <span class="staff-session-identity"><span>Signed In As</span><span id="staff-session-email"></span></span>
+          <button id="staff-logout" type="button">Log Out</button>
+        </div>
+      </header>
+      <p id="staff-session-message" class="staff-session-message" role="status"></p>
+      <main id="staff-main" class="staff-main" tabindex="-1">
+        <header class="staff-page-heading"><h1>Guest Team</h1></header>
+        <div id="staff-guests"><p class="staff-status" role="status">Checking guest-team access…</p></div>
+        <noscript><p>Enable JavaScript to open your workspace.</p></noscript>
+      </main>
+    </div>
+  </div>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="assets/js/supabase-config.js"></script>
+  <script src="assets/js/champion-life-auth.js"></script>
+  <script src="assets/js/staff-session.js"></script>
+  <script src="assets/js/outreach-staff-common.js"></script>
+  <script src="assets/js/staff-guests.js"></script>
+</body>
+</html>
