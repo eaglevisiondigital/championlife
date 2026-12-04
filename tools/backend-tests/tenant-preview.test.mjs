@@ -1,0 +1,182 @@
+import assert from 'node:assert/strict';
+import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
+import { JSDOM } from 'jsdom';
+import { buildSite, isTenantPreviewBrowserKey } from '../site-build/build.mjs';
+
+const repository = fileURLToPath(new URL('../../', import.meta.url));
+const source = file => readFile(path.join(repository, file), 'utf8');
+const configPath = 'assets/js/supabase-config.js';
+const manifestPath = 'tools/site-build/tenant-preview-files.json';
+const files = JSON.parse(await source(manifestPath));
+const productionFiles = JSON.parse(await source('tools/site-build/public-files.json'));
+const production = { window: {} };
+vm.runInNewContext(await source(configPath), production);
+
+async function verifyPreviewLogin(html, next, hash, expected) {
+  const dom = new JSDOM(html);
+  const { document } = dom.window;
+  const navigation = [];
+  const scrubbed = [];
+  const location = {
+    origin: 'http://127.0.0.1:4177',
+    pathname: '/discipleship-login.html',
+    search: '?' + new URLSearchParams({ next }),
+    hash,
+    set href(value) { navigation.push(value); }
+  };
+  assert.equal(document.title, 'Staff Workspace Sign-In');
+  assert.equal(document.querySelector('.site-header, .auth-links, script[src="assets/js/site.js"]'), null);
+  vm.runInNewContext(document.querySelector('script:not([src])').textContent, {
+    document, location, URL, URLSearchParams, setTimeout,
+    sessionStorage: { getItem() { return null; }, setItem() {}, removeItem() {} },
+    history: { replaceState(_state, _title, path) { scrubbed.push(path); } },
+    window: { ChampionLifeAuth: {
+      getSession: async () => ({ user: { id: 'fictional-owner' } }),
+      client: { auth: { initialize: async () => ({}), onAuthStateChange() {} } }
+    } }
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(navigation, expected ? [expected] : []);
+  assert.equal(scrubbed.length, hash ? 1 : 0);
+  assert(!scrubbed.some(path => path.includes('fictional-token')));
+  dom.window.close();
+}
+
+const preview = {
+  CONTEXT: 'tenant-preview',
+  TENANT_PREVIEW_SUPABASE_URL: 'http://127.0.0.1:55481',
+  TENANT_PREVIEW_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_fictional_preview_only'
+};
+const jwtSegment = value => Buffer.from(JSON.stringify(value)).toString('base64url');
+const fixtureKey = (claims, alg = 'HS256') => `${jwtSegment({ alg, typ: 'JWT' })}.${jwtSegment(claims)}.fictional`;
+for (const iss of ['supabase', 'supabase-demo']) assert(isTenantPreviewBrowserKey(fixtureKey({ iss, role: 'anon' })));
+for (const invalid of [
+  fixtureKey({ iss: 'supabase', role: 'service_role' }),
+  fixtureKey({ iss: 'supabase', role: 'anon', ref: 'hosted-project' }),
+  fixtureKey({ iss: 'foreign', role: 'anon' }),
+  fixtureKey({ iss: 'supabase', role: 'anon' }, 'none')
+]) assert(!isTenantPreviewBrowserKey(invalid));
+const fixture = await mkdtemp(path.join(os.tmpdir(), 'tenant-preview-'));
+try {
+  for (const file of [manifestPath, ...files]) {
+    await cp(path.join(repository, file), path.join(fixture, file));
+  }
+  for (const env of [
+    { ...preview, NETLIFY: 'true' },
+    { ...preview, TENANT_PREVIEW_SUPABASE_URL: production.window.CHAMPION_LIFE_SUPABASE.url },
+    { ...preview, TENANT_PREVIEW_SUPABASE_URL: 'http://localhost:55481' },
+    { ...preview, TENANT_PREVIEW_SUPABASE_URL: 'http://localhost.evil.invalid:55481' },
+    { ...preview, TENANT_PREVIEW_SUPABASE_URL: 'http://127.0.0.1:65536' },
+    { ...preview, TENANT_PREVIEW_SUPABASE_PUBLISHABLE_KEY: 'sb_secret_fictional_preview' },
+    { ...preview, TENANT_PREVIEW_SUPABASE_PUBLISHABLE_KEY: production.window.CHAMPION_LIFE_SUPABASE.publishableKey }
+  ]) await assert.rejects(buildSite({ root: fixture, env }));
+
+  const result = await buildSite({ root: fixture, env: preview });
+  assert.equal(result.backend, 'local-tenant-preview');
+  assert.equal(result.output, path.join(fixture, '.supabase', 'tenant-preview'));
+  const artifact = { window: {} };
+  vm.runInNewContext(await readFile(path.join(result.output, configPath), 'utf8'), artifact);
+  assert.equal(artifact.window.CHAMPION_LIFE_SUPABASE.url, preview.TENANT_PREVIEW_SUPABASE_URL);
+  assert.equal(artifact.window.CHAMPION_LIFE_SUPABASE.tenantPreview, true);
+  assert.equal(artifact.window.CHAMPION_LIFE_SUPABASE.publishableKey, preview.TENANT_PREVIEW_SUPABASE_PUBLISHABLE_KEY);
+  const loginFile = 'discipleship-login.html';
+  const login = await readFile(path.join(result.output, loginFile), 'utf8');
+  const settings = '/tenant-owner-invite.html?organization=22222222-2222-4222-8222-222222222222';
+  const implicit = '#access_token=fictional-token&refresh_token=fictional-refresh&type=signup';
+  await verifyPreviewLogin(login, settings, implicit, settings);
+  await verifyPreviewLogin(login, settings, implicit + '&type=email', null);
+  await verifyPreviewLogin(login, '/staff-outreach-registration.html', '', '/staff-people.html');
+  await verifyPreviewLogin(login, 'https://fictional.invalid/', '', '/staff-people.html');
+  for (const route of ['checkout.html', 'give.html', 'giving-portal.html', 'staff-payment-providers.html', 'staff-outreach-registration.html']) {
+    await assert.rejects(readFile(path.join(result.output, route)), { code: 'ENOENT' });
+  }
+  assert(!productionFiles.includes('tenant-owner-invite.html'));
+  await writeFile(path.join(fixture, loginFile), (await source(loginFile)).replace('/my-discipleship.html', '/changed.html'));
+  await assert.rejects(buildSite({ root: fixture, env: preview }), /changed canonical sign-in page/);
+  assert.equal(await readFile(path.join(result.output, loginFile), 'utf8'), login);
+} finally {
+  await rm(fixture, { recursive: true, force: true });
+}
+
+const championLife = { id: '11111111-1111-4111-8111-111111111111', slug: 'champion-life', name: 'Champion Life Church' };
+const newChurch = { id: '22222222-2222-4222-8222-222222222222', slug: 'fictional-second-tenant', name: 'Fictional Church' };
+const html = await source('staff-people.html');
+const [ui, people] = await Promise.all(['assets/js/outreach-staff-common.js', 'assets/js/outreach-people.js'].map(source));
+const settled = () => new Promise(resolve => setTimeout(resolve, 0));
+
+for (const [own, foreign] of [[championLife, newChurch], [newChurch, championLife]]) {
+  const dom = new JSDOM(html, {
+    url: `http://localhost/staff-people.html?org=${foreign.id}&person=${foreign.id}`,
+    runScripts: 'outside-only'
+  });
+  const { window } = dom;
+  const calls = [];
+  const account = { id: 'fictional-owner' };
+  let active = true;
+  let onAuthStateChange;
+  window.CHAMPION_LIFE_SUPABASE = { tenantPreview: true };
+  window.ChampionLifeAuth = {
+    getUser: async () => active ? account : null,
+    getSession: async () => active ? { user: account } : null,
+    client: {
+      auth: { onAuthStateChange(listener) { onAuthStateChange = listener; } },
+      async rpc(name, args) {
+        calls.push({ name, args });
+        if (name === 'staff_workspace_context') return {
+          data: {
+            organizations: [own],
+            grants: ['people.read', 'staff.manage', 'households.read', 'households.manage', 'people.update',
+              'dream_team.application.read', 'dream_team.application.manage'].map(permission => ({ organization_id: own.id, permission }))
+          }
+        };
+        assert.equal(args.p_org, own.id);
+        if (name === 'tenant_configuration') return { data: { organization_id: own.id, name: own.name, brand_color: '#596A91' } };
+        assert.equal(name, 'people_workspace');
+        const person = { id: own.id, first_name: own.name, last_name: 'Participant' };
+        if (args.p_action === 'detail') {
+          assert.equal(args.p_payload.person_id, own.id);
+          return { data: { person } };
+        }
+        assert.equal(args.p_action, 'list');
+        return { data: [person] };
+      }
+    }
+  };
+  window.eval(ui);
+  window.eval(people);
+  await settled();
+  assert.equal(window.document.querySelector('#people-workspace-topbar').textContent, own.name);
+  assert.equal(window.document.querySelector('select[aria-label=Organization]').value, own.id);
+  assert(window.document.querySelector('#outreach-people').textContent.includes(own.name));
+  assert(!window.document.body.textContent.includes(foreign.name));
+  assert(calls.some(call => call.name === 'people_workspace'));
+  assert(!calls.some(call => call.args?.p_org === foreign.id || call.args?.p_action === 'detail'));
+  assert(window.document.querySelector('#people-outreach-link').hidden);
+  const personRoot = window.document.querySelector('#outreach-people');
+  assert(!personRoot.textContent.includes('Member Intake'));
+  assert(!personRoot.textContent.includes('Dream Team Applications'));
+  [...personRoot.querySelectorAll('button')].find(button => button.textContent === 'Review Person & Follow-Up').click();
+  await settled();
+  assert(calls.some(call => call.name === 'people_workspace' && call.args.p_action === 'detail'));
+  assert(!personRoot.textContent.includes('Serving Schedule'));
+  assert(!personRoot.textContent.includes('Refresh Member Information'));
+  assert(!personRoot.textContent.includes('Dream Team Applications'));
+  const settings = window.document.querySelector('#tenant-settings-link');
+  assert.equal(settings.hidden, own === championLife);
+  if (!settings.hidden) {
+    assert.equal(new URL(settings.href).searchParams.get('organization'), own.id);
+    assert.equal(window.document.querySelector('#people-workspace-brand').style.getPropertyValue('--tenant-brand-color'), '#596A91');
+  }
+
+  active = false;
+  onAuthStateChange('SIGNED_OUT', null);
+  assert(!window.document.body.textContent.includes(own.name));
+  assert(settings.hidden);
+  await settled();
+  window.close();
+}
+console.log('PASS tenant preview build limits, two-way People scope and branding, and session retirement');

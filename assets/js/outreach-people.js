@@ -2,14 +2,42 @@
  'use strict';
  const root=document.getElementById('outreach-people'),auth=window.ChampionLifeAuth,{el}=window.OutreachUI;
  let generation=0,user,org,grants=[],coordinatorContext=null,content,status,page=0;
+ const tenantPreview=window.CHAMPION_LIFE_SUPABASE?.tenantPreview===true;
  const financialLink=document.getElementById('financial-outreach-link'),dreamLink=document.getElementById('dream-track-staff-link'),volunteerLink=document.getElementById('volunteer-staff-link');
- const updateNavigation=()=>{if(financialLink)financialLink.hidden=!(can('outreach.view')&&can('finance.read'));if(dreamLink)dreamLink.hidden=!can('courses.manage');if(volunteerLink)volunteerLink.hidden=!(can('staff.manage')||(can('outreach.view')&&can('outreach.manage')&&coordinatorContext?.organization_id===org&&coordinatorContext.can_volunteer_review===true))};
+ const settingsLink=document.getElementById('tenant-settings-link');
+ const registrationLink=document.getElementById('people-outreach-link');
+ const brand=document.getElementById('people-workspace-brand');
+ const legacyOrganization=organization=>['champion-life','sowgo'].includes(organization?.slug);
+ const updateNavigation=()=>{if(financialLink)financialLink.hidden=tenantPreview||!(can('outreach.view')&&can('finance.read'));if(dreamLink)dreamLink.hidden=tenantPreview||!can('courses.manage');if(volunteerLink)volunteerLink.hidden=tenantPreview||!(can('staff.manage')||(can('outreach.view')&&can('outreach.manage')&&coordinatorContext?.organization_id===org&&coordinatorContext.can_volunteer_review===true))};
  const can=k=>grants.some(g=>g.organization_id===org&&g.permission===k&&!g.department_ids);
  const login=()=>el('a','Sign In to Your Workspace',{href:'discipleship-login.html?next=%2Fstaff-people.html'});
+ function renderOrganization(organization,configuration=null){
+  if(!brand)return;
+  const legacy=legacyOrganization(organization),name=configuration?.name||organization?.name||'Staff Workspace';
+  const route='staff-people.html'+(organization?'?'+new URLSearchParams({org:organization.id}):'');
+  const color=configuration?.brand_color;
+  const showLegacyNavigation=legacy&&!tenantPreview;
+  const logo=document.getElementById('people-workspace-logo');
+  const brandName=document.getElementById('people-workspace-name');
+  brand.href=showLegacyNavigation?'/':route;
+  logo.hidden=!legacy;
+  brandName.hidden=legacy;
+  brandName.textContent=name;
+  document.getElementById('people-workspace-link').href=route;
+  document.getElementById('people-workspace-topbar').textContent=name;
+  document.getElementById('people-workspace-footer').textContent=showLegacyNavigation?'Champion Life · Raise. Reign. Reach.':name;
+  document.title='People & Follow-Up · '+name;
+  document.querySelectorAll('[data-legacy-people-brand]').forEach(node=>{node.hidden=!showLegacyNavigation;});
+  registrationLink.hidden=!showLegacyNavigation;
+  settingsLink.hidden=!(tenantPreview&&configuration&&can('staff.manage'));
+  settingsLink.href=settingsLink.hidden?'tenant-owner-invite.html':'tenant-owner-invite.html?'+new URLSearchParams({organization:organization.id});
+  if(/^#[0-9a-f]{6}$/i.test(color||''))brand.style.setProperty('--tenant-brand-color',color);
+  else brand.style.removeProperty('--tenant-brand-color');
+ }
  function fail(code){
   generation++;grants=[];coordinatorContext=null;org=null;content?.replaceChildren();content=null;
-  updateNavigation();root.replaceChildren(el('p',code===401?'Your session has expired. Sign in to continue.':'Your access is no longer available. Contact an administrator if you believe you should still have access.',{role:'alert'}));
-  root.append(code===401?login():el('a','Return to Outreach',{href:'outreach.html'}));
+  updateNavigation();renderOrganization(null);root.replaceChildren(el('p',code===401?'Your session has expired. Sign in to continue.':'Your access is no longer available. Contact an administrator if you believe you should still have access.',{role:'alert'}));
+  if(code===401)root.append(login());
  }
  async function request(run,featureOnly=false){
   const g=generation;
@@ -21,9 +49,9 @@
  const applications=(action,payload)=>request(()=>auth.client.rpc('dream_team_applications_workspace',{
   p_org:org,p_action:action,p_payload:payload
  }),true);
- const canIntake=()=>['people.read','households.read','households.manage'].every(can)
+ const canIntake=()=>!tenantPreview&&['people.read','households.read','households.manage'].every(can)
   && (can('people.create')||can('people.update'));
- const canReviewApplications=()=>can('dream_team.application.read')&&can('dream_team.application.manage');
+ const canReviewApplications=()=>!tenantPreview&&can('dream_team.application.read')&&can('dream_team.application.manage');
  const personLink=(path,label,id)=>{
   const params=new URLSearchParams({org});
   if(id)params.set('person',id);
@@ -31,7 +59,18 @@
  };
  function button(label,action){const g=generation,b=el('button',label,{type:'button',class:'staff-action'});b.onclick=async()=>{if(g!==generation)return;b.disabled=true;try{await action()}catch{}finally{b.disabled=false}};return b}
  async function refreshPermissions(){
-  const ctx=await request(()=>auth.client.rpc('staff_workspace_context',{}));grants=ctx.grants;coordinatorContext=null;updateNavigation();if(!can('people.read')){fail(403);throw Error()}
+  const currentGeneration=generation,currentOrganization=org;
+  const ctx=await request(()=>auth.client.rpc('staff_workspace_context',{}));if(currentGeneration!==generation||currentOrganization!==org)return;
+  grants=ctx.grants;coordinatorContext=null;updateNavigation();if(!can('people.read')){fail(403);throw Error()}
+  const organization=ctx.organizations.find(o=>o.id===org);
+  renderOrganization(organization);
+  if(brand&&organization&&!legacyOrganization(organization)){
+   try{
+    const {data,error}=await auth.client.rpc('tenant_configuration',{p_org:currentOrganization});
+    if(currentGeneration!==generation||currentOrganization!==org)return;
+    if(!error&&data?.organization_id===currentOrganization)renderOrganization(organization,data);
+   }catch{ /* People access can still be valid when branding is unavailable. */ }
+  }
   if(!can('staff.manage')&&can('outreach.view')&&can('outreach.manage')){
    const g=generation,currentOrg=org;
    try{const access=await request(()=>auth.client.rpc('outreach_coordinator_access',{p_org:currentOrg,p_action:'context',p_payload:{}}));if(g===generation&&org===currentOrg)coordinatorContext=access}catch{}
@@ -120,9 +159,9 @@
   const data=await people('detail',{person_id:id});if(g!==generation)return;status.textContent='';const p=data.person;
   content.append(button('Back to People',()=>list()),el('h2',p.first_name+' '+p.last_name),el('p',p.email||''),el('p',p.phone||''),el('h3','Organization Relationships'));
   for(const r of data.relationships||[])content.append(el('p',r.relationship+(r.active?'':' (inactive)')));
-  content.append(personLink('staff-serving.html','Serving Schedule',id));
+  if(!tenantPreview)content.append(personLink('staff-serving.html','Serving Schedule',id));
   if(canIntake()&&can('people.update'))content.append(personLink('staff-member-intake.html','Refresh Member Information',id));
-  if(can('dream_team.application.read'))await personApplications(g,id);
+  if(!tenantPreview&&can('dream_team.application.read'))await personApplications(g,id);
   if(g!==generation)return;
   if(!can('followup.read'))return;
   const tasks=await request(()=>auth.client.from('followup_tasks').select('id,title,status,due_on,revision').eq('organization_id',org).eq('person_id',id).order('created_at',{ascending:false}).limit(100));if(g!==generation)return;
@@ -137,11 +176,13 @@
    }))}content.append(card);
   }
  }
- async function boot(){const g=++generation;grants=[];coordinatorContext=null;updateNavigation();content?.replaceChildren();root.replaceChildren();try{user=await auth?.getUser();if(g!==generation)return;if(!user){root.append(login());return}
+ async function boot(){const g=++generation;grants=[];coordinatorContext=null;org=null;updateNavigation();renderOrganization(null);content?.replaceChildren();root.replaceChildren();try{user=await auth?.getUser();if(g!==generation)return;if(!user){root.append(login());return}
   status=el('p','Loading…',{role:'status',class:'staff-status'});content=el('div',null,{class:'staff-content'});root.append(status);const ctx=await request(()=>auth.client.rpc('staff_workspace_context',{}));if(g!==generation)return;grants=ctx.grants;updateNavigation();
   const choices=ctx.organizations.filter(o=>grants.some(x=>x.organization_id===o.id&&x.permission==='people.read'&&!x.department_ids));if(!choices.length){fail(403);return}
   const select=el('select',null,{'aria-label':'Organization'}),params=new URLSearchParams(location.search);for(const o of choices)select.append(el('option',o.name,{value:o.id}));if(choices.some(o=>o.id===params.get('org')))select.value=params.get('org');org=select.value;updateNavigation();
-  select.onchange=()=>{org=select.value;coordinatorContext=null;updateNavigation();page=0;list().catch(()=>{})};const organizationField=el('label','Organization',{class:'staff-organization'});organizationField.append(select);root.append(organizationField,content);const person=params.get('person');if(person&&/^[a-f0-9-]{36}$/i.test(person))await detail(person);else await list();
+  select.onchange=()=>{org=select.value;coordinatorContext=null;renderOrganization(null);updateNavigation();page=0;list().catch(()=>{})};const organizationField=el('label','Organization',{class:'staff-organization'});organizationField.append(select);root.append(organizationField,content);const person=params.get('person');if(person&&(!params.has('org')||params.get('org')===org)&&/^[a-f0-9-]{36}$/i.test(person))await detail(person);else await list();
  }catch{if(g===generation)root.replaceChildren(el('p','Workspace unavailable. Please refresh and try again.',{role:'alert'}))}}
- auth?.client.auth.onAuthStateChange((_event,session)=>{if(session?.user?.id!==user?.id){generation++;root.replaceChildren();grants=[];coordinatorContext=null;org=null;updateNavigation();setTimeout(boot,0)}});boot();
+ function clearScope(){generation++;root.replaceChildren();grants=[];coordinatorContext=null;org=null;updateNavigation();renderOrganization(null);}
+ window.addEventListener('pagehide',clearScope);
+ auth?.client.auth.onAuthStateChange((_event,session)=>{if(session?.user?.id!==user?.id){clearScope();setTimeout(boot,0)}});boot();
 })();

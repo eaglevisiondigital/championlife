@@ -27,6 +27,8 @@ jobs:
       - run: npm run test:frozen:nmi --prefix tools/backend-tests
       - name: People and household integration on PostgreSQL
         run: TEST_POSTGRES_BIN="$(pg_config --bindir)" npm run test:people-round-1:native --prefix tools/backend-tests
+      - name: Tenant provisioning and isolation on PostgreSQL
+        run: TEST_POSTGRES_BIN="$(pg_config --bindir)" npm run test:tenant-2:native --prefix tools/backend-tests
       - run: |
           export TEST_POSTGRES_BIN="$(pg_config --bindir)"
           npm run test:giving-concurrency --prefix tools/backend-tests
