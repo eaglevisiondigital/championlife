@@ -105,6 +105,76 @@ for (const file of await inventory(path.join(root, 'dist'))) {
   }
 }
 
+const published = file => readFile(path.join(root, 'dist', file), 'utf8');
+const gpPreview = {
+  NETLIFY: 'true',
+  CONTEXT: 'deploy-preview',
+  HEAD: 'codex/gp-preview-hosted-20261204',
+  CHAMPION_PREVIEW_SUPABASE_URL: 'https://lyyunfsiiihivmelnvlt.supabase.co',
+  CHAMPION_PREVIEW_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_synthetic_gp'
+};
+for (const env of [
+  { ...gpPreview, CHAMPION_PREVIEW_SUPABASE_URL: production.url },
+  { ...gpPreview, CHAMPION_PREVIEW_SUPABASE_PUBLISHABLE_KEY: '' },
+  { ...gpPreview, CHAMPION_PREVIEW_SUPABASE_PUBLISHABLE_KEY: production.publishableKey },
+  { ...gpPreview, CHAMPION_PREVIEW_SUPABASE_PUBLISHABLE_KEY: 'sb_secret_do_not_ship' }
+]) await assert.rejects(buildSite({ root, env }), /GP preview requires its pinned Supabase branch/);
+for (const CONTEXT of ['branch-deploy', 'production']) {
+  await assert.rejects(buildSite({ root, env: { ...gpPreview, CONTEXT } }), /GP preview branch requires the deploy-preview context/);
+}
+assert.equal((await buildSite({ root, env: { ...gpPreview, HEAD: 'main' } })).backend, 'blocked');
+assert.equal(await published('discipleship-login.html'), await readFile(path.join(root, 'discipleship-login.html'), 'utf8'));
+await assert.rejects(published('tenants/remnant-nation/index.html'), { code: 'ENOENT' });
+assert.equal((await buildSite({ root, env: gpPreview })).backend, 'isolated-preview');
+const gpConfig = { window: {} };
+vm.runInNewContext(await published(configPath), gpConfig);
+assert.equal(gpConfig.window.CHAMPION_LIFE_SUPABASE.url, gpPreview.CHAMPION_PREVIEW_SUPABASE_URL);
+assert.equal(gpConfig.window.CHAMPION_LIFE_SUPABASE.publishableKey, gpPreview.CHAMPION_PREVIEW_SUPABASE_PUBLISHABLE_KEY);
+for (const [slug, name] of [['remnant-nation', 'Remnant Nation'], ['lockliel', 'LOCKLIEL']]) {
+  assert((await published(`tenants/${slug}/index.html`)).includes(`<h1>${name}</h1>`));
+  const giving = new JSDOM(await published(`tenants/${slug}/give.html`));
+  assert.match(giving.window.document.querySelector('main').textContent, /Payment processing is disabled/);
+  assert.equal(giving.window.document.querySelector('form, iframe, button'), null);
+  giving.window.close();
+}
+const gpLogin = await published('discipleship-login.html');
+for (const [next, signedIn, expected] of [
+  ['https://example.test/staff-people.html', true, '/partner-platform.html'],
+  ['/staff-people.html', true, '/staff-people.html'],
+  ['/partner-platform.html', false, undefined]
+]) {
+  const dom = new JSDOM(gpLogin);
+  const { document } = dom.window;
+  const origin = 'https://preview.example.test';
+  const location = { origin, search: '?' + new URLSearchParams({ next }), hash: '' };
+  const calls = [];
+  vm.runInNewContext(document.querySelector('script:not([src])').textContent, {
+    document, location, URL, URLSearchParams, setTimeout,
+    window: { ChampionLifeAuth: {
+      getSession: async () => null,
+      client: { auth: {
+        initialize: async () => ({}), onAuthStateChange() {},
+        async signInWithPassword({ email, password }) {
+          calls.push([email, password]);
+          return signedIn ? { data: { session: { user: { id: 'synthetic' } } } } : { error: Error('Synthetic SDK error') };
+        }
+      } }
+    } }
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  document.querySelector('#loginEmail').value = 'participant@example.test';
+  const password = document.querySelector('#loginPassword');
+  assert.equal(password.type, 'password');
+  password.value = 'fictional-preview-password';
+  document.querySelector('#sendCodeBtn').click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(calls, [['participant@example.test', 'fictional-preview-password']]);
+  assert.equal(location.href, expected);
+  assert.equal(password.value, '');
+  if (!signedIn) assert.equal(document.querySelector('#authMessage').textContent, 'Could not sign in with that email and password.');
+  dom.window.close();
+}
+
 // Hostile/unlisted files stay out, invalid manifests and symlinks cannot escape the root.
 const fixture = await mkdtemp(path.join(os.tmpdir(), 'champion-site-build-'));
 try {
