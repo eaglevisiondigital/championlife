@@ -6,6 +6,7 @@ import { isTenantPreviewLoopbackUrl, isTenantPreviewBrowserKey } from '../site-b
 const invitePath = '/tenant-owner-invite.html';
 const uuidPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const keys = ['site-origin', 'slug', 'name', 'kind', 'owner-email', 'owner-first-name', 'owner-last-name', 'brand-color', 'giving-label'];
+const siteIdentityKeys = ['slug', 'name', 'kind', 'brand-color', 'giving-label'];
 
 function credentials(key) {
   if (typeof key === 'string' && key.length <= 4096 && /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(key)) {
@@ -42,6 +43,18 @@ async function verifyPreview(origin, request) {
 
 export async function provisionPreviewTenant(values, serviceKey, request = fetch) {
   const options = Object.fromEntries(keys.map(key => [key, values[key]?.trim()]));
+  if (values.site !== undefined) {
+    if (siteIdentityKeys.some(key => options[key] !== undefined)) {
+      throw Error('Use either --site or explicit tenant identity options.');
+    }
+    const { readTenantPreviewSites } = await import('../site-build/tenant-preview-sites.mjs');
+    const site = (await readTenantPreviewSites()).get(values.site);
+    if (!site) throw Error('Choose a tenant slug from config/platform/tenant-preview-sites.json.');
+    Object.assign(options, {
+      slug: site.slug, name: site.name, kind: site.kind, 'brand-color': site.brandColor,
+      'giving-label': site.givingLabel
+    });
+  }
   if (keys.some(key => !options[key])) throw Error('Supply all tenant and owner options. Use --help for the command syntax.');
   if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(options.slug) || options.slug.length > 63 ||
       !['church', 'ministry'].includes(options.kind) || !/^#[a-fA-F0-9]{6}$/.test(options['brand-color']) ||
@@ -55,6 +68,12 @@ export async function provisionPreviewTenant(values, serviceKey, request = fetch
   if (!isTenantPreviewLoopbackUrl(origin)) throw Error('Use a local proof server at http://127.0.0.1:<port>.');
   const headers = credentials(serviceKey);
   const previewDatabase = await verifyPreview(origin, request);
+  if (values.site !== undefined) {
+    const page = await request(`${origin}/tenants/${options.slug}/`, { redirect: 'error', cache: 'no-store' });
+    if (!page.ok || !(await page.text()).includes(`data-tenant-slug="${options.slug}"`)) {
+      throw Error('Build and serve the selected tenant’s preview site before provisioning it.');
+    }
+  }
 
   const token = randomBytes(32).toString('hex');
   const response = await request(previewDatabase + '/rest/v1/rpc/provision_tenant', {
@@ -92,9 +111,10 @@ export async function provisionPreviewTenant(values, serviceKey, request = fetch
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
     const options = Object.fromEntries(keys.map(key => [key, { type: 'string' }]));
-    const { values } = parseArgs({ options: { ...options, help: { type: 'boolean' } } });
+    const { values } = parseArgs({ options: { ...options, site: { type: 'string' }, help: { type: 'boolean' } } });
     if (values.help) {
       console.log('Creates a tenant on the local proof stack and prints a private, expiring owner invitation.');
+      console.log('Configured site: node tools/platform/provision-preview-tenant.mjs --site <slug> --site-origin <loopback-origin> --owner-email <email> --owner-first-name <name> --owner-last-name <name>');
       console.log(`Usage: node tools/platform/provision-preview-tenant.mjs ${keys.map(key => `--${key} <value>`).join(' ')}`);
     } else {
       const result = await provisionPreviewTenant(values, process.env.CHAMPION_TENANT_LOCAL_SERVICE_ROLE_KEY);
