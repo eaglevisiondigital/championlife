@@ -56,6 +56,9 @@ export const guestFlowCandidateBlobs=Object.freeze({
 export const serviceNotesCandidateBlobs=Object.freeze({
  'sermon-notes.html':'9ea4bc86bb247371f28f5bb23b26bab675fe8319'
 });
+// The Watch live detector candidate keeps its historical production pin.
+const watchLiveDetector='netlify/functions/youtube-live.js';
+const watchLiveDetectorCandidateBlob='eed9f11c2cf11dcfc24c38afea57d16f661ccc80';
 // Exact owner-requested Basics worksheet integration; historical production pins remain immutable.
 export const basicsWorksheetCandidateBlobs=Object.freeze({
  'assets/css/grip-course.css':'64d04e9553ca928820146d9fee64fde0a0283f3d',
@@ -158,6 +161,7 @@ export function verifyIntegrationInventory({read,readRevision,files,nmiOrder,mig
  if(currentMain){
   readOutreachCoordinatorCandidate(beforeRound1,{round1:false});
   for(const [name,hash]of Object.entries(serviceNotesCandidateBlobs))assert.equal(blob(beforeGuestFlow(name)),hash,'Service notes candidate file: '+name);
+  assert.equal(blob(read(watchLiveDetector)),watchLiveDetectorCandidateBlob,'Watch live detector candidate file: '+watchLiveDetector);
   for(const [name,hash]of Object.entries(basicsWorksheetCandidateBlobs))assert.equal(blob(beforePartnerPlatform(name)),hash,'Basics worksheet candidate file: '+name);
   if(!combined)for(const [name,hash]of Object.entries(sowgoAdvanceCandidateBlobs)){
    assert(Object.hasOwn(protectedFiles.files,name),'SowGo candidate must retain a historical pin: '+name);
@@ -185,7 +189,7 @@ export function verifyIntegrationInventory({read,readRevision,files,nmiOrder,mig
   // The historical fixture and the reviewed candidate both have pins for these paths.
   const content=currentMain&&(Object.hasOwn(outreachCoordinatorCandidateBlobs,name)||Object.hasOwn(serviceNotesCandidateBlobs,name)
    ||Object.hasOwn(basicsWorksheetCandidateBlobs,name)||(!combined&&Object.hasOwn(sowgoAdvanceCandidateBlobs,name))
-   ||name==='events.html'||retiredChristmasDinnerPaths.includes(name))
+   ||name===watchLiveDetector||name==='events.html'||retiredChristmasDinnerPaths.includes(name))
    ? readRevision(currentMain.mainCommit,name)
    : beforeRound1(name);
   if(combined&&Object.hasOwn(outreachPageHashes,name))assert.equal(sha256(content),outreachPageHashes[name],'Frozen Outreach staff file: '+name);
