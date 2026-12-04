@@ -318,7 +318,87 @@ begin
 end;
 $$;
 
+-- Use verified account identifiers from the private ruling. This grant only
+-- assigns Kids tags to a Person whose account chain is already active.
+create temporary table childrens_ministry_reviewed_accounts (
+  profile text primary key,
+  user_id uuid not null unique,
+  email text not null unique check (email = lower(btrim(email)) and length(email) between 3 and 320),
+  person_id uuid not null unique
+);
+revoke all on pg_temp.childrens_ministry_reviewed_accounts from public;
+
+create function pg_temp.grant_ruled_childrens_ministry_access(
+  p_actor uuid, p_profile text, p_reason text
+) returns jsonb language plpgsql set search_path = '' as $$
+declare
+  church uuid;
+  binding pg_temp.childrens_ministry_reviewed_accounts;
+  team_tag constant text := 'Children''s Ministry Team';
+  publisher_tag constant text := 'Children''s Curriculum Publisher';
+  tags text[] := case p_profile
+    when 'katie-fowler' then array[publisher_tag] -- Katie Fowler
+    when 'danielle-shaffer' then array[team_tag] -- Danielle Shaffer
+    when 'jackson-shared' then array[team_tag, publisher_tag] -- Joshua and Shara Jackson, respectively
+  end;
+  tag text;
+  original_audit_claim text := current_setting('request.jwt.claim.sub', true);
+  required_operator_keys constant text[] :=
+    array['people.read', 'staff.manage', 'portal.manage', 'tags.read', 'tags.manage'];
+  can_publish boolean;
+begin
+  if current_user <> 'postgres' or p_actor is null or (auth.uid() is not null and auth.uid() <> p_actor)
+     or tags is null
+     or (length(btrim(p_reason)) between 10 and 500) is not true then
+    raise exception 'Trusted operator, reviewed Kids profile and approval reference required';
+  end if;
+  select * into binding from pg_temp.childrens_ministry_reviewed_accounts where profile = p_profile;
+  if not found or binding.user_id = p_actor then
+    raise exception 'A private reviewed account binding for this Kids profile is required';
+  end if;
+  select id into strict church from public.organizations where slug = 'champion-life' and kind = 'church';
+  perform pg_advisory_xact_lock(hashtextextended(church::text, 0));
+  perform pg_advisory_xact_lock(hashtextextended(church::text || ':portal', 0));
+  perform set_config('request.jwt.claim.sub', p_actor::text, true);
+  if exists (select 1 from unnest(required_operator_keys) as key where not private.has_staff_permission(church, key)) then
+    raise exception 'Operator lacks current People, Staff, Portal or Tag authority';
+  end if;
+
+  perform 1 from auth.users
+  where id = binding.user_id and lower(btrim(email)) = binding.email and email_confirmed_at is not null
+    and not coalesce(is_anonymous, false) and deleted_at is null
+    and (banned_until is null or banned_until <= now()) for share;
+  if not found or (select count(*) from auth.users where lower(btrim(email)) = binding.email) <> 1 then
+    raise exception 'Exactly one verified Auth account matching the reviewed UUID is required';
+  end if;
+  if not private.people_chain_staff_consistent(church, binding.user_id) or not exists (
+    select 1 from public.organization_staff_directory
+    where (organization_id, user_id, person_id) = (church, binding.user_id, binding.person_id)
+  ) then raise exception 'The reviewed Person, active portal link and directory assignment must already agree'; end if;
+
+  foreach tag in array tags loop
+    perform pg_temp.reviewed_kids_tag(
+      church, binding.person_id, 'childrens_ministry', 'Children''s Ministry', tag, tag = publisher_tag
+    );
+  end loop;
+  can_publish := private.childrens_ministry_can_publish(church, binding.user_id);
+  if private.childrens_ministry_person(church, binding.user_id) is distinct from binding.person_id
+     or (publisher_tag = any(tags) and not can_publish) then
+    raise exception 'The requested Children''s Ministry grant did not read back';
+  end if;
+
+  insert into public.organization_admin_events (organization_id, actor_user_id, subject_id, kind, after_state)
+  values (church, p_actor, binding.person_id, 'staff_access', jsonb_build_object(
+    'operation', 'childrens_ministry_ruled_grant', 'profile', p_profile, 'tags', tags,
+    'reason', p_reason, 'database_operator', session_user
+  ));
+  perform set_config('request.jwt.claim.sub', coalesce(original_audit_claim, ''), true);
+  return jsonb_build_object('profile', p_profile, 'person_id', binding.person_id, 'tags', tags, 'can_publish', can_publish);
+end;
+$$;
+
 revoke execute on function pg_temp.reviewed_kids_contact(uuid, uuid, uuid, uuid, text, text, text, text),
   pg_temp.reviewed_kids_tag(uuid, uuid, text, text, text, boolean),
+  pg_temp.grant_ruled_childrens_ministry_access(uuid, text, text),
   pg_temp.grant_childrens_ministry_access(uuid, uuid, text, text, text, uuid, uuid, text, text[], text)
 from public;

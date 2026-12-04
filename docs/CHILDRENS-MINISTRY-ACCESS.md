@@ -2,6 +2,22 @@
 
 Use the existing Champion Life login. Children’s Ministry access requires the same organization and user on the canonical Person, active portal link and active directory assignment. An active portal tag rule admits the team. The publisher tag adds permission to upload a series and view preparation receipts.
 
+## December 4 Kids-only ruling
+
+The release script defines four tag grants across three reviewed accounts. The Publisher tag also admits its holder to the Kids area. The Team tag grants full team access. Publishing is a separately assigned permission.
+
+| Reviewed account profile | Ruling |
+| --- | --- |
+| `katie-fowler` | Katie Fowler receives the Children’s Curriculum Publisher tag. |
+| `danielle-shaffer` | Danielle Shaffer receives the Children’s Ministry Team tag. |
+| `jackson-shared` | Joshua Jackson receives the Team tag and Shara Jackson receives the Publisher tag on their one shared login. |
+
+Loading the release script sets up the session-local `pg_temp.childrens_ministry_reviewed_accounts` table with no bindings. The reviewed operator supplies `profile`, `user_id`, `email`, and `person_id` from the private record. Use the verified Auth UUID, normalized login email and canonical Person UUID for each profile, with one binding for `jackson-shared`. The helper reads the target only from this table. `pg_temp.grant_ruled_childrens_ministry_access` takes the operator UUID, profile and approval reference, in that order.
+
+The helper requires the existing active Champion Life account chain. It uses the existing Kids tag and portal rules, creates those definitions when needed and records the scoped assignment in the audit log. The automated check applies the profiles to synthetic accounts in an isolated database.
+
+The broader roles below cover separate approved access workflows.
+
 ## Review the account
 
 In Supabase Auth, record the exact UUID and verified email for each requested account. Use one approved account identity and one set of grants for a shared login. Use `member_publisher` to assign the combined kids publishing, church membership, Dream Team and outreach partner access in that case. Review an existing matching Person by exact ID. If an existing Person, directory assignment or portal link has a different Auth identity or the chain is incomplete, reconcile it through the verified People workflow before running the grant.
