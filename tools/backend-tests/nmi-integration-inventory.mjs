@@ -39,6 +39,11 @@ export const partnerPlatformCandidateBlobs=Object.freeze({
  'assets/js/grip-course.js':'a71a7631a54f7f84c1316a635db5f0f9653d159d',
  'watch.html':'67c7813cc819bb58ca3420f645f9b03cd25bdc23'
 });
+export const guestIntakeBase='59805ee5570d2561d938465b34a1a65c42cc16bf';
+export const guestIntakeCandidateBlobs=Object.freeze({
+ 'index.html':'3e1e6daa83fca5cf94226309dd810b14982bee3b',
+ 'plan-your-visit.html':'1b35e4a1312cb909016c64cfc938cd76a2b96a12'
+});
 // Exact owner-requested December 2 notes rollover; historical production pins remain immutable.
 export const serviceNotesCandidateBlobs=Object.freeze({
  'sermon-notes.html':'9ea4bc86bb247371f28f5bb23b26bab675fe8319'
@@ -109,14 +114,14 @@ function combinedComposition(read){
  }
  return combined;
 }
-export function selectIntegrationMigrationOrder({read,readRevision,files,nmiOrder,currentMainOrder=[],peopleRound1Order=[],tenantMigrationOrder=[],partnerPlatformMigrationOrder=[]}){
+export function selectIntegrationMigrationOrder({read,readRevision,files,nmiOrder,currentMainOrder=[],peopleRound1Order=[],tenantMigrationOrder=[],partnerPlatformMigrationOrder=[],guestIntakeMigrationOrder=[]}){
  const combined=combinedComposition(read);
- const migrationOrder=[...nmiOrder,...currentMainOrder,...peopleRound1Order,...tenantMigrationOrder,...partnerPlatformMigrationOrder,...(combined?Object.keys(outreachSQLHashes):[])].sort();
+ const migrationOrder=[...nmiOrder,...currentMainOrder,...peopleRound1Order,...tenantMigrationOrder,...partnerPlatformMigrationOrder,...guestIntakeMigrationOrder,...(combined?Object.keys(outreachSQLHashes):[])].sort();
  // Validate all physical files and hashes before any fixture receives the order.
- verifyIntegrationInventory({read,readRevision,files,nmiOrder,migrationOrder,currentMainOrder,peopleRound1Order,tenantMigrationOrder,partnerPlatformMigrationOrder});
+ verifyIntegrationInventory({read,readRevision,files,nmiOrder,migrationOrder,currentMainOrder,peopleRound1Order,tenantMigrationOrder,partnerPlatformMigrationOrder,guestIntakeMigrationOrder});
  return Object.freeze(migrationOrder);
 }
-export function verifyIntegrationInventory({read,readRevision,files,nmiOrder,migrationOrder,currentMainOrder=[],peopleRound1Order=[],tenantMigrationOrder=[],partnerPlatformMigrationOrder=[]}){
+export function verifyIntegrationInventory({read,readRevision,files,nmiOrder,migrationOrder,currentMainOrder=[],peopleRound1Order=[],tenantMigrationOrder=[],partnerPlatformMigrationOrder=[],guestIntakeMigrationOrder=[]}){
  const protectedFiles=JSON.parse(read('docs/NMI-CUTOVER-PROTECTED-FILES.json'));
  assert.equal(protectedFiles.production_commit,compositionPins.production,'Protected production base');
  assert.equal(Object.keys(protectedFiles.files).length,449,'All 449 protected paths remain checked');
@@ -127,12 +132,15 @@ export function verifyIntegrationInventory({read,readRevision,files,nmiOrder,mig
  if(currentMain)assert.equal(currentMain.mainCommit,'c50b2eafa66a0de36b643efdb0c263828c6d60e1','Resolved current main pin');
  const combined=combinedComposition(read);
  // A malformed/present identity must fail; only ENOENT selects standalone mode.
- const expected=[...nmiOrder,...currentMainOrder,...peopleRound1Order,...tenantMigrationOrder,...partnerPlatformMigrationOrder,...(combined?Object.keys(outreachSQLHashes):[])].sort();
+ const expected=[...nmiOrder,...currentMainOrder,...peopleRound1Order,...tenantMigrationOrder,...partnerPlatformMigrationOrder,...guestIntakeMigrationOrder,...(combined?Object.keys(outreachSQLHashes):[])].sort();
  assert.deepEqual(migrationOrder,expected,'Exact selected migration order');
  assert.deepEqual(files().sort(),expected,'Exact physical SQL inventory');
+ const beforeGuestIntake=name=>guestIntakeMigrationOrder.length&&Object.hasOwn(guestIntakeCandidateBlobs,name)
+  ? readRevision(guestIntakeBase,name)
+  : read(name);
  const beforePartnerPlatform=name=>partnerPlatformMigrationOrder.length&&Object.hasOwn(partnerPlatformCandidateBlobs,name)
   ? readRevision(partnerPlatformBase,name)
-  : read(name);
+  : beforeGuestIntake(name);
  const beforeTenantPreview=name=>tenantMigrationOrder.length&&Object.hasOwn(tenantPreviewCandidateBlobs,name)
   ? readRevision(tenantPreviewBase,name)
   : beforePartnerPlatform(name);
@@ -160,6 +168,10 @@ export function verifyIntegrationInventory({read,readRevision,files,nmiOrder,mig
  if(partnerPlatformMigrationOrder.length)for(const [name,hash]of Object.entries(partnerPlatformCandidateBlobs)){
   assert(Object.hasOwn(protectedFiles.files,name),'Partner Platform candidate must retain a historical pin: '+name);
   assert.equal(blob(read(name)),hash,'Partner Platform candidate file: '+name);
+ }
+ if(guestIntakeMigrationOrder.length)for(const [name,hash]of Object.entries(guestIntakeCandidateBlobs)){
+  assert(Object.hasOwn(protectedFiles.files,name),'Guest intake candidate must retain a historical pin: '+name);
+  assert.equal(blob(read(name)),hash,'Guest intake candidate file: '+name);
  }
  for(const [name,hash]of Object.entries(protectedFiles.files)){
   // The historical fixture and the reviewed candidate both have pins for these paths.

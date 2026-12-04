@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Connect with Champion Life Church in Fort Walton Beach, Florida.">
+  <title>Connection Card | Champion Life Church</title>
+  <link rel="stylesheet" href="/assets/css/styles.css">
+  <link rel="stylesheet" href="/assets/css/connection-card.css">
+  <script src="/assets/js/site.js" defer></script>
+  <script src="/assets/js/connection-card.js" defer></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="container nav">
+      <a class="brand" href="/index.html"><img src="/assets/images/logo-gold.webp" alt="Champion Life Church"></a>
+      <button class="menu-btn" type="button" aria-label="Open menu">☰</button>
+      <nav class="nav-links" aria-label="Main">
+        <a href="/index.html">Home</a>
+        <a href="/about.html">About</a>
+        <a href="/watch.html">Watch</a>
+        <a href="/ministries.html">Ministries</a>
+        <a href="/outreach.html">Outreach</a>
+        <a href="/events.html">Events</a>
+        <a href="/next-steps.html">Next Steps</a>
+        <a href="/give.html">Give</a>
+      </nav>
+    </div>
+  </header>
+  <main>
+    <section class="page-hero connection-card-hero">
+      <div class="container">
+        <h1>Welcome!</h1>
+        <p class="lead">We'd love to get to know you.</p>
+      </div>
+    </section>
+    <section class="section light connection-card-section" aria-label="Connection Card">
+      <div class="container">
+        <div class="form-shell connection-card-panel">
+          <form id="connection-card-form" method="post" action="/.netlify/functions/guest-intake">
+            <div class="connection-card-grid">
+              <label class="connection-card-wide">
+                <span>Which visit is this?</span>
+                <select name="visitNumber">
+                  <option value="1">1st time guest</option>
+                  <option value="2">2nd time guest</option>
+                  <option value="3">3rd time guest</option>
+                </select>
+              </label>
+              <label>
+                <span>First Name</span>
+                <input type="text" name="firstName" autocomplete="given-name" required>
+              </label>
+              <label>
+                <span>Last Name</span>
+                <input type="text" name="lastName" autocomplete="family-name" required>
+              </label>
+              <label>
+                <span>Email Address</span>
+                <input type="email" name="email" autocomplete="email" placeholder="your@email.com">
+              </label>
+              <label>
+                <span>Mobile Phone</span>
+                <input type="tel" name="phone" autocomplete="tel" placeholder="(555) 000-0000">
+              </label>
+              <fieldset class="connection-card-wide">
+                <legend>Address</legend>
+                <div class="connection-card-grid">
+                  <label class="connection-card-wide">
+                    <span>Street Address</span>
+                    <input type="text" name="street" autocomplete="street-address">
+                  </label>
+                  <div class="connection-card-address-locality connection-card-wide">
+                    <label>
+                      <span>City</span>
+                      <input type="text" name="city" autocomplete="address-level2">
+                    </label>
+                    <label>
+                      <span>State</span>
+                      <input type="text" name="state" autocomplete="address-level1">
+                    </label>
+                    <label>
+                      <span>ZIP</span>
+                      <input type="text" name="zip" autocomplete="postal-code">
+                    </label>
+                  </div>
+                </div>
+              </fieldset>
+              <fieldset class="connection-card-wide">
+                <legend>I'm interested in:</legend>
+                <div class="connection-card-grid connection-card-interests">
+                  <label><input type="checkbox" name="interests" value="Volunteering"> Volunteering</label>
+                  <label><input type="checkbox" name="interests" value="Small Groups"> Small Groups</label>
+                  <label><input type="checkbox" name="interests" value="Youth Ministry"> Youth Ministry</label>
+                  <label><input type="checkbox" name="interests" value="Children's Ministry"> Children's Ministry</label>
+                  <label><input type="checkbox" name="interests" value="Prayer Request"> Prayer Request</label>
+                  <label><input type="checkbox" name="interests" value="I'm New"> I'm New</label>
+                  <label><input type="checkbox" name="interests" value="Women's Ministry"> Women's Ministry</label>
+                  <label><input type="checkbox" name="interests" value="Men's Ministry"> Men's Ministry</label>
+                </div>
+              </fieldset>
+              <label class="connection-card-wide">
+                <span>Gender</span>
+                <select name="gender">
+                  <option value="">Select an option...</option>
+                  <option value="Male">Male</option>
+                  <option value="Female">Female</option>
+                </select>
+              </label>
+              <label class="connection-card-wide">
+                <span>Notes / Prayer Requests</span>
+                <textarea name="notes" rows="5"></textarea>
+              </label>
+              <label class="connection-card-wide">
+                <span>Do you live in the area?</span>
+                <select name="localArea">
+                  <option value="">Select an option...</option>
+                  <option value="Yes">Yes</option>
+                  <option value="No">No</option>
+                  <option value="Moving Here">Moving Here</option>
+                </select>
+              </label>
+            </div>
+            <div class="connection-card-honeypot" aria-hidden="true">
+              <label>Website <input type="text" name="website" autocomplete="off" tabindex="-1"></label>
+            </div>
+            <p id="connection-card-error" class="connection-card-error" role="alert" hidden></p>
+            <button class="btn gold connection-card-submit" type="submit" disabled>Submit</button>
+            <noscript><p>Please enable JavaScript to submit your connection card.</p></noscript>
+          </form>
+          <section id="connection-card-confirmation" aria-labelledby="connection-card-thanks" tabindex="-1" hidden>
+            <h2 id="connection-card-thanks">Thank you for connecting!</h2>
+            <p>We're glad you reached out to Champion Life Church.</p>
+          </section>
+        </div>
+      </div>
+    </section>
+  </main>
+  <footer class="footer">
+    <div class="container footer-container">
+      <div class="footer-grid">
+        <div class="footer-brand-panel"><img class="footer-vision-image" src="/assets/images/footer-raise-reign-reach.webp" alt="Champion Life Church — Raise, Reign, Reach"></div>
+        <div class="footer-column">
+          <h4>Explore</h4>
+          <a href="/about.html">About</a><a href="/watch.html">Watch</a><a href="/daily-supplements.html">Daily Supplements</a><a href="/ministries.html">Ministries</a><a href="/outreach.html">Outreach</a>
+        </div>
+        <div class="footer-column">
+          <h4>Connect</h4>
+          <a href="/plan-your-visit.html">Plan Your Visit</a><a href="/next-steps.html">Next Steps</a><a href="/prayer.html">Prayer</a><a href="/contact.html">Contact</a>
+        </div>
+        <div class="footer-column footer-contact">
+          <h4>Champion Life Church</h4>
+          <address>650 Denton Blvd NW<br>Fort Walton Beach, FL 32547</address>
+          <a class="footer-phone" href="tel:+18507785322">(850) 778-5322</a>
+          <div class="footer-social">
+            <a href="https://www.facebook.com/ChampionLifeFWB" target="_blank" rel="noopener">Facebook</a>
+            <a href="https://www.instagram.com/_championlife_/" target="_blank" rel="noopener">Instagram</a>
+            <a href="https://www.youtube.com/@ChampionLifeFWB" target="_blank" rel="noopener">YouTube</a>
+          </div>
+        </div>
+      </div>
+      <div class="subfooter">
+        <span>© 2026 Champion Life Church</span><span class="subfooter-separator">•</span><span>Legal name: Living Faith</span>
+        <nav class="footer-legal" aria-label="Legal"><a href="/privacy.html">Privacy</a><a href="/terms.html">Terms</a></nav>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>
