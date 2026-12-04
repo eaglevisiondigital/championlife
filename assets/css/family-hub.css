@@ -21,6 +21,7 @@ a { color: var(--family-gold); }
 .family-header, .family-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .75rem; }
 .family-header { border-bottom: 1px solid var(--family-border); padding-block: .75rem; }
 .family-header img { display: block; object-fit: contain; }
+.family-header nav { display: flex; flex-wrap: wrap; gap: .5rem; }
 main { padding-block: clamp(1.5rem, 5vw, 3rem) 3rem; }
 h1, h2, h3, h4 { line-height: 1.25; margin: 0; }
 h1 { font-size: clamp(2rem, 5vw, 3.2rem); }

@@ -1,9 +1,21 @@
 // Disposable read overlays exercise fail-closed guards without changing source files.
 import assert from 'node:assert/strict';
-import {diskInventory,verifyIntegrationInventory,compositionPins,outreachPageHashes,outreachSQLHashes,outreachCoordinatorCandidateBlobs,serviceNotesCandidateBlobs,basicsWorksheetCandidateBlobs,sowgoAdvanceCandidateBlobs,peopleRound1Base,peopleRound1CandidateBlobs,selectIntegrationMigrationOrder,tenantPreviewBase,tenantPreviewCandidateBlobs,partnerPlatformBase,partnerPlatformCandidateBlobs,guestFlowBase,guestFlowCandidateBlobs} from './nmi-integration-inventory.mjs';
-import {nmiOrder,nmiMigrationOrder as migrationOrder,currentMainOrder,peopleRound1Order,tenantMigrationOrder,partnerPlatformMigrationOrder,guestFlowMigrationOrder} from './migration-order.mjs';
+import {
+ diskInventory,verifyIntegrationInventory,compositionPins,outreachPageHashes,outreachSQLHashes,
+ outreachCoordinatorCandidateBlobs,serviceNotesCandidateBlobs,basicsWorksheetCandidateBlobs,
+ sowgoAdvanceCandidateBlobs,peopleRound1Base,peopleRound1CandidateBlobs,selectIntegrationMigrationOrder,
+ tenantPreviewBase,tenantPreviewCandidateBlobs,partnerPlatformBase,partnerPlatformCandidateBlobs,
+ guestFlowBase,guestFlowCandidateBlobs,childrensMinistryBase,childrensMinistryCandidateBlobs
+} from './nmi-integration-inventory.mjs';
+import {
+ nmiOrder,nmiMigrationOrder as migrationOrder,currentMainOrder,peopleRound1Order,tenantMigrationOrder,
+ partnerPlatformMigrationOrder,guestFlowMigrationOrder,childrensMinistryMigrationOrder
+} from './migration-order.mjs';
 const root=new URL('../../',import.meta.url),source=diskInventory(root);
-const base={...source,nmiOrder,migrationOrder,currentMainOrder,peopleRound1Order,tenantMigrationOrder,partnerPlatformMigrationOrder,guestFlowMigrationOrder};
+const base={
+ ...source,nmiOrder,migrationOrder,currentMainOrder,peopleRound1Order,tenantMigrationOrder,
+ partnerPlatformMigrationOrder,guestFlowMigrationOrder,childrensMinistryMigrationOrder
+};
 export const integrationInventory=verifyIntegrationInventory(base);
 assert.deepEqual(selectIntegrationMigrationOrder(base),migrationOrder);
 let checks=2;
@@ -66,7 +78,7 @@ if(currentMainOrder.length){
 }
 for(const path of Object.keys(peopleRound1CandidateBlobs)){
  const coordinator=Object.hasOwn(outreachCoordinatorCandidateBlobs,path);
- if(!coordinator)reject({[path]:'changed Round 1 file'},/Round 1 candidate file/);
+ if(!coordinator&&!Object.hasOwn(childrensMinistryCandidateBlobs,path))reject({[path]:'changed Round 1 file'},/Round 1 candidate file/);
  reject({},coordinator?/Outreach coordinator candidate file/:/Protected production file/,{
   readRevision:(revision,name)=>revision===peopleRound1Base&&name===path?Buffer.from('changed Round 1 base'):source.readRevision(revision,name)
  });
@@ -96,6 +108,14 @@ for(const path of Object.keys(partnerPlatformCandidateBlobs)){
    readRevision:(revision,name)=>revision===partnerPlatformBase&&name===path?Buffer.from('changed pre-Partner Platform file'):source.readRevision(revision,name)
   });
  }
+}
+for(const file of childrensMinistryMigrationOrder)reject({},/Exact physical SQL inventory/,{files:()=>source.files().filter(x=>x!==file)});
+for(const path of Object.keys(childrensMinistryCandidateBlobs)){
+ reject({[path]:'changed Children’s Ministry file'},new RegExp('Children’s Ministry candidate file: '+path));
+ const historicalLabel=Object.hasOwn(peopleRound1CandidateBlobs,path)?'Round 1 candidate file: ':'Protected production file: ';
+ reject({},new RegExp(historicalLabel+path),{
+  readRevision:(revision,name)=>revision===childrensMinistryBase&&name===path?Buffer.from('changed pre-Children’s Ministry file'):source.readRevision(revision,name)
+ });
 }
 if(integrationInventory.mode==='nmi+outreach'){
  for(const path of Object.keys(outreachPageHashes)){reject({[path]:'changed sibling page'},new RegExp('Frozen Outreach staff file: '+path));assert.throws(()=>selectIntegrationMigrationOrder({...base,read:name=>name===path?Buffer.from('changed'):source.read(name)}),/Frozen Outreach staff file/);checks++;}

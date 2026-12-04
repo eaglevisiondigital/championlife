@@ -72,9 +72,14 @@ export const guestFlowMigrationOrder=[
   '20261204080200_guest_flow.sql',
   '20261204080300_guest_dream_track.sql'
 ];
+export const childrensMinistryMigrationOrder=[
+  '20261204080400_childrens_ministry_access.sql',
+  '20261204080500_childrens_curriculum.sql',
+  '20261204080600_childrens_curriculum_notifications.sql'
+];
 export const nmiOrder=[...productionOrder,...givingOrder,...integrationOrder,...executionOrder,...gate0Order,...checkoutOrder];
 // NMI fixtures use the exact current-main and candidate inventories.
 export const nmiMigrationOrder=selectIntegrationMigrationOrder({
   ...diskInventory(new URL('../../',import.meta.url)),
-  nmiOrder,currentMainOrder,peopleRound1Order,tenantMigrationOrder,partnerPlatformMigrationOrder,guestFlowMigrationOrder
+  nmiOrder,currentMainOrder,peopleRound1Order,tenantMigrationOrder,partnerPlatformMigrationOrder,guestFlowMigrationOrder,childrensMinistryMigrationOrder
 });
