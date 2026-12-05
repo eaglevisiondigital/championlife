@@ -67,3 +67,43 @@ button:disabled { opacity: .6; cursor: wait; }
 .family-serving li + li { margin-top: .75rem; }
 .family-serving time { display: block; color: var(--family-muted); }
 .family-warning { display: block; color: var(--family-gold); font-weight: 650; }
+
+.family-section { margin-top: 1.5rem; }
+.family-section h3, .family-thread h4 { margin-bottom: .6rem; }
+.family-schedule { display: grid; gap: .4rem; padding: 0; margin: 0; list-style: none; }
+.family-list-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: .25rem 1rem;
+  padding: .75rem;
+  border: 1px solid var(--family-border);
+  border-radius: .45rem;
+}
+.family-list-row time, .family-list-row span, .family-response { color: var(--family-muted); font-size: .875rem; }
+.family-list-row button { justify-self: end; }
+.family-message-body { grid-column: 1 / -1; margin: .25rem 0 0; white-space: pre-wrap; }
+.family-thread, .family-edit { margin-top: .85rem; padding: .75rem; border: 1px solid var(--family-border); border-radius: .45rem; }
+.family-edit summary { cursor: pointer; font-weight: 650; }
+.family-form { display: grid; gap: .7rem; margin-top: .75rem; }
+.family-form button { justify-self: start; }
+.family-response:empty { display: none; }
+.family-field { display: grid; gap: .2rem; }
+.family-field input, .family-field select, .family-field textarea {
+  width: 100%;
+  min-height: 2.75rem;
+  padding: .4rem .6rem;
+  border: 1px solid var(--family-border);
+  border-radius: .35rem;
+  background: #111316;
+  color: inherit;
+  font: inherit;
+}
+.family-field textarea { min-height: 5rem; resize: vertical; }
+.family-agreement { display: flex; align-items: center; min-height: 2.75rem; gap: .5rem; margin-bottom: .65rem; }
+.family-agreement input { width: 1.15rem; height: 1.15rem; accent-color: var(--family-gold); }
+#family-invitation:not([hidden]) + #family-sign-in:not([hidden]) { margin-top: 1rem; }
+
+@media (max-width: 37rem) {
+  .family-list-row { grid-template-columns: minmax(0, 1fr); }
+  .family-list-row button { justify-self: start; }
+}

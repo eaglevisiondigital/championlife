@@ -12,7 +12,17 @@
   const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
   const requestedOrg = uuid.test(params.get('org') || '') ? params.get('org').toLowerCase() : null;
   const requestedPerson = requestedOrg && uuid.test(params.get('person') || '') ? params.get('person').toLowerCase() : null;
+  const explicitEdit = staff && params.get('mode') === 'edit';
+  const review = staff && document.getElementById('staff-member-renewal');
+  if (review) {
+    if (!explicitEdit && !requestedPerson) return;
+    review.hidden = true;
+    mount.hidden = false;
+    document.getElementById('intake-heading').textContent = 'Edit member information';
+    document.getElementById('intake-description').textContent = 'Register or update a person and their household for the selected organization.';
+  }
   const returnParams = new URLSearchParams();
+  if (explicitEdit) returnParams.set('mode', 'edit');
   if (staff && requestedOrg) returnParams.set('org', requestedOrg);
   if (staff && requestedPerson) returnParams.set('person', requestedPerson);
   const returnPath = `/${staff ? 'staff-' : ''}member-intake.html${returnParams.size ? `?${returnParams}` : ''}`;
@@ -352,7 +362,7 @@
     }
     if (requestedOrg && !organizations.some(org => org.id === requestedOrg)) {
       showBlocked({code: '42501'});
-      mount.append(link('Open staff intake', '/staff-member-intake.html'));
+      mount.append(link('Open staff intake', '/staff-member-intake.html?mode=edit'));
       return;
     }
     const initialOrg = requestedOrg || organizations[0].id;

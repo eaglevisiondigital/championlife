@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {PGlite} from '@electric-sql/pglite';
-import {nmiMigrationOrder} from './migration-order.mjs';
+import {memberRenewalMigrationOrder,nmiMigrationOrder} from './migration-order.mjs';
 import {localPostgres} from './local-postgres.mjs';
 
 const db = process.env.TEST_NATIVE_PG === '1' ? await localPostgres() : new PGlite();
@@ -28,7 +28,7 @@ async function as(n,role='authenticated') {
 try {
   await db.exec(readFileSync(new URL('fixtures/supabase-test-bootstrap.sql',import.meta.url),'utf8'));
   await db.exec(readFileSync(new URL('supabase/bootstrap/automatic-rls.sql',root),'utf8'));
-  for (const migration of nmiMigrationOrder) {
+  for (const migration of nmiMigrationOrder.filter(file=>!memberRenewalMigrationOrder.includes(file))) {
     await db.exec(readFileSync(new URL('supabase/migrations/'+migration,root),'utf8'));
   }
   const org = (await q("select id from organizations where slug='champion-life'")).rows[0].id;
@@ -145,6 +145,29 @@ try {
   await as(8);
   await deny(()=>call('staff_context'),'42501','legacy directory alone does not authorize intake');
   await deny(()=>q('select * from private.member_intake_write_context'),'42501','transaction write authorization is private');
+
+  await db.exec('reset role');
+  await db.exec(readFileSync(new URL('supabase/migrations/'+memberRenewalMigrationOrder.at(-1),root),'utf8'));
+  const otherChurch=(await q(`insert into public.organizations(slug,name,kind)
+    values('other-intake-church','Other Intake Church','church') returning id`)).rows[0].id;
+  await q(`insert into public.portal_areas(organization_id,area_key,title,organization_label)
+    values($1,'church_member','Church member area','Other Intake Church')`,[otherChurch]);
+
+  await as(2);
+  const oldPayload={primary:{...family.primary,last_name:'Unreviewed'}};
+  await deny(()=>call('self_save',oldPayload),'42501','Champion self-save is blocked on an explicit organization');
+  await deny(()=>call('self_save',oldPayload,null),'42501','Champion self-save is blocked on the default organization');
+  await deny(()=>q('select private.member_household_intake($1,$2,$3)',[org,'self_save',json(oldPayload)]),'42501',
+    'calling the private wrapper cannot bypass Champion renewal review');
+  await deny(()=>q('select private.member_household_intake_legacy($1,$2,$3)',[org,'self_save',json(oldPayload)]),'42501',
+    'the renamed legacy function denies direct authenticated callers');
+  ok((await call('self_context')).person.last_name==='Example','Champion self-context stays read-only and unchanged');
+
+  await as(1);
+  ok((await call('staff_save',{person_id:person,primary:family.primary})).saved,'authorized Champion staff editor retains its reviewed action');
+  await as(9);
+  ok((await call('self_save',{primary:adult(9,'Other'),household:{},manager_choice:'primary'},otherChurch)).saved,
+    'another church retains its existing verified self-save workflow');
   console.log(count+' member household intake assertions passed');
 } finally {
   await db.close();

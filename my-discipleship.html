@@ -15,6 +15,9 @@
 .dash-side{padding:26px;position:sticky;top:104px}.dash-avatar{width:60px;height:60px;border-radius:50%;display:grid;place-items:center;background:#111;color:#e2be5a;font-size:1.35rem;font-weight:900;margin-bottom:14px}
 .dash-side h2{font-size:1.45rem;margin:0 0 5px}.dash-side p{color:#666;line-height:1.55;margin:0}
 .dash-side .btn{width:100%;justify-content:center;margin-top:18px;cursor:pointer}.dash-signout{background:transparent!important;color:#444!important;border:1px solid #bbb!important}
+.dash-side [data-family-workspace]{margin-top:18px;border-top:1px solid #ddd6c8;padding-top:12px}
+.dash-side [data-family-workspace] a{display:block;padding:10px 12px;border-radius:10px;color:#111;text-decoration:underline;text-underline-offset:4px}
+.dash-side [data-family-workspace] [aria-current="page"]{background:#f4f2ed;font-weight:800;text-decoration:none}
 .dash-course-head{padding:28px;border-bottom:1px solid #ece7dd}.dash-course-head h2{font-size:clamp(2.1rem,4vw,3.5rem);margin:6px 0 8px}
 .dash-course-head p{color:#666;line-height:1.6;margin:0}
 .dash-progress-meta{display:flex;justify-content:space-between;gap:10px;margin-top:20px;font-size:.82rem;font-weight:850;color:#555}.dash-progress{height:10px;background:#e9e4da;border-radius:999px;overflow:hidden;margin-top:7px}.dash-progress span{display:block;height:100%;width:0;background:#c9a74b}
@@ -47,7 +50,7 @@
     <h2 id="dashName">Loading...</h2>
     <p id="dashEmail"></p>
     <a class="btn gold" href="getting-a-grip.html">Course Overview</a>
-    <a class="btn gold" href="family-hub.html">Family Hub</a>
+    <nav data-family-workspace aria-label="Account views" hidden></nav>
     <a class="btn gold" href="member-intake.html">Update Member Information</a>
     <button class="btn dash-signout" id="signOutBtn" type="button">Sign Out</button>
   </aside>
@@ -85,6 +88,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="assets/js/supabase-config.js?v=20260923"></script>
 <script src="assets/js/champion-life-auth.js?v=20260923d"></script>
+<script defer src="assets/js/family-workspace.js"></script>
 <script>
 (async () => {
   const auth=window.ChampionLifeAuth;

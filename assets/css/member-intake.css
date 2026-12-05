@@ -111,9 +111,121 @@
   color: #f3dbad;
 }
 
+.intake-renewal .intake-main {
+  max-width: 860px;
+  padding: 38px 24px 64px;
+}
+
+.intake-renewal .renewal-start {
+  display: grid;
+  gap: 16px;
+  padding: clamp(18px, 4vw, 30px);
+}
+
+.intake-renewal .renewal-start > :is(h2, p),
+.intake-renewal .renewal-heading {
+  margin: 0;
+}
+
+.intake-renewal .renewal-start > p,
+.intake-renewal .intake-panel > p {
+  max-width: 65ch;
+}
+
+.intake-renewal .renewal-start .intake-grid > label {
+  grid-column: 1 / -1;
+  max-width: 430px;
+}
+
+.intake-renewal .intake-grid :is(input, select, textarea) {
+  margin-top: 0;
+}
+
+.intake-renewal .intake-grid + .intake-grid,
+.intake-renewal .intake-panel > .intake-actions,
+.intake-renewal .intake-children + button,
+.intake-renewal .renewal-child > button {
+  margin-top: 16px;
+}
+
+.intake-renewal .renewal-start > .intake-actions,
+.intake-renewal .intake-children:empty + button {
+  margin-top: 0;
+}
+
+.intake-renewal [type="file"]::file-selector-button {
+  margin-inline-end: 8px;
+  font: inherit;
+  font-size: .8rem;
+}
+
+.intake-renewal .renewal-photo {
+  width: 64px;
+  height: 64px;
+  border-radius: 8px;
+  object-fit: cover;
+}
+
+.intake-renewal .renewal-child,
+.intake-renewal .renewal-tags,
+.intake-renewal .renewal-youth {
+  background: var(--staff-bg);
+}
+
+.intake-renewal .renewal-tag-groups {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.intake-renewal .renewal-tags .intake-consent {
+  align-items: center;
+  min-height: 44px;
+}
+
+.intake-renewal .intake-consent input[type="checkbox"] {
+  flex: 0 0 18px;
+  margin: 0;
+}
+
+.intake-renewal .renewal-youth {
+  margin-top: 16px;
+  padding: 14px;
+  border: 1px solid var(--staff-line);
+  border-radius: 8px;
+}
+
+.intake-renewal .renewal-youth p {
+  margin: 0;
+  color: var(--staff-muted);
+  font-size: .9rem;
+}
+
+.intake-renewal .renewal-youth-fields {
+  display: grid;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.intake-renewal .renewal-start > a {
+  color: var(--staff-gold);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  justify-self: start;
+}
+
 @media (max-width: 580px) {
-  .intake-grid {
+  .intake-grid,
+  .intake-renewal .renewal-tag-groups {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .intake-renewal .intake-main {
+    padding: 26px 16px 48px;
+  }
+
+  .intake-renewal .intake-panel {
+    padding: 14px;
   }
 }
 
@@ -122,4 +234,115 @@
   .intake-topbar {
     display: none;
   }
+}
+
+.renewal-staff-nav a[aria-current] {
+  border-color: var(--staff-gold);
+  color: var(--staff-gold);
+}
+
+.renewal-staff-results {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.renewal-staff-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 12px;
+}
+
+.renewal-staff-filters > label {
+  flex: 1 1 170px;
+  max-width: 320px;
+}
+
+.renewal-staff-card h3,
+.renewal-staff-card h4 {
+  margin: 0;
+}
+
+.renewal-staff-card :is(time, p) {
+  color: var(--staff-muted);
+}
+
+.renewal-staff-card a {
+  color: var(--staff-gold);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.renewal-staff-card-heading {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: start;
+  gap: 10px;
+}
+
+.renewal-staff-badge {
+  border: 1px solid var(--staff-line);
+  border-radius: 6px;
+  padding: 4px 9px;
+  font-size: .8rem;
+}
+
+.renewal-staff-badge[data-state="review"] {
+  color: var(--staff-gold);
+  border-color: var(--staff-gold);
+}
+
+.renewal-staff-diff {
+  border-top: 1px solid var(--staff-line);
+  padding: 12px 0 0;
+  margin-top: 10px;
+}
+
+.renewal-staff-diff table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: .9rem;
+  overflow-wrap: anywhere;
+}
+
+.renewal-staff-diff :is(th, td) {
+  border-bottom: 1px solid var(--staff-line);
+  padding: 8px 5px;
+  text-align: start;
+  vertical-align: top;
+}
+
+.renewal-staff-diff th small {
+  display: block;
+  color: var(--staff-gold);
+}
+
+.renewal-staff-summary {
+  display: grid;
+  grid-template-columns: minmax(80px, 128px) minmax(0, 1fr);
+  gap: 6px 12px;
+  overflow-wrap: anywhere;
+}
+
+.renewal-staff-summary dd {
+  margin: 0;
+}
+
+.renewal-staff-tag {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.renewal-staff-tag input[type="checkbox"] {
+  width: 18px;
+  margin: 3px 0 0;
+}
+
+.renewal-staff-tag label {
+  flex: 1 1 180px;
 }

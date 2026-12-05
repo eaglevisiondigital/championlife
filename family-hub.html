@@ -13,6 +13,7 @@
   <a class="skip-link" href="#family-main">Skip to Family Hub</a>
   <header class="family-header">
     <a href="/" aria-label="Champion Life home"><img src="assets/images/logo-gold.png" alt="Champion Life" width="142" height="62"></a>
+    <nav data-family-workspace aria-label="Account views" hidden></nav>
     <nav data-partner-navigation aria-label="Account" hidden></nav>
     <button id="family-sign-out" type="button" hidden>Sign out</button>
   </header>
@@ -22,6 +23,12 @@
       <button id="family-refresh" type="button" hidden>Refresh</button>
     </div>
     <p id="family-status" role="status">Checking your account…</p>
+    <section id="family-invitation" class="family-household" aria-labelledby="family-invitation-title" hidden>
+      <h2 id="family-invitation-title">Your Family Hub invitation</h2>
+      <p id="family-invitation-terms"></p>
+      <label class="family-agreement"><input id="family-agree" type="checkbox"> I understand and accept.</label>
+      <button id="family-accept" type="button" disabled hidden>Accept invitation</button>
+    </section>
     <a id="family-sign-in" class="family-action" href="discipleship-login.html?next=%2Ffamily-hub.html" hidden>Sign in</a>
     <a id="family-intake" class="family-action" href="member-intake.html" hidden>Open member intake</a>
     <div id="family-households"></div>
@@ -29,6 +36,7 @@
   <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script defer src="assets/js/supabase-config.js"></script>
   <script defer src="assets/js/champion-life-auth.js"></script>
+  <script defer src="assets/js/family-workspace.js"></script>
   <script defer src="assets/js/partner-platform-access.js"></script>
   <script defer src="assets/js/partner-platform-navigation.js"></script>
   <script defer src="assets/js/giving-utils.js"></script>
