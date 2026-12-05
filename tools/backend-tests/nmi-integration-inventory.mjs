@@ -100,10 +100,11 @@ export function diskInventory(root){
   files:()=>readdirSync(new URL('supabase/migrations/',root)).filter(x=>x.endsWith('.sql'))
  };
 }
-export function readOutreachCoordinatorCandidate(read,{round1=true,tenantPreview=false}={}){
+export function readOutreachCoordinatorCandidate(read,{round1=true,tenantPreview=false,memberRenewal=false}={}){
  return Object.fromEntries(Object.entries(outreachCoordinatorCandidateBlobs).map(([name,hash])=>{
   const content=read(name);
-  const expected=(tenantPreview?tenantPreviewCandidateBlobs[name]:null)??(round1?peopleRound1CandidateBlobs[name]:null)??hash;
+  const expected=(memberRenewal?memberRenewalCandidateBlobs[name]:null)??
+   (tenantPreview?tenantPreviewCandidateBlobs[name]:null)??(round1?peopleRound1CandidateBlobs[name]:null)??hash;
   assert.equal(blob(content),expected,'Outreach coordinator candidate file: '+name);
   return [name,content];
  }));
