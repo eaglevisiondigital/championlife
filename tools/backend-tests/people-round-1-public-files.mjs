@@ -70,3 +70,9 @@ export function withoutGuestFlowFiles(manifest) {
   assert.deepEqual(additions.sort(), guestFlowFiles, 'Exactly ten guest flow entries appear once');
   return manifest.filter(file => !guestFlowFiles.includes(file));
 }
+
+export function withoutMindenFollowUpPage(manifest) {
+  const page = 'minden/index.html';
+  assert.equal(manifest.filter(file => file === page).length, 1, 'The Minden follow-up page appears once');
+  return manifest.filter(file => file !== page);
+}
