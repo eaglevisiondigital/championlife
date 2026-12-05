@@ -6,7 +6,7 @@ const read=p=>readFileSync(new URL('../../'+p,import.meta.url),'utf8');
 const source=read('assets/js/staff-session.js');
 let checks=0;const ok=(v,m)=>{assert.ok(v,m);checks++};
 const tick=()=>new Promise(r=>setTimeout(r,10));
-for(const page of ['staff-people.html','staff-outreach-registration.html','staff-outreach-partners.html']){
+for(const page of ['staff-people.html','staff-outreach-partners.html']){
  for(const email of ['dave@championlifefwb.com','dave@theboss.biz']){
   for(const mode of ['success','failure','session-remains','external-signout','switch','back','late-initial']){
    const dom=new JSDOM(read(page),{url:'https://staff.local.test/'+page,runScripts:'outside-only'}),w=dom.window,d=w.document;

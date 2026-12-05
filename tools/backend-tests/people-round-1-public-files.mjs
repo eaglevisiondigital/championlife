@@ -19,3 +19,54 @@ export function charterPublicFiles(manifest) {
   assert.deepEqual(additions.sort(), peopleFiles, 'Exactly the ten Round 1 entries appear once');
   return manifest.filter(file => !peopleFiles.includes(file));
 }
+
+const prechecklistFiles = [
+  'assets/css/outreach-prechecklist-public.css',
+  'assets/css/outreach-prechecklist-staff.css',
+  'assets/js/outreach-prechecklist-navigation.js',
+  'assets/js/outreach-prechecklist-public.js',
+  'assets/js/outreach-prechecklist-staff.js',
+  'assets/js/outreach-prechecklist-template.js',
+  'outreach-prechecklist.html',
+  'staff-outreach-prechecklist.html'
+];
+
+export function withoutOutreachPrechecklistFiles(manifest) {
+  const additions = manifest.filter(file => prechecklistFiles.includes(file));
+  assert.deepEqual(additions.sort(), prechecklistFiles, 'Exactly eight Pre-Checklist entries appear once');
+  return manifest.filter(file => !prechecklistFiles.includes(file));
+}
+
+const partnerPlatformFiles = [
+  'assets/css/partner-platform.css',
+  'assets/js/partner-courses.js',
+  'assets/js/partner-platform-access.js',
+  'assets/js/partner-platform-navigation.js',
+  'assets/js/partner-platform.js',
+  'partner-platform.html'
+];
+
+export function withoutPartnerPlatformFiles(manifest) {
+  const additions = manifest.filter(file => partnerPlatformFiles.includes(file));
+  assert.deepEqual(additions.sort(), partnerPlatformFiles, 'Exactly six Partner Platform entries appear once');
+  return manifest.filter(file => !partnerPlatformFiles.includes(file));
+}
+
+const guestFlowFiles = [
+  'assets/css/guest-flow-public.css',
+  'assets/css/staff-guests.css',
+  'assets/js/guest-dream-track.js',
+  'assets/js/guest-flow-config.js',
+  'assets/js/guest-flow-public.js',
+  'assets/js/guest-team-navigation.js',
+  'assets/js/staff-guests.js',
+  'connect-card.html',
+  'guest-dream-track.html',
+  'staff-guests.html'
+];
+
+export function withoutGuestFlowFiles(manifest) {
+  const additions = manifest.filter(file => guestFlowFiles.includes(file));
+  assert.deepEqual(additions.sort(), guestFlowFiles, 'Exactly ten guest flow entries appear once');
+  return manifest.filter(file => !guestFlowFiles.includes(file));
+}

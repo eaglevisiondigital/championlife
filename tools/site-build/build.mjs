@@ -83,7 +83,16 @@ const watchPublicAssets = new Set([
 ]);
 
 const configPath = 'assets/js/supabase-config.js';
+const guestFlowConfigPath = 'assets/js/guest-flow-config.js';
 const tenantPreviewContext = 'tenant-preview';
+const tenantPreviewManifest = 'tenant-preview-files.json';
+
+export async function readTenantPreviewAssets(root = repository) {
+  const { tenantWatchAssets } = await import('./tenant-watch.mjs');
+  const manifest = JSON.parse(await readFile(path.join(root, 'tools/site-build', tenantPreviewManifest), 'utf8'));
+  if (!Array.isArray(manifest)) throw new Error('Invalid tenant preview file manifest.');
+  return [...manifest, ...tenantWatchAssets, ...[...watchPublicAssets].filter(file => file.startsWith('worship/scripture/'))];
+}
 
 export function isTenantPreviewLoopbackUrl(value) {
   return typeof value === 'string' && /^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/.test(value) &&
@@ -183,8 +192,9 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
     throw new Error('Unrecognized deployment context; refusing to publish.');
   }
   const output = tenantPreview ? path.join(root, '.supabase', 'tenant-preview') : path.join(root, 'dist');
-  const manifest = tenantPreview ? 'tenant-preview-files.json' : 'public-files.json';
-  const files = JSON.parse(await readFile(path.join(root, 'tools/site-build', manifest), 'utf8'));
+  const files = tenantPreview ? await readTenantPreviewAssets(root) :
+    JSON.parse(await readFile(path.join(root, 'tools/site-build/public-files.json'), 'utf8'));
+  const previewWatchAssets = tenantPreview ? (await import('./tenant-watch.mjs')).tenantWatchAssets : [];
   const branch = env.HEAD || env.BRANCH;
   if (isolated && branch === 'codex/r2-3-multi-fund-checkout-20261129') {
     const candidateFiles = JSON.parse(await readFile(path.join(root, 'tools/site-build/nmi-preview-files.json'), 'utf8'));
@@ -198,7 +208,7 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
   for (const file of files) {
     if (typeof file !== 'string' || file.includes('\\') || file.split('/').some(p => !p || p.startsWith('.')) ||
         /^(?:audit|docs|tools|supabase|netlify|HANDOFFS)\//i.test(file) ||
-        !(/\.(?:html|css|js|png|jpe?g|webp|svg|gif|ico|pdf|woff2?|mp[34]|m4a|webm)$/i.test(file) || /^assets\/images\/food-outreach-hero-chunks\/0[0-8]\.txt$/.test(file) || file === '_redirects' || watchPublicAssets.has(file))) {
+        !(/\.(?:html|css|js|png|jpe?g|webp|svg|gif|ico|pdf|woff2?|mp[34]|m4a|webm)$/i.test(file) || /^assets\/images\/food-outreach-hero-chunks\/0[0-8]\.txt$/.test(file) || file === '_redirects' || watchPublicAssets.has(file) || previewWatchAssets.includes(file))) {
       throw new Error('Non-public file in public manifest.');
     }
     let target = root;
@@ -224,6 +234,8 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
   const givingModule=files.includes('assets/js/nmi-giving-config.js') ? await import(pathToFileURL(path.join(root,'supabase/functions/_shared/payments/acceptance-pin.mjs')).href) : undefined;
   const giving=givingPreviewConfiguration(env,isolated,config,givingModule);
   const previewLogin = tenantPreview ? tenantPreviewLogin(await readFile(path.join(root, 'discipleship-login.html'), 'utf8')) : null;
+  const tenantSites = tenantPreview ? await import('./tenant-preview-sites.mjs') : null;
+  const tenantPages = tenantSites ? tenantSites.renderTenantPreviewSites(await tenantSites.readTenantPreviewSites(root)) : null;
   await rm(output, { recursive: true, force: true });
   for (const file of files) {
     const destination = path.join(output, file);
@@ -233,6 +245,11 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
     else if (previewLogin && file === 'discipleship-login.html') await writeFile(destination, previewLogin);
     else if(nmi&&file==='assets/js/nmi-config.js')await writeFile(destination,'// Isolated sandbox public key only; never a REST credential.\nwindow.CHAMPION_NMI_SANDBOX = '+JSON.stringify(nmi)+';\n');
     else if ((isolated || tenantPreview) && file === configPath) await writeFile(destination, previewScript(config));
+    else if (file === guestFlowConfigPath && env.GUEST_FLOW_PUBLIC_SITE_KEY && (!isolated || config)) {
+      const siteKey = env.GUEST_FLOW_PUBLIC_SITE_KEY;
+      if (!/^[A-Za-z0-9_-]{12,80}$/.test(siteKey) || /^[123]x0+AA$/.test(siteKey)) throw new Error('Invalid Guest Flow public challenge configuration.');
+      await writeFile(destination, '// Public Guest Flow challenge configuration.\nwindow.CHAMPION_LIFE_GUEST_FLOW = ' + JSON.stringify({ siteKey }) + ';\n');
+    }
     else if(file==='assets/js/forms-config.js'&&env.FORMS_PUBLIC_SITE_KEY){
       const siteKey=env.FORMS_PUBLIC_SITE_KEY;
       if(!/^[A-Za-z0-9_-]{12,80}$/.test(siteKey)||(/^[123]x0+AA$/.test(siteKey)&&(!isolated||!config)))throw new Error('Invalid Forms public challenge configuration.');
@@ -241,6 +258,7 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
     else if(file===configPath && env.OUTREACH_PUBLIC_SITE_KEY && !/^[123]x0+/.test(env.OUTREACH_PUBLIC_SITE_KEY))await writeFile(destination,sourceConfig+'\nwindow.CHAMPION_LIFE_SUPABASE.outreachSiteKey='+JSON.stringify(env.OUTREACH_PUBLIC_SITE_KEY)+';\n');
     else await copyFile(path.join(root, file), destination);
   }
+  if (tenantPages) await tenantSites.writeTenantPreviewSites(output, tenantPages);
   if (isolated || tenantPreview) {
     // Preview pages are not search results; production output remains byte-for-byte.
     await writeFile(path.join(output, '_headers'), '/*\n  X-Robots-Tag: noindex, nofollow\n/assets/js/supabase-config.js\n  Cache-Control: no-store\n');
@@ -249,7 +267,7 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
     await writeFile(path.join(output, 'robots.txt'), 'User-agent: *\nDisallow: /\n');
   }
   const backend = tenantPreview ? 'local-tenant-preview' : isolated ? (config ? 'isolated-preview' : 'blocked') : 'unchanged-production-default';
-  return { files: files.length, context: context || 'local', backend, output };
+  return { files: files.length + (tenantPages?.size ?? 0), context: context || 'local', backend, output };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

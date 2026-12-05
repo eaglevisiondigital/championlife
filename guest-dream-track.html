@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Join Dream Track | Champion Life</title>
+  <link rel="stylesheet" href="assets/css/styles.css">
+  <link rel="stylesheet" href="assets/css/grip-course.css">
+  <link rel="stylesheet" href="assets/css/dream-track.css">
+  <style>.dream-toolbar [hidden] { display: none; }</style>
+</head>
+<body>
+  <header class="site-header">
+    <div class="container nav">
+      <a class="brand" href="index.html"><img src="assets/images/logo-gold.png" alt="Champion Life Church"></a>
+      <button class="menu-btn" aria-label="Open menu">☰</button>
+      <nav class="nav-links">
+        <a href="index.html">Home</a>
+        <a href="about.html">About</a>
+        <a href="watch.html">Watch</a>
+        <a href="ministries.html">Ministries</a>
+        <a href="outreach.html">Outreach</a>
+        <a href="events.html">Events</a>
+        <a href="next-steps.html">Next Steps</a>
+        <a href="give.html">Give</a>
+      </nav>
+    </div>
+  </header>
+  <main>
+    <section class="dream-hero">
+      <div class="container">
+        <span class="eyebrow">Champion Life · Next Steps</span>
+        <h1>Join Dream Track</h1>
+        <p>Get to know Champion Life and explore your next steps through seven lessons.</p>
+      </div>
+    </section>
+    <section class="grip-interactive" aria-labelledby="guest-dream-title">
+      <div class="container">
+        <div class="dream-card">
+          <h2 id="guest-dream-title">Your invitation</h2>
+          <p>Use the email address you shared with the Guest Team.</p>
+          <p id="guest-dream-status" role="status">Checking sign-in…</p>
+          <div class="dream-toolbar">
+            <a id="guest-dream-sign-in" class="btn gold" href="discipleship-login.html?next=%2Fguest-dream-track.html" hidden>Sign in</a>
+            <button id="guest-dream-join" class="btn gold" type="button" hidden>Join Dream Track</button>
+            <a id="guest-dream-start" class="btn gold" href="dream-track.html" hidden>Start Dream Track</a>
+            <button id="guest-dream-switch" class="btn dark" type="button" hidden>Use a different email</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+  <footer class="footer"><div class="container">Champion Life · Powered by Lockliel</div></footer>
+  <script src="assets/js/site.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="assets/js/supabase-config.js"></script>
+  <script src="assets/js/champion-life-auth.js"></script>
+  <script src="assets/js/guest-dream-track.js"></script>
+</body>
+</html>

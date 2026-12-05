@@ -1,0 +1,174 @@
+.prechecklist-brand {
+  background: #151719;
+  border-bottom: 3px solid var(--campaign-gold);
+  padding-block: 11px;
+}
+
+.prechecklist-wrap {
+  width: min(100% - 40px, 790px);
+  margin-inline: auto;
+}
+
+.prechecklist-brand img {
+  display: block;
+  height: 52px;
+  width: 132px;
+  object-fit: contain;
+}
+
+#prechecklist-main {
+  min-height: 70svh;
+  padding-block: clamp(28px, 6vw, 62px) 48px;
+}
+
+.prechecklist-intro h1 {
+  margin-top: 0;
+  overflow-wrap: anywhere;
+}
+
+.prechecklist-intro p {
+  max-width: 65ch;
+  margin: 16px 0 22px;
+  color: #4e5359;
+}
+
+.prechecklist-form {
+  display: grid;
+  gap: 18px;
+}
+
+.prechecklist-fields {
+  display: grid;
+  gap: 18px;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.prechecklist-panel {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0 var(--prechecklist-space) var(--prechecklist-space);
+  border: 1px solid var(--campaign-line);
+  border-radius: 14px;
+  background: #fff;
+  --prechecklist-space: clamp(16px, 4vw, 26px);
+}
+
+.prechecklist-panel legend {
+  float: left;
+  width: 100%;
+  padding: var(--prechecklist-space) 0 12px;
+  font-size: 1.22rem;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.prechecklist-panel legend + * {
+  clear: both;
+}
+
+.prechecklist-required {
+  margin-left: 0.35em;
+  color: #79551a;
+}
+
+.prechecklist-instruction {
+  margin: 0 0 18px;
+  color: #4e5359;
+}
+
+.prechecklist-note {
+  margin: 20px 0 0;
+  color: #4e5359;
+}
+
+.prechecklist-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-height: 44px;
+  padding: 11px 0;
+  border-top: 1px solid #ededeb;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.prechecklist-choice input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  min-height: 0;
+  margin: 1px 0 0;
+  padding: 0;
+  accent-color: #805e21;
+  cursor: pointer;
+}
+
+.prechecklist-quantities {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px 20px;
+}
+
+.prechecklist-quantities label {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  font-size: .95rem;
+  line-height: 1.5;
+}
+
+.prechecklist-actions {
+  padding: var(--prechecklist-space);
+}
+
+.prechecklist-actions button {
+  min-width: 138px;
+  min-height: 48px;
+}
+
+.prechecklist-actions button:enabled:hover {
+  background: #cba650;
+}
+
+.prechecklist-status {
+  margin: 10px 0;
+  color: #4e5359;
+}
+
+.prechecklist-status:empty {
+  margin: 0;
+}
+
+.prechecklist-status a {
+  text-decoration: underline;
+}
+
+.prechecklist-confirmation {
+  border-top: 4px solid var(--campaign-gold);
+}
+
+.prechecklist-confirmation p {
+  margin-bottom: 0;
+}
+
+.prechecklist-footer {
+  text-align: center;
+}
+
+@media (max-width: 560px) {
+  .prechecklist-wrap {
+    width: calc(100% - 32px);
+  }
+
+  .prechecklist-quantities {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .prechecklist-actions button {
+    width: 100%;
+  }
+}

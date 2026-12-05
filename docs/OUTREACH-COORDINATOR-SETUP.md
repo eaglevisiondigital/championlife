@@ -55,3 +55,20 @@ Revoke the explicit coordinator assignment through its authenticated API to stop
 - Existing applicant contract: the existing volunteer gateway, public form and staff DOM tests
 
 Primary provider guidance: [Resend idempotency keys](https://resend.com/changelog/idempotency-keys), [Supabase scheduling](https://supabase.com/docs/guides/functions/schedule-functions), [Supabase Vault](https://supabase.com/docs/guides/database/vault).
+
+## Campaign-scoped volunteer review
+
+The Advance Round candidate adds a campaign chooser to Volunteer Applications.
+Registration & Check-In and Team & Travel can link directly to the same campaign.
+These paths use the existing reviewed volunteer access predicate for every
+request. The chooser lists only authorized campaigns with volunteer settings.
+The existing two-argument RPC still uses Minden for callers that omit the
+campaign ID.
+
+The separate `supabase/release/outreach-volunteer-campaign-scope-forward-candidate.sql`
+expects the corrected volunteer workspace and the reviewed coordinator release
+described above. It uses their existing RPC privileges and creates no campaign,
+settings, access grant or delivery route. Apply it only with the corresponding
+frontend release. Public volunteer intake and the applicant confirmation sender
+are still specific to Minden. Review for another campaign becomes available
+when that campaign has its own approved volunteer settings.

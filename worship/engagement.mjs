@@ -13,7 +13,7 @@ export function conversationPlan({provider,receipt,admitted,host,desktop,playerS
   selectedMedia.facebookPage===config.facebookPage&&(mediaQAHostname(selectedMedia.projectHostname,host)||host==='127.0.0.1')?
   mediaOnlyQATarget(selectedMedia,provider):null;
  const target=admitted||(selection&&(!receipt||receipt.state==='unavailable')?selection:receipt),participating=viewerMode==='participate';
- const watchingHelp='Watch without opening the platform conversation. No My Champion Life sign-in is needed to watch.';
+ const watchingHelp='Watch without opening the platform conversation.'+(config.accountName?' No '+config.accountName+' sign-in is needed to watch.':'');
  if(provider==='facebook'){const exact=facebookVideo(target?.url,config);return {href:exact||config.facebook,exactBroadcast:!!exact,iframeURL:null,mode:participating?'direct-platform-required':'watch-only',title:'Facebook Conversation',help:participating?'Join the original Facebook conversation. Use Facebook’s own identity controls for your profile or an eligible Page.':watchingHelp};}
  const id=videoId(target?.videoId),href=id?'https://www.youtube.com/watch?v='+id:youtubeChannelURL(config);
  const fresh=receipt?.state==='live'&&Number.isFinite(receipt.checkedAt)&&receipt.checkedAt<=now+5000&&now-receipt.checkedAt<90000&&videoId(receipt.videoId)===id;

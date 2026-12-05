@@ -6,7 +6,7 @@ import vm from 'node:vm';
 import {JSDOM} from 'jsdom';
 import {bookletFor, loadBookletCatalog} from '../../worship/public-bridge.mjs';
 import {catalog} from '../watch-public-release/sermon-catalog.fixture.mjs';
-import {charterPublicFiles} from './people-round-1-public-files.mjs';
+import {charterPublicFiles, withoutOutreachPrechecklistFiles, withoutPartnerPlatformFiles, withoutGuestFlowFiles} from './people-round-1-public-files.mjs';
 
 const root = new URL('../../', import.meta.url);
 const read = path => readFileSync(new URL(path, root));
@@ -44,7 +44,7 @@ for (const { slug, sha256, title } of originals) {
 
 test('reviewed public manifest keeps its original entries and order', () => {
   const files = JSON.parse(read('tools/site-build/public-files.json'));
-  const manifest = charterPublicFiles(files);
+  const manifest = withoutPartnerPlatformFiles(withoutOutreachPrechecklistFiles(charterPublicFiles(withoutGuestFlowFiles(files))));
   const coordinator = ['staff-outreach-access.html', 'assets/js/staff-outreach-access.js', 'assets/css/staff-outreach-access.css'];
   const p1 = ['outreach-login.html', 'assets/css/outreach-login.css', 'assets/js/outreach-staff-session.js', 'outreach-team.html', 'assets/css/outreach-team-portal.css', 'assets/js/outreach-team-portal.js', 'staff-outreach-team-travel.html', 'assets/css/outreach-team-travel.css', 'assets/js/outreach-team-travel.js'];
   const decemberBooklet = `booklets/${originals[1].slug}/index.html`;
