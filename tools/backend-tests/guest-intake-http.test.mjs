@@ -143,3 +143,42 @@ test('preview return cookies cannot prefill or update guests outside the synthet
   const returnVisit = await handleGuestIntake(request({ ...sample, visitNumber: 2 }, headers), options);
   assert.equal(returnVisit.status, 403);
 });
+
+test('PR #201 can use the existing preview binding only for its pinned origin and project', async (t) => {
+  const previewOrigin = 'https://deploy-preview-201--championlifechurch.netlify.app';
+  const previewBackend = 'https://lyyunfsiiihivmelnvlt.supabase.co';
+  const proofGuest = { ...sample, email: 'proof.guest201@example.com' };
+  const values = { SUPABASE_URL: previewBackend, SUPABASE_SERVICE_ROLE_KEY: 'preview-test-key' };
+  const preview = { deploy: { context: 'deploy-preview', published: false } };
+  const submit = (body, formOrigin = previewOrigin, headers = {}) => netlifyGuestIntake(
+    new Request(`${formOrigin}/.netlify/functions/guest-intake`, {
+      method: 'POST', headers: { Origin: formOrigin, 'Content-Type': 'application/json', ...headers },
+      body: JSON.stringify(body)
+    }), preview
+  );
+  const oldNetlify = globalThis.Netlify;
+  globalThis.Netlify = { env: { get: name => values[name] } };
+  t.after(() => { globalThis.Netlify = oldNetlify; });
+  const fetcher = t.mock.method(globalThis, 'fetch', (url, options) => {
+    assert.equal(url.origin, previewBackend);
+    assert.equal(options.headers.Authorization, 'Bearer preview-test-key');
+    return url.pathname.endsWith('/guest_intake_prefill')
+      ? Response.json({ email: proofGuest.email })
+      : Response.json({ registrationId: 'internal-registration', issueReturnToken: true });
+  });
+
+  const first = await submit(proofGuest);
+  assert.equal(first.status, 200);
+  const headers = { Cookie: first.headers.get('set-cookie').split(';')[0] };
+  const prefill = await submit({ action: 'prefill' }, previewOrigin, headers);
+  assert.equal((await prefill.json()).details.email, proofGuest.email);
+  assert.equal((await submit({ requestId: sample.requestId, visitNumber: 2 }, previewOrigin, headers)).status, 200);
+  assert.equal((await submit({ ...sample, email: 'another@example.com' })).status, 403);
+  assert.equal((await submit(proofGuest, 'https://deploy-preview-202--championlifechurch.netlify.app')).status, 503);
+  values.SUPABASE_URL = 'https://exdocjbmylgxssanymjk.supabase.co';
+  assert.equal((await submit(proofGuest)).status, 503);
+  values.SUPABASE_URL = previewBackend;
+  values.GUEST_INTAKE_PREVIEW_ORIGIN = previewOrigin;
+  assert.equal((await submit(proofGuest)).status, 503);
+  assert.equal(fetcher.mock.callCount(), 4);
+});

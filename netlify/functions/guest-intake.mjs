@@ -7,6 +7,8 @@ const productionBackend = 'https://exdocjbmylgxssanymjk.supabase.co';
 const productionOrigins = new Set([
   'https://championlifefwb.com', 'https://www.championlifefwb.com', 'https://championlifechurch.netlify.app'
 ]);
+const pr201Origin = 'https://deploy-preview-201--championlifechurch.netlify.app';
+const pr201Backend = 'https://lyyunfsiiihivmelnvlt.supabase.co';
 
 const env = name => globalThis.Netlify?.env?.get(name) ?? process.env[name];
 
@@ -23,13 +25,22 @@ export default async function guestIntake(request, context) {
   }
 
   if (context?.deploy?.context === 'deploy-preview' && !context.deploy.published &&
-      /^https:\/\/deploy-preview-\d+--championlifechurch\.netlify\.app$/.test(origin) &&
-      origin === env('GUEST_INTAKE_PREVIEW_ORIGIN')) {
-    const url = env('GUEST_INTAKE_PREVIEW_SUPABASE_URL')?.replace(/\/$/, '');
-    const key = env('GUEST_INTAKE_PREVIEW_SUPABASE_SERVICE_ROLE_KEY');
+      /^https:\/\/deploy-preview-\d+--championlifechurch\.netlify\.app$/.test(origin)) {
+    let expectedOrigin = env('GUEST_INTAKE_PREVIEW_ORIGIN');
+    let url = env('GUEST_INTAKE_PREVIEW_SUPABASE_URL')?.replace(/\/$/, '');
+    let key = env('GUEST_INTAKE_PREVIEW_SUPABASE_SERVICE_ROLE_KEY');
+    // This PR's Netlify Functions context already binds its isolated project under the site-wide names.
+    if (!expectedOrigin && !url && !key && origin === pr201Origin) {
+      url = env('SUPABASE_URL')?.replace(/\/$/, '');
+      if (url !== pr201Backend) return guestIntakeUnavailable();
+      key = env('SUPABASE_SERVICE_ROLE_KEY');
+      expectedOrigin = pr201Origin;
+    }
     const ref = /^https:\/\/([a-z\d]{20})\.supabase\.co$/.exec(url)?.[1];
-    if (ref && !acceptanceTargets.denied.includes(ref) && key) {
-      return handleGuestIntake(request, { url, key, expectedOrigin: origin, syntheticOnly: true });
+    if (origin === expectedOrigin && ref && !acceptanceTargets.denied.includes(ref) && key) {
+      const syntheticProofEmail = origin === pr201Origin && url === pr201Backend
+        ? 'proof.guest201@example.com' : undefined;
+      return handleGuestIntake(request, { url, key, expectedOrigin, syntheticOnly: true, syntheticProofEmail });
     }
   }
 

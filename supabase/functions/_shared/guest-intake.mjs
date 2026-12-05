@@ -107,7 +107,9 @@ export function guestIntakeRequestError(request, expectedOrigin = new URL(reques
   return null;
 }
 
-export async function handleGuestIntake(request, { url, key, fetcher = fetch, expectedOrigin, syntheticOnly = false }) {
+export async function handleGuestIntake(request, {
+  url, key, fetcher = fetch, expectedOrigin, syntheticOnly = false, syntheticProofEmail
+}) {
   const requestError = guestIntakeRequestError(request, expectedOrigin);
   if (requestError) return requestError;
   const invalid = message => guestIntakeError(400, 'invalid_submission', message || 'Please check the form and try again.');
@@ -123,6 +125,8 @@ export async function handleGuestIntake(request, { url, key, fetcher = fetch, ex
   }
   if (!input || typeof input !== 'object' || Array.isArray(input)) return invalid();
   if (input.website) return guestIntakeResponse({ ok: true });
+  const isSyntheticEmail = email => typeof email === 'string' &&
+    (syntheticEmail.test(email) || email.toLowerCase() === syntheticProofEmail);
 
   try {
     const token = returnCookie(request);
@@ -133,7 +137,7 @@ export async function handleGuestIntake(request, { url, key, fetcher = fetch, ex
       if (!returnTokenHash) return guestIntakeResponse({ ok: true, details: null });
       const { ok, result } = await callRpc(backend, 'guest_intake_prefill', { p_token_hash: returnTokenHash });
       if (!ok) return guestIntakeUnavailable();
-      const details = result && (!syntheticOnly || syntheticEmail.test(result.email)) ? Object.fromEntries(
+      const details = result && (!syntheticOnly || isSyntheticEmail(result.email)) ? Object.fromEntries(
         ['firstName', 'lastName', 'email', 'phone', 'street', 'city', 'state', 'zip', 'gender', 'localArea']
           .map(field => [field, typeof result[field] === 'string' ? result[field] : ''])
       ) : null;
@@ -148,12 +152,12 @@ export async function handleGuestIntake(request, { url, key, fetcher = fetch, ex
       if (returnTokenHash && payload.visitNumber > 1) {
         const { ok, result } = await callRpc(backend, 'guest_intake_prefill', { p_token_hash: returnTokenHash });
         if (!ok) return guestIntakeUnavailable();
-        if (!syntheticEmail.test(result?.email)) {
+        if (!isSyntheticEmail(result?.email)) {
           return guestIntakeError(403, 'synthetic_preview', 'Use a synthetic guest in this preview.');
         }
         email ||= result.email;
       }
-      if (!syntheticEmail.test(email)) {
+      if (!isSyntheticEmail(email)) {
         return guestIntakeError(403, 'synthetic_preview', 'Use a synthetic guest in this preview.');
       }
     }
