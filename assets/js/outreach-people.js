@@ -52,8 +52,8 @@
  const canIntake=()=>!tenantPreview&&['people.read','households.read','households.manage'].every(can)
   && (can('people.create')||can('people.update'));
  const canReviewApplications=()=>!tenantPreview&&can('dream_team.application.read')&&can('dream_team.application.manage');
- const personLink=(path,label,id)=>{
-  const params=new URLSearchParams({org});
+ const personLink=(path,label,id,view={})=>{
+  const params=new URLSearchParams({org,...view});
   if(id)params.set('person',id);
   return el('a',label,{href:path+'?'+params.toString(),class:'staff-action'});
  };
@@ -76,12 +76,16 @@
    try{const access=await request(()=>auth.client.rpc('outreach_coordinator_access',{p_org:currentOrg,p_action:'context',p_payload:{}}));if(g===generation&&org===currentOrg)coordinatorContext=access}catch{}
    updateNavigation();
   }
+  return organization;
  }
  async function list(search=''){
-  const g=++generation;content.replaceChildren();status.textContent='Loading…';await refreshPermissions();if(g!==generation)return;
+  const g=++generation;content.replaceChildren();status.textContent='Loading…';const organization=await refreshPermissions();if(g!==generation)return;
   const rows=await people('list',{search,page});if(g!==generation)return;status.textContent=rows.length?'':'No matching contacts.\nTry a different name or check the selected organization.';status.className=rows.length?'staff-status':'staff-status staff-empty';
   const filter=el('div',null,{class:'staff-search'}),label=el('label','Search Contacts'),input=el('input',null,{type:'search',maxlength:'100',placeholder:'Search by Name, Email or Phone'});input.value=search;label.append(input);filter.append(label,button('Search',()=>{page=0;return list(input.value)}));content.append(filter);
-  if(canIntake())content.append(personLink('staff-member-intake.html','Member Intake'));
+  if(!tenantPreview&&organization?.slug==='champion-life'&&['people.read','households.read','followup.read'].every(can)&&(can('people.create')||can('people.update'))){
+   content.append(personLink('staff-member-intake.html','Member Renewals'),personLink('staff-member-intake.html','Not Yet Renewed',null,{view:'not-renewed'}));
+  }
+  if(canIntake())content.append(personLink('staff-member-intake.html','Member Intake',null,{mode:'edit'}));
   if(canReviewApplications())content.append(button('Review Unlinked Dream Team Applications',pendingApplications));
   for(const p of rows.slice(0,25)){const card=el('article',null,{class:'staff-person-card'});card.append(el('h2',p.first_name+' '+p.last_name),el('p',(p.email||'')+' · '+(p.phone||'')),el('p',(p.relationships||[]).join(', ')),button('Review Person & Follow-Up',()=>detail(p.id)));content.append(card)}
   if(page>0)content.append(button('Previous',()=>{page--;return list(search)}));if(rows.length>25)content.append(button('Next',()=>{page++;return list(search)}));
@@ -97,7 +101,7 @@
    if(g!==generation)return;
    status.textContent='';
    if(!rows.length)content.append(el('p','No applications need a person link.'));
-   if(rows.length&&canIntake())content.append(personLink('staff-member-intake.html','Open Member Intake'));
+   if(rows.length&&canIntake())content.append(personLink('staff-member-intake.html','Open Member Intake',null,{mode:'edit'}));
    for(const row of rows){
     const card=el('article',null,{class:'staff-person-card'});
     const search=el('input',null,{type:'search',maxlength:'100'}),label=el('label','Find a person to link');

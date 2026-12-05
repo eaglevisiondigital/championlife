@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
   <meta name="robots" content="noindex, nofollow">
-  <title>Staff Member Intake | Champion Life Church</title>
+  <title>Member Renewals | Champion Life Staff</title>
   <link rel="stylesheet" href="/assets/css/outreach-campaigns.css">
   <link rel="stylesheet" href="/assets/css/staff-portal.css">
   <link rel="stylesheet" href="/assets/css/member-intake.css">
@@ -16,8 +16,8 @@
     <aside class="campaign-sidebar" aria-label="Staff navigation">
       <a class="campaign-brand" href="/" aria-label="Champion Life home"><img src="/assets/images/logo-gold.png" alt="Champion Life"></a>
       <nav aria-label="Staff workspace">
-        <a href="/staff-people.html">People &amp; Follow-Up</a>
-        <a href="/staff-member-intake.html" aria-current="page">Member intake</a>
+        <a id="intake-people-link" href="/staff-people.html">People &amp; Follow-Up</a>
+        <a id="intake-workspace-link" href="/staff-member-intake.html" aria-current="page">Member renewals</a>
       </nav>
     </aside>
     <div class="staff-body">
@@ -31,13 +31,16 @@
       <p class="staff-session-message" id="staff-session-message" role="status"></p>
       <main id="staff-main" class="staff-main intake-main" tabindex="-1">
         <header class="staff-page-heading">
-          <h1>Member intake</h1>
-          <p>Register or update a person and their household for the selected organization.</p>
+          <h1 id="intake-heading">Member renewals</h1>
+          <p id="intake-description">Review household submissions and find members due for their 2026 renewal.</p>
         </header>
-        <div id="member-intake" class="intake-mount" data-mode="staff">
+        <div id="staff-member-renewal" class="intake-mount">
+          <p role="status">Loading member renewals…</p>
+        </div>
+        <div id="member-intake" class="intake-mount" data-mode="staff" hidden>
           <p role="status">Loading member intake…</p>
         </div>
-        <noscript><p>Enable JavaScript to open member intake.</p></noscript>
+        <noscript><p>Enable JavaScript to open member renewals.</p></noscript>
       </main>
     </div>
   </div>
@@ -45,6 +48,9 @@
   <script src="/assets/js/supabase-config.js"></script>
   <script src="/assets/js/champion-life-auth.js"></script>
   <script src="/assets/js/staff-session.js"></script>
+  <script src="/assets/js/outreach-staff-common.js"></script>
+  <script src="/assets/js/giving-utils.js"></script>
   <script src="/assets/js/member-intake.js"></script>
+  <script src="/assets/js/staff-member-renewal.js"></script>
 </body>
 </html>

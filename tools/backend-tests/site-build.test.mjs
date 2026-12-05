@@ -56,7 +56,9 @@ for (const file of peopleRoutes) {
   page.window.close();
 }
 const discipleship = new JSDOM(await readFile(path.join(root, 'my-discipleship.html'), 'utf8'));
-for (const file of peopleRoutes.slice(0, 2)) assert(discipleship.window.document.querySelector(`a[href="${file}"]`));
+assert(discipleship.window.document.querySelector('a[href="member-intake.html"]'));
+assert(discipleship.window.document.querySelector('nav[data-family-workspace][hidden]'));
+assert(discipleship.window.document.querySelector('script[src="assets/js/family-workspace.js"]'));
 discipleship.window.close();
 // Released main pages must survive the development branch's explicit publish allowlist.
 const retiredChristmasDinnerFiles = ['christmas-dinner-2026.html', 'assets/css/christmas-dinner-2026.css', 'assets/js/christmas-dinner-2026.js'];

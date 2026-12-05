@@ -1,9 +1,9 @@
 // Disposable read overlays exercise fail-closed guards without changing source files.
 import assert from 'node:assert/strict';
-import {diskInventory,verifyIntegrationInventory,compositionPins,outreachPageHashes,outreachSQLHashes,outreachCoordinatorCandidateBlobs,serviceNotesCandidateBlobs,basicsWorksheetCandidateBlobs,sowgoAdvanceCandidateBlobs,peopleRound1Base,peopleRound1CandidateBlobs,selectIntegrationMigrationOrder,tenantPreviewBase,tenantPreviewCandidateBlobs,partnerPlatformBase,partnerPlatformCandidateBlobs,guestFlowBase,guestFlowCandidateBlobs} from './nmi-integration-inventory.mjs';
-import {nmiOrder,nmiMigrationOrder as migrationOrder,currentMainOrder,peopleRound1Order,tenantMigrationOrder,partnerPlatformMigrationOrder,guestFlowMigrationOrder} from './migration-order.mjs';
+import {diskInventory,verifyIntegrationInventory,compositionPins,outreachPageHashes,outreachSQLHashes,outreachCoordinatorCandidateBlobs,serviceNotesCandidateBlobs,basicsWorksheetCandidateBlobs,sowgoAdvanceCandidateBlobs,peopleRound1Base,peopleRound1CandidateBlobs,selectIntegrationMigrationOrder,tenantPreviewBase,tenantPreviewCandidateBlobs,partnerPlatformBase,partnerPlatformCandidateBlobs,guestFlowBase,guestFlowCandidateBlobs,memberRenewalBase,memberRenewalCandidateBlobs} from './nmi-integration-inventory.mjs';
+import {nmiOrder,nmiMigrationOrder as migrationOrder,currentMainOrder,peopleRound1Order,tenantMigrationOrder,partnerPlatformMigrationOrder,guestFlowMigrationOrder,memberRenewalMigrationOrder} from './migration-order.mjs';
 const root=new URL('../../',import.meta.url),source=diskInventory(root);
-const base={...source,nmiOrder,migrationOrder,currentMainOrder,peopleRound1Order,tenantMigrationOrder,partnerPlatformMigrationOrder,guestFlowMigrationOrder};
+const base={...source,nmiOrder,migrationOrder,currentMainOrder,peopleRound1Order,tenantMigrationOrder,partnerPlatformMigrationOrder,guestFlowMigrationOrder,memberRenewalMigrationOrder};
 export const integrationInventory=verifyIntegrationInventory(base);
 assert.deepEqual(selectIntegrationMigrationOrder(base),migrationOrder);
 let checks=2;
@@ -28,9 +28,9 @@ reject({'about.html':'changed protected page'},/Protected production file: about
 if(currentMainOrder.length){
  for(const path of Object.keys(outreachCoordinatorCandidateBlobs)){
   const label=Object.hasOwn(tenantPreviewCandidateBlobs,path)?'Tenant preview candidate file: ':'Outreach coordinator candidate file: ';
-  reject({[path]:'changed candidate file'},new RegExp(label+path));
+  if(!Object.hasOwn(memberRenewalCandidateBlobs,path))reject({[path]:'changed candidate file'},new RegExp(label+path));
   reject({},new RegExp('Protected production file: '+path),{
-   readRevision:(revision,name)=>revision!==peopleRound1Base&&revision!==tenantPreviewBase&&name===path?Buffer.from('changed historical file'):source.readRevision(revision,name)
+   readRevision:(revision,name)=>![peopleRound1Base,tenantPreviewBase,memberRenewalBase].includes(revision)&&name===path?Buffer.from('changed historical file'):source.readRevision(revision,name)
   });
  }
  console.log('PASS historical Outreach pins and both reviewed coordinator candidate pins');
@@ -66,14 +66,14 @@ if(currentMainOrder.length){
 }
 for(const path of Object.keys(peopleRound1CandidateBlobs)){
  const coordinator=Object.hasOwn(outreachCoordinatorCandidateBlobs,path);
- if(!coordinator)reject({[path]:'changed Round 1 file'},/Round 1 candidate file/);
+ if(!coordinator&&!Object.hasOwn(memberRenewalCandidateBlobs,path))reject({[path]:'changed Round 1 file'},/Round 1 candidate file/);
  reject({},coordinator?/Outreach coordinator candidate file/:/Protected production file/,{
   readRevision:(revision,name)=>revision===peopleRound1Base&&name===path?Buffer.from('changed Round 1 base'):source.readRevision(revision,name)
  });
 }
 reject({},/Exact physical SQL inventory/,{files:()=>source.files().filter(x=>x!==peopleRound1Order[0])});
 for(const path of Object.keys(tenantPreviewCandidateBlobs)){
- if(!Object.hasOwn(guestFlowCandidateBlobs,path))
+ if(!Object.hasOwn(guestFlowCandidateBlobs,path)&&!Object.hasOwn(memberRenewalCandidateBlobs,path))
   reject({[path]:'changed Tenant 2 file'},new RegExp('Tenant preview candidate file: '+path));
 }
 reject({},/Outreach coordinator candidate file: assets\/js\/outreach-people.js/,{
@@ -82,6 +82,13 @@ reject({},/Outreach coordinator candidate file: assets\/js\/outreach-people.js/,
 for(const file of tenantMigrationOrder)reject({},/Exact physical SQL inventory/,{files:()=>source.files().filter(x=>x!==file)});
 for(const file of partnerPlatformMigrationOrder)reject({},/Exact physical SQL inventory/,{files:()=>source.files().filter(x=>x!==file)});
 for(const file of guestFlowMigrationOrder)reject({},/Exact physical SQL inventory/,{files:()=>source.files().filter(x=>x!==file)});
+for(const file of memberRenewalMigrationOrder)reject({},/Exact physical SQL inventory/,{files:()=>source.files().filter(x=>x!==file)});
+for(const path of Object.keys(memberRenewalCandidateBlobs)){
+ reject({[path]:'changed member renewal file'},new RegExp('Member renewal candidate file: '+path));
+ reject({},new RegExp('(Round 1|Tenant preview) candidate file: '+path),{
+  readRevision:(revision,name)=>revision===memberRenewalBase&&name===path?Buffer.from('changed pre-renewal file'):source.readRevision(revision,name)
+ });
+}
 for(const path of Object.keys(guestFlowCandidateBlobs)){
  reject({[path]:'changed guest flow file'},new RegExp('Guest flow candidate file: '+path));
  const historicalLabel=Object.hasOwn(tenantPreviewCandidateBlobs,path)?'Tenant preview candidate file: ':'Protected production file: ';

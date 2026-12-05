@@ -99,6 +99,29 @@ try {
     assert.match(content(), /<img src=x onerror=alert\(1\)>/);
     assert.equal(find('family-households').querySelector('img'), null);
   });
+  managerView[0].schedule = [
+    {id: 'service', kind: 'serving', title: 'Welcome team · Greeter', member_name: 'Synthetic Parent', starts_at: startsAt},
+    {id: 'family', kind: 'calendar', title: 'Family dinner', starts_at: startsAt},
+    {kind: 'church', title: 'Sunday Worship Service', starts_at: startsAt}
+  ];
+  managerView[0].messages = [{
+    child_person_id: 'teen', direction: 'to_child', sender_name: 'Staff', body: '<script>Test message</script>', sent_at: startsAt
+  }];
+  managerView[0].members = [...managerView[0].members, {
+    person_id: 'teen', first_name: 'Synthetic', last_name: 'Teen', relationship: 'child',
+    can_message: true, invitation_state: 'accepted', serving: []
+  }];
+  managerView[0].can_send_messages = true;
+  find('family-refresh').click();
+  await wait();
+  check('shared schedule combines church, family and serving, and minor message bodies render as text', () => {
+    assert.match(content(), /Welcome team · Greeter/);
+    assert.match(content(), /Family dinner/);
+    assert.match(content(), /Sunday Worship Service/);
+    assert.match(content(), /<script>Test message<\/script>/);
+    assert.equal(find('family-households').querySelector('script'), null);
+    assert.match(content(), /Parents can read all messages sent to or from this account/);
+  });
 
   holdNext = true;
   find('family-refresh').click();
@@ -145,5 +168,28 @@ try {
   });
 } finally {
   window.close();
+}
+
+const inviteDom = new JSDOM(read('family-hub.html'), {
+  url: 'https://preview.example/family-hub.html?invite=minor', runScripts: 'outside-only', pretendToBeVisual: true
+});
+const inviteWindow = inviteDom.window;
+const inviteFind = id => inviteWindow.document.getElementById(id);
+inviteWindow.ChampionLifeAuth = {
+  getSession: async () => null,
+  client: {auth: {onAuthStateChange() {}}}
+};
+try {
+  inviteWindow.eval(read('assets/js/family-hub.js'));
+  await wait();
+  check('the minor invitation shows parental access before sign-in and requires an explicit choice', () => {
+    assert.match(inviteFind('family-invitation-terms').textContent, /parents can see every message/);
+    assert.equal(inviteFind('family-sign-in').hidden, true);
+    inviteFind('family-agree').click();
+    assert.equal(inviteFind('family-sign-in').hidden, false);
+    assert.equal(new URL(inviteFind('family-sign-in').href).searchParams.get('next'), '/family-hub.html?invite=minor');
+  });
+} finally {
+  inviteWindow.close();
 }
 console.log(`${count} Family Hub DOM checks passed`);

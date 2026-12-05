@@ -211,6 +211,160 @@ try {
   await act(f.donor);
   const archived = await readHub();
   check('archived households are removed even for their manager', () => assert.deepEqual(archived, []));
+
+  await db.exec('reset role');
+  const tenant = (await q("select id from public.organizations where slug = 'champion-life'")).rows[0].id;
+  const family = id(110);
+  const parent = id(111);
+  const parentTwo = id(112);
+  const younger = id(113);
+  const teen = id(114);
+  const parentUser = id(115);
+  const parentTwoUser = id(116);
+  const youngerUser = id(117);
+  const teenUser = id(118);
+  const sender = id(119);
+  const kids = id(120);
+  const kidsDepartment = id(121);
+  const unrelated = id(122);
+  const individual = id(123);
+  const individualUser = id(124);
+  const unrelatedPerson = id(125);
+  const kidsVolunteerTag = id(126);
+  await db.exec(`
+    insert into auth.users(id,email,email_confirmed_at)
+    select actor, actor || '@example.test',now()
+    from unnest(array['${parentUser}','${parentTwoUser}','${youngerUser}','${teenUser}','${sender}','${kids}','${unrelated}','${individualUser}']::uuid[]) actor;
+    insert into organization_staff_directory(organization_id,user_id,display_name) values
+      ('${tenant}','${sender}','Licensed sender'),('${tenant}','${kids}','Kids scope'),('${tenant}','${unrelated}','Unrelated staff');
+    alter table organization_departments disable trigger user;
+    insert into organization_departments(id,organization_id,name) values ('${kidsDepartment}','${tenant}','Kids Ministry');
+    alter table organization_departments enable trigger user;
+    insert into organization_staff_permissions(organization_id,user_id,permission,department_ids) values
+      ('${tenant}','${sender}','people.read',null),('${tenant}','${sender}','people.create',null),
+      ('${tenant}','${sender}','people.update',null),('${tenant}','${sender}','households.read',null),
+      ('${tenant}','${sender}','households.manage',null),('${tenant}','${sender}','communications.send',null),
+      ('${tenant}','${sender}','events.manage',null),
+      ('${tenant}','${kids}','care.read',array['${kidsDepartment}']::uuid[]),
+      ('${tenant}','${unrelated}','people.read',null),('${tenant}','${unrelated}','households.read',null),
+      ('${tenant}','${unrelated}','care.read',null);
+    alter table organization_people disable trigger user;
+    insert into private.people(id) values ('${parent}'),('${parentTwo}'),('${younger}'),('${teen}'),('${individual}'),('${unrelatedPerson}');
+    insert into organization_people(id,human_id,organization_id,first_name,last_name,email,user_id) values
+      ('${parent}','${parent}','${tenant}','Synthetic','Parent One','${parentUser}@example.test','${parentUser}'),
+      ('${parentTwo}','${parentTwo}','${tenant}','Synthetic','Parent Two','${parentTwoUser}@example.test','${parentTwoUser}'),
+      ('${younger}','${younger}','${tenant}','Younger','Child','${youngerUser}@example.test',null),
+      ('${teen}','${teen}','${tenant}','Older','Child','${teenUser}@example.test',null),
+      ('${individual}','${individual}','${tenant}','Individual','Adult','${individualUser}@example.test','${individualUser}'),
+      ('${unrelatedPerson}','${unrelatedPerson}','${tenant}','Unrelated','Staff','${unrelated}@example.test','${unrelated}');
+    alter table organization_people enable trigger user;
+    insert into portal_account_links(organization_id,person_id,user_id,verification_note) values
+      ('${tenant}','${parent}','${parentUser}','Synthetic parent one'),
+      ('${tenant}','${parentTwo}','${parentTwoUser}','Synthetic parent two'),
+      ('${tenant}','${individual}','${individualUser}','Synthetic individual'),
+      ('${tenant}','${unrelatedPerson}','${unrelated}','Synthetic general staff');
+    update organization_staff_directory set person_id='${unrelatedPerson}' where organization_id='${tenant}' and user_id='${unrelated}';
+    alter table households disable trigger user;
+    alter table household_members disable trigger user;
+    insert into households(id,organization_id,name) values ('${family}','${tenant}','Renewal Test Household');
+    insert into household_members(organization_id,household_id,person_id,relationship,is_family_manager,family_manager_slot) values
+      ('${tenant}','${family}','${parent}','adult',true,1),('${tenant}','${family}','${parentTwo}','adult',true,2),
+      ('${tenant}','${family}','${younger}','child',false,null),('${tenant}','${family}','${teen}','child',false,null);
+    alter table household_members enable trigger user;
+    alter table households enable trigger user;
+    alter table organization_tags disable trigger user;
+    insert into organization_tags(id,organization_id,department_id,name) values
+      ('${kidsVolunteerTag}','${tenant}','${kidsDepartment}','Ordinary kids volunteer');
+    alter table organization_tags enable trigger user;
+    alter table organization_person_tags disable trigger user;
+    insert into organization_person_tags(organization_id,person_id,tag_id)
+      select '${tenant}',person,tag.id from unnest(array['${parent}','${parentTwo}','${individual}']::uuid[]) person
+      join organization_tags tag on tag.organization_id='${tenant}'
+        and tag.name=case when person='${individual}'::uuid then 'INDIVIDUAL' else 'FAMILY' end;
+    insert into organization_person_tags(organization_id,person_id,tag_id) values ('${tenant}','${unrelatedPerson}','${kidsVolunteerTag}');
+    alter table organization_person_tags enable trigger user;
+    insert into private.member_intake_person_details(organization_id,person_id,birth_date,grade,school,allergies,medical_notes) values
+      ('${tenant}','${younger}',(current_date - interval '10 years')::date,'4','Fixture School','Peanut','Synthetic clinician note'),
+      ('${tenant}','${teen}',(current_date - interval '16 years')::date,'10','Fixture School',null,null);
+    insert into private.person_serving_entries (organization_id,person_id,area,area_name,role,starts_at,created_by) values
+      ('${tenant}','${parentTwo}','other','Welcome team','Greeter',now()+interval '1 day','${sender}');
+  `);
+  const familyAccess = async () => (await q("select public.family_hub_access('champion-life') as access")).rows[0].access;
+  const staffHub = async () => (await q("select public.staff_family_hub('champion-life',$1) as hub", [family])).rows[0].hub;
+  const claim = accepted => q("select public.family_hub_accept_invitation('champion-life','minor',$1)", [accepted]);
+  const sendMessage = body => q("select public.family_hub_send_message('champion-life',$1,$2,$3)", [family, teen, body]);
+  const churchEvent = () => q("select public.family_hub_save_calendar('champion-life',null,'Fixture church event', now()+interval '1 day',null)");
+  await act(individualUser);
+  const individualCanSwitch = await familyAccess();
+  check('an INDIVIDUAL account has no Family Hub switcher access', () => assert.equal(individualCanSwitch, false));
+  await deny('the individual account cannot open the Hub directly', () => readHub('champion-life'));
+  await act(parentUser);
+  assert.equal(await familyAccess(), true);
+  await q("select public.family_hub_save_calendar('champion-life',$1,'Fixture family event', now()+interval '1 day',null)", [family]);
+  await deny('parent cannot add a church-wide event', churchEvent);
+  [household] = await readHub('champion-life');
+  check('parent sees age, school and child management, with medical values omitted', () => {
+    const member = household.members.find(member => member.person_id === younger);
+    assert.deepEqual([member.age, member.school, member.can_manage], [10, 'Fixture School', true]);
+    assert.equal(Object.hasOwn(member, 'medical'), false);
+    assert.doesNotMatch(JSON.stringify(household), /Synthetic clinician note/);
+  });
+  await q("select public.family_hub_update_child('champion-life',$1,$2,$3)", [family, younger, {school:'Updated School',allergies:'New fixture allergy'}]);
+  [household] = await readHub('champion-life');
+  check('parent can apply profile and health updates without reading stored medical data', () => {
+    assert.match(JSON.stringify(household), /Updated School/);
+    assert.doesNotMatch(JSON.stringify(household), /New fixture allergy/);
+  });
+  await act(sender);
+  await churchEvent();
+  await deny('staff cannot message a minor until the invitation is claimed', () => sendMessage('Too soon'));
+  await db.exec('reset role');
+  const invite = (person, email) => q('select private.family_hub_invite_minor($1,$2,$3,$4,$5)', [tenant,family,person,email,sender]);
+  await deny('a 10-year-old cannot receive an invitation', () => invite(younger, `${youngerUser}@example.test`));
+  await invite(teen, `${teenUser}@example.test`);
+  await act(youngerUser);
+  await deny('an underage sibling cannot claim the teen account', () => claim(true));
+  await db.exec('reset role');
+  await deny('even a portal record alone cannot link an underage sibling', () => q(
+    "insert into portal_account_links(organization_id,person_id,user_id,verification_note) values($1,$2,$3,'Synthetic bypass')",
+    [tenant,younger,youngerUser]
+  ));
+  await act(teenUser);
+  await deny('teen must affirm parental access to claim their account', () => claim(false));
+  await claim(true);
+  await sendMessage('Hello from the teen');
+  await act(sender);
+  await sendMessage('Hello from staff');
+  const staff = await staffHub();
+  await deny('staff cannot detach a child from the household while their minor account is active', () => q(
+    'update public.household_members set active=false where household_id=$1 and person_id=$2', [family,teen]
+  ));
+  await act(parentTwoUser);
+  [household] = await readHub('champion-life');
+  check('the second parent sees both message directions and the same records as staff', () => {
+    assert.deepEqual(household.messages, staff.messages);
+    assert.deepEqual(household.messages.map(message => [message.direction,message.body]), [
+      ['from_child','Hello from the teen'], ['to_child','Hello from staff']
+    ]);
+    assert.equal(household.members.find(member => member.person_id === teen).can_manage, false);
+  });
+  check('family calendar, existing serve assignment and staff church event share one schedule', () => {
+    assert.ok(household.schedule.some(event => event.kind === 'serving' && event.title.includes('Greeter')));
+    assert.ok(household.schedule.some(event => event.kind === 'calendar' && event.title === 'Fixture family event'));
+    assert.ok(household.schedule.some(event => event.kind === 'church' && event.title === 'Fixture church event'));
+  });
+  await act(kids);
+  const medical = await staffHub();
+  check('Kids Ministry staff receive scoped medical records only', () => {
+    assert.equal(medical.medical_view, true);
+    assert.equal(medical.members.find(member => member.person_id === younger).medical.allergies, 'New fixture allergy');
+    assert.equal(Object.hasOwn(medical, 'messages'), false);
+  });
+  await act(unrelated);
+  const ordinaryStaff = await staffHub();
+  check('a volunteer tag and global people, household and care permissions do not reveal medical values', () => {
+    assert.doesNotMatch(JSON.stringify(ordinaryStaff), /Synthetic clinician note|New fixture allergy/);
+  });
 } finally {
   await db.close();
 }

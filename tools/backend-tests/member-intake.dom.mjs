@@ -69,8 +69,9 @@ function submit(h) {
 
 test('anonymous staff and members see the right sign-in destination and no form', async t => {
   for (const staff of [false, true]) {
-    const h = await harness(t, {staff, signedIn: false});
-    assert.equal(h.root.querySelector('a').getAttribute('href'), `/discipleship-login.html?next=${staff ? '%2Fstaff-member-intake.html' : '%2Fmember-intake.html'}`);
+    const h = await harness(t, {staff, query: staff ? '?mode=edit' : '', signedIn: false});
+    const next = staff ? '/staff-member-intake.html?mode=edit' : '/member-intake.html';
+    assert.equal(h.root.querySelector('a').getAttribute('href'), `/discipleship-login.html?next=${encodeURIComponent(next)}`);
     assert.equal(h.root.querySelector('form'), null);
     assert.equal(h.calls.length, 0);
   }
@@ -81,8 +82,8 @@ test('staff sign-in retains only the validated intake organization and person', 
   const next = new URL(h.root.querySelector('a').href).searchParams.get('next');
   assert.equal(next, `/staff-member-intake.html?org=${org}&person=${person}`);
 
-  const invalid = await harness(t, {staff: true, signedIn: false, query: `?org=%2F%2Fevil.test&person=${person}`});
-  assert.equal(new URL(invalid.root.querySelector('a').href).searchParams.get('next'), '/staff-member-intake.html');
+  const invalid = await harness(t, {staff: true, signedIn: false, query: `?mode=edit&org=%2F%2Fevil.test&person=${person}`});
+  assert.equal(new URL(invalid.root.querySelector('a').href).searchParams.get('next'), '/staff-member-intake.html?mode=edit');
 });
 
 test('self-service creates spouse and children one at a time with independent emails', async t => {
