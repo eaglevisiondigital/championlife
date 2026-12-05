@@ -70,3 +70,11 @@ export function withoutGuestFlowFiles(manifest) {
   assert.deepEqual(additions.sort(), guestFlowFiles, 'Exactly ten guest flow entries appear once');
   return manifest.filter(file => !guestFlowFiles.includes(file));
 }
+
+const outreachCityFiles = ['assets/js/outreach-city-switcher.js'];
+
+export function withoutOutreachCityFiles(manifest) {
+  const additions = manifest.filter(file => outreachCityFiles.includes(file));
+  assert.deepEqual(additions.sort(), outreachCityFiles, 'Each city access entry appears once');
+  return manifest.filter(file => !outreachCityFiles.includes(file));
+}
