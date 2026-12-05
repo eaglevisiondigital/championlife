@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
 <title>Discipleship Login | Champion Life Church</title>
 <meta name="description" content="Sign in to Champion Life Discipleship to save course progress and continue across devices.">
 <link rel="stylesheet" href="assets/css/styles.css">
@@ -43,7 +44,22 @@
         <label class="auth-field"><span>Email Address</span><input id="loginEmail" type="email" autocomplete="email" placeholder="you@example.com"></label>
         <button class="btn gold" id="sendCodeBtn" type="button">Send My Sign-In Code</button>
         <p class="auth-note">We’ll send a one-time sign-in email. Depending on the current email template, it may contain a 6- or 8-digit code or a secure sign-in link.</p>
+        <button class="btn auth-secondary" id="openPasswordBtn" type="button">Sign In With Password</button>
       </div>
+      <form class="auth-step" id="passwordLogin">
+        <label class="auth-field"><span>Email Address</span><input id="passwordEmail" type="email" autocomplete="username" required aria-describedby="passwordLoginHelp"></label>
+        <label class="auth-field"><span>Password</span><input id="loginPassword" type="password" autocomplete="current-password" required aria-describedby="passwordLoginHelp"></label>
+        <button class="btn gold" type="submit">Sign In</button>
+        <button class="btn auth-secondary" id="backFromPasswordBtn" type="button">Use a Sign-In Code</button>
+        <p class="auth-note" id="passwordLoginHelp">Use the password you set for your account.</p>
+      </form>
+      <form class="auth-step" id="inviteSetup">
+        <h2>Finish setting up your account</h2>
+        <p id="invitePasswordHelp">Choose a password to use when you return.</p>
+        <label class="auth-field"><span>New Password</span><input id="setupPassword" type="password" autocomplete="new-password" required aria-describedby="invitePasswordHelp"></label>
+        <label class="auth-field"><span>Confirm Password</span><input id="confirmSetupPassword" type="password" autocomplete="new-password" required aria-describedby="invitePasswordHelp"></label>
+        <button class="btn gold" type="submit">Complete Setup</button>
+      </form>
       <div class="auth-step" id="codeStep">
         <label class="auth-field"><span>Sign-In Code</span><input id="loginCode" class="auth-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="8" aria-describedby="codeHelp"></label>
         <p class="auth-note" id="codeHelp">Enter the 6- or 8-digit code from your email.</p>
@@ -71,28 +87,61 @@
   const sendBtn = document.getElementById('sendCodeBtn');
   const verifyBtn = document.getElementById('verifyCodeBtn');
   const backBtn = document.getElementById('backBtn');
+  const openPasswordBtn = document.getElementById('openPasswordBtn');
+  const backFromPasswordBtn = document.getElementById('backFromPasswordBtn');
+  const passwordLogin = document.getElementById('passwordLogin');
+  const passwordEmail = document.getElementById('passwordEmail');
+  const loginPassword = document.getElementById('loginPassword');
+  const inviteSetup = document.getElementById('inviteSetup');
+  const setupPassword = document.getElementById('setupPassword');
+  const confirmSetupPassword = document.getElementById('confirmSetupPassword');
   const msg = document.getElementById('authMessage');
   // One policy for storage, email round trips and every post-auth navigation.
-  function sanitizeNext(value) {
+  function sanitizeNext(value, invite = false) {
     const fallback = '/my-discipleship.html';
+    const destination = invite ? '/staff-people.html' : fallback;
     if (typeof value !== 'string' || value.length > 2048 || !/^\/(?!\/)/.test(value) ||
-        /[\\\s\u0000-\u001f\u007f]/.test(value) || /%(?:2f|5c|25)/i.test(value)) return fallback;
+        /[\\\s\u0000-\u001f\u007f]/.test(value) || /%(?:2f|5c|25)/i.test(value)) return destination;
     try {
       // Reject malformed escapes and encoded controls; do not decode the navigation URL.
-      if (/[\u0000-\u001f\u007f]/.test(decodeURIComponent(value))) return fallback;
+      if (/[\u0000-\u001f\u007f]/.test(decodeURIComponent(value))) return destination;
       const url = new URL(value, location.origin);
       const result = url.pathname + url.search + url.hash;
       if (url.origin !== location.origin || !/^https?:$/.test(url.protocol) ||
-          !/^\/(?!\/)/.test(url.pathname) || result.length > 2048) return fallback;
+          !/^\/(?!\/)/.test(url.pathname) || result.length > 2048) return destination;
       return result;
-    } catch (_) { return fallback; }
+    } catch (_) { return destination; }
   }
   const params = new URLSearchParams(location.search);
+  // ConfirmationURL returns an implicit session (or an error) in the fragment.
+  // Custom TokenHash templates instead reach verifyOtp below. The existing SDK
+  // owns session parsing/persistence; never parse JWTs or establish a second client.
+  const fragment = new URLSearchParams(location.hash.slice(1));
+  const hasDirectLink = params.has('token_hash');
+  const hasSdkLink = ['access_token','refresh_token','error','error_code','error_description','code']
+    .some(key => params.has(key) || fragment.has(key));
+  const hasCallback = hasDirectLink || hasSdkLink;
+  const isInviteCallback = Boolean(inviteSetup) && hasCallback && (hasDirectLink ? params : fragment).get('type') === 'invite';
+  const implicitTypes = ['magiclink','email','invite'];
+  const setupKey = 'championlife-invite-setup';
   let storedNext = null;
-  try { storedNext = sessionStorage.getItem('championlife-auth-next'); } catch (_) {}
-  const next = sanitizeNext(params.has('next') ? params.get('next') : storedNext);
+  let pendingSetup = null;
+  try {
+    storedNext = sessionStorage.getItem('championlife-auth-next');
+    if (inviteSetup) pendingSetup = sessionStorage.getItem(setupKey);
+  } catch (_) {}
+  const next = sanitizeNext(params.has('next') || isInviteCallback ? params.get('next') : storedNext, isInviteCallback);
   try { sessionStorage.setItem('championlife-auth-next', next); } catch (_) {}
   let email = '';
+  let setupUserId = null;
+  let initializing = true;
+  let verifying = false;
+  let callbackFailed = false;
+  let callbackCleared = false;
+  let redirected = false;
+  const invalidLink = 'This sign-in link is invalid or incomplete. Request a new sign-in email.';
+  const expiredLink = 'This sign-in link has expired, was already used, or could not be verified. Request a new sign-in email.';
+  const interruptedSetup = 'Your setup session has ended. Use your invitation or request a new one.';
 
   function showMessage(type,text){msg.className='auth-message show '+type;msg.textContent=text}
   function clearMessage(){msg.className='auth-message';msg.textContent=''}
@@ -103,33 +152,36 @@
     location.href = sanitizeNext(next);
   }
 
-  // ConfirmationURL returns an implicit session (or an error) in the fragment.
-  // Custom TokenHash templates instead reach verifyOtp below. The existing SDK
-  // owns session parsing/persistence; never parse JWTs or establish a second client.
-  const fragment = new URLSearchParams(location.hash.slice(1));
-  const hasDirectLink = params.has('token_hash');
-  const hasSdkLink = ['access_token','refresh_token','error','error_code','error_description','code']
-    .some(key => params.has(key) || fragment.has(key));
-  const hasCallback = hasDirectLink || hasSdkLink;
-  let initializing = true;
-  let verifying = false;
-  let callbackFailed = false;
-  let redirected = false;
-  const invalidLink = 'This sign-in link is invalid or incomplete. Request a new sign-in email.';
-  const expiredLink = 'This sign-in link has expired, was already used, or could not be verified. Request a new sign-in email.';
+  function showSetup(session) {
+    const user = session?.user;
+    if (!user?.id || !user.invited_at || !user.email_confirmed_at) throw new Error(expiredLink);
+    setupUserId = user.id;
+    try { sessionStorage.setItem(setupKey, setupUserId); } catch (_) {}
+    clearMessage();
+    inviteSetup.classList.add('active');
+    setupPassword.focus();
+  }
+
+  function closeSetup() {
+    setupUserId = null;
+    try { sessionStorage.removeItem(setupKey); } catch (_) {}
+    inviteSetup.reset();
+    inviteSetup.classList.remove('active');
+  }
 
   function clearCallback(){
-    if (!hasCallback) return;
+    if (!hasCallback || callbackCleared) return;
     // Retain only the already-sanitized destination, never callback credentials,
     // provider error text, or a caller-supplied fragment in browser history.
     history.replaceState(null,'',location.pathname+'?'+new URLSearchParams({next}));
+    callbackCleared = true;
   }
 
   async function handleEmailLink(){
     const tokenHash=params.get('token_hash');
     const type=params.get('type');
     if(hasSdkLink || params.getAll('token_hash').length!==1 || params.getAll('type').length!==1 ||
-        !['magiclink','email'].includes(type) || !tokenHash || tokenHash.length<32 ||
+        !['magiclink','email','invite'].includes(type) || !tokenHash || tokenHash.length<32 ||
         tokenHash.length>256 || !/^[A-Za-z0-9_-]+$/.test(tokenHash)) throw new Error(invalidLink);
     const {data,error}=await auth.client.auth.verifyOtp({token_hash:tokenHash,type});
     if(error || !data?.session) throw new Error(expiredLink);
@@ -148,7 +200,8 @@
       if(hasSdkLink && (params.has('code') || params.has('access_token') || params.has('refresh_token') ||
           !fragment.get('access_token') || !fragment.get('refresh_token') ||
           fragment.getAll('access_token').length!==1 || fragment.getAll('refresh_token').length!==1 ||
-          (fragment.has('type') && !['magiclink','email'].includes(fragment.get('type')))))
+          params.has('type') || (fragment.has('type') &&
+            (fragment.getAll('type').length!==1 || !implicitTypes.includes(fragment.get('type'))))))
         throw new Error(invalidLink);
       // initialize() shares the SDK's existing initialization promise. getSession()
       // alone can hide a URL initialization error behind a null/older session.
@@ -157,8 +210,12 @@
       const session=hasDirectLink ? await handleEmailLink() : await auth.getSession();
       if(hasCallback && !session) throw new Error(expiredLink);
       clearCallback();
-      if(session) goNext();
-      else emailStep.classList.add('active');
+      if(isInviteCallback || (!hasCallback && pendingSetup && pendingSetup === session?.user?.id)) showSetup(session);
+      else {
+        if(pendingSetup) closeSetup();
+        if(session) goNext();
+        else emailStep.classList.add('active');
+      }
     }catch(e){
       callbackFailed=true;
       try { clearCallback(); } catch (_) {}
@@ -193,6 +250,84 @@
     finally{sendBtn.disabled=false;sendBtn.textContent='Send My Sign-In Code'}
   });
 
+  openPasswordBtn?.addEventListener('click', () => {
+    if (initializing || verifying) return;
+    clearMessage();
+    passwordEmail.value = emailInput.value;
+    emailStep.classList.remove('active');
+    passwordLogin.classList.add('active');
+    passwordEmail.focus();
+  });
+
+  backFromPasswordBtn?.addEventListener('click', () => {
+    if (verifying) return;
+    clearMessage();
+    emailInput.value = passwordEmail.value;
+    passwordLogin.reset();
+    passwordLogin.classList.remove('active');
+    emailStep.classList.add('active');
+    emailInput.focus();
+  });
+
+  passwordLogin?.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (initializing || verifying) return;
+    clearMessage();
+    verifying = true;
+    const submit = passwordLogin.querySelector('[type="submit"]');
+    submit.disabled = true;
+    try {
+      const { data, error } = await auth.client.auth.signInWithPassword({
+        email: passwordEmail.value.trim().toLowerCase(), password: loginPassword.value
+      });
+      if (error || !data?.session) throw new Error('Password sign-in failed');
+      passwordLogin.reset();
+      goNext();
+    } catch (_) {
+      showMessage('error', 'We couldn’t sign you in. Check your email and password, or use a sign-in code.');
+    } finally {
+      verifying = false;
+      submit.disabled = false;
+    }
+  });
+
+  inviteSetup?.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (initializing || verifying || !setupUserId) return;
+    clearMessage();
+    if (setupPassword.value !== confirmSetupPassword.value) {
+      showMessage('error', 'Enter the same password in both fields.');
+      return;
+    }
+    verifying = true;
+    const userId = setupUserId;
+    const submit = inviteSetup.querySelector('[type="submit"]');
+    submit.disabled = true;
+    try {
+      const session = await auth.getSession();
+      if (session?.user?.id !== userId || setupUserId !== userId) {
+        closeSetup();
+        callbackFailed = true;
+        emailStep.classList.add('active');
+        showMessage('error', interruptedSetup);
+        return;
+      }
+      const { data, error } = await auth.client.auth.updateUser({ password: setupPassword.value });
+      if (error?.code === 'weak_password') {
+        showMessage('error', 'Choose a longer, stronger password and try again.');
+        return;
+      }
+      if (error || data?.user?.id !== userId || setupUserId !== userId) throw new Error('Password setup failed');
+      closeSetup();
+      goNext();
+    } catch (_) {
+      showMessage('error', 'We couldn’t set your password. Please try again.');
+    } finally {
+      verifying = false;
+      submit.disabled = false;
+    }
+  });
+
   verifyBtn.addEventListener('click', async () => {
     if(initializing || verifying) return;
     clearMessage();
@@ -215,6 +350,15 @@
   emailInput.addEventListener('keydown',e=>{if(e.key==='Enter') sendBtn.click()});
 
   auth?.client.auth.onAuthStateChange((_event,session)=>{
+    if (setupUserId) {
+      if (session?.user?.id !== setupUserId) {
+        closeSetup();
+        callbackFailed = true;
+        emailStep.classList.add('active');
+        showMessage('error', interruptedSetup);
+      }
+      return;
+    }
     if(session && !initializing && !verifying && !callbackFailed) setTimeout(goNext,50);
   });
   existingSession();

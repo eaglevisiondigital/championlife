@@ -1,0 +1,31 @@
+name: Global Propel invite setup confirmation
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'discipleship-login.html'
+      - 'index.html'
+      - 'tools/backend-tests/*invite*'
+      - 'supabase/functions/invite-setup-confirmations/**'
+      - 'supabase/release/global-propel-invite-confirmation-*'
+      - '.github/workflows/invite-setup-confirmation.yml'
+permissions:
+  contents: read
+jobs:
+  invite-setup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts --prefix tools/backend-tests
+      - run: node tools/backend-tests/staff-invite-login.dom.mjs
+      - run: node --test tools/backend-tests/invite-setup-confirmation-worker.test.mjs
+      - run: node tools/backend-tests/invite-setup-confirmation.test.mjs
+      - run: npm run test:login --prefix tools/backend-tests
+      - run: node tools/site-build/build.mjs
+      - run: git diff --check
