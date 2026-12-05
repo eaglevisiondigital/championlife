@@ -73,7 +73,8 @@ export const guestFlowMigrationOrder=[
   '20261204080300_guest_dream_track.sql'
 ];
 export const guestIntakeMigrationOrder=[
-  '20261204130000_guest_intake.sql'
+  '20261204130000_guest_intake.sql',
+  '20261205000100_guest_partner_emails.sql'
 ];
 export const nmiOrder=[...productionOrder,...givingOrder,...integrationOrder,...executionOrder,...gate0Order,...checkoutOrder];
 // NMI fixtures use the exact current-main and candidate inventories.
