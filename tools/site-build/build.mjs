@@ -138,8 +138,8 @@ function tenantPreviewLogin(source) {
     [/const fallback = '\/my-discipleship\.html';/g, "const fallback = '/staff-people.html';"],
     [/if \(url\.origin !== location\.origin \|\| !\/\^https\?:\$\/\.test\(url\.protocol\) \|\|/g,
       "if (url.origin !== location.origin || !/^https?:$/.test(url.protocol) ||\n          !['/staff-people.html', '/tenant-owner-invite.html'].includes(url.pathname) ||"],
-    [/\(fragment\.has\('type'\) && !\['magiclink','email'\]\.includes\(fragment\.get\('type'\)\)\)/g,
-      "(params.has('type') || (fragment.has('type') && (fragment.getAll('type').length!==1 || !['magiclink','email','signup'].includes(fragment.get('type')))))"],
+    [/const implicitTypes = \['magiclink','email','invite'\];/g,
+      "const implicitTypes = ['magiclink','email','invite','signup'];"],
     [/Check your email for your Champion Life sign-in code or secure sign-in link\./g,
       'Check your email for your sign-in code or secure sign-in link.']
   ];
