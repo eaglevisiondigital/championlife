@@ -1,5 +1,5 @@
 import {facebookVideo,resourceURL,worshipKind,videoId} from './core.mjs';
-import {publicWatchConfig,publicSchedule as scheduled,serviceKind,inFallbackWindow,discoveryReceipt,bookletFor} from './public-bridge.mjs';
+import {publicWatchConfig,publicSchedule as scheduled,serviceKind,inFallbackWindow,discoveryReceipt,bookletFor,loadBookletCatalog} from './public-bridge.mjs';
 import {mountBible} from './bible.mjs';
 import {mountSchedule} from './config.mjs';
 import {conversationPlan,desktopChatEnvironment,playerWidthLimit} from './engagement.mjs';
@@ -97,6 +97,7 @@ const exactYouTube = config.youtubeVideoId
  : null;
 const selectedFor = provider => provider==='facebook' ? exactFacebook : exactYouTube;
 let fallback=false,bookletSelection=null,bookletKey=null;
+let booklets=config.booklets??[];
 let admitted={},receipts={},session=null,resource=null,resourceRevision=null,provider=config.channelId||exactYouTube||!config.facebookPage?'youtube':'facebook',viewerMode='watch-only',mountedKey=null,blockedKey=null,mediaGeneration=0,apiPromise=null;
 let youtube=$('worship-player'),facebook=$('facebook-player'),boundaryTimer,pollTimer,expiryTimer,request=0,contextKey=null,active=true,blockedMessage='';
 let youtubeAPI=null,facebookMount=null,facebookSDKPromise=null,facebookPlayer=null;
@@ -370,13 +371,19 @@ if(config.partner&&!$('player-shell').clientWidth){
 signal?.addEventListener('abort',dispose,{once:true});
 paint();
 void refresh();
+if(!config.partner)void loadBookletCatalog().then(({current,archive})=>{
+ if(!active)return;
+ booklets=(current?[current,...archive]:archive).map(item=>({
+  ...item,id:item.slug,date:item.serviceDate,url:item.href
+ }));
+ renderBooklet(gatheringKind());
+}).catch(()=>{/* Broadcast and prayer remain usable if notes are unavailable. */});
 return dispose;
 
 function renderBooklet(kind){
- const booklets=config.booklets;
  const booklet=config.partner
   ? booklets.find(b=>b.id===bookletSelection)||booklets.find(b=>b.kind===kind)||booklets.find(b=>b.current)||booklets[0]
-  : bookletFor(kind,bookletSelection);
+  : bookletFor(kind,bookletSelection,booklets);
  const root=$('published-booklet-host'),key=booklet?.url||'empty';
  if(key===bookletKey)return;
  bookletKey=key;root.replaceChildren();

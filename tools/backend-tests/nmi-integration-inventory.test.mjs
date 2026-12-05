@@ -37,10 +37,13 @@ if(currentMainOrder.length){
  for(const path of Object.keys(serviceNotesCandidateBlobs)){
   reject({[path]:'changed candidate file'},new RegExp('Service notes candidate file: '+path));
   reject({},new RegExp('Protected production file: '+path),{
-   readRevision:(revision,name)=>name===path?Buffer.from('changed historical file'):source.readRevision(revision,name)
+   readRevision:(revision,name)=>revision.startsWith('c50b2ea')&&name===path?Buffer.from('changed historical file'):source.readRevision(revision,name)
+  });
+  reject({},new RegExp('December 2 service notes baseline file: '+path),{
+   readRevision:(revision,name)=>revision.startsWith('f48bdc0')&&name===path?Buffer.from('changed historical file'):source.readRevision(revision,name)
   });
  }
- console.log('PASS historical service notes pin and exact December 2 candidate pin');
+ console.log('PASS historical, December 2 and intake service notes pins');
  for(const path of Object.keys(basicsWorksheetCandidateBlobs)){
   if(Object.hasOwn(partnerPlatformCandidateBlobs,path)){
    reject({},new RegExp('Basics worksheet candidate file: '+path),{

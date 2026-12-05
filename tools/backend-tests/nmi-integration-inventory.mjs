@@ -52,9 +52,16 @@ export const guestFlowCandidateBlobs=Object.freeze({
  'staff-people.html':'bec2f5ba12b9d314376da9e9bb5bfb722d5319da',
  'tap/index.html':'bf2a060e0b3d36545395a81ff214ad266d09b3c0',
 });
-// Exact owner-requested December 2 notes rollover; historical production pins remain immutable.
-export const serviceNotesCandidateBlobs=Object.freeze({
+// The December 2 rollout remains pinned at its reviewed revision.
+const serviceNotesBaseline = 'f48bdc0b0c37410646e6aceb16efa159c20c1da3';
+const serviceNotesBaselineBlobs=Object.freeze({
+ 'netlify.toml':'c298ec64fc19ec3cc589ac1339dcfd1340c17e82',
  'sermon-notes.html':'9ea4bc86bb247371f28f5bb23b26bab675fe8319'
+});
+// Current intake candidate. Verify both prior versions at their original revisions.
+export const serviceNotesCandidateBlobs=Object.freeze({
+ 'netlify.toml':'af7171563a4f0b182a58a6537ad3135876f1894c',
+ 'sermon-notes.html':'ce5c89d987fc9fc549ab50b5b593f8b0aedb9916'
 });
 // Exact owner-requested Basics worksheet integration; historical production pins remain immutable.
 export const basicsWorksheetCandidateBlobs=Object.freeze({
@@ -157,7 +164,8 @@ export function verifyIntegrationInventory({read,readRevision,files,nmiOrder,mig
   : beforeTenantPreview(name);
  if(currentMain){
   readOutreachCoordinatorCandidate(beforeRound1,{round1:false});
-  for(const [name,hash]of Object.entries(serviceNotesCandidateBlobs))assert.equal(blob(beforeGuestFlow(name)),hash,'Service notes candidate file: '+name);
+  for(const [name,hash]of Object.entries(serviceNotesBaselineBlobs))assert.equal(blob(readRevision(serviceNotesBaseline,name)),hash,'December 2 service notes baseline file: '+name);
+  for(const [name,hash]of Object.entries(serviceNotesCandidateBlobs))assert.equal(blob(read(name)),hash,'Service notes candidate file: '+name);
   for(const [name,hash]of Object.entries(basicsWorksheetCandidateBlobs))assert.equal(blob(beforePartnerPlatform(name)),hash,'Basics worksheet candidate file: '+name);
   if(!combined)for(const [name,hash]of Object.entries(sowgoAdvanceCandidateBlobs)){
    assert(Object.hasOwn(protectedFiles.files,name),'SowGo candidate must retain a historical pin: '+name);
