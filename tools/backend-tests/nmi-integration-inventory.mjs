@@ -52,6 +52,12 @@ export const guestFlowCandidateBlobs=Object.freeze({
  'staff-people.html':'bec2f5ba12b9d314376da9e9bb5bfb722d5319da',
  'tap/index.html':'bf2a060e0b3d36545395a81ff214ad266d09b3c0',
 });
+export const outreachCityAccessBase='ccd00d2a3cb0baff2bd49c826a3b6c6e83a391cb';
+export const outreachCityAccessCandidateBlobs=Object.freeze({
+ 'assets/js/outreach-registration-staff.js':'2d71d77a2489bf081b574effe3d75494613f756f',
+ 'bessemer/index.html':'5b5dbc29cca8685af3128cf6e6375979d2241e9e',
+ 'staff-outreach-registration.html':'0b81c8a7cebb7ebd378b42126c8cfb3390200114'
+});
 // Exact owner-requested December 2 notes rollover; historical production pins remain immutable.
 export const serviceNotesCandidateBlobs=Object.freeze({
  'sermon-notes.html':'9ea4bc86bb247371f28f5bb23b26bab675fe8319'
@@ -143,9 +149,12 @@ export function verifyIntegrationInventory({read,readRevision,files,nmiOrder,mig
  const expected=[...nmiOrder,...currentMainOrder,...peopleRound1Order,...tenantMigrationOrder,...partnerPlatformMigrationOrder,...guestFlowMigrationOrder,...(combined?Object.keys(outreachSQLHashes):[])].sort();
  assert.deepEqual(migrationOrder,expected,'Exact selected migration order');
  assert.deepEqual(files().sort(),expected,'Exact physical SQL inventory');
+ const beforeOutreachCityAccess=name=>currentMain&&!combined&&Object.hasOwn(outreachCityAccessCandidateBlobs,name)
+  ? readRevision(outreachCityAccessBase,name)
+  : read(name);
  const beforeGuestFlow=name=>guestFlowMigrationOrder.length&&Object.hasOwn(guestFlowCandidateBlobs,name)
   ? readRevision(guestFlowBase,name)
-  : read(name);
+  : beforeOutreachCityAccess(name);
  const beforePartnerPlatform=name=>partnerPlatformMigrationOrder.length&&Object.hasOwn(partnerPlatformCandidateBlobs,name)
   ? readRevision(partnerPlatformBase,name)
   : beforeGuestFlow(name);
@@ -156,6 +165,10 @@ export function verifyIntegrationInventory({read,readRevision,files,nmiOrder,mig
   ? readRevision(peopleRound1Base,name)
   : beforeTenantPreview(name);
  if(currentMain){
+  if(!combined)for(const [name,hash]of Object.entries(outreachCityAccessCandidateBlobs)){
+   assert(Object.hasOwn(protectedFiles.files,name),'Outreach city access must retain a historical pin: '+name);
+   assert.equal(blob(read(name)),hash,'Outreach city access candidate file: '+name);
+  }
   readOutreachCoordinatorCandidate(beforeRound1,{round1:false});
   for(const [name,hash]of Object.entries(serviceNotesCandidateBlobs))assert.equal(blob(beforeGuestFlow(name)),hash,'Service notes candidate file: '+name);
   for(const [name,hash]of Object.entries(basicsWorksheetCandidateBlobs))assert.equal(blob(beforePartnerPlatform(name)),hash,'Basics worksheet candidate file: '+name);

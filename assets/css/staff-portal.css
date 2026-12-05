@@ -45,6 +45,10 @@ body.staff-portal {
 .staff-topbar { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; padding:22px 42px; min-height:76px; border-bottom:1px solid #303438; font-size:.78rem; color:#e7e5de; }
 .staff-topbar-divider { color:#808791; padding:0 14px; }
 .staff-topbar-note { color:var(--staff-muted); font-size:.75rem; }
+.staff-outreach-city { max-width:100%; color:#e7e5de; font-weight:700; }
+.staff-outreach-city label { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.staff-outreach-city select { max-width:100%; }
+.staff-portal:has(.staff-outreach-city select) [data-volunteer-campaign-picker] { display:none; }
 .staff-session { display:flex; align-items:center; gap:18px; min-width:0; }
 .staff-session-identity { display:grid; gap:3px; text-align:right; min-width:0; }
 .staff-session-identity>span:first-child { color:var(--staff-muted); font-size:.66rem; letter-spacing:.04em; }
