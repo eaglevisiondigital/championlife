@@ -4,13 +4,20 @@ import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { JSDOM } from 'jsdom';
 
-const [baseDirectory, hostedDirectory, previewOrigin] = process.argv.slice(2);
+const [baseDirectory, hostedDirectory, previewOrigin, surface = 'public'] = process.argv.slice(2);
 if (!baseDirectory || !hostedDirectory) throw new Error('Pass the built base and downloaded hosted directories.');
-if (previewOrigin && !/^https:\/\/deploy-preview-[1-9]\d*--championlifechurch\.netlify\.app$/.test(previewOrigin)) {
+const kidsCheckIn = surface === 'kids-check-in';
+if (!kidsCheckIn && surface !== 'public') throw new Error('Choose public or kids-check-in surfaces.');
+const expectedOrigin = kidsCheckIn
+  ? /^https:\/\/[a-f0-9]{24}--championlifechurch\.netlify\.app$/
+  : /^https:\/\/deploy-preview-[1-9]\d*--championlifechurch\.netlify\.app$/;
+if (previewOrigin && !expectedOrigin.test(previewOrigin)) {
   throw new Error('Asset comparison requires the exact Netlify Deploy Preview origin.');
 }
 const origin = previewOrigin || 'https://preview.fixture.invalid';
-const pages = ['connection-card.html', 'watch.html', 'sermon-notes.html', 'kids.html'];
+const pages = kidsCheckIn
+  ? ['kids-check-in.html', 'staff-kids-check-in.html', 'staff-kids-import.html']
+  : ['connection-card.html', 'watch.html', 'sermon-notes.html', 'kids.html'];
 const digest = source => createHash('sha256').update(source).digest('hex');
 const assets = new Set();
 
@@ -52,6 +59,9 @@ function comparePage(source, hosted, pageUrl) {
     deepStrictEqual(domValue(actual.window.document, pageUrl), domValue(base.window.document, pageUrl));
     for (const node of base.window.document.querySelectorAll('script[src], img[src], source[src], link[rel="stylesheet"][href]')) {
       const asset = new URL(node.getAttribute('src') ?? node.getAttribute('href'), pageUrl);
+      // The sibling preview's build pins its own isolated backend. Its generated
+      // browser config is verified against that pin separately from static assets.
+      if (kidsCheckIn && asset.pathname === '/assets/js/supabase-config.js') continue;
       if (asset.origin === origin) {
         asset.hash = '';
         assets.add(asset.href);
@@ -96,5 +106,4 @@ if (previewOrigin) {
     }
   }
 }
-console.log('Official Kids Check-In preview: BLOCKED, separate hosted route unavailable. The checked kids.html page is the public kids ministry surface.');
 if (failures) process.exitCode = 1;
