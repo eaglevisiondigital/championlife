@@ -2,6 +2,7 @@
   "mainCommit": "c50b2eafa66a0de36b643efdb0c263828c6d60e1",
   "files": {
     "_redirects": "d7e1cdd3bb65abf11938ce499f30a082d3d9c27e",
+    "assets/css/styles.css": "a12d6ba9f7b305f645db3725baa799ea93f8a3d5",
     "assets/js/outreach-partner.js": "e66a5c8d08ced6f7799a4187386b56b120119643",
     "assets/js/outreach-people.js": "c390f0b58c9981fa79da64fdf4e6385538149935",
     "assets/js/outreach-registration-form.js": "7bdd25824f46e209d8d695f209464ab836b36d5b",
@@ -28,7 +29,7 @@
     "netlify/edge-functions/dream-track-protect.js": "98f7eb89f91d895dbf05c3e5fd6ce5935bc222cb",
     "netlify/functions/dream-track-auth.mjs": "2ab7fac0e55930c752e0f056f6e593b68b31e2dc",
     "netlify/functions/youtube-live.js": "ba630729ccb1553965cc29139a1af3a844e73e45",
-    "outreach.html": "b6378faf01a335208fe606a6c8f0fffb81c763f7",
+    "outreach.html": "1d90ae3a9fde9c97adf3d5bdf4ff19ff8ac5d485",
     "prayer-confessions.html": "7c1f82a7fbdaf856c8a29ce904e193d54e07ab25",
     "sermon-notes.html": "dd96c39c7f19839062e5c075de36f797087dfd8a",
     "staff-outreach-partners.html": "c46d1136306d9f9558ab2e472c9200ce14773a0b",
