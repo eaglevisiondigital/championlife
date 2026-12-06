@@ -71,6 +71,18 @@ export function withoutGuestFlowFiles(manifest) {
   return manifest.filter(file => !guestFlowFiles.includes(file));
 }
 
+export function withoutMindenFollowUpPage(manifest) {
+  const page = 'minden/index.html';
+  assert.equal(manifest.filter(file => file === page).length, 1, 'The Minden follow-up page appears once');
+  return manifest.filter(file => file !== page);
+}
+
+export function withoutDecember6SermonBooklet(manifest) {
+  const page = 'booklets/light-be-part-three/index.html';
+  assert.equal(manifest.filter(file => file === page).length, 1, 'The December 6 booklet appears once');
+  return manifest.filter(file => file !== page);
+}
+
 const guestIntakeFiles = [
   'assets/css/connection-card.css',
   'assets/js/connection-card.js',

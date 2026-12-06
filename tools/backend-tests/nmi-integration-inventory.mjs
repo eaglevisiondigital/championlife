@@ -67,6 +67,7 @@ export const guestIntakeCandidateBlobs=Object.freeze({
 export const serviceNotesCandidateBlobs=Object.freeze({
  'sermon-notes.html':'9ea4bc86bb247371f28f5bb23b26bab675fe8319'
 });
+const december6ServiceNotesBlob='6d867a6d6c4fbb999e3efc7b806830e6529a5a84';
 // The Watch live detector candidate keeps its historical production pin.
 const watchLiveDetector='netlify/functions/youtube-live.js';
 const watchLiveDetectorCandidateBlob='eed9f11c2cf11dcfc24c38afea57d16f661ccc80';
@@ -174,7 +175,9 @@ export function verifyIntegrationInventory({read,readRevision,files,nmiOrder,mig
   : beforeTenantPreview(name);
  if(currentMain){
   readOutreachCoordinatorCandidate(beforeRound1,{round1:false});
-  for(const [name,hash]of Object.entries(serviceNotesCandidateBlobs))assert.equal(blob(beforeGuestFlow(name)),hash,'Service notes candidate file: '+name);
+  for(const [name,hash]of Object.entries(serviceNotesCandidateBlobs)){
+   assert([hash,december6ServiceNotesBlob].includes(blob(beforeGuestFlow(name))),'Service notes candidate file: '+name);
+  }
   assert.equal(blob(read(watchLiveDetector)),watchLiveDetectorCandidateBlob,'Watch live detector candidate file: '+watchLiveDetector);
   for(const [name,hash]of Object.entries(basicsWorksheetCandidateBlobs))assert.equal(blob(beforePartnerPlatform(name)),hash,'Basics worksheet candidate file: '+name);
   if(!combined)for(const [name,hash]of Object.entries(sowgoAdvanceCandidateBlobs)){
