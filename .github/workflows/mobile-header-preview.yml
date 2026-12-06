@@ -1,0 +1,40 @@
+name: Mobile header Deploy Preview
+on:
+  pull_request:
+    paths:
+      - 'assets/css/styles.css'
+      - 'assets/js/site.js'
+      - 'watch.html'
+      - 'worship/worship.css'
+      - 'worship/watch.mjs'
+      - 'tools/backend-tests/mobile-header-preview.browser.mjs'
+      - '.github/workflows/mobile-header-preview.yml'
+permissions:
+  checks: read
+  contents: read
+  statuses: read
+jobs:
+  hosted-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts --prefix tools/backend-tests
+      - name: Verify production and the Deploy Preview
+        run: node tools/backend-tests/mobile-header-preview.browser.mjs
+        env:
+          CHROME_EXECUTABLE: /usr/bin/google-chrome
+          GH_TOKEN: ${{ github.token }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          EVIDENCE_DIR: ${{ runner.temp }}/mobile-header-evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mobile-header-preview-evidence
+          path: ${{ runner.temp }}/mobile-header-evidence

@@ -1,5 +1,73 @@
 @import url("./styles-base-20260915.css");
 
+.site-header .mobile-nav-give {
+  display: none;
+}
+
+@media (max-width: 980px) {
+  .site-header {
+    --mobile-header-height: 68px;
+  }
+
+  .site-header .nav {
+    height: var(--mobile-header-height);
+    gap: 8px;
+  }
+
+  .site-header .brand {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+
+  .site-header .mobile-nav-give,
+  .site-header .menu-btn {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+  }
+
+  .site-header .mobile-nav-give {
+    padding: 0 14px;
+    font-size: .92rem;
+  }
+
+  .site-header .menu-btn {
+    width: 44px;
+    margin: 0;
+    padding: 0;
+    cursor: pointer;
+  }
+
+  .site-header .nav-links {
+    position: absolute;
+    top: 100%;
+    align-items: stretch;
+    gap: 0;
+    max-height: calc(100vh - var(--mobile-header-height));
+    max-height: calc(100dvh - var(--mobile-header-height));
+    overflow-y: auto;
+    padding: 8px 16px;
+  }
+
+  .site-header .nav-links a {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0 12px;
+  }
+
+  .site-header .nav-links .desktop-nav-give {
+    display: none;
+  }
+
+  .site-header :is(a, .menu-btn):focus-visible {
+    outline: 2px solid var(--gold2);
+    outline-offset: -2px;
+  }
+}
+
 /* Outreach schedule light-card contrast hotfix */
 .outreach-event:not(.featured) h3{color:#111!important}
 .outreach-event:not(.featured) .outreach-country{color:#8c6918!important}
