@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {JSDOM} from 'jsdom';
 import {diskInventory,readOutreachCoordinatorCandidate} from './nmi-integration-inventory.mjs';
-const candidate=readOutreachCoordinatorCandidate(diskInventory(new URL('../../',import.meta.url)).read,{tenantPreview:true});
+const candidate=readOutreachCoordinatorCandidate(diskInventory(new URL('../../',import.meta.url)).read,{tenantPreview:true,serveTeams:true});
 const tick=()=>new Promise(resolve=>setTimeout(resolve,10));let checks=0;
 const ok=(v,m)=>{assert.ok(v,m);checks++;console.log('PASS '+m)};
 async function fixture({keys=['people.read','outreach.view','outreach.manage'],opted=true,scope=null,responseOrg=null,delay=false,error=false}={}){
