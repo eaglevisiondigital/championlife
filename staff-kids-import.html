@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Planning Center import | Kids Check-In</title>
+  <link rel="stylesheet" href="/assets/css/outreach-campaigns.css">
+  <link rel="stylesheet" href="/assets/css/staff-portal.css">
+  <link rel="stylesheet" href="/assets/css/member-intake.css">
+</head>
+<body class="staff-portal">
+  <a class="staff-skip" href="#staff-main">Skip to Planning Center import</a>
+  <div class="campaign-shell">
+    <aside class="campaign-sidebar" aria-label="Staff navigation">
+      <nav aria-label="Kids Check-In">
+        <a href="/staff-kids-check-in.html">Kids Check-In</a>
+        <a href="/staff-kids-import.html" aria-current="page">Planning Center import</a>
+      </nav>
+    </aside>
+    <div class="staff-body">
+      <main id="staff-main" class="staff-main intake-main" tabindex="-1">
+        <header class="staff-page-heading">
+          <h1>Planning Center import</h1>
+          <p>Review a dry run before writing households and children into People.</p>
+        </header>
+        <p id="planning-center-status" role="status" aria-live="polite">Checking access…</p>
+        <a id="planning-center-sign-in" hidden>Sign in</a>
+        <div id="planning-center-workspace" hidden>
+          <form id="planning-center-form">
+            <fieldset class="intake-panel">
+              <legend>Household and children CSV</legend>
+              <div class="intake-grid">
+                <label>Organization <select id="planning-center-org" required></select></label>
+                <label>Planning Center CSV <input id="planning-center-file" type="file" accept=".csv,text/csv" required></label>
+              </div>
+              <p>Include household and child IDs, names, and a household adult with an email address or phone number.</p>
+              <p>Optional columns include date of birth, grade, allergies, medical notes, emergency note and own treats. Use a pipe between separate allergies.</p>
+              <button id="planning-center-review" type="submit" class="campaign-gold">Run dry run</button>
+              <button id="planning-center-apply" type="button" class="campaign-gold" hidden>Confirm import</button>
+            </fieldset>
+          </form>
+          <section id="planning-center-report" hidden aria-label="Import results"></section>
+        </div>
+        <noscript><p>Enable JavaScript to import a CSV.</p></noscript>
+      </main>
+    </div>
+  </div>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="/assets/js/supabase-config.js"></script>
+  <script src="/assets/js/champion-life-auth.js"></script>
+  <script src="/assets/js/kids-checkin-import.js" type="module"></script>
+</body>
+</html>

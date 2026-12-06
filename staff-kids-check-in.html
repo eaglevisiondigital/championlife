@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Kids Check-In · Staff Workspace</title>
+  <link rel="stylesheet" href="assets/css/outreach-campaigns.css">
+  <link rel="stylesheet" href="assets/css/staff-portal.css">
+  <link rel="stylesheet" href="assets/css/kids-checkin.css">
+</head>
+<body class="staff-portal kids-staff">
+  <a class="staff-skip" href="#staff-main">Skip to Kids Check-In</a>
+  <div class="campaign-shell">
+    <aside class="campaign-sidebar" aria-label="Staff navigation">
+      <a id="kids-workspace-name" class="people-workspace-name" href="staff-people.html">Staff Workspace</a>
+      <nav aria-label="Kids Check-In">
+        <a href="staff-kids-check-in.html" aria-current="page">Kids Check-In</a>
+        <a id="kids-import-link" href="staff-kids-import.html" hidden>Planning Center import</a>
+      </nav>
+    </aside>
+    <div class="staff-body">
+      <header class="staff-topbar">
+        <span>Staff Portal</span>
+        <div id="kids-account" class="staff-session" hidden>
+          <span id="kids-account-email" class="staff-session-identity"></span>
+          <button id="kids-sign-out" type="button">Sign out</button>
+        </div>
+      </header>
+      <main id="staff-main" class="staff-main" tabindex="-1">
+        <header class="staff-page-heading"><h1>Kids Check-In</h1></header>
+        <p id="kids-status" class="staff-status" role="status" aria-atomic="true">Checking staff access…</p>
+        <a id="kids-sign-in" class="campaign-button campaign-gold" href="discipleship-login.html?next=%2Fstaff-kids-check-in.html" hidden>Sign in</a>
+        <div id="kids-workspace"></div>
+      </main>
+    </div>
+  </div>
+  <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script defer src="assets/js/supabase-config.js"></script>
+  <script defer src="assets/js/champion-life-auth.js"></script>
+  <script defer src="assets/js/vendor/qrcode-generator.js"></script>
+  <script defer src="assets/js/kids-checkin-qr.js"></script>
+  <script defer src="assets/js/kids-checkin-print.js"></script>
+  <script defer src="assets/js/kids-checkin-staff.js"></script>
+</body>
+</html>

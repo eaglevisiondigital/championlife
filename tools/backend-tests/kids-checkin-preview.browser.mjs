@@ -1,0 +1,615 @@
+// Exercises the actual candidate pages against a disposable database. No provider
+// calls, deliveries, browser traces, location trails or real accounts are used.
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { readFile, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { extname, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
+import { handleGuestIntake } from '../../supabase/functions/_shared/guest-intake.mjs';
+import {
+  createKidsPreviewFixture, verifyPreviewMigrationPrerequisite,
+  organization, otherOrganization, household, people, users, stations, sessions, rooms,
+} from './kids-checkin-preview.fixture.mjs';
+
+const dist = fileURLToPath(new URL('../../dist/', import.meta.url));
+const hosted = process.env.KIDS_PREVIEW_URL;
+if (hosted && !/^https:\/\/[a-f0-9]{24}--championlifechurch\.netlify\.app\/?$/.test(hosted)) {
+  throw new Error('KIDS_PREVIEW_URL must be the immutable Netlify candidate permalink.');
+}
+const outputs = [];
+const syntheticBackend = 'https://kids-checkin-proof.invalid';
+const otp = '624179';
+const redirectCodes = new Set([301, 302, 303, 307, 308]);
+const contentTypes = {
+  '.css': 'text/css', '.html': 'text/html', '.js': 'application/javascript', '.mjs': 'application/javascript',
+  '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.webp': 'image/webp',
+};
+const artifact = process.env.KIDS_PROOF_OUTPUT;
+const geofenceBoundary = 0.5 * 180 / (Math.PI * 3958.7613);
+const staffPage = '/staff-kids-check-in.html';
+const parentPage = '/kids-check-in.html';
+const importPage = '/staff-kids-import.html';
+
+const server = createServer(async (request, response) => {
+  const target = new URL(request.url, 'http://127.0.0.1');
+  const relative = target.pathname.endsWith('/') ? `${target.pathname}index.html` : target.pathname;
+  const path = resolve(dist, '.' + relative);
+  if (!['GET', 'HEAD'].includes(request.method) || !path.startsWith(resolve(dist) + sep)) {
+    response.writeHead(404).end();
+    return;
+  }
+  try {
+    const data = await readFile(path);
+    response.writeHead(200, { 'Content-Type': contentTypes[extname(path)] || 'application/octet-stream' }).end(data);
+  } catch {
+    response.writeHead(404).end();
+  }
+});
+const isStatic = path => !/^\/(?:\.|api\/|rest\/|functions\/|auth\/)/i.test(path);
+
+function browserSdk(user, project, initialSession) {
+  const key = 'kids-preview-disposable-session';
+  let session = initialSession || JSON.parse(sessionStorage.getItem(key) || 'null');
+  const listeners = new Set();
+  const event = name => listeners.forEach(callback => callback(name, session));
+  async function post(path, payload, token) {
+    const headers = { 'Content-Type': 'application/json' };
+    if (token) headers.Authorization = 'Bearer ' + token;
+    const response = await fetch(project + path, { method: 'POST', headers, body: JSON.stringify(payload) });
+    const body = await response.json();
+    return { data: response.ok ? body : null, error: response.ok ? null : body };
+  }
+  const auth = {
+    initialize: async () => ({ error: null }),
+    getSession: async () => ({ data: { session }, error: null }),
+    getUser: async () => ({ data: { user: session?.user ?? null }, error: null }),
+    onAuthStateChange(callback) {
+      listeners.add(callback);
+      return { data: { subscription: { unsubscribe: () => listeners.delete(callback) } } };
+    },
+    signInWithOtp: payload => post('/auth/v1/otp', payload),
+    async verifyOtp(payload) {
+      const response = await post('/auth/v1/verify', payload);
+      if (response.data?.session?.user.id === user?.id) {
+        session = response.data.session;
+        sessionStorage.setItem(key, JSON.stringify(session));
+        event('SIGNED_IN');
+      }
+      return response;
+    },
+    async signOut() {
+      session = null;
+      sessionStorage.removeItem(key);
+      event('SIGNED_OUT');
+      return { error: null };
+    },
+  };
+  window.supabase = {
+    createClient: () => ({
+      auth,
+      rpc: (name, parameters = {}) => post('/rest/v1/rpc/' + name, parameters, session?.access_token),
+    }),
+  };
+}
+
+async function verifyHostedAssets(origin) {
+  for (const filename of [
+    'assets/css/kids-checkin.css', 'assets/css/kids-checkin-parent.css',
+    'assets/js/kids-checkin-staff.js', 'assets/js/kids-checkin-parent.js',
+    'assets/js/kids-checkin-import.js', 'assets/js/kids-checkin-print.js', 'assets/js/kids-checkin-qr.js',
+    'assets/js/vendor/qrcode-generator.js',
+  ]) {
+    const url = new URL('/' + filename, origin);
+    const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(12000) });
+    assert.equal(response.status, 200, `Immutable preview serves ${filename}`);
+    assert.deepEqual(Buffer.from(await response.arrayBuffer()), await readFile(resolve(dist, filename)),
+      `Preview asset ${filename} matches this candidate`);
+  }
+}
+
+let dbFixture;
+let browser;
+let origin;
+let proofError;
+const contexts = new Set();
+const signIns = [];
+const apiRequests = [];
+const apiErrors = [];
+
+async function open(profile, { signIn, geolocation } = {}) {
+  const context = await browser.newContext({
+    serviceWorkers: 'block', viewport: { width: 1350, height: 900 },
+    ...(geolocation ? { geolocation, permissions: ['geolocation'] } : {}),
+  });
+  contexts.add(context);
+  await context.addInitScript(() => {
+    window.kidsPrintCalls = 0;
+    window.print = () => { window.kidsPrintCalls++; };
+  });
+  const user = users[profile] ?? null;
+  const session = user && { user, access_token: 'synthetic-' + randomUUID() };
+  let requestedOtp = false;
+  let verified = Boolean(user && !signIn);
+  const headers = { 'Access-Control-Allow-Origin': origin };
+  await context.route('**/*', async route => {
+    const request = route.request();
+    const target = new URL(request.url());
+    const json = (body, status = 200) => route.fulfill({ status, json: body, headers });
+    if (target.origin === 'https://cdn.jsdelivr.net' && target.pathname === '/npm/@supabase/supabase-js@2') {
+      return route.fulfill({ contentType: 'application/javascript',
+        body: `(${browserSdk})(${JSON.stringify(user)}, ${JSON.stringify(syntheticBackend)}, ${JSON.stringify(verified ? session : null)});` });
+    }
+    if (target.origin === origin && target.pathname === '/assets/js/supabase-config.js') {
+      return route.fulfill({ contentType: 'application/javascript',
+        body: `window.CHAMPION_LIFE_SUPABASE = ${JSON.stringify({ url: syntheticBackend, publishableKey: 'sb_publishable_SYNTHETIC_ONLY' })};` });
+    }
+    if (target.origin === syntheticBackend) {
+      if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: {
+        ...headers, 'Access-Control-Allow-Methods': 'POST', 'Access-Control-Allow-Headers': 'content-type, authorization',
+      } });
+      if (request.method() !== 'POST') return route.abort();
+      const payload = request.postDataJSON();
+      if (target.pathname === '/auth/v1/otp' && signIn && !verified && payload.email === user.email) {
+        requestedOtp = true;
+        return json({});
+      }
+      if (target.pathname === '/auth/v1/verify' && requestedOtp && !verified &&
+          payload.email === user.email && payload.token === otp && payload.type === 'email') {
+        verified = true;
+        signIns.push(profile);
+        return json({ session });
+      }
+      if (!target.pathname.startsWith('/rest/v1/rpc/') || !verified ||
+          request.headers().authorization !== 'Bearer ' + session?.access_token) {
+        return json({ code: '42501', message: 'Synthetic session required' }, 403);
+      }
+      const name = target.pathname.split('/').at(-1);
+      apiRequests.push({ profile, name, action: payload?.p_action, keys: Object.keys(payload?.p_payload || {}) });
+      try {
+        return json(await dbFixture.rpc(profile, name, payload));
+      } catch (error) {
+        apiErrors.push({ profile, name, action: payload.p_action, code: error.code, message: error.message });
+        return json({ code: error.code || 'test_failure', message: error.message }, error.code === '42501' ? 403 : 400);
+      }
+    }
+    if (target.origin === origin && target.pathname === '/.netlify/functions/guest-intake' && request.method() === 'POST') {
+      const reply = await handleGuestIntake(new Request(request.url(), { method: 'POST', headers: request.headers(), body: request.postData() }), {
+        url: syntheticBackend, key: 'synthetic-fixture-connection-card-key', expectedOrigin: origin, syntheticOnly: true,
+        fetcher: async (rpcUrl, options) => {
+          try {
+            return Response.json(await dbFixture.rpc(null, rpcUrl.pathname.split('/').at(-1), JSON.parse(options.body), 'service_role'));
+          } catch (error) {
+            return Response.json({ code: error.code, message: error.message }, { status: 400 });
+          }
+        },
+      });
+      return route.fulfill({ status: reply.status, headers: Object.fromEntries(reply.headers), body: Buffer.from(await reply.arrayBuffer()) });
+    }
+    if (target.origin === origin && ['/api/youtube-live', '/.netlify/functions/youtube-live'].includes(target.pathname)) {
+      return json({ isLive: false, videoId: null });
+    }
+    if (target.origin !== origin || !isStatic(target.pathname) || !['GET', 'HEAD'].includes(request.method())) return route.abort();
+    let next = target;
+    for (let hop = 0; hop < 4; hop++) {
+      const response = await route.fetch({ url: next.href, maxRedirects: 0 });
+      if (!redirectCodes.has(response.status())) return route.fulfill({ response });
+      next = new URL(response.headers().location, next);
+      if (next.origin !== origin || !isStatic(next.pathname)) break;
+    }
+    return route.abort();
+  });
+  const page = await context.newPage();
+  page.setDefaultTimeout(10000);
+  if (signIn) {
+    const url = new URL(signIn, origin);
+    await page.goto(new URL('/discipleship-login.html?' + new URLSearchParams({ next: url.pathname + url.search }), origin).href);
+    await page.getByLabel('Email Address').fill(user.email);
+    await page.getByRole('button', { name: 'Send My Sign-In Code' }).click();
+    await page.getByLabel('Sign-In Code').fill(otp);
+    await page.getByRole('button', { name: 'Sign In', exact: true }).click();
+    await page.waitForURL(url.href);
+    assert(verified);
+  }
+  return page;
+}
+
+const path = (url, params = {}) => `${url}?${new URLSearchParams(params)}`;
+const launch = (page, destination) => page.goto(new URL(destination, origin).href);
+const roster = (page, name) => page.locator('article[data-attendance-id]').filter({
+  has: page.getByRole('heading', { name, exact: true }),
+});
+const selectedStation = (station, session) => path(staffPage, { organization, station, session });
+const staff = (profile, action, payload) => dbFixture.rpc(profile, 'kids_checkin_staff', {
+  p_organization: organization, p_action: action, p_payload: payload,
+});
+const parent = (action, payload = {}) => dbFixture.rpc('parent', 'kids_checkin_parent', {
+  p_organization: organization, p_action: action, p_payload: payload,
+});
+const at = (station, session, other = {}) => ({ station_id: station, session_id: session, ...other });
+const order = (childIds, roomId) => childIds.map(child_id => ({ child_id, room_id: roomId }));
+const family = children => ({ household_id: household, guardian_id: people.parent, children });
+const parentOrder = (session, childIds, room, printMode) => ({
+  household_id: household, session_id: session, children: order(childIds, room), print_mode: printMode,
+});
+
+async function mark(items, evidence, verify) {
+  try {
+    await verify();
+    for (const item of [].concat(items)) outputs.push({ item, verdict: 'PROVEN', evidence });
+  } catch (error) {
+    for (const item of [].concat(items)) outputs.push({ item, verdict: 'DEFECT', evidence, failure: error.message });
+  }
+}
+
+function block(items, evidence) {
+  for (const item of [].concat(items)) outputs.push({ item, verdict: 'BLOCKED', evidence });
+}
+
+async function pdf(page, verify) {
+  const surface = page.locator('.kids-print-surface');
+  await surface.waitFor({ state: 'attached' });
+  await page.waitForFunction(() => window.kidsPrintCalls > 0 && document.body.classList.contains('kids-printing'));
+  try {
+    await page.emulateMedia({ media: 'print' });
+    await surface.waitFor({ state: 'visible' });
+    await verify(surface);
+    const printOutput = await page.pdf({ printBackground: true, preferCSSPageSize: true });
+    assert.equal(printOutput.subarray(0, 5).toString(), '%PDF-');
+    assert(printOutput.length > 3000, 'Browser rendered print content');
+  } finally {
+    await page.emulateMedia({ media: 'screen' });
+    await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+  }
+}
+
+async function settleCheckout(page, session, child, pickup, code) {
+  const row = roster(page, child);
+  await row.getByText('Verify pickup', { exact: true }).click();
+  await row.getByLabel('Pickup person').selectOption(pickup);
+  await row.getByLabel('Security code or QR scan').fill(code);
+  await row.getByRole('button', { name: 'Release child', exact: true }).click();
+  await row.locator('[data-state=checked_out]').waitFor();
+  assert.equal((await staff('volunteer', 'roster', at(stations.classroom, session)))
+    .find(item => item.name === child).checked_out_by, users.volunteer.id);
+}
+
+async function regressions() {
+  const page = await open();
+  await launch(page, '/connection-card.html');
+  await page.locator('[name="firstName"]').fill('Synthetic');
+  await page.locator('[name="lastName"]').fill('Kids Preview Regression');
+  await page.locator('[name="email"]').fill('guest-preview+kids-regression@example.invalid');
+  await page.locator('[name="localArea"]').selectOption('Yes');
+  await page.locator('#connection-card-form button[type="submit"]').click();
+  await page.locator('#connection-card-confirmation').waitFor();
+  await launch(page, '/watch.html');
+  await page.getByRole('heading', { name: /A Place To Worship/i }).waitFor();
+  await page.getByRole('heading', { name: /Bible \/ Scripture Reader/i }).waitFor();
+  await page.locator('#bible-passage').getByText(/In the beginning was the Word/i).waitFor();
+  await launch(page, '/sermon-notes.html');
+  await page.getByRole('heading', { name: 'Sermon Notes', exact: true }).waitFor();
+  const booklet = await page.getByRole('link', { name: /open the sermon notes directly/i }).getAttribute('href');
+  await launch(page, booklet);
+  assert.match(await page.locator('#counter').innerText(), /^cover$/i);
+  await page.locator('#nextBtn').click();
+  await page.waitForFunction(() => !/^cover$/i.test(document.querySelector('#counter').textContent));
+  await launch(page, '/outreach.html');
+  await page.getByRole('heading', { name: /reaching the lost/i }).waitFor();
+  await page.getByRole('heading', { name: 'Minden, Louisiana', exact: true }).waitFor();
+  await launch(page, '/outreach-register.html');
+  await page.getByRole('heading', { name: 'Outreach Registration', exact: true }).waitFor();
+}
+
+async function verifyStaffAndParents() {
+  const desk = await open('volunteer', { signIn: selectedStation(stations.desk, sessions.service) });
+  const room = await open('volunteer');
+  await launch(room, selectedStation(stations.classroom, sessions.service));
+  const earlyDesk = await open('volunteer');
+  await launch(earlyDesk, selectedStation(stations.desk, sessions.immediate));
+  const parentRoute = path(parentPage, { organization });
+  const viewer = await open('parent', { signIn: parentRoute, geolocation: { latitude: geofenceBoundary, longitude: 0 } });
+  let receipt;
+
+  await mark(1, 'Volunteer station searched by synthetic guardian name and phone and submitted household check-in from the browser.', async () => {
+    const search = desk.getByLabel('Name or phone');
+    await search.fill('2025550101');
+    await desk.getByRole('button', { name: 'Search', exact: true }).click();
+    const card = desk.locator(`article[data-household-id="${household}"]`);
+    await card.getByText('Sage Migration', { exact: true }).waitFor();
+    await search.fill('Sage Migration');
+    await desk.getByRole('button', { name: 'Search', exact: true }).click();
+    await card.getByRole('checkbox', { name: 'Sage Migration', exact: true }).check();
+    await card.getByRole('checkbox', { name: 'Sky Migration', exact: true }).check();
+    await card.getByLabel('Room for Sage Migration').selectOption(rooms.elementary);
+    await card.getByLabel('Room for Sky Migration').selectOption(rooms.elementary);
+    await card.getByRole('button', { name: 'Check in selected children', exact: true }).click();
+    await roster(room, 'Sage Migration').locator('[data-state=checked_in]').waitFor();
+    const pass = (await parent('context')).receipts.find(item => item.session_id === sessions.service);
+    assert.equal(pass.children.length, 2);
+    receipt = pass;
+  });
+
+  // Keep independent checks runnable if an earlier browser action fails.
+  if (!receipt) {
+    receipt = (await parent('context')).receipts.find(item => item.session_id === sessions.service) ||
+      await staff('volunteer', 'check_in', at(stations.desk, sessions.service, family(order([people.child, people.sibling], rooms.elementary))));
+  }
+  await mark('1 family creation', 'The volunteer created a guardian and child from the station, and the new household was immediately searchable.', async () => {
+    const creation = await open('volunteer');
+    await launch(creation, selectedStation(stations.desk, sessions.service));
+    await creation.getByText('Create a family', { exact: true }).click();
+    for (const [label, value] of Object.entries({
+      'Household name': 'Synthetic New Household', 'Guardian first name': 'Ellis', 'Guardian last name': 'New',
+      'Guardian phone': '+12025550150', 'Guardian email': 'kids-preview-new@example.test',
+      'Child first name': 'Kai', 'Child last name': 'New',
+      'Date of birth': new Date(Date.now() - Math.round(8 * 365.25 * 86_400_000)).toISOString().slice(0, 10),
+    })) await creation.getByLabel(label, { exact: true }).fill(value);
+    await creation.getByLabel('Grade', { exact: true }).selectOption('3');
+    await creation.getByRole('button', { name: 'Save family', exact: true }).click();
+    await creation.getByText('Family saved. Choose children and rooms to check in.').waitFor();
+    await creation.getByLabel('Name or phone').fill('12025550150');
+    await creation.getByRole('button', { name: 'Search', exact: true }).click();
+    await creation.getByText('Kai New', { exact: true }).waitFor();
+    const canonical = await dbFixture.db.query(
+      `select is_child from public.organization_people where organization_id=$1 and first_name='Kai' and last_name='New'`, [organization]);
+    assert.equal(canonical.rows[0].is_child, true);
+
+    const classStation = await open('volunteer');
+    await launch(classStation, selectedStation(stations.classroom, sessions.service));
+    await classStation.getByLabel('Name or phone').fill('Kai New');
+    await classStation.getByRole('button', { name: 'Search', exact: true }).click();
+    const familyRow = classStation.locator('article[data-household-id]').filter({ hasText: 'Kai New' });
+    await familyRow.getByRole('checkbox', { name: 'Kai New', exact: true }).check();
+    await familyRow.getByLabel('Room for Kai New').selectOption(rooms.elementary);
+    await familyRow.getByRole('button', { name: 'Check in selected children' }).click();
+    await pdf(classStation, async surface => assert.match(await surface.innerText(), /Kai New/));
+    await roster(classStation, 'Kai New').locator('[data-state=checked_in]').waitFor();
+  });
+  await mark(3, 'Station session list excludes the second campus. The server rejects an ineligible third-grader and a different-campus session.', async () => {
+    const values = await desk.getByLabel('Session').locator('option').evaluateAll(options => options.map(option => option.value));
+    assert(values.includes(sessions.service));
+    assert(!values.includes(sessions.second));
+    const preK = desk.locator(`article[data-household-id="${household}"]`).getByLabel('Room for Sage Migration')
+      .locator(`option[value="${rooms.preK}"]`);
+    assert.equal(await preK.evaluate(option => option.disabled), true);
+    await assert.rejects(() => staff('volunteer', 'check_in', at(stations.desk, sessions.arrival,
+      family(order([people.child], rooms.preK)))), /eligible|eligibility/i);
+    await assert.rejects(() => staff('volunteer', 'roster', at(stations.desk, sessions.second)), { code: '42501' });
+  });
+  await mark([4, 7, 21], 'The selected browser print surface rendered a PDF with child, room, guardian, phone, emergency and medical notes, allergy text and red dot.', async () => {
+    await pdf(desk, async surface => {
+      const label = surface.locator('.kids-child-label').filter({ hasText: 'Sage Migration' });
+      assert.match(await label.innerText(), /Elementary/);
+      assert.match(await label.innerText(), /Avery Migration/);
+      assert.match(await label.innerText(), /12025550101/);
+      assert.match(await label.innerText(), /Peanut/);
+      assert.match(await label.innerText(), /Synthetic medical note/);
+      assert.match(await label.innerText(), /Emergency synthetic note/);
+      assert.match(await label.locator('.kids-print-dot').evaluate(node => getComputedStyle(node).color), /^rgb\((?:1[4-9]\d|2\d\d), (?:[0-7]?\d), (?:[0-7]?\d)\)$/);
+      assert.equal(await surface.locator('.kids-print-security').innerText(), receipt.security_code);
+    });
+  });
+  await mark(22, 'Browser printed both the full and allergy-only classroom rosters with the allergy marker and own-treats information.', async () => {
+    await room.getByRole('button', { name: 'Print classroom roster', exact: true }).click();
+    await pdf(room, async surface => {
+      assert.match(await surface.innerText(), /Sage Migration/);
+      assert.match(await surface.innerText(), /Sky Migration/);
+      assert.match(await surface.innerText(), /Own treats from home/);
+      assert(await surface.locator('.kids-print-dot').count());
+    });
+    await room.getByRole('button', { name: 'Print allergy roster', exact: true }).click();
+    await pdf(room, async surface => {
+      assert.match(await surface.innerText(), /Sage Migration.*|Peanut/s);
+      assert.doesNotMatch(await surface.innerText(), /Sky Migration/);
+    });
+  });
+  await mark(9, 'An authenticated station volunteer without a clearance saw the stop for the protected Elementary room.', async () => {
+    const uncleared = await open('uncleared', { signIn: selectedStation(stations.desk, sessions.service) });
+    await uncleared.getByLabel('Name or phone').fill('Sage Migration');
+    await uncleared.getByRole('button', { name: 'Search', exact: true }).click();
+    const card = uncleared.locator(`article[data-household-id="${household}"]`);
+    await card.getByRole('checkbox', { name: 'Sage Migration', exact: true }).check();
+    await card.getByLabel('Room for Sage Migration').selectOption(rooms.elementary);
+    await card.getByRole('button', { name: 'Check in selected children', exact: true }).click();
+    await card.getByText('This room requires a cleared Kids background check', { exact: true }).waitFor();
+  });
+  await mark('10 notice and email queue', 'Classroom contact created the in-platform notice and queued an email.', async () => {
+    const child = roster(room, 'Sage Migration');
+    await child.getByRole('button', { name: 'Contact parent', exact: true }).click();
+    await child.getByText('Account notice created. Email queued.').waitFor();
+    const notices = await dbFixture.rpc('parent', 'kids_parent_notices', { p_organization: organization });
+    assert.match(JSON.stringify(notices), /Kids classroom is requesting you/);
+  });
+  await mark(6, 'Classroom pickup review surfaces both trusted and not-authorized people, and denies release to the latter even with a matching code.', async () => {
+    const child = roster(room, 'Sage Migration');
+    await child.getByText('Verify pickup', { exact: true }).click();
+    const peopleList = child.getByRole('list', { name: 'Pickup people' });
+    await peopleList.getByText('Riley Trusted · Trusted pickup').waitFor();
+    await peopleList.getByText('Sam Denied · Not authorized').waitFor();
+    await child.getByLabel('Pickup person').selectOption(people.denied);
+    await child.getByLabel('Security code or QR scan').fill(receipt.security_code);
+    await child.getByRole('button', { name: 'Release child', exact: true }).click();
+    await child.getByText('Do not release this child. The pickup adult is not authorized', { exact: true }).waitFor();
+    await child.locator('[data-state=checked_in]').waitFor();
+    await child.getByText('Verify pickup', { exact: true }).click();
+  });
+  await mark([5, 8], 'Household children shared one rotating receipt code. Incorrect credentials failed, the matching code and supplied QR token released children, and the roster showed timestamps and actor.', async () => {
+    const child = roster(room, 'Sage Migration');
+    const attendance = receipt.children.find(item => item.child_id === people.child);
+    const payload = at(stations.classroom, sessions.service, { attendance_id: attendance.id, pickup_person_id: people.trusted });
+    const wrong = receipt.security_code === '00000000' ? 'FFFFFFFF' : '00000000';
+    await assert.rejects(() => staff('volunteer', 'checkout', { ...payload, credential: wrong }), /match|credential/i);
+    assert.equal(receipt.children.length, 2);
+    const linked = await dbFixture.db.query(`select child_id from private.kids_attendance where organization_id=$1 and receipt_id=$2`, [organization, receipt.id]);
+    assert.deepEqual(linked.rows.map(row => row.child_id).sort(), [people.child, people.sibling].sort());
+    await settleCheckout(room, sessions.service, 'Sage Migration', people.trusted, receipt.security_code);
+    await settleCheckout(room, sessions.service, 'Sky Migration', people.parent, receipt.scan_token);
+    assert.match(await child.innerText(), /Checked in:.*Synthetic volunteer.*Checked out:.*Synthetic volunteer/s);
+    const rotated = await parent('precheck', parentOrder(sessions.arrival, [people.child], rooms.elementary, 'arrival'));
+    assert.notEqual(rotated.security_code, receipt.security_code, 'A new check-in issues a new security code');
+  });
+  await mark('11 registered child one-tap flow', 'Event-enabled session shows its Kids registration and supports the station’s one-tap check-in.', async () => {
+    await launch(desk, selectedStation(stations.desk, sessions.event));
+    await desk.getByRole('button', { name: 'Check in Phoenix Event Child', exact: true }).click();
+    await roster(desk, 'Phoenix Event Child').locator('[data-state=checked_in]').waitFor();
+    await pdf(desk, async surface => assert.match(await surface.innerText(), /Phoenix Event Child/));
+  });
+
+  await mark(16, 'Chromium simulated a device at the inclusive half-mile boundary. Foreground prompt reached the parent and its RPC sent only the session ID.', async () => {
+    await viewer.locator('#kids-parent-nearby').getByText(/You’re near Synthetic Kids Church|You're near Synthetic Kids Church/i).first().waitFor();
+    const fields = apiRequests.filter(row => row.action === 'geofence_prompt').map(row => row.keys);
+    assert(fields.length);
+    for (const keys of fields) assert.deepEqual(keys, ['session_id']);
+    const prompt = (await dbFixture.db.query(`
+      select parent_user_id, fired_at from private.kids_geofence_prompts where organization_id=$1
+    `, [organization])).rows[0];
+    assert.equal(prompt.parent_user_id, users.parent.id);
+    assert(prompt.fired_at);
+
+    const outside = await open('parent', { geolocation: { latitude: geofenceBoundary + 0.0001, longitude: 0 } });
+    await launch(outside, parentRoute);
+    await outside.getByText('Nearby prompts are enabled on this page.', { exact: true }).waitFor();
+    assert(!await outside.locator('#kids-parent-nearby').isVisible());
+    assert.equal(apiRequests.filter(row => row.action === 'geofence_prompt').length, fields.length);
+  });
+
+  await mark([2, 12, 17], 'Signed-in household parent selected an eligible room and child in the browser. The receipt immediately showed the child, room, code and QR, and the classroom displayed the child as expected.', async () => {
+    await launch(room, selectedStation(stations.classroom, sessions.immediate));
+    await earlyDesk.getByRole('checkbox', { name: 'Open the print dialog automatically for incoming labels' }).check();
+    const form = viewer.locator(`form[data-household-id="${household}"]`);
+    await form.locator('select[name=session]').selectOption(sessions.immediate);
+    await form.locator(`[data-child-id="${people.sibling}"] select`).selectOption(rooms.elementary);
+    await form.locator('select[name=print_mode]').selectOption('immediate');
+    await form.getByRole('button', { name: 'Pre-check in', exact: true }).click();
+    const panel = viewer.locator('#kids-parent-receipts');
+    await panel.getByText('Sky Migration', { exact: false }).first().waitFor();
+    await panel.getByRole('img', { name: 'Check-in security QR code' }).first().waitFor();
+    assert.match(await panel.locator('code').first().innerText(), /^[0-9A-F]{8}$/);
+    await roster(room, 'Sky Migration').locator('[data-state=prechecked]').waitFor();
+  });
+
+  await mark(18, 'Arrival and immediate print batches use the browser label PDF path and remain expected until staff confirms label collection.', async () => {
+    for (const [session, childName] of [[sessions.arrival, 'Sage Migration'], [sessions.immediate, 'Sky Migration']]) {
+      const arrivalDesk = session === sessions.immediate ? earlyDesk : desk;
+      if (arrivalDesk === desk) await launch(desk, selectedStation(stations.desk, session));
+      const current = (await parent('context')).receipts.find(item => item.session_id === session);
+      assert(current, 'Parent receipt exists');
+      assert.equal(current.state, 'prechecked');
+      if (current.print_mode === 'immediate') {
+        await pdf(earlyDesk, async surface => assert.match(await surface.innerText(), new RegExp(childName)));
+        await earlyDesk.getByRole('button', { name: 'Mark labels printed', exact: true }).click();
+        await roster(earlyDesk, childName).getByText(/labels waiting/i).first().waitFor();
+      }
+      const scan = current.print_mode === 'arrival' ? current.scan_token : current.security_code;
+      await arrivalDesk.getByLabel('Arrival security code or QR scan', { exact: true }).fill(scan);
+      await arrivalDesk.getByRole('button', { name: 'Review arrival', exact: true }).click();
+      if (current.print_mode === 'arrival') {
+        await arrivalDesk.getByRole('button', { name: 'Print labels', exact: true }).first().click();
+        await pdf(arrivalDesk, async surface => assert.match(await surface.innerText(), new RegExp(childName)));
+      }
+      await arrivalDesk.getByRole('button', { name: 'Confirm label pickup', exact: true }).click();
+      await roster(arrivalDesk, childName).locator('[data-state=checked_in]').waitFor();
+    }
+  });
+
+  await mark(19, 'A pre-check never releases the child. Moving a synthetic session through its end made the linked no-show visible.', async () => {
+    const pass = await parent('precheck', parentOrder(sessions.noShow, [people.young], rooms.preK, 'arrival'));
+    await assert.rejects(() => staff('volunteer', 'checkout', at(stations.preK, sessions.noShow, {
+      attendance_id: pass.children[0].id, pickup_person_id: people.parent, credential: pass.security_code,
+    })), /checked in|present|release/i);
+    await dbFixture.db.query(`
+      update private.kids_sessions set starts_at=now()-interval '2 hours',ends_at=now()-interval '1 hour'
+      where id=$1
+    `, [sessions.noShow]);
+    await launch(room, selectedStation(stations.preK, sessions.noShow));
+    await roster(room, 'Drew Migration').locator('[data-state=no_show]').waitFor();
+  });
+
+  await mark([13, 14, 20], 'Family manager saw the stale allergy note while check-in still worked, saved a revised parent note, and a new confirmation timestamp was read back.', async () => {
+    await launch(viewer, parentRoute);
+    const card = viewer.locator(`[data-profile-child-id="${people.child}"]`);
+    await viewer.getByText(/confirm.*allerg|allerg.*confirm/i).first().waitFor();
+    await viewer.getByText('Edit profile · Sage Migration', { exact: true }).click();
+    await card.getByLabel(/emergency/i).fill('Updated by the synthetic parent');
+    await card.locator('[name=confirm_allergies]').check();
+    const saveResult = viewer.waitForResponse(response => response.url().endsWith('/rest/v1/rpc/kids_checkin_parent') &&
+      response.request().postDataJSON()?.p_action === 'update_profile');
+    await card.getByRole('button', { name: 'Save profile', exact: true }).click();
+    assert((await saveResult).ok());
+    const state = (await parent('context')).households.flatMap(item => item.children).find(item => item.id === people.child);
+    assert.equal(state.emergency_note, 'Updated by the synthetic parent');
+    assert.equal(state.allergy_review_due, false);
+    assert(Date.now() - new Date(state.allergy_confirmed_at) < 60_000);
+  });
+
+  await mark('tenant isolation', 'A verified volunteer cannot use a foreign organization ID or see another campus’s station sessions.', async () => {
+    await assert.rejects(() => dbFixture.rpc('volunteer', 'kids_checkin_staff', {
+      p_organization: otherOrganization, p_action: 'bootstrap', p_payload: {},
+    }), { code: '42501' });
+    assert((await dbFixture.rpc('volunteer', 'kids_checkin_context')).every(scope => scope.id === organization));
+  });
+}
+
+async function verifyImport() {
+  await mark([15, 24], 'A synthetic administrator signs in from the preview, loads a Planning Center CSV, reviews the overwrite plan, confirms, and re-runs with zero children or households created.', async () => {
+    const enabled = await open('migration', { signIn: importPage });
+    const disabled = await open('volunteer');
+    await launch(disabled, importPage);
+    await disabled.getByText('Kids administrator access is required.', { exact: true }).waitFor();
+    assert(!await disabled.locator('#planning-center-file').isVisible());
+    await enabled.locator('#planning-center-file').setInputFiles(fileURLToPath(new URL('fixtures/kids-planning-center-synthetic.csv', import.meta.url)));
+    const report = enabled.locator('#planning-center-report');
+    const review = enabled.getByRole('button', { name: 'Run dry run', exact: true });
+    await review.click();
+    await report.getByText('Households matched 1, created 2.').waitFor();
+    await report.getByText('Children matched 1, created 4.').waitFor();
+    await report.getByText(/Children with allergies in this export 1/).waitFor();
+    await report.getByText(/grade/i).first().waitFor();
+    await enabled.getByRole('button', { name: 'Confirm import', exact: true }).click();
+    await report.getByRole('heading', { name: 'Import complete', exact: true }).waitFor();
+    await review.click();
+    await report.getByText('Households matched 3, created 0.').waitFor();
+    await report.getByText('Children matched 5, created 0.').waitFor();
+    await enabled.getByRole('button', { name: 'Confirm import', exact: true }).click();
+    await report.getByRole('heading', { name: 'Import complete', exact: true }).waitFor();
+    await report.getByText('Households matched 3, created 0.').waitFor();
+    await report.getByText('Children matched 5, created 0.').waitFor();
+    assert(signIns.includes('migration'));
+  });
+}
+
+try {
+  if (!hosted) {
+    const listening = once(server, 'listening');
+    server.listen(0, '127.0.0.1');
+    await listening;
+  }
+  origin = hosted ? new URL(hosted).origin : `http://127.0.0.1:${server.address().port}`;
+  if (hosted) await verifyHostedAssets(origin);
+  await mark('25 disposable migration replay', 'Reproduced the old branch’s missing automatic RLS prerequisite, then verified the canonical bootstrap clears the first historical migration error.', verifyPreviewMigrationPrerequisite);
+  dbFixture = await createKidsPreviewFixture();
+  browser = await chromium.launch(process.env.TEST_CHROMIUM_BIN ? { executablePath: process.env.TEST_CHROMIUM_BIN } : {});
+  await verifyStaffAndParents();
+  await verifyImport();
+  await mark('regressions', 'Synthetic Connection Card submit, Watch reader, sermon booklet navigation and public outreach pages ran on this build.', regressions);
+  block(11, 'The checkout contains no general platform event registration feed to connect. See the Kids registration list one-tap result.');
+  block(23, 'Real named staff grants and sign-in are separate from this synthetic test. Synthetic station, parent and import access exercised.');
+  block(25, 'The application project migration status is separate from the clean disposable replay. This test never contacts remote Supabase.');
+  block(10, 'External email delivery was not exercised. See the synthetic notice and email queue result.');
+  block('background geofence push', 'Foreground geofence tested with a simulated location. App-store build and background push unavailable to this harness.');
+} catch (error) {
+  proofError = error.message;
+} finally {
+  await Promise.allSettled([...contexts].map(context => context.close()));
+  await browser?.close();
+  if (server.listening) await new Promise(done => server.close(done));
+  await dbFixture?.close();
+  const report = JSON.stringify({ frontend: origin, data: 'Disposable PGlite migration replay with synthetic Auth transport',
+    signIns, results: outputs, apiErrors, ...(proofError ? { proofError } : {}) }, null, 2) + '\n';
+  if (artifact) await writeFile(artifact, report);
+  process.stdout.write(report);
+  if (proofError || outputs.some(row => row.verdict === 'DEFECT')) process.exitCode = 1;
+}

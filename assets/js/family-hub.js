@@ -8,6 +8,7 @@
   const signOut = document.getElementById('family-sign-out');
   const refreshButton = document.getElementById('family-refresh');
   const intake = document.getElementById('family-intake');
+  const kidsCheckIn = document.getElementById('family-kids-checkin');
   const dateOnly = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: 'UTC' });
   const dateTime = new Intl.DateTimeFormat(undefined, {
     year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: 'numeric', timeZoneName: 'short'
@@ -29,6 +30,7 @@
     output.replaceChildren();
     status.textContent = message;
     intake.hidden = true;
+    kidsCheckIn.hidden = true;
   }
 
   function addDetails(parent, fields) {
@@ -114,6 +116,7 @@
     output.replaceChildren(fragment);
     status.textContent = households.length ? '' : 'Your account is linked. There is no active household record yet.';
     intake.hidden = households.length > 0;
+    kidsCheckIn.hidden = households.length === 0;
   }
 
   function signedOut() {

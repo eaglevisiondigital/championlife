@@ -45,7 +45,8 @@ for (const cfg of [null, previewConfiguration(valid, production),previewConfigur
 // Existing production files remain byte-identical. New shell receives only the reviewed route inventory.
 const manifest = JSON.parse(await readFile(path.join(root, 'tools/site-build/public-files.json')));
 const peopleRoutes = ['family-hub.html', 'member-intake.html', 'staff-member-intake.html', 'staff-serving.html'];
-for (const file of peopleRoutes) {
+const kidsRoutes = ['kids-check-in.html', 'staff-kids-check-in.html', 'staff-kids-import.html'];
+for (const file of [...peopleRoutes, ...kidsRoutes]) {
   assert(manifest.includes(file), file);
   const page = new JSDOM(await readFile(path.join(root, file), 'utf8'), { url: 'https://example.test/' + file });
   assert.match(page.window.document.querySelector('meta[name="robots"]')?.content ?? '', /noindex/);
@@ -120,6 +121,21 @@ try {
     const result = await buildSite({ root: fixture, env: { CONTEXT: context, ...accepted } });
     assert.equal(result.backend, 'blocked', 'unregistered preview branches never inherit old shared targets');
     assert(!(await readFile(path.join(fixture, 'dist', configPath), 'utf8')).includes(production.url));
+  }
+  const ref = 'aaaaaaaaaaaaaaaaaaaa';
+  const branch = 'codex/kids-test';
+  const pin = 'sb_publishable_dedicated_test';
+  await writeFile(path.join(fixture,'config/platform/acceptance-targets.json'), JSON.stringify({
+    denied: ['exdocjbmylgxssanymjk'], branches: { [branch]: ref }, publicPreviewKeys: { [ref]: pin }
+  }));
+  for (const [context, head, expectedBackend] of [
+    ['deploy-preview', branch, 'isolated-preview'], ['deploy-preview', 'unrelated', 'blocked'],
+    ['branch-deploy', branch, 'blocked'], ['production', branch, 'unchanged-production-default']
+  ]) {
+    const result = await buildSite({ root: fixture, env: { CONTEXT: context, HEAD: head, ...valid } });
+    assert.equal(result.backend, expectedBackend);
+    const configuration = await readFile(path.join(fixture, 'dist', configPath), 'utf8');
+    assert.equal(configuration.includes(pin), expectedBackend === 'isolated-preview');
   }
   await assert.rejects(buildSite({ root: fixture, env: { NETLIFY: 'true' } }), /context/);
   await assert.rejects(buildSite({ root: fixture, env: { CONTEXT: 'typo' } }), /context/);

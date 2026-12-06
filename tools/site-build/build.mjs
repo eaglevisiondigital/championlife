@@ -227,8 +227,16 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
   if(isolated) {
     const targets=JSON.parse(await readFile(path.join(root,'config/platform/acceptance-targets.json'),'utf8'));
     const ref=targets.branches[branch];
+    const pinnedKey = context === 'deploy-preview' ? targets.publicPreviewKeys?.[ref] : null;
+    const url = pinnedKey ? `https://${ref}.supabase.co` : env.CHAMPION_PREVIEW_SUPABASE_URL;
+    const publishableKey = pinnedKey || env.CHAMPION_PREVIEW_SUPABASE_PUBLISHABLE_KEY;
     config=null;
-    if(ref && /^[a-z0-9]{20}$/.test(ref) && !targets.denied.includes(ref) && env.CHAMPION_PREVIEW_SUPABASE_URL===`https://${ref}.supabase.co` && /^sb_publishable_[A-Za-z0-9_-]+$/.test(env.CHAMPION_PREVIEW_SUPABASE_PUBLISHABLE_KEY||'') && env.CHAMPION_PREVIEW_SUPABASE_PUBLISHABLE_KEY!==sandbox.window.CHAMPION_LIFE_SUPABASE.publishableKey) config={url:env.CHAMPION_PREVIEW_SUPABASE_URL,publishableKey:env.CHAMPION_PREVIEW_SUPABASE_PUBLISHABLE_KEY,outreachSiteKey:'1x00000000000000000000AA'};
+    if (ref && /^[a-z0-9]{20}$/.test(ref) && !targets.denied.includes(ref) &&
+        url === `https://${ref}.supabase.co` && /^sb_publishable_[A-Za-z0-9_-]+$/.test(publishableKey || '') &&
+        publishableKey !== sandbox.window.CHAMPION_LIFE_SUPABASE.publishableKey &&
+        url !== sandbox.window.CHAMPION_LIFE_SUPABASE.url) {
+      config = { url, publishableKey, outreachSiteKey: '1x00000000000000000000AA' };
+    }
   }
   const nmi=nmiPreviewConfiguration(env,isolated,config);
   const givingModule=files.includes('assets/js/nmi-giving-config.js') ? await import(pathToFileURL(path.join(root,'supabase/functions/_shared/payments/acceptance-pin.mjs')).href) : undefined;

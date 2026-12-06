@@ -1,0 +1,518 @@
+(() => {
+  'use strict';
+
+  const auth = window.ChampionLifeAuth;
+  const byId = id => document.getElementById(id);
+  const status = byId('kids-parent-status');
+  const signIn = byId('kids-parent-sign-in');
+  const signOut = byId('kids-parent-sign-out');
+  const refreshButton = byId('kids-parent-refresh');
+  const tenantLabel = byId('kids-parent-organization-label');
+  const tenantSelect = byId('kids-parent-organization');
+  const locationPanel = byId('kids-parent-location');
+  const locationButton = byId('kids-parent-enable-location');
+  const locationStatus = byId('kids-parent-location-status');
+  const nearby = byId('kids-parent-nearby');
+  const households = byId('kids-parent-households');
+  const receipts = byId('kids-parent-receipts');
+  const receiptList = byId('kids-parent-receipt-list');
+  const notices = byId('kids-parent-notices');
+  const noticeList = byId('kids-parent-notice-list');
+  const dateTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  const statuses = {
+    prechecked: 'Pre-checked · Expected', checked_in: 'Checked in · Present',
+    checked_out: 'Checked out', no_show: 'No-show'
+  };
+  const printChoices = {
+    arrival: 'Print labels when I arrive', immediate: 'Print labels now for pickup'
+  };
+  const earthRadiusMiles = 3958.7613;
+  const organizationFromUrl = new URLSearchParams(location.search).get('organization');
+  let tenant = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(organizationFromUrl || '') ? organizationFromUrl : null;
+  let userId = null;
+  let state = null;
+  let generation = 0;
+  let locationEnabled = false;
+  let findingLocation = false;
+  let signingOut = false;
+  let pageHidden = document.visibilityState === 'hidden';
+
+  function element(tag, text, className) {
+    const node = document.createElement(tag);
+    if (text != null) node.textContent = String(text);
+    if (className) node.className = className;
+    return node;
+  }
+
+  function option(value, text) {
+    const item = element('option', text);
+    item.value = value;
+    return item;
+  }
+
+  function label(text, control) {
+    const node = element('label', text);
+    node.append(control);
+    return node;
+  }
+
+  function statusMessage(error, fallback) {
+    if (['22023', '23505', '23514', '40001', '42501'].includes(error?.code) && typeof error.message === 'string') {
+      return error.message;
+    }
+    return fallback;
+  }
+
+  async function rpc(action, payload = {}, organization = tenant) {
+    const { data, error } = await auth.client.rpc('kids_checkin_parent', {
+      p_action: action, p_payload: payload, p_organization: organization
+    });
+    if (error) throw error;
+    return data;
+  }
+
+  function clearPrivateContent() {
+    generation++;
+    state = null;
+    households.replaceChildren();
+    receiptList.replaceChildren();
+    noticeList.replaceChildren();
+    nearby.replaceChildren();
+    locationStatus.textContent = '';
+    tenantSelect.replaceChildren();
+    tenantLabel.hidden = true;
+    locationButton.hidden = false;
+    receipts.hidden = true;
+    notices.hidden = true;
+    nearby.hidden = true;
+    locationPanel.hidden = true;
+  }
+
+  function signedOut() {
+    userId = null;
+    locationEnabled = false;
+    clearPrivateContent();
+    status.textContent = 'Sign in with your verified parent account to check in your children.';
+    const next = '/kids-check-in.html' + (tenant ? '?' + new URLSearchParams({ organization: tenant }) : '');
+    signIn.href = '/discipleship-login.html?' + new URLSearchParams({ next });
+    signIn.hidden = false;
+    signOut.hidden = true;
+    refreshButton.hidden = true;
+  }
+
+  function profileEditor(household, child) {
+    const details = element('details', null, 'kids-parent-profile');
+    details.append(element('summary', `Edit profile · ${child.first_name} ${child.last_name}`));
+    const form = element('form', null, 'kids-parent-editor');
+    form.dataset.profileChildId = child.id;
+    const addInput = (title, name, type, value, maxLength, required = false) => {
+      const field = element('input');
+      field.name = name;
+      field.type = type;
+      field.value = value ?? '';
+      field.required = required;
+      if (maxLength) field.maxLength = maxLength;
+      form.append(label(title, field));
+      return field;
+    };
+    const addNotes = (title, name, value, maxLength) => {
+      const field = element('textarea');
+      field.name = name;
+      field.rows = 3;
+      field.maxLength = maxLength;
+      field.value = value ?? '';
+      form.append(label(title, field));
+    };
+    const addCheck = (title, name, checked) => {
+      const field = element('input');
+      field.name = name;
+      field.type = 'checkbox';
+      field.checked = checked;
+      const wrapper = element('label', null, 'kids-parent-checkbox');
+      wrapper.append(field, document.createTextNode(title));
+      form.append(wrapper);
+    };
+    addInput('First name', 'first_name', 'text', child.first_name, 100, true);
+    addInput('Last name', 'last_name', 'text', child.last_name, 100, true);
+    addInput('Date of birth', 'birth_date', 'date', child.birth_date);
+    addInput('Grade', 'grade', 'text', child.grade, 40);
+    addNotes('Allergies, one per line', 'allergies', child.allergies.join('\n'), 2029);
+    addNotes('Parent emergency note', 'emergency_note', child.emergency_note, 2000);
+    addNotes('Medical notes', 'medical_notes', child.medical_notes, 2000);
+    addCheck('Brings their own treats from home', 'own_treats', child.own_treats);
+    form.append(element('p', child.allergy_confirmed_at ?
+      `Allergies last confirmed ${dateTime.format(new Date(child.allergy_confirmed_at))}.` : 'Allergies have not yet been confirmed.'));
+    addCheck('I confirm the allergy information is current', 'confirm_allergies', false);
+    const save = element('button', 'Save profile');
+    save.type = 'submit';
+    const feedback = element('p');
+    feedback.setAttribute('role', 'status');
+    form.append(save, feedback);
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      const fields = new FormData(form);
+      const payload = Object.fromEntries(fields);
+      payload.household_id = household.id;
+      payload.child_id = child.id;
+      payload.version = child.version;
+      payload.allergies = fields.get('allergies').split(/\r?\n/).map(value => value.trim()).filter(Boolean);
+      payload.own_treats = fields.has('own_treats');
+      payload.confirm_allergies = fields.has('confirm_allergies');
+      save.disabled = true;
+      feedback.textContent = 'Saving profile…';
+      const request = generation;
+      try {
+        await rpc('update_profile', payload);
+        if (request !== generation) return;
+        await load({ message: `${child.first_name}’s profile was saved.` });
+        document.getElementById(`kids-parent-room-${household.id}-${child.id}`)?.focus();
+      } catch (error) {
+        if (request === generation) feedback.textContent = statusMessage(error, 'The profile could not be saved.');
+      } finally {
+        save.disabled = false;
+      }
+    });
+    details.append(form);
+    return details;
+  }
+
+  function checkinForm(household, sessions, previous, preferredSession) {
+    const form = element('form', null, 'kids-parent-checkin');
+    form.dataset.householdId = household.id;
+    const sessionSelect = element('select');
+    sessionSelect.name = 'session';
+    for (const session of sessions) {
+      sessionSelect.append(option(session.id,
+        `${session.name} · ${session.campus.name} · ${dateTime.format(new Date(session.starts_at))}`));
+    }
+    const targetSession = sessions.find(session => session.id === (preferredSession || previous?.session));
+    if (targetSession) sessionSelect.value = targetSession.id;
+    const children = element('div', null, 'kids-parent-child-list');
+    const printSelect = element('select');
+    printSelect.name = 'print_mode';
+    const submit = element('button', 'Pre-check in');
+    submit.type = 'submit';
+    const feedback = element('p');
+    feedback.setAttribute('role', 'status');
+    form.append(label('Session', sessionSelect), children, label('Label printing', printSelect), submit, feedback);
+
+    function renderOptions(preserved) {
+      const selected = sessions.find(session => session.id === sessionSelect.value);
+      children.replaceChildren();
+      printSelect.replaceChildren();
+      const modes = selected.print_mode === 'parent_choice' ? Object.keys(printChoices) : [selected.print_mode];
+      for (const mode of modes) printSelect.append(option(mode, printChoices[mode]));
+      if (modes.includes(preserved?.printMode)) printSelect.value = preserved.printMode;
+      let eligible = 0;
+      for (const child of household.children) {
+        const container = element('div', null, 'family-member');
+        container.dataset.childId = child.id;
+        const rooms = element('select');
+        rooms.id = `kids-parent-room-${household.id}-${child.id}`;
+        rooms.name = `room-${child.id}`;
+        const availableRooms = selected.rooms.filter(room => room.eligible_children.includes(child.id));
+        rooms.append(option('', availableRooms.length ? 'Skip this child' : 'No eligible rooms'));
+        for (const room of availableRooms) rooms.append(option(room.id, room.name));
+        if (availableRooms.some(room => room.id === preserved?.rooms.get(child.id))) rooms.value = preserved.rooms.get(child.id);
+        if (availableRooms.length) eligible++;
+        rooms.disabled = availableRooms.length === 0;
+        container.append(label(`${child.first_name} ${child.last_name}`, rooms));
+        if (child.allergy_review_due) {
+          container.append(element('p', 'Please review and confirm this child’s allergies. You can still check in.', 'family-warning'));
+        }
+        children.append(container);
+      }
+      submit.disabled = eligible === 0;
+    }
+
+    renderOptions(targetSession?.id === previous?.session ? previous : null);
+    sessionSelect.addEventListener('change', () => renderOptions(null));
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      const fields = new FormData(form);
+      const selection = household.children.flatMap(child => {
+        const room = fields.get(`room-${child.id}`);
+        return room ? [{ child_id: child.id, room_id: room }] : [];
+      });
+      if (!selection.length) {
+        feedback.textContent = 'Choose a room for each child you want to check in.';
+        return;
+      }
+      submit.disabled = true;
+      feedback.textContent = 'Checking in your children…';
+      const request = generation;
+      try {
+        const receipt = await rpc('precheck', {
+          household_id: household.id, session_id: sessionSelect.value,
+          children: selection, print_mode: printSelect.value
+        });
+        if (request !== generation) return;
+        state.receipts.unshift(receipt);
+        renderReceipts(state.receipts);
+        for (const { child_id } of selection) form.elements.namedItem(`room-${child_id}`).value = '';
+        feedback.textContent = 'Pre-check-in is complete. Show your receipt when you arrive.';
+        document.getElementById(`kids-parent-receipt-${receipt.id}`)?.focus();
+      } catch (error) {
+        if (request === generation) feedback.textContent = statusMessage(error, 'Pre-check-in could not be completed.');
+      } finally {
+        submit.disabled = false;
+      }
+    });
+    return form;
+  }
+
+  function receiptCard(receipt) {
+    const panel = element('article', null, 'family-member kids-parent-receipt');
+    panel.id = `kids-parent-receipt-${receipt.id}`;
+    panel.tabIndex = -1;
+    const detail = element('div');
+    detail.append(element('h3', receipt.session_name || 'Check-in receipt'));
+    const children = element('ul');
+    for (const child of receipt.children) {
+      children.append(element('li', `${child.name} · ${child.room_name} · ${statuses[child.status]}`));
+    }
+    detail.append(children, element('p', dateTime.format(new Date(receipt.created_at))));
+    if (receipt.state === 'prechecked') {
+      const printStatus = receipt.print_mode === 'arrival' ? 'Show this code when you arrive to print and pick up your labels.' :
+        receipt.printed_at ? 'Your labels are waiting at the station.' : 'Your labels are queued at the station.';
+      detail.append(element('p', printStatus));
+    }
+    panel.append(detail);
+    const credential = element('div');
+    credential.append(element('p', 'Security code'), element('code', receipt.security_code));
+    if (receipt.state === 'prechecked' || receipt.state === 'checked_in') {
+      const qr = window.KidsCheckinQr?.image(receipt.scan_token);
+      if (qr) credential.append(qr);
+    }
+    panel.append(credential);
+    return panel;
+  }
+
+  function renderReceipts(items) {
+    receipts.hidden = items.length === 0;
+    receiptList.replaceChildren(...items.map(receiptCard));
+  }
+
+  function formState() {
+    const saved = new Map();
+    for (const form of households.querySelectorAll('[data-household-id]')) {
+      const fields = new FormData(form);
+      saved.set(form.dataset.householdId, {
+        session: fields.get('session'), printMode: fields.get('print_mode'),
+        rooms: new Map([...fields].filter(([name]) => name.startsWith('room-')).map(([name, value]) => [name.slice(5), value]))
+      });
+    }
+    return saved;
+  }
+
+  function render(data, saved, preferredSession) {
+    tenantSelect.replaceChildren(option('', 'Choose an organization'));
+    for (const organization of data.organizations) tenantSelect.append(option(organization.id, organization.name));
+    tenantSelect.value = data.organization?.id || '';
+    tenantLabel.hidden = data.organizations.length <= 1;
+    if (!data.organization) return;
+    tenant = data.organization.id;
+    locationPanel.hidden = !navigator.geolocation;
+    for (const household of data.households) {
+      const panel = element('section', null, 'family-household');
+      panel.append(element('h2', household.name));
+      if (data.sessions.length) panel.append(checkinForm(household, data.sessions, saved.get(household.id), preferredSession));
+      else panel.append(element('p', 'There are no check-in sessions open right now.'));
+      if (household.can_edit) {
+        const profiles = element('div');
+        profiles.append(element('h3', 'Child profiles'));
+        for (const child of household.children) {
+          if (!data.sessions.length && child.allergy_review_due) {
+            profiles.append(element('p', `Please review and confirm ${child.first_name}’s allergies.`, 'family-warning'));
+          }
+          profiles.append(profileEditor(household, child));
+        }
+        panel.append(profiles);
+      }
+      households.append(panel);
+    }
+    renderReceipts(data.receipts);
+  }
+
+  async function loadNotices(request, organization) {
+    try {
+      const { data, error } = await auth.client.rpc('kids_parent_notices', { p_organization: organization });
+      if (request !== generation || signingOut) return;
+      if (error || !Array.isArray(data)) throw error || new Error('Messages unavailable');
+      notices.hidden = data.length === 0;
+      for (const item of data) {
+        const panel = element('article', null, 'family-member');
+        panel.append(element('h3', item.title), element('p', item.message), element('p', dateTime.format(new Date(item.created_at))));
+        noticeList.append(panel);
+      }
+    } catch {
+      if (request === generation) {
+        notices.hidden = false;
+        noticeList.replaceChildren(element('p', 'Classroom messages are temporarily unavailable.'));
+      }
+    }
+  }
+
+  async function load({ message, preferredSession } = {}) {
+    if (pageHidden || signingOut) return;
+    const saved = formState();
+    clearPrivateContent();
+    const request = generation;
+    status.textContent = 'Checking your account…';
+    signIn.hidden = true;
+    refreshButton.disabled = true;
+    try {
+      if (!auth) throw new Error('Account service unavailable');
+      const session = await auth.getSession();
+      if (request !== generation) return;
+      if (!session?.user) {
+        signedOut();
+        return;
+      }
+      userId = session.user.id;
+      signOut.hidden = false;
+      refreshButton.hidden = false;
+      const data = await rpc('context');
+      const latest = await auth.getSession();
+      if (request !== generation) return;
+      if (latest?.user?.id !== userId) {
+        signedOut();
+        return;
+      }
+      state = data;
+      render(data, saved, preferredSession);
+      status.textContent = message || (data.organization ? '' : data.organizations.length ?
+        'Choose your organization to continue.' : 'Your account needs a verified link to an active household with children.');
+      if (data.organization) {
+        void loadNotices(request, data.organization.id);
+        if (!preferredSession) void enablePreviouslyGrantedLocation(request);
+      }
+    } catch (error) {
+      if (request === generation) {
+        status.textContent = statusMessage(error, 'Kids Check-In is temporarily unavailable.');
+        if (tenant && error?.code === '42501') {
+          tenant = null;
+          history.replaceState(null, '', location.pathname);
+          status.textContent += ' Refresh to choose an organization.';
+        }
+      }
+    } finally {
+      if (request === generation) refreshButton.disabled = false;
+    }
+  }
+
+  function distanceMiles(position, campus) {
+    const radians = degrees => degrees * Math.PI / 180;
+    const latitude = radians(position.latitude);
+    const campusLatitude = radians(Number(campus.latitude));
+    const difference = Math.sin((latitude - campusLatitude) / 2) ** 2 + Math.cos(latitude) *
+      Math.cos(campusLatitude) * Math.sin(radians(position.longitude - Number(campus.longitude)) / 2) ** 2;
+    return earthRadiusMiles * 2 * Math.asin(Math.sqrt(Math.min(1, difference)));
+  }
+
+  async function checkLocation({ interaction = false, refreshSessions = false } = {}) {
+    if (findingLocation || pageHidden || !state?.organization || !navigator.geolocation) return;
+    const request = generation;
+    const organization = state.organization;
+    findingLocation = true;
+    locationButton.disabled = true;
+    if (interaction) locationStatus.textContent = 'Checking your location…';
+    try {
+      const position = await new Promise((resolve, reject) => {
+        navigator.geolocation.getCurrentPosition(resolve, reject, { maximumAge: 0, timeout: 10000 });
+      });
+      if (request !== generation || pageHidden) return;
+      locationEnabled = true;
+      locationStatus.textContent = 'Nearby prompts are enabled on this page.';
+      locationButton.hidden = true;
+      const current = refreshSessions ? await rpc('context', {}, organization.id) : state;
+      if (request !== generation || pageHidden) return;
+      const nearbySessions = current.sessions.flatMap(session => {
+        if (session.campus.latitude == null || session.campus.longitude == null || Date.parse(session.ends_at) <= Date.now()) return [];
+        const distance = distanceMiles(position.coords, session.campus);
+        return distance <= Number(session.campus.radius_miles) + 1e-9 ? [{ session, distance }] : [];
+      }).sort((left, right) => left.distance - right.distance);
+      if (!nearbySessions.length || !nearby.hidden) return;
+      const { session } = nearbySessions[0];
+      const result = await rpc('geofence_prompt', { session_id: session.id }, organization.id);
+      if (!result.prompt || request !== generation || pageHidden) return;
+      const button = element('button', 'Start check-in');
+      button.type = 'button';
+      button.addEventListener('click', async () => {
+        await load({ preferredSession: session.id });
+        households.querySelector('select[name=session]')?.focus();
+      });
+      nearby.replaceChildren(element('p', `You're near ${organization.name}. Start check-in?`), button);
+      nearby.hidden = false;
+    } catch {
+      if (request === generation) {
+        locationStatus.textContent = 'Location is unavailable. You can still start check-in here.';
+        locationButton.hidden = false;
+      }
+    } finally {
+      findingLocation = false;
+      locationButton.disabled = false;
+    }
+  }
+
+  async function enablePreviouslyGrantedLocation(request) {
+    if (locationEnabled) {
+      void checkLocation();
+      return;
+    }
+    try {
+      const permission = await navigator.permissions?.query({ name: 'geolocation' });
+      if (permission?.state === 'granted' && request === generation) void checkLocation();
+    } catch {
+      // The button remains available on browsers that cannot report location permission state.
+    }
+  }
+
+  tenantSelect.addEventListener('change', () => {
+    tenant = tenantSelect.value || null;
+    history.replaceState(null, '', location.pathname + (tenant ? '?' + new URLSearchParams({ organization: tenant }) : ''));
+    void load();
+  });
+  refreshButton.addEventListener('click', () => void load());
+  locationButton.addEventListener('click', () => void checkLocation({ interaction: true, refreshSessions: true }));
+  signOut.addEventListener('click', async () => {
+    signingOut = true;
+    clearPrivateContent();
+    signOut.disabled = true;
+    status.textContent = 'Signing out…';
+    try {
+      const { error } = await auth.client.auth.signOut({ scope: 'local' });
+      if (error) throw error;
+      signedOut();
+    } catch {
+      status.textContent = 'Sign-out could not be confirmed. Try signing out again.';
+    } finally {
+      signingOut = false;
+      signOut.disabled = false;
+    }
+  });
+  auth?.client.auth.onAuthStateChange((event, session) => {
+    if (signingOut || (event !== 'SIGNED_OUT' && (session?.user?.id ?? null) === userId)) return;
+    userId = null;
+    clearPrivateContent();
+    setTimeout(load, 0);
+  });
+  document.addEventListener('visibilitychange', () => {
+    pageHidden = document.visibilityState === 'hidden';
+    if (pageHidden) clearPrivateContent();
+    else void load();
+  });
+  window.addEventListener('pagehide', () => {
+    pageHidden = true;
+    clearPrivateContent();
+  });
+  window.addEventListener('pageshow', event => {
+    if (!event.persisted) return;
+    pageHidden = document.visibilityState === 'hidden';
+    void load();
+  });
+  setInterval(() => {
+    if (locationEnabled && !pageHidden) void checkLocation({ refreshSessions: true });
+  }, 60000);
+  void load();
+})();

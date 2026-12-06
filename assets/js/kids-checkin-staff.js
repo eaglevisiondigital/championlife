@@ -1,0 +1,1052 @@
+(() => {
+  'use strict';
+
+  const auth = window.ChampionLifeAuth;
+  const printer = window.KidsCheckinPrint;
+  const workspace = document.getElementById('kids-workspace');
+  const account = document.getElementById('kids-account');
+  const accountEmail = document.getElementById('kids-account-email');
+  const signOut = document.getElementById('kids-sign-out');
+  const signIn = document.getElementById('kids-sign-in');
+  const status = document.getElementById('kids-status');
+  const importLink = document.getElementById('kids-import-link');
+  const workspaceName = document.getElementById('kids-workspace-name');
+  const requested = new URLSearchParams(location.search);
+  const time = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  const cardContents = new WeakMap();
+  const state = {
+    version: 0, user: undefined, organizations: [], organization: null, configuration: null,
+    station: null, session: null, rosterSignature: '',
+    printing: false, queueSignature: '', offeredPrints: new Set(), contactRequests: new Map(),
+    timers: [], cameras: new Set(), scope: 0
+  };
+
+  if (!workspace || !printer) return;
+  signIn.href = `discipleship-login.html?${new URLSearchParams({ next: location.pathname + location.search })}`;
+
+  function el(tag, value, attributes = {}) {
+    const node = document.createElement(tag);
+    if (value != null) node.textContent = value;
+    for (const [key, val] of Object.entries(attributes)) {
+      if (val != null && val !== false) node.setAttribute(key, val === true ? '' : val);
+    }
+    return node;
+  }
+
+  function button(label, action, options = {}) {
+    const control = el('button', label, { type: 'button', ...options });
+    if (action) control.addEventListener('click', action);
+    return control;
+  }
+
+  function field(label, control, className) {
+    const wrapper = el('label', null, { class: className });
+    control.setAttribute('aria-label', label);
+    wrapper.append(el('span', label), control);
+    return wrapper;
+  }
+
+  function select(options, placeholder = '', attributes = {}) {
+    const control = el('select', null, attributes);
+    if (placeholder) control.append(el('option', placeholder, { value: '' }));
+    for (const [value, label, disabled] of options) control.append(el('option', label, { value, disabled }));
+    return control;
+  }
+
+  function panel(title, className = '') {
+    const section = el('section', null, { class: `campaign-panel kids-panel ${className}` });
+    if (title) section.append(el('h2', title));
+    return section;
+  }
+
+  function details(title) {
+    const disclosure = el('details', null);
+    disclosure.append(el('summary', title));
+    return disclosure;
+  }
+
+  function feedback() {
+    return el('p', null, { class: 'kids-feedback', role: 'status', 'aria-atomic': 'true' });
+  }
+
+  function errorMessage(error) {
+    if (!error?.code && error instanceof Error) return error.message;
+    if (['22023', '23514', '42501', 'P0001', 'P0002'].includes(error?.code)) return error.message;
+    if (error?.code === '23505' && /^(This child|A person already matches)/.test(error.message)) return error.message;
+    return 'The request could not be completed. Try again.';
+  }
+
+  async function run(control, message, operation) {
+    if (control?.disabled) return;
+    if (control) control.disabled = true;
+    const scope = state.scope;
+    message.textContent = 'Working…';
+    try {
+      await operation();
+      if (state.scope === scope && message.textContent === 'Working…') message.textContent = '';
+    } catch (error) {
+      if (state.scope === scope) message.textContent = errorMessage(error);
+    } finally {
+      if (control?.isConnected) control.disabled = false;
+    }
+  }
+
+  function bind(form, label, message, operation) {
+    const submit = el('button', label, { type: 'submit', class: 'campaign-gold' });
+    form.append(submit, message);
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      void run(submit, message, operation);
+    });
+    return submit;
+  }
+
+  async function rpc(name, args = {}) {
+    const version = state.version;
+    const scope = state.scope;
+    const result = await auth.client.rpc(name, args);
+    if (version !== state.version || scope !== state.scope) throw new Error('Station selection changed.');
+    if (result.error) throw result.error;
+    return result.data;
+  }
+
+  function staff(action, payload = {}) {
+    return rpc('kids_checkin_staff', { p_organization: state.organization.id, p_action: action, p_payload: payload });
+  }
+
+  function atStation(fields = {}) {
+    return { station_id: state.station.id, session_id: state.session.id, ...fields };
+  }
+
+  function stopCameras() {
+    for (const stop of state.cameras) stop();
+  }
+
+  function stopStation() {
+    state.scope++;
+    for (const timer of state.timers) clearInterval(timer);
+    state.timers = [];
+    stopCameras();
+    printer.clear();
+    state.printing = false;
+    state.rosterSignature = '';
+    state.queueSignature = '';
+    state.offeredPrints.clear();
+    state.contactRequests.clear();
+  }
+
+  function reset() {
+    state.version++;
+    stopStation();
+    state.organization = null;
+    state.configuration = null;
+    state.station = null;
+    state.session = null;
+    workspace.replaceChildren();
+    workspaceName.textContent = 'Staff Workspace';
+    importLink.hidden = true;
+  }
+
+  function renderShell() {
+    const configuration = state.configuration;
+    const controls = panel('Station setup');
+    const selectors = el('div', null, { class: 'kids-controls' });
+    const organization = select(state.organizations.map(item => [item.id, item.name]), '', { required: true });
+    organization.value = state.organization.id;
+    organization.addEventListener('change', () => void chooseOrganization(organization.value));
+    const stations = select(configuration.stations.map(item => {
+      const campus = configuration.campuses.find(entry => entry.id === item.campus_id);
+      const mode = item.mode === 'classroom' ? 'Classroom' : 'Check-In';
+      return [item.id, `${item.name} · ${campus?.name || ''} · ${mode}`];
+    }), 'Choose a station');
+    stations.value = state.station?.id || '';
+    const sessions = select([], 'Choose a session');
+    const operation = el('div', null, { class: 'kids-roster-layout' });
+    selectors.append(field('Organization', organization), field('Station', stations), field('Session', sessions));
+    controls.append(selectors);
+    const administrator = configuration.role === 'admin';
+    importLink.hidden = !administrator;
+    importLink.href = `staff-kids-import.html?${new URLSearchParams({ org: state.organization.id })}`;
+    workspace.replaceChildren(controls, operation);
+    if (administrator) workspace.append(adminPanel(configuration));
+
+    function chooseSession() {
+      stopStation();
+      state.session = configuration.sessions.find(item => item.id === sessions.value && item.campus_id === state.station?.campus_id) || null;
+      operation.replaceChildren();
+      if (state.session) renderStation(operation);
+      else if (state.station) operation.append(el('p', 'Choose a session for this station.', { class: 'kids-muted' }));
+      else operation.append(el('p', 'Choose a station to begin.', { class: 'kids-muted' }));
+    }
+
+    function chooseStation(preferred) {
+      state.station = configuration.stations.find(item => item.id === stations.value) || null;
+      const allowed = configuration.sessions.filter(item => item.campus_id === state.station?.campus_id);
+      while (sessions.options.length > 1) sessions.remove(1);
+      for (const item of allowed) sessions.append(el('option', `${item.name} · ${time.format(new Date(item.starts_at))}`, { value: item.id }));
+      sessions.disabled = !state.station;
+      const now = Date.now();
+      const current = allowed.find(item => new Date(item.starts_at).getTime() - item.opens_minutes_before * 60_000 <= now &&
+        new Date(item.ends_at).getTime() >= now);
+      sessions.value = (allowed.some(item => item.id === preferred) && preferred) || current?.id || (allowed.length === 1 ? allowed[0].id : '');
+      chooseSession();
+    }
+
+    if (!configuration.stations.length) controls.append(el('p', 'No stations are configured for this organization.'));
+    stations.addEventListener('change', () => chooseStation());
+    sessions.addEventListener('change', chooseSession);
+    chooseStation(state.session?.id || requested.get('session'));
+  }
+
+  async function chooseOrganization(id, preserve = false) {
+    const priorStation = preserve ? state.station?.id : requested.get('station');
+    const priorSession = preserve ? state.session?.id : null;
+    stopStation();
+    state.organization = state.organizations.find(item => item.id === id);
+    if (!state.organization) return;
+    state.station = null;
+    state.session = null;
+    const scope = state.scope;
+    workspace.replaceChildren();
+    importLink.hidden = true;
+    status.textContent = 'Loading station setup…';
+    try {
+      const configuration = await staff('bootstrap');
+      state.configuration = configuration;
+      state.station = configuration.stations.find(item => item.id === priorStation) ||
+        (configuration.stations.length === 1 ? configuration.stations[0] : null);
+      state.session = configuration.sessions.find(item => item.id === priorSession) || null;
+      workspaceName.textContent = state.organization.name;
+      status.textContent = '';
+      renderShell();
+      return true;
+    } catch (error) {
+      if (scope === state.scope) status.textContent = errorMessage(error);
+    }
+  }
+
+  async function boot() {
+    reset();
+    const version = state.version;
+    signIn.hidden = true;
+    account.hidden = true;
+    accountEmail.textContent = '';
+    status.textContent = 'Checking staff access…';
+    try {
+      if (!auth?.client) throw new Error('The account service is unavailable.');
+      const user = await auth.getUser();
+      if (version !== state.version) return;
+      state.user = user?.id || null;
+      if (!state.user) {
+        status.textContent = 'Sign in with an account that has Kids Check-In access.';
+        signIn.hidden = false;
+        return;
+      }
+      accountEmail.textContent = user.email || '';
+      account.hidden = false;
+      const organizations = await rpc('kids_checkin_context');
+      state.organizations = organizations;
+      if (!organizations.length) {
+        status.textContent = 'This account has no Kids Check-In access.';
+        return;
+      }
+      const wanted = requested.get('organization') || requested.get('org');
+      const first = organizations.find(item => item.id === wanted || item.slug === wanted) || organizations[0];
+      await chooseOrganization(first.id);
+    } catch (error) {
+      if (version === state.version) status.textContent = errorMessage(error);
+    }
+  }
+
+  function statusName(child) {
+    return {
+      prechecked: child.print_mode === 'immediate' && child.printed_at ? 'Expected · labels waiting' : 'Expected · pre-checked',
+      checked_in: 'Present', checked_out: 'Checked out', no_show: 'No-show'
+    }[child.status] || child.status;
+  }
+
+  function renderStation(container) {
+    const roster = panel(state.station.mode === 'classroom' ? 'Classroom roster' : 'Attendance & security');
+    const reportActions = el('div', null, { class: 'kids-actions' });
+    const reportStatus = feedback();
+    const list = el('div', null, { 'aria-label': 'Live roster' });
+    const title = `${state.session.name} · ${state.station.name}`;
+    const manual = button('Refresh roster', () => void run(manual, reportStatus, refreshRoster));
+    for (const [label, allergyOnly] of [['Print classroom roster', false], ['Print allergy roster', true]]) {
+      const control = button(label, () => void run(control, reportStatus, async () => {
+        const rows = await readRoster();
+        await printer.print(printer.roster(title, rows, statusName, allergyOnly));
+      }));
+      reportActions.append(control);
+    }
+    reportActions.append(manual);
+    roster.append(reportActions, reportStatus, list);
+
+    const volunteer = state.station.mode === 'volunteer';
+    const work = stationWorkspace(volunteer);
+    if (volunteer) container.append(...work.panels, roster);
+    else container.append(roster, ...work.panels);
+    const scope = state.scope;
+    let active = false;
+
+    async function readRoster() {
+      return staff('roster', atStation());
+    }
+
+    async function refreshRoster() {
+      if (active || scope !== state.scope || document.hidden) return;
+      active = true;
+      try {
+        const rows = await readRoster();
+        if (scope !== state.scope) return;
+        const signature = JSON.stringify(rows);
+        if (signature !== state.rosterSignature) {
+          state.rosterSignature = signature;
+          renderRoster(list, rows, refreshRoster, volunteer ? work.openArrival : null);
+        }
+        if (volunteer) await work.refreshQueue();
+      } catch (error) {
+        if (scope === state.scope) {
+          reportStatus.textContent = errorMessage(error);
+          if (error?.code === '42501') {
+            stopStation();
+            container.replaceChildren();
+            status.textContent = 'This account no longer has access to the station.';
+          }
+        }
+      } finally {
+        active = false;
+      }
+    }
+
+    work.setRefresh(refreshRoster);
+    if (state.session.event_key) work.loadRegistrations();
+    void refreshRoster();
+    state.timers.push(setInterval(refreshRoster, 4000));
+  }
+
+  function renderRoster(target, rows, refresh, openArrival) {
+    if (!rows.length) {
+      target.replaceChildren(el('p', 'No children on the roster yet.', { class: 'kids-muted' }));
+      return;
+    }
+    const oldRooms = new Map([...target.querySelectorAll('[data-room-id]')].map(section => [section.dataset.roomId, section]));
+    const cards = new Map([...target.querySelectorAll('[data-attendance-id]')].map(card => [card.dataset.attendanceId, card]));
+    const liveRooms = new Set();
+    for (const child of rows) {
+      let section = oldRooms.get(child.room_id);
+      if (!section) {
+        section = el('section', null, { class: 'kids-roster-room', 'data-room-id': child.room_id });
+        section.append(el('h3', child.room_name));
+        oldRooms.set(child.room_id, section);
+        target.append(section);
+      }
+      liveRooms.add(child.room_id);
+      const old = cards.get(child.id);
+      const signature = JSON.stringify(child);
+      if (!old || cardContents.get(old) !== signature) {
+        const card = rosterChild(child, refresh, openArrival);
+        cardContents.set(card, signature);
+        if (old?.parentElement === section) old.replaceWith(card);
+        else section.append(card);
+      }
+      cards.delete(child.id);
+    }
+    for (const card of cards.values()) card.remove();
+    for (const [id, section] of oldRooms) if (!liveRooms.has(id)) section.remove();
+    target.querySelector(':scope > p')?.remove();
+  }
+
+  function rosterChild(child, refresh, openArrival) {
+    const card = el('article', null, { class: 'kids-card', 'data-attendance-id': child.id });
+    const header = el('div', null, { class: 'kids-row-heading' });
+    header.append(el('h4', child.name), el('span', statusName(child), { class: 'kids-status-chip', 'data-state': child.status }));
+    card.append(header, printer.safetyDetails(child));
+    const arrived = printer.formatAction(child.checked_in_at, child.checked_in_by_name || child.checked_in_by);
+    const released = printer.formatAction(child.checked_out_at, child.checked_out_by_name || child.checked_out_by);
+    if (arrived) card.append(el('p', `Checked in: ${arrived}`, { class: 'kids-muted' }));
+    if (released) card.append(el('p', `Checked out: ${released}`, { class: 'kids-muted' }));
+    if (child.status === 'checked_in') {
+      card.append(checkoutForm(child, refresh));
+      if (state.station.mode === 'classroom') card.append(contactControl(child));
+    }
+    if (child.status === 'prechecked' && openArrival) {
+      card.append(button('Open arrival desk', () => openArrival()));
+    }
+    return card;
+  }
+
+  function pickupLabel(person) {
+    const label = { trusted: 'Trusted pickup', not_authorized: 'Not authorized', household_adult: 'Household adult' };
+    return `${person.name} · ${label[person.status] || person.status}`;
+  }
+
+  function checkoutForm(child, refresh) {
+    const section = details('Verify pickup');
+    const people = child.pickup_people || [];
+    const list = el('ul', null, { 'aria-label': 'Pickup people' });
+    for (const person of people) list.append(el('li', pickupLabel(person), {
+      class: person.status === 'not_authorized' ? 'kids-alert' : 'kids-muted'
+    }));
+    if (people.length) section.append(list);
+    const form = el('form', null, { class: 'campaign-form' });
+    const person = select(people.map(entry => [entry.id, pickupLabel(entry)]), 'Choose the adult collecting this child', { required: true });
+    const credential = el('input', null, { type: 'text', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', required: true, maxlength: '128' });
+    const message = feedback();
+    form.append(field('Pickup person', person), field('Security code or QR scan', credential));
+    const scanner = cameraControl(credential);
+    if (scanner) form.append(scanner);
+    bind(form, 'Release child', message, async () => {
+      const value = credential.value.trim();
+      const result = await staff('checkout', atStation({ attendance_id: child.id, pickup_person_id: person.value, credential: value }));
+      credential.value = '';
+      section.open = false;
+      status.textContent = `${result?.name || child.name} checked out.`;
+      await refresh();
+    });
+    section.append(form);
+    return section;
+  }
+
+  function contactControl(child) {
+    const actions = el('div', null, { class: 'kids-actions' });
+    const message = feedback();
+    const initial = state.contactRequests.get(child.id);
+    const control = button(initial?.text ? 'Contact parent again' : 'Contact parent', () => void run(control, message, async () => {
+      const previous = state.contactRequests.get(child.id);
+      const id = previous?.id && !previous.text ? previous.id : crypto.randomUUID();
+      state.contactRequests.set(child.id, { id });
+      const result = await rpc('kids_contact_parent', {
+        p_organization: state.organization.id, p_station: state.station.id,
+        p_session: state.session.id, p_attendance: child.id, p_request: id
+      });
+      const email = { queued: 'Email queued.', accepted: 'Email accepted for delivery.', failed: 'Email delivery failed.', unavailable: 'Email unavailable.' };
+      const text = `${result.notice_created ? 'Account notice created.' : 'Account notice unavailable.'} ${email[result.email_status] || ''}`;
+      state.contactRequests.set(child.id, { id, text });
+      control.textContent = 'Contact parent again';
+      message.textContent = text;
+    }));
+    message.textContent = initial?.text || '';
+    actions.append(control, message);
+    return actions;
+  }
+
+  function cameraControl(target) {
+    if (!window.BarcodeDetector || !navigator.mediaDevices?.getUserMedia) return null;
+    const wrapper = el('div', null, { class: 'kids-scan full' });
+    const video = el('video', null, { muted: true, playsinline: true, hidden: true });
+    const message = feedback();
+    let timer;
+    let stream;
+    let revision = 0;
+    let reading = false;
+
+    function stop() {
+      revision++;
+      state.cameras.delete(stop);
+      clearInterval(timer);
+      for (const track of stream?.getTracks() || []) track.stop();
+      stream = null;
+      video.srcObject = null;
+      video.hidden = true;
+      control.textContent = 'Scan with camera';
+    }
+
+    const control = button('Scan with camera', async () => {
+      if (state.cameras.has(stop)) return stop();
+      stopCameras();
+      state.cameras.add(stop);
+      control.textContent = 'Stop camera';
+      const current = ++revision;
+      try {
+        const detector = new window.BarcodeDetector({ formats: ['qr_code'] });
+        const result = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+        if (revision !== current || !wrapper.isConnected) {
+          for (const track of result.getTracks()) track.stop();
+          return;
+        }
+        stream = result;
+        video.srcObject = stream;
+        video.hidden = false;
+        await video.play();
+        timer = setInterval(async () => {
+          if (!wrapper.isConnected || document.hidden) return stop();
+          if (reading) return;
+          reading = true;
+          try {
+            const [scan] = await detector.detect(video);
+            if (!scan?.rawValue || current !== revision) return;
+            target.value = scan.rawValue;
+            target.dispatchEvent(new Event('input', { bubbles: true }));
+            target.focus();
+            stop();
+            message.textContent = 'QR code captured. Verify the pickup before submitting.';
+          } catch {
+            stop();
+            message.textContent = 'Camera scan failed. Enter the security code or use a handheld scanner.';
+          } finally {
+            reading = false;
+          }
+        }, 200);
+      } catch {
+        if (revision !== current) return;
+        stop();
+        message.textContent = 'Camera unavailable. Enter the security code or use a handheld scanner.';
+      }
+    });
+    wrapper.append(control, video, message);
+    return wrapper;
+  }
+
+  function stationWorkspace(volunteer) {
+    const search = panel('Find a family');
+    const arrival = panel('Pre-check-in arrivals');
+    const queue = panel('Immediate label printing');
+    const receipts = panel('Check-in labels');
+    receipts.hidden = true;
+    const results = el('div', null, { 'aria-label': 'Family search results' });
+    const form = el('form', null, { class: 'kids-controls' });
+    const query = el('input', null, { type: 'search', autocomplete: 'off', maxlength: '100', required: true });
+    const searchStatus = feedback();
+    const arrivalCredential = el('input', null, { type: 'text', autocomplete: 'off', spellcheck: 'false', required: true, maxlength: '128' });
+    const arrivalResults = el('div', null);
+    const arrivalMessage = feedback();
+    const queueMessage = feedback();
+    const automatic = el('input', null, { type: 'checkbox' });
+    const queueList = el('div', null);
+    let refresh = async () => {};
+    let searchRevision = 0;
+    let arrivalRevision = 0;
+
+    async function loadSearch(value) {
+      const revision = ++searchRevision;
+      results.inert = true;
+      results.setAttribute('aria-busy', 'true');
+      try {
+        const households = await staff('search', atStation({ query: value }));
+        if (revision !== searchRevision) return;
+        showFamilies(households, value ? 'No matching families.' : 'No children are registered for this session.');
+      } finally {
+        if (revision === searchRevision) {
+          results.inert = false;
+          results.removeAttribute('aria-busy');
+        }
+      }
+    }
+
+    async function checkIn(household, children) {
+      if (!children.length) throw new Error('Choose at least one child.');
+      const receipt = await staff('check_in', atStation({
+        household_id: household.household_id, guardian_id: household.guardian_id, children
+      }));
+      showReceipt(receipt);
+      await refresh();
+      await print(receipt);
+    }
+
+    function showFamilies(households, empty) {
+      results.replaceChildren();
+      if (!households.length) results.append(el('p', empty, { class: 'kids-muted' }));
+      const options = { checkIn, refreshFamilies: () => loadSearch(query.value.trim()) };
+      for (const household of households) results.append(familyCard(household, options));
+    }
+
+    async function print(receipt) {
+      if (state.printing) throw new Error('Finish the open print dialog first.');
+      const scope = state.scope;
+      state.printing = true;
+      try {
+        await printer.print(printer.labels(receipt));
+      } finally {
+        if (scope === state.scope) state.printing = false;
+      }
+    }
+
+    function showReceipt(receipt) {
+      receipts.hidden = false;
+      const heading = el('h2', 'Check-in labels');
+      const message = feedback();
+      const actions = el('div', null, { class: 'kids-actions' });
+      const reprint = button('Print labels', () => void run(reprint, message, () => print(receipt)));
+      const done = button('Done with labels', () => {
+        receipts.replaceChildren();
+        receipts.hidden = true;
+      });
+      actions.append(reprint, done);
+      receipts.replaceChildren(heading, el('p', receipt.children.map(child => `${child.name} · ${child.room_name}`).join(', ')), actions, message);
+    }
+
+    function presentArrival(receipt, credential) {
+      const message = feedback();
+      const actions = el('div', null, { class: 'kids-actions' });
+      const printed = Boolean(receipt.printed_at);
+      const confirmation = button('Confirm label pickup', () => void run(confirmation, message, async () => {
+        const completed = await staff('arrival_complete', atStation({ receipt_id: receipt.id, credential }));
+        arrivalCredential.value = '';
+        arrivalResults.replaceChildren(el('p', `${completed.children.map(child => child.name).join(', ')} now present.`));
+        await refresh();
+      }), { disabled: !printed, class: 'campaign-gold' });
+      let acknowledge;
+      if (receipt.print_mode === 'immediate' && !printed) {
+        acknowledge = button('Mark labels printed', () => void run(acknowledge, message, async () => {
+          const updated = await staff('print_ack', atStation({ receipt_id: receipt.id, credential }));
+          presentArrival(updated, credential);
+          await refresh();
+        }), { disabled: true });
+      }
+      const reprint = button('Print labels', () => void run(reprint, message, async () => {
+        await print(receipt);
+        if (acknowledge) {
+          acknowledge.disabled = false;
+          message.textContent = 'Mark the labels printed after checking the printer.';
+        } else {
+          confirmation.disabled = false;
+          message.textContent = 'Confirm pickup after the adult has collected the labels.';
+        }
+      }));
+      actions.append(reprint);
+      if (acknowledge) actions.append(acknowledge);
+      actions.append(confirmation);
+      let instructions = 'Print the labels, then confirm that the adult has collected them.';
+      if (printed) instructions = 'Labels are waiting for pickup. Confirm after the adult collects them.';
+      else if (receipt.print_mode === 'immediate') instructions = 'Labels are queued for immediate printing. Confirm the print before pickup.';
+      arrivalResults.replaceChildren(
+        el('h3', receipt.children.map(child => child.name).join(', ')), el('p', instructions), actions, message
+      );
+    }
+
+    async function refreshQueue() {
+      if (!['immediate', 'parent_choice'].includes(state.session.print_mode)) return;
+      const rows = await staff('print_queue', atStation());
+      const signature = rows.map(row => row.id).join(',');
+      if (signature !== state.queueSignature || !queueList.childElementCount) {
+        state.queueSignature = signature;
+        queueList.replaceChildren();
+        if (!rows.length) queueList.append(el('p', 'No labels waiting to print.', { class: 'kids-muted' }));
+        for (const receipt of rows) {
+          const row = el('article', null, { class: 'kids-card', 'data-print-receipt': receipt.id });
+          const actions = el('div', null, { class: 'kids-actions' });
+          const confirmPrinted = button('Mark labels printed', () => void run(confirmPrinted, queueMessage, async () => {
+            await staff('print_ack', atStation({ receipt_id: receipt.id }));
+            queueMessage.textContent = 'Labels are waiting for pickup.';
+            await refresh();
+          }));
+          confirmPrinted.disabled = !state.offeredPrints.has(receipt.id);
+          const printButton = button('Print queued labels', () => void run(printButton, queueMessage, async () => {
+            await print(receipt);
+            state.offeredPrints.add(receipt.id);
+            confirmPrinted.disabled = false;
+            queueMessage.textContent = 'Mark the labels printed after checking the printer.';
+          }));
+          row.append(el('h3', receipt.children.map(child => child.name).join(', ')));
+          actions.append(printButton, confirmPrinted);
+          row.append(actions);
+          queueList.append(row);
+        }
+      }
+      if (!automatic.checked || state.printing || document.hidden) return;
+      const next = rows.find(receipt => !state.offeredPrints.has(receipt.id));
+      if (!next) return;
+      const row = [...queueList.children].find(entry => entry.dataset.printReceipt === next.id);
+      row?.querySelector('button')?.click();
+    }
+
+    form.append(field('Name or phone', query));
+    bind(form, 'Search', searchStatus, () => loadSearch(query.value.trim()));
+    search.append(form);
+    if (state.session.event_key) {
+      const registrations = button('Show registered children', () => void run(registrations, searchStatus, () => {
+        query.value = '';
+        return loadSearch('');
+      }));
+      search.append(registrations);
+    }
+    search.append(results);
+    if (volunteer) search.append(familyCreation(household => {
+      showFamilies([household]);
+      results.scrollIntoView({ block: 'nearest' });
+    }));
+
+    const arrivalForm = el('form', null, { class: 'campaign-form' });
+    arrivalForm.append(field('Arrival security code or QR scan', arrivalCredential));
+    const scanner = cameraControl(arrivalCredential);
+    if (scanner) arrivalForm.append(scanner);
+    arrivalCredential.addEventListener('input', () => {
+      arrivalRevision++;
+      arrivalResults.replaceChildren();
+    });
+    bind(arrivalForm, 'Review arrival', arrivalMessage, async () => {
+      const revision = ++arrivalRevision;
+      const credential = arrivalCredential.value.trim();
+      arrivalResults.replaceChildren();
+      const receipt = await staff('arrival_lookup', atStation({ credential }));
+      if (revision === arrivalRevision) presentArrival(receipt, credential);
+    });
+    arrival.append(arrivalForm, arrivalResults);
+    queue.append(field('Open the print dialog automatically for incoming labels', automatic, 'kids-inline'), queueMessage, queueList);
+    queue.hidden = !['immediate', 'parent_choice'].includes(state.session.print_mode);
+    automatic.addEventListener('change', () => void run(null, queueMessage, refreshQueue));
+    return {
+      panels: volunteer ? [search, arrival, queue, receipts] : [search, receipts],
+      refreshQueue,
+      openArrival() { arrivalCredential.focus(); },
+      loadRegistrations() { void run(null, searchStatus, () => loadSearch('')); },
+      setRefresh(value) { refresh = value; }
+    };
+  }
+
+  function gradeName(grade) {
+    const value = String(grade).trim().toLowerCase();
+    if (['-1', 'pre-k', 'prek', 'pre k', 'preschool', 'pk'].includes(value)) return 'Pre-K';
+    if (['0', 'k', 'kg', 'kindergarten'].includes(value)) return 'Kindergarten';
+    if (/^\d+$/.test(value)) return `Grade ${value}`;
+    return grade;
+  }
+
+  function staleAllergies(child) {
+    if (!child.allergy_confirmed_at) return true;
+    const sixMonths = new Date();
+    const day = sixMonths.getDate();
+    sixMonths.setDate(1);
+    sixMonths.setMonth(sixMonths.getMonth() - 6);
+    const lastDay = new Date(sixMonths.getFullYear(), sixMonths.getMonth() + 1, 0).getDate();
+    sixMonths.setDate(Math.min(day, lastDay));
+    return new Date(child.allergy_confirmed_at) < sixMonths;
+  }
+
+  function roomOptions(child) {
+    return state.configuration.rooms.filter(room => room.active !== false && room.campus_id === state.station.campus_id &&
+        (!state.station.room_id || room.id === state.station.room_id))
+      .map(room => {
+        const eligible = child.eligible_room_ids?.includes(room.id);
+        return [room.id, eligible ? room.name : `${room.name} · Ineligible for age or grade`, !eligible];
+      });
+  }
+
+  function familyCard(household, { checkIn, refreshFamilies }) {
+    const card = el('article', null, { class: 'kids-card', 'data-household-id': household.household_id });
+    card.append(el('h3', household.household_name), el('p', [household.guardian_name, household.guardian_phone].filter(Boolean).join(' · ')));
+    const form = el('form', null, { class: 'kids-section' });
+    const message = feedback();
+    const selection = [];
+    const adults = new Map((household.guardians || []).map(person => [person.id, [person.id, person.name]]));
+    if (household.guardian_id && !adults.has(household.guardian_id)) {
+      adults.set(household.guardian_id, [household.guardian_id, household.guardian_name]);
+    }
+    for (const child of household.children) {
+      for (const person of child.pickup_people || []) {
+        if (person.status === 'trusted' && !adults.has(person.id)) adults.set(person.id, [person.id, pickupLabel(person)]);
+      }
+    }
+    const guardian = select([...adults.values()], 'Choose the adult at drop-off', { required: true });
+    guardian.value = household.guardian_id || '';
+    form.append(field('Drop-off adult', guardian));
+    const selectedHousehold = () => ({ ...household, guardian_id: guardian.value });
+    for (const child of household.children) {
+      const section = el('section', null, { 'data-child-id': child.id });
+      const row = el('div', null, { class: 'kids-child' });
+      const include = el('input', null, { type: 'checkbox' });
+      const options = roomOptions(child);
+      const available = options.filter(option => !option[2]);
+      const room = select(options, 'Choose a room');
+      if (available.length === 1) room.value = available[0][0];
+      if (!available.length) include.disabled = true;
+      include.addEventListener('change', () => { room.required = include.checked; });
+      const label = field(child.name, include, 'kids-inline');
+      label.prepend(include);
+      row.append(label, field(`Room for ${child.name}`, room));
+      section.append(row);
+      const description = [child.age == null ? '' : `Age ${child.age}`, child.grade == null ? '' : gradeName(child.grade), child.registered ? 'Registered for this event' : ''].filter(Boolean);
+      if (description.length) section.append(el('p', description.join(' · '), { class: 'kids-muted' }));
+      if (!available.length) section.append(el('p', 'No eligible rooms for this child in this session.', { class: 'kids-alert' }));
+      section.append(printer.safetyDetails(child));
+      if (staleAllergies(child)) section.append(el('p', 'Ask the parent to confirm the allergy information.', { class: 'kids-muted' }));
+      if (child.registered && available.length) {
+        const actions = el('div', null, { class: 'kids-actions' });
+        for (const [roomId, roomName] of available) {
+          const label = available.length === 1 ? `Check in ${child.name}` : `Check in ${child.name} to ${roomName}`;
+          const quick = button(label, () => void run(quick, message, () => checkIn(selectedHousehold(), [{ child_id: child.id, room_id: roomId }])));
+          actions.append(quick);
+        }
+        section.append(actions);
+      }
+      if (!child.registered && state.configuration.role === 'admin' && state.session.event_key) {
+        const register = button(`Register ${child.name} for this event`, () => void run(register, message, async () => {
+          await staff('register_child', { session_id: state.session.id, household_id: household.household_id, child_id: child.id });
+          await refreshFamilies();
+        }));
+        section.append(register);
+      }
+      form.append(section);
+      selection.push({ child, include, room });
+    }
+    if (selection.length) bind(form, 'Check in selected children', message, async () => {
+      const children = selection.filter(item => item.include.checked).map(item => ({ child_id: item.child.id, room_id: item.room.value }));
+      if (children.some(child => !child.room_id)) throw new Error('Choose a room for each child checking in.');
+      await checkIn(selectedHousehold(), children);
+    });
+    card.append(form);
+    if (state.configuration.role === 'admin') card.append(pickupEditor(household));
+    return card;
+  }
+
+  function trimmed(value) { return String(value || '').trim(); }
+
+  function pickupEditor(household) {
+    const section = details('Record an authorized or blocked pickup person');
+    const form = el('form', null, { class: 'campaign-form' });
+    const child = select(household.children.map(item => [item.id, item.name]), 'Choose a child', { required: true });
+    const existing = select([], 'Add a new person');
+    const first = el('input', null, { maxlength: '100', required: true, autocomplete: 'off' });
+    const last = el('input', null, { maxlength: '100', required: true, autocomplete: 'off' });
+    const phone = el('input', null, { type: 'tel', maxlength: '40', autocomplete: 'off' });
+    const access = select([['trusted', 'Trusted pickup'], ['not_authorized', 'Not authorized']], 'Choose a status', { required: true });
+    const message = feedback();
+    let people = [];
+
+    function update() {
+      const current = people.find(item => item.id === existing.value);
+      first.disabled = Boolean(current);
+      last.disabled = Boolean(current);
+      phone.disabled = Boolean(current);
+      access.value = ['trusted', 'not_authorized'].includes(current?.status) ? current.status : '';
+    }
+
+    function options() {
+      existing.replaceChildren(el('option', 'Add a new person', { value: '' }));
+      const selected = household.children.find(item => item.id === child.value);
+      people = selected?.pickup_people || (selected ? [{
+        id: household.guardian_id, name: household.guardian_name, status: 'household_adult'
+      }] : []);
+      for (const person of people) existing.append(el('option', pickupLabel(person), { value: person.id }));
+      update();
+    }
+
+    child.addEventListener('change', options);
+    existing.addEventListener('change', update);
+    form.append(field('Child', child), field('Existing pickup person', existing), field('First name', first),
+      field('Last name', last), field('Phone', phone), field('Pickup status', access));
+    bind(form, 'Save pickup status', message, async () => {
+      const choice = household.children.find(item => item.id === child.value);
+      const saved = await staff('save_pickup', atStation({
+        household_id: household.household_id, child_id: child.value, pickup_person_id: existing.value || null,
+        first_name: trimmed(first.value), last_name: trimmed(last.value), phone: trimmed(phone.value), status: access.value
+      }));
+      if (Array.isArray(saved)) choice.pickup_people = saved;
+      if (saved?.pickup_people) choice.pickup_people = saved.pickup_people;
+      form.reset();
+      options();
+      message.textContent = 'Pickup status updated.';
+    });
+    section.append(form);
+    return section;
+  }
+
+  function familyCreation(onFamily) {
+    const section = details('Create a family');
+    const form = el('form', null, { class: 'campaign-form' });
+    const household = el('input', null, { maxlength: '150', required: true, autocomplete: 'off' });
+    const first = el('input', null, { maxlength: '100', required: true, autocomplete: 'off' });
+    const last = el('input', null, { maxlength: '100', required: true, autocomplete: 'off' });
+    const phone = el('input', null, { type: 'tel', maxlength: '40', required: true, autocomplete: 'off' });
+    const email = el('input', null, { type: 'email', maxlength: '254', autocomplete: 'off' });
+    const group = el('div', null, { class: 'full' });
+    const subject = [];
+    const message = feedback();
+    const add = button('Add another child', addChild);
+    form.append(field('Household name', household), field('Guardian first name', first), field('Guardian last name', last),
+      field('Guardian phone', phone), field('Guardian email', email), group, add);
+
+    function addChild() {
+      const card = el('fieldset', null, { class: 'campaign-form kids-card' });
+      const firstName = el('input', null, { maxlength: '100', required: true, autocomplete: 'off' });
+      const lastName = el('input', null, { maxlength: '100', required: true, autocomplete: 'off' });
+      const birth = el('input', null, { type: 'date', autocomplete: 'off' });
+      const grade = select(Array.from({ length: 14 }, (_, index) => [index - 1, gradeName(index - 1)]), 'Choose a grade');
+      const allergy = el('textarea', null, { maxlength: '1200' });
+      const medical = el('textarea', null, { maxlength: '1200' });
+      const emergency = el('textarea', null, { maxlength: '1200' });
+      const ownTreats = el('input', null, { type: 'checkbox' });
+      const item = { card, firstName, lastName, birth, grade, allergy, medical, emergency, ownTreats };
+      card.append(el('legend', `Child ${subject.length + 1}`), field('Child first name', firstName), field('Child last name', lastName),
+        field('Date of birth', birth), field('Grade', grade), field('Allergies, one per line', allergy), field('Medical notes', medical),
+        field('Emergency note', emergency), field('Own treats from home', ownTreats, 'kids-inline'));
+      if (subject.length) card.append(button('Remove this child', () => {
+        subject.splice(subject.indexOf(item), 1);
+        card.remove();
+        subject.forEach((entry, index) => { entry.card.firstChild.textContent = `Child ${index + 1}`; });
+        add.disabled = false;
+      }));
+      group.append(card);
+      subject.push(item);
+      add.disabled = subject.length >= 12;
+    }
+
+    addChild();
+    bind(form, 'Save family', message, async () => {
+      const created = await staff('create_family', atStation({
+        household_name: trimmed(household.value), guardian_first_name: trimmed(first.value), guardian_last_name: trimmed(last.value),
+        guardian_phone: trimmed(phone.value), guardian_email: trimmed(email.value),
+        children: subject.map(entry => ({
+          first_name: trimmed(entry.firstName.value), last_name: trimmed(entry.lastName.value),
+          birth_date: entry.birth.value || null, grade: entry.grade.value === '' ? null : Number(entry.grade.value),
+          allergies: entry.allergy.value.split(/\r?\n/).map(trimmed).filter(Boolean),
+          medical_notes: trimmed(entry.medical.value), emergency_note: trimmed(entry.emergency.value), own_treats: entry.ownTreats.checked
+        }))
+      }));
+      onFamily(created);
+      form.reset();
+      group.replaceChildren();
+      subject.length = 0;
+      addChild();
+      section.open = false;
+      status.textContent = 'Family saved. Choose children and rooms to check in.';
+    });
+    section.append(form);
+    return section;
+  }
+
+  function input(type, attributes = {}) {
+    return el('input', null, { type, autocomplete: 'off', ...attributes });
+  }
+
+  function localDateValue(iso) {
+    if (!iso) return '';
+    const date = new Date(iso);
+    date.setMinutes(date.getMinutes() - date.getTimezoneOffset());
+    return date.toISOString().slice(0, 16);
+  }
+
+  function adminPanel(config) {
+    const container = panel('Manage Kids Check-In');
+    const campuses = config.campuses.map(campus => [campus.id, campus.name]);
+    const campusField = () => select(campuses, 'Choose a campus', { required: true });
+    const nameField = () => input('text', { required: true, maxlength: '100' });
+    const grades = Array.from({ length: 14 }, (_, index) => [index - 1, gradeName(index - 1)]);
+    const gradeField = () => select(grades, 'Any grade');
+    const ageField = () => input('number', { min: '0', max: '18' });
+
+    configurationForm(container, 'Campus', 'campus', config.campuses, {
+      name: ['Campus name', nameField()],
+      latitude: ['Latitude', input('number', { min: '-90', max: '90', step: 'any' })],
+      longitude: ['Longitude', input('number', { min: '-180', max: '180', step: 'any' })],
+      radius_miles: ['Geofence radius in miles', input('number', { min: '.001', max: '10', step: 'any', required: true }), .5]
+    });
+    configurationForm(container, 'Room', 'room', config.rooms, {
+      name: ['Room name', nameField()], campus_id: ['Campus', campusField()],
+      min_age: ['Minimum age', ageField()], max_age: ['Maximum age', ageField()],
+      min_grade: ['Minimum grade', gradeField()], max_grade: ['Maximum grade', gradeField()],
+      requires_background_check: ['Require a cleared Kids background check', input('checkbox'), false],
+      active: ['Active room', input('checkbox'), true]
+    });
+
+    const campus = campusField();
+    const mode = select([['volunteer', 'Volunteer desk'], ['classroom', 'Classroom']], '', { required: true });
+    const room = select([], 'Choose a room');
+    const refreshRooms = current => {
+      room.replaceChildren(el('option', 'Choose a room', { value: '' }));
+      for (const item of config.rooms) {
+        if (item.campus_id === campus.value && (item.active !== false || item.id === current)) {
+          room.append(el('option', item.name, { value: item.id }));
+        }
+      }
+      if (current) room.value = current;
+      room.disabled = mode.value !== 'classroom';
+      room.required = !room.disabled;
+    };
+    campus.addEventListener('change', () => refreshRooms());
+    mode.addEventListener('change', () => refreshRooms(room.value));
+    configurationForm(container, 'Station', 'station', config.stations, {
+      name: ['Station name', nameField()], campus_id: ['Campus', campus],
+      mode: ['Station mode', mode, 'volunteer'], room_id: ['Classroom', room]
+    }, entry => refreshRooms(entry?.room_id));
+
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    configurationForm(container, 'Session', 'session', config.sessions, {
+      name: ['Session name', nameField()], campus_id: ['Campus', campusField()],
+      starts_at: [`Starts (${zone})`, input('datetime-local', { required: true })],
+      ends_at: [`Ends (${zone})`, input('datetime-local', { required: true })],
+      opens_minutes_before: ['Pre-check-in opens minutes before start', input('number', { min: '0', max: '1440', required: true }), 60],
+      print_mode: ['Label print policy', select([
+        ['parent_choice', 'Parent chooses'], ['arrival', 'Print on arrival'], ['immediate', 'Print on pre-check-in']
+      ], '', { required: true }), 'parent_choice'],
+      event_key: ['Platform event identifier (optional)', input('text', { maxlength: '150' })]
+    });
+    return container;
+  }
+
+  function configurationForm(container, title, kind, entries, fields, afterFill) {
+    const disclosure = details(`${title} settings`);
+    disclosure.classList.add('kids-setup-section');
+    const form = el('form', null, { class: 'campaign-form' });
+    const editor = select(entries.map(entry => [entry.id, entry.name]), `Add ${title.toLowerCase()}`);
+    const message = feedback();
+    form.append(field(`Saved ${title.toLowerCase()}`, editor));
+    for (const [label, control] of Object.values(fields)) {
+      form.append(field(label, control, control.type === 'checkbox' ? 'kids-inline' : null));
+    }
+
+    function fill() {
+      const entry = entries.find(item => item.id === editor.value);
+      for (const [key, [, control, fallback]] of Object.entries(fields)) {
+        const value = entry?.[key] ?? fallback;
+        if (control.type === 'checkbox') control.checked = Boolean(value);
+        else if (control.type === 'datetime-local') control.value = localDateValue(value);
+        else control.value = value ?? '';
+        if (key === 'campus_id') control.disabled = Boolean(entry);
+      }
+      if (afterFill) afterFill(entry);
+    }
+
+    editor.addEventListener('change', fill);
+    fill();
+    bind(form, `Save ${title.toLowerCase()}`, message, async () => {
+      const payload = { id: editor.value || null };
+      for (const [key, [, control]] of Object.entries(fields)) {
+        if (control.type === 'checkbox') payload[key] = control.checked;
+        else if (control.type === 'datetime-local') payload[key] = new Date(control.value).toISOString();
+        else if (key === 'room_id' && control.disabled) payload[key] = null;
+        else payload[key] = trimmed(control.value) || null;
+      }
+      await staff(`save_${kind}`, payload);
+      if (await chooseOrganization(state.organization.id, true)) status.textContent = `${title} saved.`;
+    });
+    disclosure.append(form);
+    container.append(disclosure);
+  }
+
+  let signingOut = false;
+  signOut.addEventListener('click', async () => {
+    if (signingOut) return;
+    signingOut = true;
+    reset();
+    signOut.disabled = true;
+    status.textContent = 'Signing out…';
+    try {
+      const result = await auth.client.auth.signOut({ scope: 'local' });
+      if (result.error) throw result.error;
+      await boot();
+    } catch {
+      status.textContent = 'Sign-out could not be confirmed. Try signing out again.';
+    } finally {
+      signOut.disabled = false;
+      signingOut = false;
+    }
+  });
+
+  auth?.client.auth.onAuthStateChange((event, session) => {
+    if (signingOut || (event !== 'SIGNED_OUT' && (state.user === undefined || state.user === (session?.user?.id || null)))) return;
+    reset();
+    account.hidden = true;
+    accountEmail.textContent = '';
+    setTimeout(boot, 0);
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) stopCameras();
+  });
+  window.addEventListener('pagehide', () => reset());
+  window.addEventListener('pageshow', event => {
+    if (event.persisted) void boot();
+  });
+  void boot();
+})();
