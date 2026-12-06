@@ -7,6 +7,7 @@ import vm from 'node:vm';
 import {JSDOM} from 'jsdom';
 import {root,context,preservedHashes,verifyGenerated} from '../outreach-login/generate.mjs';
 import {charterPublicFiles,withoutOutreachPrechecklistFiles,withoutPartnerPlatformFiles,withoutGuestFlowFiles,withoutGuestIntakeFiles,withoutMindenFollowUpPage,withoutDecember6SermonBooklet} from './people-round-1-public-files.mjs';
+import {withoutServeTeamsFiles} from './people-round-1-public-files.mjs';
 const read=p=>readFile(path.join(root,p),'utf8');let n=0;
 const ok=(v,m)=>{assert.ok(v,m);n++;console.log('PASS '+m)},tick=()=>new Promise(r=>setImmediate(r));
 await verifyGenerated();ok(true,'inline Auth has only reviewed contexts and one implicit-callback type-policy delta; equivalent baseline suite stays intact');
@@ -40,7 +41,7 @@ for(const[page,script,container]of[['outreach-team.html','assets/js/outreach-tea
  try{let calls=0;h.window.ChampionLifeAuth={getUser:async()=>null,client:{rpc:async()=>{calls++;throw Error('No signed-out RPC')},auth:{onAuthStateChange:()=>{}}}};h.window.eval(await read(script));await tick();const url=new URL(h.window.document.querySelector(container+' a').href);ok(url.pathname===context.callback&&url.searchParams.get('next')==='/'+page+'?campaign='+campaign,'unpublished '+page+' sign-in link preserves its explicit event destination');ok(calls===0,'signed-out '+page+' link requires no backend access')}finally{h.window.close()}
 }
 const currentManifest=withoutDecember6SermonBooklet(withoutMindenFollowUpPage(withoutGuestIntakeFiles(withoutGuestFlowFiles(JSON.parse(await read('tools/site-build/public-files.json'))))));
-const manifest=withoutPartnerPlatformFiles(withoutOutreachPrechecklistFiles(charterPublicFiles(currentManifest)));
+const manifest=withoutServeTeamsFiles(withoutPartnerPlatformFiles(withoutOutreachPrechecklistFiles(charterPublicFiles(currentManifest))));
 {
  const html=await read('staff-outreach-team-travel.html'),h=new JSDOM(html,{url:'https://outreach.local.test/staff-outreach-team-travel.html?campaign='+campaign,runScripts:'outside-only'}),w=h.window,redirects=[];
  try{

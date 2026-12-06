@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex, nofollow">
+  <title>My Serving</title>
+  <link rel="stylesheet" href="assets/css/family-hub.css">
+  <link rel="stylesheet" href="assets/css/my-serving.css">
+</head>
+<body class="my-serving">
+  <a class="skip-link" href="#serving-main">Skip to My Serving</a>
+  <header class="family-header">
+    <strong id="serving-organization-name">Serve Teams</strong>
+    <nav aria-label="Serving account">
+      <a id="serving-family-link" class="family-action" href="family-hub.html" hidden>Family Hub</a>
+      <button id="serving-sign-out" type="button" hidden>Sign out</button>
+    </nav>
+  </header>
+  <main id="serving-main" tabindex="-1">
+    <div class="family-heading">
+      <h1>My Serving</h1>
+      <label id="serving-organization-field" class="serving-field" hidden>
+        Organization
+        <select id="serving-organization"></select>
+      </label>
+    </div>
+    <p id="serving-status" role="status" aria-live="polite">Checking your account…</p>
+    <a id="serving-sign-in" class="family-action" href="discipleship-login.html?next=%2Fmy-serving.html" hidden>Sign in</a>
+    <div id="serving-content"></div>
+  </main>
+  <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script defer src="assets/js/supabase-config.js"></script>
+  <script defer src="assets/js/champion-life-auth.js"></script>
+  <script defer src="assets/js/my-serving.js"></script>
+</body>
+</html>

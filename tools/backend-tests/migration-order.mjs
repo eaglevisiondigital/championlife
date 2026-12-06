@@ -75,9 +75,15 @@ export const guestFlowMigrationOrder=[
 export const guestIntakeMigrationOrder=[
   '20261204130000_guest_intake.sql'
 ];
+export const serveTeamsMigrationOrder=[
+  '20261206100000_global_propel_serve_teams.sql',
+  '20261206100100_global_propel_serve_delivery.sql',
+  '20261206102000_global_propel_serve_people.sql'
+];
 export const nmiOrder=[...productionOrder,...givingOrder,...integrationOrder,...executionOrder,...gate0Order,...checkoutOrder];
 // NMI fixtures use the exact current-main and candidate inventories.
 export const nmiMigrationOrder=selectIntegrationMigrationOrder({
   ...diskInventory(new URL('../../',import.meta.url)),
-  nmiOrder,currentMainOrder,peopleRound1Order,tenantMigrationOrder,partnerPlatformMigrationOrder,guestFlowMigrationOrder,guestIntakeMigrationOrder
+  nmiOrder,currentMainOrder,peopleRound1Order,tenantMigrationOrder,partnerPlatformMigrationOrder,guestFlowMigrationOrder,guestIntakeMigrationOrder,
+  serveTeamsMigrationOrder
 });

@@ -8,6 +8,23 @@
   const signOut = document.getElementById('family-sign-out');
   const refreshButton = document.getElementById('family-refresh');
   const intake = document.getElementById('family-intake');
+  const myServing = document.getElementById('family-my-serving');
+  const legacyHome = document.getElementById('family-legacy-home');
+  const organizationName = document.getElementById('family-organization-name');
+  const legacyOrganization = 'champion-life';
+  const requestedSlug = new URLSearchParams(location.search).get('organization');
+  const tenantPreview = window.CHAMPION_LIFE_SUPABASE?.tenantPreview === true;
+  const useTenantContext = tenantPreview || Boolean(requestedSlug);
+  if (useTenantContext) {
+    document.title = 'Family Hub';
+    legacyHome.hidden = true;
+    organizationName.hidden = false;
+    intake.hidden = true;
+    if (requestedSlug && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(requestedSlug)) {
+      const next = `/family-hub.html?${new URLSearchParams({ organization: requestedSlug })}`;
+      signIn.href = `/discipleship-login.html?${new URLSearchParams({ next })}`;
+    }
+  }
   const dateOnly = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: 'UTC' });
   const dateTime = new Intl.DateTimeFormat(undefined, {
     year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: 'numeric', timeZoneName: 'short'
@@ -29,6 +46,8 @@
     output.replaceChildren();
     status.textContent = message;
     intake.hidden = true;
+    myServing.hidden = true;
+    organizationName.textContent = 'Family Hub';
   }
 
   function addDetails(parent, fields) {
@@ -51,7 +70,7 @@
     return window.GivingUtils.money(total.amount_minor, total.currency, scale);
   }
 
-  function memberCard(member) {
+  function memberCard(member, hasCombinedSchedule) {
     const card = element('section', null, 'family-member');
     const name = `${member.first_name} ${member.last_name}`;
     const relationship = { adult: 'Adult', child: 'Child', other: 'Household member' }[member.relationship];
@@ -62,6 +81,7 @@
       ['Age', member.age], ['Grade', member.grade]
     ]);
 
+    if (hasCombinedSchedule && !member.serving.length) return card;
     card.append(element('h4', 'Serving schedule'));
     if (!member.serving.length) {
       card.append(element('p', 'No serving entries.'));
@@ -85,11 +105,37 @@
     return card;
   }
 
+  function householdServing(panel, household) {
+    if (!Array.isArray(household.upcoming_serving)) return;
+    const title = household.is_family_manager ? 'Upcoming household serving' : 'Your upcoming serving';
+    panel.append(element('h3', title));
+    if (!household.upcoming_serving.length) {
+      panel.append(element('p', 'No upcoming serving assignments.'));
+      return;
+    }
+    const entries = element('ul', null, 'family-serving');
+    for (const entry of household.upcoming_serving) {
+      const state = entry.state === 'confirmed' ? 'Confirmed' : 'Pending';
+      const text = [entry.person_name, entry.team_name, entry.position_name, entry.service_name, state].filter(Boolean).join(' · ');
+      const item = element('li', text);
+      const formatter = entry.time_zone ? new Intl.DateTimeFormat(undefined, {
+        year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: 'numeric',
+        timeZoneName: 'short', timeZone: entry.time_zone
+      }) : dateTime;
+      const starts = element('time', formatter.format(new Date(entry.starts_at)));
+      starts.dateTime = entry.starts_at;
+      item.append(starts);
+      entries.append(item);
+    }
+    panel.append(entries);
+  }
+
   function render(households) {
     const fragment = document.createDocumentFragment();
     for (const household of households) {
       const panel = element('section', null, 'family-household');
       panel.append(element('h2', household.name));
+      householdServing(panel, household);
       if (household.is_family_manager) {
         addDetails(panel, [
           ['Home address', household.home_address],
@@ -107,13 +153,15 @@
       }
       panel.append(element('h3', household.is_family_manager ? 'Household members' : 'Your information'));
       const members = element('div', null, 'family-members');
-      for (const member of household.members) members.append(memberCard(member));
+      for (const member of household.members) {
+        members.append(memberCard(member, Array.isArray(household.upcoming_serving)));
+      }
       panel.append(members);
       fragment.append(panel);
     }
     output.replaceChildren(fragment);
     status.textContent = households.length ? '' : 'Your account is linked. There is no active household record yet.';
-    intake.hidden = households.length > 0;
+    intake.hidden = useTenantContext || households.length > 0;
   }
 
   function signedOut() {
@@ -141,7 +189,18 @@
       viewer = session.user.id;
       signOut.hidden = false;
       refreshButton.hidden = false;
-      const response = await auth.client.rpc('family_hub', { p_organization: 'champion-life' });
+      let organization = null;
+      if (useTenantContext) {
+        const context = await auth.client.rpc('serve_member_context');
+        if (request !== generation) return;
+        const choices = !context.error && Array.isArray(context.data) ? context.data : [];
+        organization = requestedSlug ? choices.find(choice => choice.slug === requestedSlug) : choices[0];
+        if (!organization) {
+          status.textContent = 'Family Hub access requires your own verified account linked to a member record.';
+          return;
+        }
+      }
+      const response = await auth.client.rpc('family_hub', { p_organization: organization?.slug || legacyOrganization });
       if (request !== generation) return;
       const sameSession = (await auth.getSession())?.user?.id === session.user.id;
       if (request !== generation) return;
@@ -151,11 +210,15 @@
       }
       if (response.error?.code === '42501' || [401, 403].includes(response.status)) {
         status.textContent = 'Family Hub access requires your own verified account linked to a member record.';
-        intake.hidden = false;
+        intake.hidden = useTenantContext;
         return;
       }
       if (response.error || !Array.isArray(response.data)) throw new Error('Family Hub unavailable');
       render(response.data);
+      if (organization) organizationName.textContent = organization.name;
+      const servingScope = organization ? { org: organization.id } : { organization: legacyOrganization };
+      myServing.href = `/my-serving.html?${new URLSearchParams(servingScope)}`;
+      myServing.hidden = false;
     } catch {
       if (request === generation) {
         output.replaceChildren();
