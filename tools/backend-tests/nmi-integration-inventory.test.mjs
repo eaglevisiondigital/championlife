@@ -1,9 +1,9 @@
 // Disposable read overlays exercise fail-closed guards without changing source files.
 import assert from 'node:assert/strict';
-import {diskInventory,verifyIntegrationInventory,compositionPins,outreachPageHashes,outreachSQLHashes,outreachCoordinatorCandidateBlobs,serviceNotesCandidateBlobs,basicsVideoCandidateBlobs,selectIntegrationMigrationOrder} from './nmi-integration-inventory.mjs';
-import {nmiOrder,nmiMigrationOrder as migrationOrder,currentMainOrder} from './migration-order.mjs';
+import {diskInventory,verifyIntegrationInventory,compositionPins,outreachPageHashes,outreachSQLHashes,outreachCoordinatorCandidateBlobs,serviceNotesCandidateBlobs,basicsVideoCandidateBlobs,selectIntegrationMigrationOrder,gpReleaseBase,gpReleaseCandidateBlobs} from './nmi-integration-inventory.mjs';
+import {nmiOrder,nmiMigrationOrder as migrationOrder,currentMainOrder,gpReleaseMigrationOrder} from './migration-order.mjs';
 const root=new URL('../../',import.meta.url),source=diskInventory(root);
-const base={...source,nmiOrder,migrationOrder,currentMainOrder};
+const base={...source,nmiOrder,migrationOrder,currentMainOrder,gpReleaseMigrationOrder};
 export const integrationInventory=verifyIntegrationInventory(base);
 assert.deepEqual(selectIntegrationMigrationOrder(base),migrationOrder);
 let checks=2;
@@ -24,7 +24,14 @@ for(const path of ['staff-people.html','supabase/migrations/'+Object.keys(outrea
 }
 reject({},/Exact physical SQL inventory/,{files:()=>[...source.files(),'20990101000000_unreviewed.sql']});
 reject({},/Exact selected migration order/,{migrationOrder:[...migrationOrder].reverse()});
-reject({'index.html':'changed protected page'},/Protected production file: index.html/);
+reject({'give.html':'changed protected page'},/Protected production file: give.html/);
+for(const file of gpReleaseMigrationOrder)reject({},/Exact physical SQL inventory/,{files:()=>source.files().filter(name=>name!==file)});
+for(const path of Object.keys(gpReleaseCandidateBlobs)){
+ reject({[path]:'changed GP release candidate file'},new RegExp('GP release candidate file: '+path));
+ reject({},new RegExp('Protected production file: '+path),{
+  readRevision:(revision,name)=>revision===gpReleaseBase&&name===path?Buffer.from('changed historical file'):source.readRevision(revision,name)
+ });
+}
 if(currentMainOrder.length){
  for(const path of Object.keys(outreachCoordinatorCandidateBlobs)){
   reject({[path]:'changed candidate file'},new RegExp('Outreach coordinator candidate file: '+path));
@@ -39,7 +46,7 @@ if(currentMainOrder.length){
    readRevision:(revision,name)=>name===path?Buffer.from('changed historical file'):source.readRevision(revision,name)
   });
  }
- console.log('PASS historical service notes pin and exact December 2 candidate pin');
+ console.log('PASS historical service notes pin and exact December 6 candidate pin');
  const watchLiveDetector='netlify/functions/youtube-live.js';
  reject({[watchLiveDetector]:'changed candidate file'},/Watch live detector candidate file/);
  reject({},/Protected production file: netlify\/functions\/youtube-live\.js/,{

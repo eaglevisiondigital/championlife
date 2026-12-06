@@ -1,7 +1,7 @@
 Champion Life Decision Card Update — Revised
 
 Final Next Steps order:
-01 Connect Card
+01 Connection Card
 02 Decision Card
 03 Dream Track
 04 Prayer

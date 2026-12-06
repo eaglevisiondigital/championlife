@@ -22,9 +22,9 @@ export const outreachCoordinatorCandidateBlobs=Object.freeze({
  'assets/js/outreach-people.js':'c107a6ba149811a70caee19cd56a43dfe4109a60',
  'assets/js/outreach-staff-common.js':'ac5ab82d40bd20aac4181acdc72167a7dc0eafff'
 });
-// Exact owner-requested December 2 notes rollover; historical production pins remain immutable.
+// Exact December 6 notes from the published release base.
 export const serviceNotesCandidateBlobs=Object.freeze({
- 'sermon-notes.html':'9ea4bc86bb247371f28f5bb23b26bab675fe8319'
+ 'sermon-notes.html':'6d867a6d6c4fbb999e3efc7b806830e6529a5a84'
 });
 // The Watch live detector candidate keeps its historical production pin.
 const watchLiveDetector='netlify/functions/youtube-live.js';
@@ -37,6 +37,18 @@ export const basicsVideoCandidateBlobs=Object.freeze({
 // Keep the historical pins while allowing the reviewed registration takedown.
 const christmasDinnerRegistrationPage='christmas-dinner-2026.html';
 const christmasDinnerEventsBlob='0b2f621add409ee0cd628186617599d5980a2a60';
+export const gpReleaseBase='e42a00ee47702eb63d697aef84b2d77952d910fe';
+export const gpReleaseCandidateBlobs=Object.freeze({
+ 'README-DECISION-CARD.txt':'7679101c3f5668083a1171e6325c0c372def1d9b',
+ '_redirects':'d72cab2d37fdff757eb28e04fbf996dda360859a',
+ 'assets/js/grip-course.js':'eb02e8c439ff62181dfa26dc66e977b7dfd0f0f2',
+ 'dot.html':'b7ec752f0c00b9f06a3e65107b68111b404efee3',
+ 'index.html':'2ccf307bd3e142f8c02279f13fae6b90bcb45c73',
+ 'my-discipleship.html':'23f713b6cc320955ff1f57ce29ad4074f2ecbe77',
+ 'next-steps.html':'550d5c5cce130a0ffe5ed22a9e9705323ef305e5',
+ 'plan-your-visit.html':'7f98f075dda1914a2c83ea7493c470c7f9e772b1',
+ 'tap/index.html':'c32307eb55ba09074d041385a745a296e90bc0d2'
+});
 const sha256=b=>createHash('sha256').update(b).digest('hex');
 const blob=b=>createHash('sha1').update(Buffer.from('blob '+b.length+'\0')).update(b).digest('hex');
 export function diskInventory(root){
@@ -72,14 +84,14 @@ function combinedComposition(read){
  }
  return combined;
 }
-export function selectIntegrationMigrationOrder({read,readRevision,files,nmiOrder,currentMainOrder=[]}){
+export function selectIntegrationMigrationOrder({read,readRevision,files,nmiOrder,currentMainOrder=[],gpReleaseMigrationOrder=[]}){
  const combined=combinedComposition(read);
- const migrationOrder=[...nmiOrder,...currentMainOrder,...(combined?Object.keys(outreachSQLHashes):[])].sort();
+ const migrationOrder=[...nmiOrder,...currentMainOrder,...gpReleaseMigrationOrder,...(combined?Object.keys(outreachSQLHashes):[])].sort();
  // Validate all physical files and hashes before any fixture receives the order.
- verifyIntegrationInventory({read,readRevision,files,nmiOrder,migrationOrder,currentMainOrder});
+ verifyIntegrationInventory({read,readRevision,files,nmiOrder,migrationOrder,currentMainOrder,gpReleaseMigrationOrder});
  return Object.freeze(migrationOrder);
 }
-export function verifyIntegrationInventory({read,readRevision,files,nmiOrder,migrationOrder,currentMainOrder=[]}){
+export function verifyIntegrationInventory({read,readRevision,files,nmiOrder,migrationOrder,currentMainOrder=[],gpReleaseMigrationOrder=[]}){
  const protectedFiles=JSON.parse(read('docs/NMI-CUTOVER-PROTECTED-FILES.json'));
  assert.equal(protectedFiles.production_commit,compositionPins.production,'Protected production base');
  assert.equal(Object.keys(protectedFiles.files).length,449,'All 449 protected paths remain checked');
@@ -90,7 +102,7 @@ export function verifyIntegrationInventory({read,readRevision,files,nmiOrder,mig
  if(currentMain)assert.equal(currentMain.mainCommit,'c50b2eafa66a0de36b643efdb0c263828c6d60e1','Resolved current main pin');
  const combined=combinedComposition(read);
  // A malformed/present identity must fail; only ENOENT selects standalone mode.
- const expected=[...nmiOrder,...currentMainOrder,...(combined?Object.keys(outreachSQLHashes):[])].sort();
+ const expected=[...nmiOrder,...currentMainOrder,...gpReleaseMigrationOrder,...(combined?Object.keys(outreachSQLHashes):[])].sort();
  assert.deepEqual(migrationOrder,expected,'Exact selected migration order');
  assert.deepEqual(files().sort(),expected,'Exact physical SQL inventory');
  if(currentMain){
@@ -101,12 +113,17 @@ export function verifyIntegrationInventory({read,readRevision,files,nmiOrder,mig
   assert.equal(blob(read('events.html')),christmasDinnerEventsBlob,'Events page with Christmas Dinner registration link removed');
   assert.throws(()=>read(christmasDinnerRegistrationPage),{code:'ENOENT'},'Christmas Dinner registration page was removed');
  }
+ const releaseChanges=gpReleaseMigrationOrder.length?gpReleaseCandidateBlobs:{};
+ for(const [name,hash]of Object.entries(releaseChanges)){
+  assert(Object.hasOwn(protectedFiles.files,name),'The GP release retains the historical pin: '+name);
+  assert.equal(blob(read(name)),hash,'GP release candidate file: '+name);
+ }
  for(const [name,hash]of Object.entries(protectedFiles.files)){
   // The historical fixture and the reviewed candidate both have pins for these paths.
   const content=currentMain&&(Object.hasOwn(outreachCoordinatorCandidateBlobs,name)||Object.hasOwn(serviceNotesCandidateBlobs,name)
    ||Object.hasOwn(basicsVideoCandidateBlobs,name)||name===watchLiveDetector||name==='events.html'||name===christmasDinnerRegistrationPage)
    ? readRevision(currentMain.mainCommit,name)
-   : read(name);
+   : Object.hasOwn(releaseChanges,name)?readRevision(gpReleaseBase,name):read(name);
   if(combined&&Object.hasOwn(outreachPageHashes,name))assert.equal(sha256(content),outreachPageHashes[name],'Frozen Outreach staff file: '+name);
   else assert.equal(blob(content),currentMain?.files[name]??hash,'Protected production file: '+name);
  }

@@ -42,7 +42,21 @@ try{
  await rejected(draft,'manual duplicate draft refuses overwrite');assert.deepEqual(await oldData(),dataBefore);ok(true,'every baseline table/data row preserved including existing outreach and giving');
  // Preserve the original production Netlify contract; allow only exact reviewed Watch-only header additions.
  const approvedWatchNetlifyExtension="\n[[headers]]\n  for = \"/watch.html\"\n  [headers.values]\n    Cache-Control = \"no-store\"\n    Content-Security-Policy = \"default-src 'none'; script-src 'self' https://www.youtube.com 'sha256-2B7IcJY8go43Gz1AwXRH3ZlkE0Wgin7RwSF4ib81JIk='; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-src 'self' about: https://www.youtube.com https://www.facebook.com https://champion-life-sermon-booklets.netlify.app; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'\"\n\n[[headers]]\n  for = \"/watch\"\n  [headers.values]\n    Cache-Control = \"no-store\"\n    Content-Security-Policy = \"default-src 'none'; script-src 'self' https://www.youtube.com 'sha256-2B7IcJY8go43Gz1AwXRH3ZlkE0Wgin7RwSF4ib81JIk='; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-src 'self' about: https://www.youtube.com https://www.facebook.com https://champion-life-sermon-booklets.netlify.app; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'\"\n\n[[headers]]\n  for = \"/worship/*\"\n  [headers.values]\n    Cache-Control = \"no-cache\"\n";
- for(const f of ['index.html','prayer.html','stlucia/index.html','assets/js/supabase-config.js','netlify.toml']){const {execFileSync}=await import('node:child_process');const before=execFileSync('git',['show',productionMain+':'+f],{encoding:'utf8'});const actual=readFileSync(new URL('../../'+f,import.meta.url),'utf8');assert.equal(actual,f==='netlify.toml'?before+approvedWatchNetlifyExtension:before);ok(true,'production source preserved '+f+(f==='netlify.toml'?' plus exact Watch-only headers':''))}
+ const connectionCardLink = `<a class="quick" href="/connection-card.html"><span class="quick-icon">✦</span><span><b>I'm New</b><small>Connection Card</small></span><i>→</i></a>`;
+ const priorConnectionLink = `<a class="quick" href="https://www.community.givehub.com/forms/connection"><span class="quick-icon">✦</span><span><b>I'm New</b><small>Connect with Champion Life</small></span><i>→</i></a>`;
+ for (const f of ['index.html','prayer.html','stlucia/index.html','assets/js/supabase-config.js','netlify.toml']) {
+  const {execFileSync} = await import('node:child_process');
+  const before = execFileSync('git',['show',productionMain+':'+f],{encoding:'utf8'});
+  const actual = readFileSync(new URL('../../'+f,import.meta.url),'utf8');
+  let expected = before;
+  if (f === 'index.html') {
+   assert.ok(before.includes(priorConnectionLink), 'Original Connection Card link exists');
+   expected = before.replace(priorConnectionLink, connectionCardLink);
+  }
+  if (f === 'netlify.toml') expected += approvedWatchNetlifyExtension;
+  assert.equal(actual, expected);
+  ok(true, 'production source preserved apart from reviewed edits: '+f);
+ }
  // Limit Bessemer changes to the reviewed reader links and relationship-only registration.
  {const {execFileSync}=await import('node:child_process');const original=execFileSync('git',['show',productionMain+':bessemer/index.html'],{encoding:'utf8'});
   const url='/king-kind-reader.html?source=bessemer';
