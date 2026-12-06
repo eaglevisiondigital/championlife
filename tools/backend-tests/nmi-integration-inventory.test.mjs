@@ -41,6 +41,12 @@ if(currentMainOrder.length){
   });
  }
  console.log('PASS historical service notes pin and exact December 2 candidate pin');
+ const watchLiveDetector='netlify/functions/youtube-live.js';
+ reject({[watchLiveDetector]:'changed candidate file'},/Watch live detector candidate file/);
+ reject({},/Protected production file: netlify\/functions\/youtube-live\.js/,{
+  readRevision:(revision,name)=>name===watchLiveDetector?Buffer.from('changed historical file'):source.readRevision(revision,name)
+ });
+ console.log('PASS historical Watch live detector pin and exact candidate pin');
  for(const path of Object.keys(basicsWorksheetCandidateBlobs)){
   if(Object.hasOwn(partnerPlatformCandidateBlobs,path)){
    reject({},new RegExp('Basics worksheet candidate file: '+path),{
