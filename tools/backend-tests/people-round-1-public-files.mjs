@@ -94,3 +94,10 @@ export function withoutGuestIntakeFiles(manifest) {
   assert.deepEqual(additions.sort(), guestIntakeFiles, 'Exactly three guest intake entries appear once');
   return manifest.filter(file => !guestIntakeFiles.includes(file));
 }
+
+export function withoutReportsFiles(manifest) {
+  const reportsFiles = ['assets/css/staff-reports.css', 'assets/js/staff-reports.js', 'staff-reports.html'];
+  assert.deepEqual(manifest.filter(file => reportsFiles.includes(file)).sort(), reportsFiles,
+    'Exactly three staff Reports entries appear once');
+  return manifest.filter(file => !reportsFiles.includes(file));
+}
