@@ -38,17 +38,10 @@ alter table private.kids_parent_contacts enable row level security;
 alter table private.kids_contact_delivery enable row level security;
 revoke all on private.kids_parent_contacts, private.kids_contact_delivery from public, anon, authenticated, service_role;
 
-create function private.kids_contact_adult(p_org uuid, p_household uuid, p_person uuid, p_user uuid)
+create function private.kids_contact_adult(p_org uuid, p_household uuid, p_child uuid, p_person uuid, p_user uuid)
 returns boolean language sql stable set search_path = '' as $$
   select private.verified_member_person(p_org, p_user) is not distinct from p_person
-    and exists (
-      select 1 from public.household_members member
-      join public.households household
-        on (household.organization_id, household.id) = (member.organization_id, member.household_id)
-        and household.status = 'active'
-      where (member.organization_id, member.household_id, member.person_id) = (p_org, p_household, p_person)
-        and member.active and member.relationship = 'adult'
-    );
+    and private.kids_pickup_status(p_org, p_household, p_child, p_person) = 'household_adult';
 $$;
 
 create function private.kids_contact_parent(
@@ -91,6 +84,7 @@ begin
     select n.id into request_contact_id from private.kids_parent_contacts n
     where (n.organization_id, n.attendance_id) = (p_organization, entry.id)
       and n.created_at > statement_timestamp() - interval '30 seconds'
+      and private.kids_contact_adult(p_organization, entry.household_id, entry.child_id, n.recipient_person_id, n.recipient_user_id)
     order by n.created_at desc limit 1;
   end if;
   if request_contact_id is null then
@@ -102,7 +96,7 @@ begin
       on (person.organization_id, person.id) = (member.organization_id, member.person_id)
     where (member.organization_id, member.household_id) = (p_organization, entry.household_id)
       and (member.is_family_manager or person.id = receipt.guardian_id)
-      and private.kids_contact_adult(p_organization, entry.household_id, person.id, person.user_id)
+      and private.kids_contact_adult(p_organization, entry.household_id, entry.child_id, person.id, person.user_id)
     order by person.id is distinct from receipt.guardian_id, person.id limit 1;
     if not found then
       raise exception 'This household has no verified parent account to contact' using errcode = '22023';
@@ -126,8 +120,9 @@ returns jsonb language sql stable security definer set search_path = '' as $$
     select n.id, n.created_at, 'Kids classroom is requesting you' as title,
            'Please return to the classroom or speak with the check-in team.' as message
     from private.kids_parent_contacts n
+    join private.kids_attendance a on (a.organization_id, a.id) = (n.organization_id, n.attendance_id)
     where n.organization_id = p_organization and n.recipient_user_id = auth.uid()
-      and private.kids_contact_adult(n.organization_id, n.household_id, n.recipient_person_id, n.recipient_user_id)
+      and private.kids_contact_adult(n.organization_id, n.household_id, a.child_id, n.recipient_person_id, n.recipient_user_id)
     order by n.created_at desc, n.id limit 100
   ) notice;
 $$;
@@ -145,8 +140,10 @@ begin
   if not found then return jsonb_build_object('state', 'empty'); end if;
   select n.* into strict contact from private.kids_parent_contacts n where n.id = delivery.contact_id;
   select lower(btrim(u.email)) into verified_email from auth.users u
+  join private.kids_attendance a on (a.organization_id, a.id) = (contact.organization_id, contact.attendance_id)
   where u.id = contact.recipient_user_id and u.email_confirmed_at is not null
-    and private.kids_contact_adult(contact.organization_id, contact.household_id, contact.recipient_person_id, u.id);
+    and a.status = 'checked_in'
+    and private.kids_contact_adult(contact.organization_id, contact.household_id, a.child_id, contact.recipient_person_id, u.id);
   if verified_email is null or (delivery.address is not null and delivery.address <> verified_email)
      or contact.created_at + interval '15 minutes' <= statement_timestamp() then
     update private.kids_contact_delivery set status = 'unavailable', lease_id = null, address = null
@@ -198,7 +195,7 @@ returns boolean language sql security invoker set search_path = '' as $$
   select private.kids_record_parent_email(p_id, p_lease, p_status, p_provider_id)
 $$;
 
-revoke all on function private.kids_contact_adult(uuid, uuid, uuid, uuid),
+revoke all on function private.kids_contact_adult(uuid, uuid, uuid, uuid, uuid),
   private.kids_contact_parent(uuid, uuid, uuid, uuid, uuid), public.kids_contact_parent(uuid, uuid, uuid, uuid, uuid),
   private.kids_parent_notices(uuid), public.kids_parent_notices(uuid),
   private.kids_claim_parent_email(), public.kids_claim_parent_email(),

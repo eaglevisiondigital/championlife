@@ -514,9 +514,11 @@
     const queueMessage = feedback();
     const automatic = el('input', null, { type: 'checkbox' });
     const queueList = el('div', null);
+    const claimToken = volunteer ? crypto.randomUUID() : null;
     let refresh = async () => {};
     let searchRevision = 0;
     let arrivalRevision = 0;
+    let reviewedArrival;
 
     async function loadSearch(value) {
       const revision = ++searchRevision;
@@ -551,15 +553,42 @@
       for (const household of households) results.append(familyCard(household, options));
     }
 
-    async function print(receipt) {
+    async function print(receipt, { queued = false } = {}) {
       if (state.printing) throw new Error('Finish the open print dialog first.');
       const scope = state.scope;
+      const needsClaim = queued || (receipt.print_mode === 'immediate' && !receipt.printed_at);
+      const claim = { receipt_id: receipt.id, claim_token: claimToken };
+      const alreadyOffered = state.offeredPrints.has(receipt.id);
+      let acquired = false;
       state.printing = true;
       try {
-        await printer.print(printer.labels(receipt));
+        const labels = needsClaim ? await staff('print_claim', atStation(claim)) : receipt;
+        if (!labels) throw new Error('Another station is handling these labels.');
+        acquired = needsClaim;
+        await printer.print(printer.labels(labels));
+        if (scope === state.scope && acquired) {
+          state.offeredPrints.add(receipt.id);
+          for (const region of [queueList, arrivalResults]) {
+            for (const control of region.querySelectorAll('[data-ack-print]')) {
+              if (control.dataset.ackPrint === receipt.id) control.disabled = false;
+            }
+          }
+        }
+      } catch (error) {
+        if (scope === state.scope && acquired && !alreadyOffered) {
+          // A failed dialog can release early. An abandoned tab is recovered by lease expiry.
+          await staff('print_release', atStation(claim)).catch(() => {});
+        }
+        throw error;
       } finally {
         if (scope === state.scope) state.printing = false;
       }
+    }
+
+    async function acknowledgePrint(receiptId) {
+      const updated = await staff('print_ack', atStation({ receipt_id: receiptId, claim_token: claimToken }));
+      state.offeredPrints.delete(receiptId);
+      if (reviewedArrival?.id === receiptId) presentArrival(updated, reviewedArrival.credential);
     }
 
     function showReceipt(receipt) {
@@ -577,27 +606,30 @@
     }
 
     function presentArrival(receipt, credential) {
+      reviewedArrival = { id: receipt.id, credential };
       const message = feedback();
       const actions = el('div', null, { class: 'kids-actions' });
       const printed = Boolean(receipt.printed_at);
       const confirmation = button('Confirm label pickup', () => void run(confirmation, message, async () => {
+        const revision = arrivalRevision;
         const completed = await staff('arrival_complete', atStation({ receipt_id: receipt.id, credential }));
-        arrivalCredential.value = '';
-        arrivalResults.replaceChildren(el('p', `${completed.children.map(child => child.name).join(', ')} now present.`));
+        if (revision === arrivalRevision) {
+          reviewedArrival = null;
+          arrivalCredential.value = '';
+          arrivalResults.replaceChildren(el('p', `${completed.children.map(child => child.name).join(', ')} now present.`));
+        }
         await refresh();
       }), { disabled: !printed, class: 'campaign-gold' });
       let acknowledge;
       if (receipt.print_mode === 'immediate' && !printed) {
         acknowledge = button('Mark labels printed', () => void run(acknowledge, message, async () => {
-          const updated = await staff('print_ack', atStation({ receipt_id: receipt.id, credential }));
-          presentArrival(updated, credential);
+          await acknowledgePrint(receipt.id);
           await refresh();
-        }), { disabled: true });
+        }), { disabled: !state.offeredPrints.has(receipt.id), 'data-ack-print': receipt.id });
       }
       const reprint = button('Print labels', () => void run(reprint, message, async () => {
         await print(receipt);
         if (acknowledge) {
-          acknowledge.disabled = false;
           message.textContent = 'Mark the labels printed after checking the printer.';
         } else {
           confirmation.disabled = false;
@@ -617,7 +649,7 @@
 
     async function refreshQueue() {
       if (!['immediate', 'parent_choice'].includes(state.session.print_mode)) return;
-      const rows = await staff('print_queue', atStation());
+      const rows = await staff('print_queue', atStation({ claim_token: claimToken }));
       const signature = rows.map(row => row.id).join(',');
       if (signature !== state.queueSignature || !queueList.childElementCount) {
         state.queueSignature = signature;
@@ -627,15 +659,12 @@
           const row = el('article', null, { class: 'kids-card', 'data-print-receipt': receipt.id });
           const actions = el('div', null, { class: 'kids-actions' });
           const confirmPrinted = button('Mark labels printed', () => void run(confirmPrinted, queueMessage, async () => {
-            await staff('print_ack', atStation({ receipt_id: receipt.id }));
+            await acknowledgePrint(receipt.id);
             queueMessage.textContent = 'Labels are waiting for pickup.';
             await refresh();
-          }));
-          confirmPrinted.disabled = !state.offeredPrints.has(receipt.id);
+          }), { disabled: !state.offeredPrints.has(receipt.id), 'data-ack-print': receipt.id });
           const printButton = button('Print queued labels', () => void run(printButton, queueMessage, async () => {
-            await print(receipt);
-            state.offeredPrints.add(receipt.id);
-            confirmPrinted.disabled = false;
+            await print(receipt, { queued: true });
             queueMessage.textContent = 'Mark the labels printed after checking the printer.';
           }));
           row.append(el('h3', receipt.children.map(child => child.name).join(', ')));
@@ -673,11 +702,13 @@
     if (scanner) arrivalForm.append(scanner);
     arrivalCredential.addEventListener('input', () => {
       arrivalRevision++;
+      reviewedArrival = null;
       arrivalResults.replaceChildren();
     });
     bind(arrivalForm, 'Review arrival', arrivalMessage, async () => {
       const revision = ++arrivalRevision;
       const credential = arrivalCredential.value.trim();
+      reviewedArrival = null;
       arrivalResults.replaceChildren();
       const receipt = await staff('arrival_lookup', atStation({ credential }));
       if (revision === arrivalRevision) presentArrival(receipt, credential);

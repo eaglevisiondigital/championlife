@@ -158,6 +158,9 @@ create table private.kids_receipts (
   created_at timestamptz not null default clock_timestamp(),
   created_by uuid not null references auth.users(id),
   printed_at timestamptz,
+  print_claim_token uuid,
+  print_claimed_by uuid references auth.users(id),
+  print_claim_expires_at timestamptz,
   labels_collected_at timestamptz,
   primary key (organization_id,id),
   unique (organization_id,security_code),
@@ -166,7 +169,10 @@ create table private.kids_receipts (
   foreign key (organization_id,session_id) references private.kids_sessions(organization_id,id),
   foreign key (organization_id,household_id) references public.households(organization_id,id),
   foreign key (organization_id,guardian_id) references public.organization_people(organization_id,id),
-  foreign key (organization_id,dropoff_person_id) references public.organization_people(organization_id,id)
+  foreign key (organization_id,dropoff_person_id) references public.organization_people(organization_id,id),
+  check ((print_claim_token is null) = (print_claimed_by is null)
+    and (print_claim_token is null) = (print_claim_expires_at is null)),
+  check (print_claim_token is null or print_mode='immediate')
 );
 
 create table private.kids_attendance (
@@ -618,15 +624,44 @@ declare
   child_record record;
   credential text := btrim(p_payload->>'credential');
   receipt uuid := nullif(p_payload->>'receipt_id','')::uuid;
+  claim uuid := nullif(p_payload->>'claim_token','')::uuid;
+  actor uuid := auth.uid();
   event_time timestamptz := clock_timestamp();
 begin
   if p_station.mode <> 'volunteer' then raise exception 'Use the arrival desk for labels' using errcode='42501'; end if;
   if p_action='print_queue' then
-    return (select coalesce(jsonb_agg(private.kids_receipt_view(p_org,r.id) order by r.created_at,r.id),'[]')
+    return (select coalesce(jsonb_agg(jsonb_build_object('id',r.id,'children',(
+        select jsonb_agg(jsonb_build_object('name',concat_ws(' ',p.first_name,p.last_name)) order by a.id)
+        from private.kids_attendance a join public.organization_people p on (p.organization_id,p.id)=(a.organization_id,a.child_id)
+        where (a.organization_id,a.receipt_id)=(p_org,r.id) and a.status='prechecked'
+      )) order by r.created_at,r.id),'[]')
       from private.kids_receipts r
       where (r.organization_id,r.session_id)=(p_org,p_session) and r.print_mode='immediate'
         and r.printed_at is null and r.labels_collected_at is null
+        and (r.print_claim_token is null or r.print_claim_expires_at <= event_time
+          or (r.print_claim_token,r.print_claimed_by)=(claim,actor))
         and exists(select 1 from private.kids_attendance a where (a.organization_id,a.receipt_id)=(p_org,r.id) and a.status='prechecked'));
+  end if;
+  if p_action in ('print_claim','print_release') and (receipt is null or claim is null) then
+    raise exception 'Select the label batch from this browser' using errcode='22023';
+  end if;
+  if p_action='print_claim' then
+    -- PostgreSQL rechecks the claim predicate after a concurrent update to the receipt.
+    update private.kids_receipts r set print_claim_token=claim,print_claimed_by=actor,
+      print_claim_expires_at=clock_timestamp()+interval '2 minutes'
+    where (r.organization_id,r.session_id,r.id)=(p_org,p_session,receipt) and r.print_mode='immediate'
+      and r.printed_at is null and r.labels_collected_at is null
+      and (r.print_claim_token is null or r.print_claim_expires_at <= clock_timestamp()
+        or (r.print_claim_token,r.print_claimed_by)=(claim,actor))
+      and exists(select 1 from private.kids_attendance a where (a.organization_id,a.receipt_id)=(p_org,r.id) and a.status='prechecked');
+    if not found then return null; end if;
+    return private.kids_receipt_view(p_org,receipt);
+  end if;
+  if p_action='print_release' then
+    update private.kids_receipts r set print_claim_token=null,print_claimed_by=null,print_claim_expires_at=null
+    where (r.organization_id,r.session_id,r.id)=(p_org,p_session,receipt)
+      and (r.print_claim_token,r.print_claimed_by)=(claim,actor) and r.printed_at is null;
+    return to_jsonb(found);
   end if;
   if p_action='print_ack' and receipt is null then raise exception 'Select the label batch' using errcode='22023'; end if;
   select r.* into batch from private.kids_receipts r
@@ -639,7 +674,13 @@ begin
   if not found then raise exception 'No incoming check-in matches that receipt' using errcode='42501'; end if;
   if p_action='arrival_lookup' then return private.kids_receipt_view(p_org,batch.id); end if;
   if p_action='print_ack' then
-    update private.kids_receipts set printed_at=coalesce(printed_at,event_time)
+    -- A late confirmation is safe while the claim is still ours. If the lease
+    -- expired and another browser has taken it, only that browser may confirm.
+    if batch.print_mode='immediate' and (claim is null or (batch.print_claim_token,batch.print_claimed_by)
+      is distinct from (claim,actor)) then
+      raise exception 'This browser no longer holds the label batch' using errcode='42501';
+    end if;
+    update private.kids_receipts set printed_at=coalesce(printed_at,clock_timestamp())
       where (organization_id,id)=(p_org,batch.id);
     return private.kids_receipt_view(p_org,batch.id);
   end if;
@@ -838,7 +879,7 @@ begin
       join private.kids_rooms r on (r.organization_id,r.id)=(a.organization_id,a.room_id)
       where (a.organization_id,a.session_id)=(org,session_key) and (station.room_id is null or a.room_id=station.room_id));
   when 'checkout' then return private.kids_checkout(org,station,session_key,p_payload);
-  when 'print_queue','print_ack','arrival_lookup','arrival_complete' then
+  when 'print_queue','print_claim','print_release','print_ack','arrival_lookup','arrival_complete' then
     return private.kids_arrival(org,station,session_key,p_action,p_payload);
   else raise exception 'Unknown Kids station action' using errcode='22023';
   end case;

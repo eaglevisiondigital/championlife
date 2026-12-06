@@ -423,6 +423,25 @@ async function verifyStaffAndParents() {
     const notices = await dbFixture.rpc('parent', 'kids_parent_notices', { p_organization: organization });
     assert.match(JSON.stringify(notices), /Kids classroom is requesting you/);
   });
+  await mark('10 contact custody', 'A pickup restriction hid the existing notice, stopped a second request, and prevented the queued email from leasing.', async () => {
+    const addRestriction = `insert into private.kids_pickup_people
+      (organization_id, child_id, person_id, status, updated_by) values ($1,$2,$3,'not_authorized',$4)`;
+    const restriction = [organization, people.child, people.parent];
+    const attendance = receipt.children.find(item => item.child_id === people.child);
+    await dbFixture.db.query(addRestriction, [...restriction, users.administrator.id]);
+    try {
+      assert.deepEqual(await dbFixture.rpc('parent', 'kids_parent_notices', { p_organization: organization }), []);
+      await assert.rejects(() => dbFixture.rpc('volunteer', 'kids_contact_parent', {
+        p_organization: organization, p_station: stations.classroom, p_session: sessions.service,
+        p_attendance: attendance.id, p_request: randomUUID(),
+      }), /no verified parent/i);
+      const result = await dbFixture.db.query('select private.kids_claim_parent_email() as result');
+      assert.equal(result.rows[0].result.state, 'unavailable');
+    } finally {
+      await dbFixture.db.query(`delete from private.kids_pickup_people
+        where (organization_id, child_id, person_id) = ($1,$2,$3)`, restriction);
+    }
+  });
   await mark(6, 'Classroom pickup review surfaces both trusted and not-authorized people, and denies release to the latter even with a matching code.', async () => {
     const child = roster(room, 'Sage Migration');
     await child.getByText('Verify pickup', { exact: true }).click();
@@ -491,7 +510,7 @@ async function verifyStaffAndParents() {
     await roster(room, 'Sky Migration').locator('[data-state=prechecked]').waitFor();
   });
 
-  await mark(18, 'Arrival and immediate print batches use the browser label PDF path and remain expected until staff confirms label collection.', async () => {
+  await mark(18, 'Arrival and immediate batches printed to browser PDF. Another station could not claim the immediate batch, and children remained expected until staff confirmed collection.', async () => {
     for (const [session, childName] of [[sessions.arrival, 'Sage Migration'], [sessions.immediate, 'Sky Migration']]) {
       const arrivalDesk = session === sessions.immediate ? earlyDesk : desk;
       if (arrivalDesk === desk) await launch(desk, selectedStation(stations.desk, session));
@@ -500,6 +519,9 @@ async function verifyStaffAndParents() {
       assert.equal(current.state, 'prechecked');
       if (current.print_mode === 'immediate') {
         await pdf(earlyDesk, async surface => assert.match(await surface.innerText(), new RegExp(childName)));
+        const competingClaim = { receipt_id: current.id, claim_token: randomUUID() };
+        assert.equal(await staff('volunteer', 'print_claim', at(stations.desk, session, competingClaim)), null);
+        await assert.rejects(() => staff('volunteer', 'print_ack', at(stations.desk, session, competingClaim)), /no longer holds/i);
         await earlyDesk.getByRole('button', { name: 'Mark labels printed', exact: true }).click();
         await roster(earlyDesk, childName).getByText(/labels waiting/i).first().waitFor();
       }

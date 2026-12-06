@@ -94,3 +94,23 @@ export function withoutGuestIntakeFiles(manifest) {
   assert.deepEqual(additions.sort(), guestIntakeFiles, 'Exactly three guest intake entries appear once');
   return manifest.filter(file => !guestIntakeFiles.includes(file));
 }
+
+const kidsCheckInFiles = [
+  'assets/css/kids-checkin-parent.css',
+  'assets/css/kids-checkin.css',
+  'assets/js/kids-checkin-import.js',
+  'assets/js/kids-checkin-parent.js',
+  'assets/js/kids-checkin-print.js',
+  'assets/js/kids-checkin-qr.js',
+  'assets/js/kids-checkin-staff.js',
+  'assets/js/vendor/qrcode-generator.js',
+  'kids-check-in.html',
+  'staff-kids-check-in.html',
+  'staff-kids-import.html'
+];
+
+export function withoutKidsCheckInFiles(manifest) {
+  const additions = manifest.filter(file => kidsCheckInFiles.includes(file));
+  assert.deepEqual(additions.sort(), kidsCheckInFiles, 'Exactly eleven Kids Check-In entries appear once');
+  return manifest.filter(file => !kidsCheckInFiles.includes(file));
+}
