@@ -63,6 +63,13 @@ export const guestIntakeCandidateBlobs=Object.freeze({
  'plan-your-visit.html':'7f98f075dda1914a2c83ea7493c470c7f9e772b1',
  'tap/index.html':'f50bfea3c5cc7b20df9f1978ec8c7efbebe8dab3'
 });
+// Exact public header revisions, with earlier release pins checked against the pre-header source.
+export const mobileHeaderBase='923d74906e073cb91ab113ffe792f3d6504c3563';
+export const mobileHeaderCandidateBlobs=Object.freeze({
+ 'assets/css/styles.css':'5512567938105a606aea32d9f173a126eb8a1929',
+ 'assets/js/site.js':'9c1c4a40c4cef6cb74b15c06f36411d6e11e1b3e',
+ 'watch.html':'4cac9a54ce1d211a49944bd66fd4b1bf42118572'
+});
 // Exact owner-requested December 2 notes rollover; historical production pins remain immutable.
 export const serviceNotesCandidateBlobs=Object.freeze({
  'sermon-notes.html':'9ea4bc86bb247371f28f5bb23b26bab675fe8319'
@@ -158,9 +165,12 @@ export function verifyIntegrationInventory({read,readRevision,files,nmiOrder,mig
  const expected=[...nmiOrder,...currentMainOrder,...peopleRound1Order,...tenantMigrationOrder,...partnerPlatformMigrationOrder,...guestFlowMigrationOrder,...guestIntakeMigrationOrder,...(combined?Object.keys(outreachSQLHashes):[])].sort();
  assert.deepEqual(migrationOrder,expected,'Exact selected migration order');
  assert.deepEqual(files().sort(),expected,'Exact physical SQL inventory');
+ const beforeMobileHeader=name=>currentMain&&Object.hasOwn(mobileHeaderCandidateBlobs,name)
+  ? readRevision(mobileHeaderBase,name)
+  : read(name);
  const beforeGuestIntake=name=>guestIntakeMigrationOrder.length&&Object.hasOwn(guestIntakeCandidateBlobs,name)
   ? readRevision(guestIntakeBase,name)
-  : read(name);
+  : beforeMobileHeader(name);
  const beforeGuestFlow=name=>guestFlowMigrationOrder.length&&Object.hasOwn(guestFlowCandidateBlobs,name)
   ? readRevision(guestFlowBase,name)
   : beforeGuestIntake(name);
@@ -174,6 +184,10 @@ export function verifyIntegrationInventory({read,readRevision,files,nmiOrder,mig
   ? readRevision(peopleRound1Base,name)
   : beforeTenantPreview(name);
  if(currentMain){
+  for(const [name,hash]of Object.entries(mobileHeaderCandidateBlobs)){
+   assert(Object.hasOwn(protectedFiles.files,name),'Mobile header candidate must retain a historical pin: '+name);
+   assert.equal(blob(read(name)),hash,'Mobile header candidate file: '+name);
+  }
   readOutreachCoordinatorCandidate(beforeRound1,{round1:false});
   for(const [name,hash]of Object.entries(serviceNotesCandidateBlobs)){
    assert([hash,december6ServiceNotesBlob].includes(blob(beforeGuestFlow(name))),'Service notes candidate file: '+name);

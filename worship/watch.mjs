@@ -408,6 +408,37 @@ function renderBooklet(kind){
 }
 }
 
+function initWatchHeader() {
+  const toggle = document.querySelector('.worship-menu-toggle');
+  const navigation = document.getElementById('worship-navigation');
+  if (!toggle || !navigation) return;
+
+  const mobile = window.matchMedia('(max-width: 980px)');
+  const isOpen = () => toggle.getAttribute('aria-expanded') === 'true';
+  const setOpen = open => {
+    toggle.setAttribute('aria-expanded', String(open));
+    toggle.setAttribute('aria-label', open ? 'Close menu' : 'Open menu');
+  };
+
+  toggle.addEventListener('click', () => setOpen(!isOpen()));
+  navigation.addEventListener('click', event => {
+    if (event.target.closest('a') && isOpen()) setOpen(false);
+  });
+  document.addEventListener('click', event => {
+    if (isOpen() && !toggle.contains(event.target) && !navigation.contains(event.target)) setOpen(false);
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || !isOpen()) return;
+    setOpen(false);
+    if (event.target === toggle || navigation.contains(event.target)) {
+      event.preventDefault();
+      toggle.focus();
+    }
+  });
+  mobile.addEventListener('change', () => setOpen(false));
+}
+
 if(document.querySelector('body.worship > main > #worship-workspace')){
+  initWatchHeader();
   mountWatch(document,publicWatchConfig,{givingURL:'/giving-portal'});
 }
