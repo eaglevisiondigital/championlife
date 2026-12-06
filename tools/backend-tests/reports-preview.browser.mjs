@@ -1,6 +1,7 @@
 // Exercise candidate HTML and JavaScript with the actual report SQL and disposable synthetic data.
 // The optional hosted URL supplies static assets only. No hosted function, Auth, or database is called.
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -12,6 +13,7 @@ import { campaigns, createReportsFixture, organization, period, registrationRefe
 
 const dist = fileURLToPath(new URL('../../dist/', import.meta.url));
 const syntheticBackend = 'https://reports-fixture.invalid';
+const syntheticOtp = '417329';
 const hosted = process.env.REPORTS_PREVIEW_URL;
 if (hosted && !/^https:\/\/(?:deploy-preview-\d+|[a-f0-9]{24})--championlifechurch\.netlify\.app\/?$/.test(hosted)) {
   throw new Error('Set REPORTS_PREVIEW_URL to the candidate Champion Life deploy preview.');
@@ -56,21 +58,45 @@ const server = createServer(async (request, response) => {
   }
 });
 
-function browserTransport(user, project) {
-  let session = { user, access_token: 'synthetic-transport-token' };
+function browserTransport(user, project, directSession) {
+  const storageKey = 'reports-synthetic-proof-session';
+  let session = directSession || JSON.parse(sessionStorage.getItem(storageKey) || 'null');
+  const listeners = new Set();
+  async function api(path, data, token) {
+    const headers = { 'Content-Type': 'application/json' };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const reply = await fetch(`${project}${path}`, { method: 'POST', headers, body: JSON.stringify(data) });
+    const response = await reply.json();
+    return { data: reply.ok ? response : null, error: reply.ok ? null : response, status: reply.status };
+  }
   const auth = {
+    initialize: async () => ({ error: null }),
     getSession: async () => ({ data: { session }, error: null }),
     getUser: async () => ({ data: { user: session?.user }, error: null }),
-    onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }),
-    signOut: async () => { session = null; return { error: null }; },
+    onAuthStateChange(callback) {
+      listeners.add(callback);
+      return { data: { subscription: { unsubscribe: () => listeners.delete(callback) } } };
+    },
+    signInWithOtp: payload => api('/auth/v1/otp', payload),
+    async verifyOtp(payload) {
+      const response = await api('/auth/v1/verify', payload);
+      if (response.data?.session?.user.id === user.id) {
+        session = response.data.session;
+        sessionStorage.setItem(storageKey, JSON.stringify(session));
+        for (const callback of listeners) callback('SIGNED_IN', session);
+      }
+      return response;
+    },
+    async signOut() {
+      session = null;
+      sessionStorage.removeItem(storageKey);
+      for (const callback of listeners) callback('SIGNED_OUT', null);
+      return { error: null };
+    },
   };
-  window.supabase = { createClient: () => ({ auth, async rpc(name, args) {
-    const reply = await fetch(`${project}/rest/v1/rpc/${name}`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(args || {}),
-    });
-    const data = await reply.json();
-    return { data: reply.ok ? data : null, error: reply.ok ? null : data, status: reply.status };
-  } }) };
+  window.supabase = { createClient: () => ({ auth,
+    rpc: (name, args) => api(`/rest/v1/rpc/${name}`, args || {}, session?.access_token),
+  }) };
 }
 
 if (hosted) await verifyHostedFiles(new URL(hosted).origin);
@@ -80,6 +106,7 @@ const results = [];
 const financeReports = ['giving-fund', 'giving-mid', 'giving-donor', 'giving-recurring'];
 const ordinaryReports = ['guests', 'partners', 'followup', 'kids', 'attendance', 'sermon-notes', 'courses', 'outreach'];
 const backendFailures = [];
+const verifiedProfiles = [];
 
 async function check(item, description, verify, blocked = false) {
   try {
@@ -112,36 +139,55 @@ try {
   async function downloadedCsv(page) {
     const [download] = await Promise.all([
       page.waitForEvent('download', { timeout: 8000 }),
-      page.locator('#staff-reports').getByRole('button', { name: 'Export CSV' }).click(),
+      page.locator('#staff-reports').getByRole('button', { name: /export.*csv/i }).click(),
     ]);
     assert.match(download.suggestedFilename(), /\.csv$/);
     return readFile(await download.path(), 'utf8');
   }
 
   browser = await chromium.launch(process.env.TEST_CHROMIUM_BIN ? { executablePath: process.env.TEST_CHROMIUM_BIN } : {});
-  async function open(profile) {
+  async function open(profile, signInAt = null) {
     const context = await browser.newContext({ acceptDownloads: true, serviceWorkers: 'block' });
-    const emails = { id: users[profile], email: `${profile}@example.test` };
+    const user = { id: users[profile], email: `${profile}@example.test` };
+    const session = { user, access_token: `synthetic-${randomUUID()}` };
+    let requestedOtp = false;
+    let verified = !signInAt;
     await context.route('**/*', async route => {
       const request = route.request();
       const target = new URL(request.url());
       const statics = ['GET', 'HEAD'].includes(request.method());
       const routeJSON = (value, status = 200) => route.fulfill({ status, json: value, headers: { 'Access-Control-Allow-Origin': origin } });
       if (target.origin === 'https://cdn.jsdelivr.net' && target.pathname === '/npm/@supabase/supabase-js@2') {
-        return route.fulfill({ contentType: 'application/javascript', body: `(${browserTransport})(${JSON.stringify(emails)}, ${JSON.stringify(syntheticBackend)});` });
+        return route.fulfill({ contentType: 'application/javascript',
+          body: `(${browserTransport})(${JSON.stringify(user)}, ${JSON.stringify(syntheticBackend)}, ${JSON.stringify(signInAt ? null : session)});` });
       }
       if (target.origin === origin && target.pathname === '/assets/js/supabase-config.js') {
         return route.fulfill({ contentType: 'application/javascript',
           body: `window.CHAMPION_LIFE_SUPABASE = ${JSON.stringify({ url: syntheticBackend, publishableKey: 'sb_publishable_SYNTHETIC_ONLY' })};` });
       }
-      if (target.origin === syntheticBackend && target.pathname.startsWith('/rest/v1/rpc/')) {
+      if (target.origin === syntheticBackend && /^\/(?:auth\/v1\/|rest\/v1\/rpc\/)/.test(target.pathname)) {
         if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: {
-          'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Methods': 'POST', 'Access-Control-Allow-Headers': 'content-type',
+          'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Methods': 'POST', 'Access-Control-Allow-Headers': 'content-type, authorization',
         } });
         if (request.method() !== 'POST') return route.abort();
+        const payload = request.postDataJSON();
+        if (target.pathname === '/auth/v1/otp' && signInAt && !verified && payload.email === user.email) {
+          requestedOtp = true;
+          return routeJSON({});
+        }
+        if (target.pathname === '/auth/v1/verify' && requestedOtp && !verified &&
+            payload.email === user.email && payload.token === syntheticOtp && payload.type === 'email') {
+          verified = true;
+          verifiedProfiles.push(profile);
+          return routeJSON({ session });
+        }
+        if (!target.pathname.startsWith('/rest/v1/rpc/') || !verified ||
+            request.headers().authorization !== `Bearer ${session.access_token}`) {
+          return routeJSON({ code: '42501', message: 'Synthetic session required' }, 403);
+        }
         const name = target.pathname.split('/').at(-1);
         try {
-          return routeJSON(await fixture.rpc(profile, name, request.postDataJSON()));
+          return routeJSON(await fixture.rpc(profile, name, payload));
         } catch (error) {
           if (error.code !== '42501') backendFailures.push(`${name}: ${error.message}`);
           return routeJSON({ code: error.code || 'fixture_failure', message: error.message }, error.code === '42501' ? 403 : 400);
@@ -172,6 +218,23 @@ try {
     });
     const page = await context.newPage();
     page.setDefaultTimeout(8000);
+    page.on('pageerror', error => backendFailures.push(`${profile} browser: ${error.message}`));
+    if (signInAt) {
+      const next = new URL(signInAt);
+      try {
+        await page.goto(next.href);
+        await page.locator('#staff-reports').getByRole('link', { name: 'Sign in', exact: true }).click();
+        await page.getByLabel('Email Address').fill(user.email);
+        await page.getByRole('button', { name: 'Send My Sign-In Code' }).click();
+        await page.getByLabel('Sign-In Code').fill(syntheticOtp);
+        await page.getByRole('button', { name: 'Sign In', exact: true }).click();
+        await page.waitForURL(next.href);
+        assert(verified, `Synthetic application sign-in for ${profile} reached code verification`);
+      } catch (error) {
+        await context.close();
+        throw error;
+      }
+    }
     return { page, close: () => context.close() };
   }
 
@@ -246,9 +309,8 @@ try {
     await forbidden(() => call('member', 'home'));
     await forbidden(() => call('leader', 'home', null, unrelatedOrganization));
     for (const profile of ['finance', 'nonfinancial', 'city', 'member']) {
-      const { page, close } = await open(profile);
+      const { page, close } = await open(profile, url(profile === 'city' ? 'outreach' : null));
       try {
-        await page.goto(url(profile === 'city' ? 'outreach' : null));
         const area = page.locator('#staff-reports');
         if (profile === 'finance') await card(page, 'giving-fund').waitFor();
         if (profile === 'nonfinancial') {
@@ -282,7 +344,11 @@ try {
     const { page, close } = await open('leader');
     try {
       await page.goto(url('outreach', campaigns.north));
-      assert.equal(await downloadedCsv(page), report.csv);
+      try {
+        assert.equal(await downloadedCsv(page), report.csv);
+      } catch (error) {
+        throw new Error(`${error.message}\nCampaign page: ${await page.locator('#staff-reports').innerText()}`);
+      }
       await page.emulateMedia({ media: 'print' });
       assert(await page.locator('#staff-reports table').first().isVisible(), 'Campaign table prints');
       assert(!await page.locator('#staff-reports').getByRole('button', { name: /csv/i }).isVisible(), 'Export control stays off paper');
@@ -299,7 +365,7 @@ try {
       await kids.getByText(/not tracked yet/i).first().waitFor();
       assert.equal(await kids.locator('[data-report-count]').count(), 0);
       await page.goto(url('kids'));
-      await page.locator('#staff-reports').getByText(/not tracked yet/i).first().waitFor();
+      await page.locator('#staff-reports').getByRole('heading', { name: 'Not tracked yet', exact: true }).waitFor();
       assert.equal(await page.locator('#staff-reports table').count(), 0);
     } finally { await close(); }
   });
@@ -323,15 +389,15 @@ try {
       const booklet = await page.getByRole('link', { name: /open the sermon notes directly/i }).getAttribute('href');
       assert.equal(booklet, '/booklets/light-be-part-three/');
       await page.goto(new URL(booklet, origin).href);
-      assert.equal(await page.locator('#counter').innerText(), 'Cover');
+      assert.match(await page.locator('#counter').innerText(), /^cover$/i);
       await page.locator('#nextBtn').click();
-      await page.waitForFunction(() => document.querySelector('#counter').textContent !== 'Cover');
+      await page.waitForFunction(() => !/^cover$/i.test(document.querySelector('#counter').textContent));
       await page.goto(new URL('/kids.html', origin).href);
       await page.getByRole('heading', { name: /raising world changers/i }).waitFor();
     } finally { await close(); }
   }, true);
 
-  console.log(JSON.stringify({ frontend: origin, data: 'Disposable SQL with synthetic Auth transport', results, backendFailures }, null, 2));
+  console.log(JSON.stringify({ frontend: origin, data: 'Disposable SQL with synthetic Auth transport', verifiedProfiles, results, backendFailures }, null, 2));
   if (results.some(row => row.status === 'DEFECT') || backendFailures.length) process.exitCode = 1;
 } finally {
   await browser?.close();

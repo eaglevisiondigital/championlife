@@ -29,7 +29,10 @@ jobs:
           node-version: 22
       - run: npm ci --ignore-scripts --prefix tools/backend-tests
       - run: tools/backend-tests/node_modules/.bin/playwright install --with-deps chromium
-      - run: node tools/site-build/build.mjs
+      - name: Build with the preview backend disabled
+        env:
+          CONTEXT: deploy-preview
+        run: node tools/site-build/build.mjs
       - run: node tools/backend-tests/reports-preview.browser.mjs
       - run: git diff --check
       - name: Resolve the Netlify preview for this commit

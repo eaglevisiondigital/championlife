@@ -1,3 +1,5 @@
+begin;
+
 create function private.staff_reports_timezone(p_org uuid) returns text
 language sql stable set search_path = '' as $$
   select coalesce(
@@ -176,3 +178,5 @@ $$;
 
 revoke all on function private.staff_reports_timezone(uuid),
   private.reports_people_church(uuid, text, date, date) from public, anon, authenticated, service_role;
+
+commit;
