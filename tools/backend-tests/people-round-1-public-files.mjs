@@ -60,8 +60,8 @@ const guestFlowFiles = [
   'assets/js/guest-flow-public.js',
   'assets/js/guest-team-navigation.js',
   'assets/js/staff-guests.js',
-  'connect-card.html',
   'guest-dream-track.html',
+  'guest-visit-connection-card.html',
   'staff-guests.html'
 ];
 
@@ -69,4 +69,16 @@ export function withoutGuestFlowFiles(manifest) {
   const additions = manifest.filter(file => guestFlowFiles.includes(file));
   assert.deepEqual(additions.sort(), guestFlowFiles, 'Exactly ten guest flow entries appear once');
   return manifest.filter(file => !guestFlowFiles.includes(file));
+}
+
+const guestIntakeFiles = [
+  'assets/css/connection-card.css',
+  'assets/js/connection-card.js',
+  'connection-card.html'
+];
+
+export function withoutGuestIntakeFiles(manifest) {
+  const additions = manifest.filter(file => guestIntakeFiles.includes(file));
+  assert.deepEqual(additions.sort(), guestIntakeFiles, 'Exactly three guest intake entries appear once');
+  return manifest.filter(file => !guestIntakeFiles.includes(file));
 }
