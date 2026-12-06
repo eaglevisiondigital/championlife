@@ -45,7 +45,7 @@ for (const cfg of [null, previewConfiguration(valid, production),previewConfigur
 // Existing production files remain byte-identical. New shell receives only the reviewed route inventory.
 const manifest = JSON.parse(await readFile(path.join(root, 'tools/site-build/public-files.json')));
 const peopleRoutes = ['family-hub.html', 'member-intake.html', 'staff-member-intake.html', 'staff-serving.html'];
-for (const file of peopleRoutes) {
+for (const file of [...peopleRoutes, 'serve-teams.html', 'my-serving.html']) {
   assert(manifest.includes(file), file);
   const page = new JSDOM(await readFile(path.join(root, file), 'utf8'), { url: 'https://example.test/' + file });
   assert.match(page.window.document.querySelector('meta[name="robots"]')?.content ?? '', /noindex/);

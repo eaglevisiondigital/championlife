@@ -1,4 +1,5 @@
 import { readFile, writeFile, mkdir, copyFile, rm, lstat } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import vm from 'node:vm';
@@ -86,6 +87,7 @@ const configPath = 'assets/js/supabase-config.js';
 const guestFlowConfigPath = 'assets/js/guest-flow-config.js';
 const tenantPreviewContext = 'tenant-preview';
 const tenantPreviewManifest = 'tenant-preview-files.json';
+const serveProofBranch = 'codex/gp-serve-teams-20261206';
 
 export async function readTenantPreviewAssets(root = repository) {
   const { tenantWatchAssets } = await import('./tenant-watch.mjs');
@@ -259,6 +261,24 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
     else await copyFile(path.join(root, file), destination);
   }
   if (tenantPages) await tenantSites.writeTenantPreviewSites(output, tenantPages);
+  if (context === 'deploy-preview' && branch === serveProofBranch && env.NETLIFY === 'true') {
+    const origin = env.DEPLOY_PRIME_URL || '';
+    if (!/^https:\/\/deploy-preview-[1-9]\d*--championlifechurch\.netlify\.app$/.test(origin)) {
+      throw new Error('Serve Teams email proof requires the Netlify Deploy Preview origin.');
+    }
+    execFileSync('npm', ['ci', '--prefix', 'tools/backend-tests', '--include=dev', '--ignore-scripts', '--no-audit', '--no-fund'], {
+      cwd: root, stdio: 'inherit'
+    });
+    execFileSync(process.execPath, ['tools/backend-tests/serve-delivery.test.mjs'], {
+      cwd: root, stdio: 'inherit', env: {
+        ...process.env,
+        TEST_NATIVE_PG: '0',
+        SERVE_EMAIL_PROOF_DIR: path.join(output, 'serve-email-proof'),
+        SERVE_EMAIL_PROOF_ORIGIN: origin,
+        SERVE_EMAIL_PROOF_REVISION: env.COMMIT_REF || ''
+      }
+    });
+  }
   if (isolated || tenantPreview) {
     // Preview pages are not search results; production output remains byte-for-byte.
     await writeFile(path.join(output, '_headers'), '/*\n  X-Robots-Tag: noindex, nofollow\n/assets/js/supabase-config.js\n  Cache-Control: no-store\n');
