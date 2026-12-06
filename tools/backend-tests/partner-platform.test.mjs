@@ -77,6 +77,11 @@ const context = () => value('select public.partner_platform_context() as value')
 const catalog = organization => value('select public.partner_course_catalog($1) as value', [organization]);
 const lesson = (organization, course, actor, number = 1, submission = null) =>
   value('select public.partner_grip_lesson($1, $2, $3, $4, $5) as value', [organization, course, number, actor, submission]);
+const book = (organization, id) => value('select public.partner_book($1, $2) as value', [organization, id]);
+const study = (organization, id, actor, chapter = null, submission = null) =>
+  value('select public.partner_study_state($1, $2, $3, $4, $5) as value', [organization, id, chapter, actor, submission]);
+const share = (organization, id, chapter, actor, action) =>
+  value('select public.partner_study_share($1, $2, $3, $4, $5) as value', [organization, id, chapter, actor, action]);
 
 async function verifyOwnContext(user, tenant) {
   await as('authenticated', user);
@@ -146,12 +151,96 @@ try {
   assert.equal(await value('select count(*)::int as value from public.course_enrollments where course_id = $1', [grip]), 1);
   console.log('PASS catalogs isolate both tenants and learner records load/save through the existing course tables');
 
+  const bookId = 'fictional-study';
+  const shelfId = 'fictional-shelf-book';
+  const pendingId = 'fictional-pending-book';
+  const setup = () => query('select public.configure_partner_preview_content($1, $2, $3)', [
+    second.id, 'getting-a-grip-on-the-basics',
+    JSON.stringify([{ id: bookId, study: true }, { id: shelfId, study: false }, { id: pendingId, study: true }])
+  ]);
+  await denied(setup);
+  await as('service_role');
+  await setup();
+  await setup();
+  await as('postgres');
+  const workbook = {
+    questions: ['Fictional question'], blanks: ['Fictional blank'],
+    declaration: 'Fictional declaration', keyPoint: 'Fictional key point', sharePoint: 'declaration'
+  };
+  const fixtureBook = {
+    title: 'Fictional Study',
+    chapters: [
+      { id: 'first', title: 'First', pages: [{ paragraphs: ['Fictional paragraph'] }, { paragraphs: ['Second page'] }], workbook },
+      { id: 'second', title: 'Second', pages: [{ paragraphs: ['Third page'] }], workbook },
+      { id: 'review', title: 'Review', pages: [{ approval: 'review', paragraphs: ['Review-only paragraph'] }], workbook }
+    ]
+  };
+  await query(`update private.partner_books set approved_content = $3, approved_at = now()
+    where organization_id = $1 and book_id = any($2::text[])`, [second.id, [bookId, shelfId], fixtureBook]);
+  const secondLearner = await createUser('second-learner');
+  await createParticipant(second, admin, 'Second Learner', secondLearner);
+  await query("insert into public.profiles(user_id, first_name) values ($1, 'Unrelated legacy profile')", [secondPartner]);
+
+  await as('authenticated', secondPartner);
+  const secondGrip = (await catalog(second.id)).find(course => course.player === 'grip');
+  assert.equal(secondGrip.slug, 'harborlight-fellowship-getting-a-grip-on-the-basics');
+  assert.notEqual(secondGrip.id, grip);
+  assert.deepEqual(await lesson(second.id, secondGrip.id, secondPartner), { answers: [], progress: null, profile: null });
+  assert.deepEqual(await lesson(second.id, secondGrip.id, secondPartner, 1, submission), { saved: true });
+  assert.equal((await lesson(second.id, secondGrip.id, secondPartner)).profile.first_name, 'First');
+  assert.equal(await value('select first_name as value from public.profiles where user_id = $1', [secondPartner]), 'Unrelated legacy profile');
+  await denied(() => lesson(second.id, secondGrip.id, secondPartner, 12));
+  await denied(() => lesson(second.id, grip, secondPartner));
+
+  const reviewedBook = await book(second.id, bookId);
+  assert.equal(reviewedBook.chapters[0].pages[0].paragraphs[0], 'Fictional paragraph');
+  assert.deepEqual(reviewedBook.chapters[2].pages, [{ approval: 'pending', paragraphs: [] }]);
+  assert.equal(reviewedBook.chapters[2].workbook, null);
+  assert.equal((await book(second.id, shelfId)).chapters[0].workbook, null);
+  assert.equal(await book(second.id, pendingId), null);
+  await denied(() => study(second.id, pendingId, secondPartner));
+  await denied(() => study(second.id, shelfId, secondPartner, 'first'));
+  await denied(() => share(second.id, bookId, 'review', secondPartner, 'shared'));
+  await denied(() => study(second.id, bookId, secondLearner, 'first'));
+  await denied(() => query('select * from private.partner_study_workbooks'));
+
+  const position = { chapterId: 'second', page: 0 };
+  assert.deepEqual(await study(second.id, shelfId, secondPartner, null, position), { saved: true });
+  assert.deepEqual(await study(second.id, bookId, secondPartner, null, position), { saved: true });
+  const personal = { answers: { 'question-1': 'Saved answer', 'blank-1': '' }, notes: 'Saved note' };
+  assert.deepEqual(await study(second.id, bookId, secondPartner, 'first', personal), { saved: true });
+  assert.deepEqual(await study(second.id, bookId, secondPartner, 'first'), { position, ...personal });
+  assert.deepEqual(await study(second.id, bookId, secondPartner, 'second'), { position, answers: {}, notes: '' });
+  await assert.rejects(() => study(second.id, bookId, secondPartner, null, { ...position, page: 1 }), { code: '22023' });
+  await assert.rejects(() => study(second.id, bookId, secondPartner, 'first', { answers: { 'blank-2': 'Invalid' }, notes: '' }), { code: '22023' });
+  assert.equal(await share(second.id, bookId, 'first', secondPartner, 'shared'), true);
+  assert.equal(await share(second.id, bookId, 'first', secondPartner, 'opened'), true);
+  assert.equal(await share(second.id, bookId, 'first', secondPartner, 'opened'), true);
+
+  await as('authenticated', secondLearner);
+  assert.deepEqual(await study(second.id, bookId, secondLearner, 'first'), { position: null, answers: {}, notes: '' });
+  assert.deepEqual(await lesson(second.id, secondGrip.id, secondLearner), { answers: [], progress: null, profile: null });
+  await as('authenticated', firstPartner);
+  assert.equal(await book(second.id, bookId), null);
+  assert.deepEqual(await catalog(second.id), []);
+  assert.equal(await value('select id::text as value from public.courses where id = $1', [secondGrip.id]), undefined);
+  await denied(() => study(second.id, bookId, firstPartner, 'first'));
+  await denied(() => share(second.id, bookId, 'first', firstPartner, 'opened'));
+  await as('postgres');
+  assert.deepEqual((await query(`select action, event_count::int from private.partner_study_share_counts
+    where organization_id = $1 and book_id = $2 order by action`, [second.id, bookId])).rows, [
+    { action: 'opened', event_count: 2 }, { action: 'shared', event_count: 1 }
+  ]);
+  console.log('PASS partner books redact pending text and persist per-reader state, with isolated video records and share counts');
+
   for (const user of [admin, ordinary, unrelated, unverified, anonymous]) {
     await as('authenticated', user);
     assert.deepEqual(await context(), []);
     assert.deepEqual(await catalog(first.id), []);
     assert.deepEqual(await catalog(second.id), []);
     await denied(() => lesson(first.id, grip, user));
+    assert.equal(await book(second.id, bookId), null);
+    await denied(() => study(second.id, bookId, user, 'first'));
   }
   await as('anon');
   await denied(context);

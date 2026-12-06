@@ -90,8 +90,27 @@ try {
   const implicit = '#access_token=fictional-token&refresh_token=fictional-refresh&type=signup';
   await verifyPreviewLogin(login, settings, implicit, settings);
   await verifyPreviewLogin(login, settings, implicit + '&type=email', null);
+  const partner = '/tenants/remnant-nation/partner-platform.html';
+  const sharedStudy = `${partner}?view=courses&study=healed-is-who-you-are&chapter=first&ref=partner-study`;
+  await verifyPreviewLogin(login, sharedStudy, implicit, sharedStudy);
+  await verifyPreviewLogin(login, '/tenants/lockliel/partner-platform.html', '', '/staff-people.html');
   await verifyPreviewLogin(login, '/staff-outreach-registration.html', '', '/staff-people.html');
   await verifyPreviewLogin(login, 'https://fictional.invalid/', '', '/staff-people.html');
+  const partnerShell = await readFile(path.join(result.output, partner.slice(1)), 'utf8');
+  const partnerDom = new JSDOM(partnerShell);
+  const partnerConfig = JSON.parse(partnerDom.window.document.querySelector('#partner-preview-config').textContent);
+  assert.equal(partnerConfig.slug, 'remnant-nation');
+  assert.equal(partnerConfig.studies.length, 3);
+  assert.equal(partnerConfig.books.length, 3);
+  assert.equal(partnerConfig.valueAdds.length, 3);
+  assert(!partnerShell.includes('Champion Life'));
+  partnerDom.window.close();
+  const grip = await readFile(path.join(result.output, 'partner-resources/getting-a-grip-1.html'), 'utf8');
+  assert.match(grip, /youtube\.com\/embed\//);
+  assert.doesNotMatch(grip, /Champion Life|site-header/);
+  for (const route of ['partner-platform.html', 'tenants/lockliel/partner-platform.html', 'getting-a-grip-1.html']) {
+    await assert.rejects(readFile(path.join(result.output, route)), { code: 'ENOENT' });
+  }
   for (const route of ['checkout.html', 'give.html', 'giving-portal.html', 'staff-payment-providers.html', 'staff-outreach-registration.html']) {
     await assert.rejects(readFile(path.join(result.output, route)), { code: 'ENOENT' });
   }

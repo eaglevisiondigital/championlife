@@ -1,0 +1,201 @@
+.study-description {
+  max-width: 68ch;
+}
+
+.study-approval {
+  width: fit-content;
+  border-inline-start: .25rem solid #9e681e;
+  background: #fff5dc;
+  color: #62420e;
+  padding: .45rem .7rem;
+  font-family: system-ui, sans-serif;
+  font-size: .9rem;
+  font-weight: 650;
+}
+
+.study-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr);
+  align-items: start;
+  gap: clamp(1rem, 3vw, 2rem);
+  margin-block: 1.25rem 2.5rem;
+}
+
+.study-layout-reader-only {
+  grid-template-columns: minmax(0, 48rem);
+}
+
+.study-reader {
+  position: sticky;
+  z-index: 2;
+  top: .75rem;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto auto;
+  block-size: min(72dvh, 38rem);
+  border: 1px solid #d9e0e6;
+  border-block-start: .3rem solid var(--tenant-accent, #526e87);
+  border-radius: .7rem;
+  background: #fff;
+  box-shadow: 0 .4rem 1.25rem #28394c13;
+}
+
+.study-reader-header,
+.study-reader-footer {
+  padding: .65rem clamp(.7rem, 2vw, 1.1rem);
+}
+
+.study-reader-header label {
+  display: flex;
+  align-items: center;
+  gap: .65rem;
+  font-weight: 700;
+}
+
+.study-reader-header select {
+  min-width: 0;
+  flex: 1;
+  border: 1px solid #788594;
+  border-radius: .35rem;
+  padding: .5rem;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+  font-weight: 500;
+}
+
+.study-reader-page {
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  border-block: 1px solid #e7e3d9;
+  background: #fcfaf4;
+  padding: clamp(.75rem, 3vw, 1.5rem);
+  font-family: Georgia, serif;
+  font-size: clamp(1rem, 2vw, 1.2rem);
+  line-height: 1.65;
+}
+
+.study-reader-page h3,
+.study-workbook h3,
+.study-workbook-part h4 {
+  margin-block: 0 .6rem;
+}
+
+.study-reader-page p {
+  margin-block: .75rem 0;
+}
+
+.study-reader-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .45rem;
+  font-size: .9rem;
+}
+
+.study-workbook {
+  min-width: 0;
+  padding: clamp(1rem, 3vw, 1.4rem);
+  border: 1px solid #d9e0e6;
+  border-radius: .7rem;
+  background: #fff;
+}
+
+.study-workbook-part {
+  margin-block: 0 1.25rem;
+  padding-block-start: 1.1rem;
+  border-block-start: 1px solid #d9e0e6;
+}
+
+.study-workbook-part label {
+  display: block;
+  margin-block: .85rem;
+  font-weight: 600;
+}
+
+.study-workbook-part :is(textarea, input) {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 2.75rem;
+  margin-block-start: .4rem;
+  border: 1px solid #788594;
+  border-radius: .35rem;
+  padding: .55rem .65rem;
+  color: inherit;
+  font: inherit;
+  font-weight: 400;
+}
+
+.study-workbook-part textarea { resize: vertical; }
+
+.study-layout button {
+  border: 1px solid #253e54;
+  border-radius: .4rem;
+  padding: .55rem .72rem;
+  background: #fff;
+  color: #253e54;
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.study-layout button[type="submit"] {
+  background: #253e54;
+  color: #fff;
+}
+
+.study-layout button:disabled {
+  opacity: .55;
+  cursor: default;
+}
+
+.study-layout :focus-visible {
+  outline: 2px solid #185488;
+  outline-offset: 2px;
+}
+
+.study-status {
+  margin-block: .55rem 0;
+  font-size: .9rem;
+}
+
+.study-status:empty { display: none; }
+.study-reader > .study-status { padding: 0 .7rem .65rem; }
+
+.study-share-card {
+  margin: .75rem 0;
+  border-inline-start: .25rem solid var(--tenant-accent, #526e87);
+  border-radius: .45rem;
+  padding: clamp(1rem, 4vw, 1.65rem);
+  background: #253e54;
+  color: #fff;
+  overflow-wrap: anywhere;
+}
+
+.study-share-card blockquote {
+  margin: 0;
+  font-family: Georgia, serif;
+  font-size: clamp(1.18rem, 3vw, 1.55rem);
+  line-height: 1.4;
+}
+
+.study-share-card figcaption {
+  margin-block-start: .8rem;
+  color: #e3ebf2;
+  font-size: .84rem;
+}
+
+@media (max-width: 760px) {
+  .study-layout { grid-template-columns: minmax(0, 1fr); }
+  .study-reader {
+    top: 0;
+    block-size: min(47dvh, 26rem);
+  }
+  .study-workbook :is(textarea, input, button, a) { scroll-margin-block-start: 49dvh; }
+  .study-layout-reader-only .study-reader { block-size: min(74dvh, 37rem); }
+}
+
+@media (max-height: 420px) and (max-width: 760px) {
+  .study-reader { block-size: min(47dvh, 13rem); }
+}
