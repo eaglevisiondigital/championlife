@@ -40,9 +40,18 @@
     cursor: pointer;
   }
 
+  .site-header:has(.nav-links.open)::before {
+    content: "";
+    position: absolute;
+    inset: 100% 0 auto;
+    height: calc(100vh - var(--mobile-header-height));
+    height: calc(100dvh - var(--mobile-header-height));
+  }
+
   .site-header .nav-links {
     position: absolute;
     top: 100%;
+    z-index: 1;
     align-items: stretch;
     gap: 0;
     max-height: calc(100vh - var(--mobile-header-height));

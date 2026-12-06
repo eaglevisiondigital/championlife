@@ -234,10 +234,18 @@ html:has(.worship){scroll-behavior:auto}
     font-size: 24px;
     line-height: 1;
   }
-  .worship-header nav {
+  .worship-header:has(.worship-menu-toggle[aria-expanded="true"])::before {
+    content: "";
     position: absolute;
     inset: 100% 0 auto;
     z-index: 31;
+    height: calc(100vh - 72px);
+    height: calc(100dvh - 72px);
+  }
+  .worship-header nav {
+    position: absolute;
+    inset: 100% 0 auto;
+    z-index: 32;
     display: none;
     flex-flow: column nowrap;
     align-items: stretch;

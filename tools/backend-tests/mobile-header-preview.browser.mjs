@@ -105,6 +105,25 @@ async function desktopHeader(page, origin, route, label) {
   return { graphics, screenshotSha256: createHash('sha256').update(png).digest('hex') };
 }
 
+async function tapOutsideMenu(page, nav) {
+  const point = await nav.evaluate(panel => {
+    const firstY = Math.ceil(panel.getBoundingClientRect().bottom) + 40;
+    for (let y = firstY; y < innerHeight - 20; y += 16) {
+      for (const x of [Math.floor(innerWidth / 2), 32, innerWidth - 32]) {
+        const nearby = [[0, 0], [-16, 0], [16, 0], [0, -16], [0, 16]];
+        const clear = nearby.every(([dx, dy]) => {
+          const target = document.elementFromPoint(x + dx, y + dy);
+          return target && !panel.contains(target) && !target.closest('a, button, iframe, input, select, textarea');
+        });
+        if (clear) return { x, y };
+      }
+    }
+    return null;
+  });
+  assert.ok(point, 'Found a same-document tap target outside the menu');
+  await page.touchscreen.tap(point.x, point.y);
+}
+
 async function testPhone(page, origin, route, desktopLinks) {
   const header = await openHeader(page, origin, route);
   const nav = header.locator(route.nav);
@@ -151,8 +170,7 @@ async function testPhone(page, origin, route, desktopLinks) {
   await toggle.tap();
   await closed();
   await toggle.tap();
-  const navBox = await nav.boundingBox();
-  await page.touchscreen.tap(8, Math.min(Math.ceil(navBox.y + navBox.height + 60), phone.height - 1));
+  await tapOutsideMenu(page, nav);
   await closed();
 
   await toggle.press('Enter');

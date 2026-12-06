@@ -1,6 +1,6 @@
 // Disposable read overlays exercise fail-closed guards without changing source files.
 import assert from 'node:assert/strict';
-import {diskInventory,verifyIntegrationInventory,compositionPins,outreachPageHashes,outreachSQLHashes,outreachCoordinatorCandidateBlobs,serviceNotesCandidateBlobs,basicsWorksheetCandidateBlobs,sowgoAdvanceCandidateBlobs,peopleRound1Base,peopleRound1CandidateBlobs,selectIntegrationMigrationOrder,tenantPreviewBase,tenantPreviewCandidateBlobs,partnerPlatformBase,partnerPlatformCandidateBlobs,guestFlowBase,guestFlowCandidateBlobs,guestIntakeBase,guestIntakeCandidateBlobs} from './nmi-integration-inventory.mjs';
+import {diskInventory,verifyIntegrationInventory,compositionPins,outreachPageHashes,outreachSQLHashes,outreachCoordinatorCandidateBlobs,serviceNotesCandidateBlobs,basicsWorksheetCandidateBlobs,sowgoAdvanceCandidateBlobs,peopleRound1Base,peopleRound1CandidateBlobs,selectIntegrationMigrationOrder,tenantPreviewBase,tenantPreviewCandidateBlobs,partnerPlatformBase,partnerPlatformCandidateBlobs,guestFlowBase,guestFlowCandidateBlobs,guestIntakeBase,guestIntakeCandidateBlobs,mobileHeaderBase,mobileHeaderCandidateBlobs} from './nmi-integration-inventory.mjs';
 import {nmiOrder,nmiMigrationOrder as migrationOrder,currentMainOrder,peopleRound1Order,tenantMigrationOrder,partnerPlatformMigrationOrder,guestFlowMigrationOrder,guestIntakeMigrationOrder} from './migration-order.mjs';
 const root=new URL('../../',import.meta.url),source=diskInventory(root);
 const base={...source,nmiOrder,migrationOrder,currentMainOrder,peopleRound1Order,tenantMigrationOrder,partnerPlatformMigrationOrder,guestFlowMigrationOrder,guestIntakeMigrationOrder};
@@ -110,12 +110,23 @@ for(const path of Object.keys(guestFlowCandidateBlobs)){
  });
 }
 for(const path of Object.keys(partnerPlatformCandidateBlobs)){
- reject({[path]:'changed Partner Platform file'},new RegExp('Partner Platform candidate file: '+path));
+ const label=new RegExp('Partner Platform candidate file: '+path);
+ if(currentMainOrder.length&&Object.hasOwn(mobileHeaderCandidateBlobs,path)){
+  reject({},label,{
+   readRevision:(revision,name)=>revision===mobileHeaderBase&&name===path?Buffer.from('changed pre-mobile-header file'):source.readRevision(revision,name)
+  });
+ }else reject({[path]:'changed Partner Platform file'},label);
  if(!Object.hasOwn(basicsWorksheetCandidateBlobs,path)){
   reject({},new RegExp('Protected production file: '+path),{
    readRevision:(revision,name)=>revision===partnerPlatformBase&&name===path?Buffer.from('changed pre-Partner Platform file'):source.readRevision(revision,name)
   });
  }
+}
+if(currentMainOrder.length)for(const path of Object.keys(mobileHeaderCandidateBlobs)){
+ reject({[path]:'changed mobile header file'},new RegExp('Mobile header candidate file: '+path));
+ if(!Object.hasOwn(partnerPlatformCandidateBlobs,path))reject({},new RegExp('Protected production file: '+path),{
+  readRevision:(revision,name)=>revision===mobileHeaderBase&&name===path?Buffer.from('changed pre-mobile-header file'):source.readRevision(revision,name)
+ });
 }
 if(integrationInventory.mode==='nmi+outreach'){
  for(const path of Object.keys(outreachPageHashes)){reject({[path]:'changed sibling page'},new RegExp('Frozen Outreach staff file: '+path));assert.throws(()=>selectIntegrationMigrationOrder({...base,read:name=>name===path?Buffer.from('changed'):source.read(name)}),/Frozen Outreach staff file/);checks++;}
