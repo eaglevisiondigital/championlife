@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
-import { createHmac, randomBytes, randomInt } from 'node:crypto';
-import { mkdir, readFile } from 'node:fs/promises';
+import { createHmac, randomBytes, randomInt, randomUUID } from 'node:crypto';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import { chromium } from 'playwright';
 import { openServeFixture, syntheticTenant } from './serve-teams.fixture.mjs';
+import { createServeDeliveryHandler } from '../../supabase/functions/serve-delivery/worker.mjs';
 
 // Browser UI and SQL are real. The sign-in email and PostgREST transport are local fixtures.
 // Run with SUPABASE_SDK_PATH pointing to the browser bundle used by the app.
@@ -135,7 +136,7 @@ try {
     await page.locator('#verifyCodeBtn').click();
     const expected = new URL(next, origin);
     await page.waitForURL(url => url.pathname === expected.pathname &&
-      [...expected.searchParams].every(([key, value]) => url.searchParams.get(key) === value));
+      url.hash === expected.hash && [...expected.searchParams].every(([key, value]) => url.searchParams.get(key) === value));
     return { page, context };
   }
 
@@ -143,6 +144,7 @@ try {
   const schedule = `/serve-teams.html?${new URLSearchParams({ org, date: plans[0].plan_date, view: 'month' })}`;
 
   const scheduler = await signIn(members.admin, schedule);
+  let browserRequestId;
   try {
     const { page } = scheduler;
     const monthly = page.locator('[aria-label="Monthly schedule"]');
@@ -178,8 +180,16 @@ try {
     await vocals.getByRole('button', { name: 'Assign Vocals' }).click();
     await vocals.getByRole('alert').getByText(/parent or guardian in this household/).waitFor();
     await vocals.locator('select[name="person_id"]').selectOption(members.worshipMember.person);
+    const created = page.waitForResponse(response => {
+      if (!response.url().endsWith('/rest/v1/rpc/serve_teams') || response.request().method() !== 'POST') return false;
+      const data = response.request().postDataJSON();
+      return data?.p_action === 'assign' && data.p_payload?.person_id === members.worshipMember.person;
+    });
     await vocals.getByRole('button', { name: 'Assign Vocals' }).click();
     await page.getByText('Scheduling request created.', { exact: true }).waitFor();
+    const request = await (await created).json();
+    browserRequestId = request.id;
+    assert.match(browserRequestId, /^[0-9a-f-]{36}$/i);
 
     const print = page.getByRole('dialog');
     await page.getByRole('button', { name: 'View printable roster for Worship' }).click();
@@ -213,10 +223,51 @@ try {
   console.log('PASS admin month, week, both teams, conflict warnings and household warning');
   console.log('PASS printable per-team and combined rosters with statuses and four upcoming needs');
 
-  const member = await signIn(members.worshipMember, myServing);
+  // Run the actual delivery worker against the browser's same disposable SQL
+  // database. The only provider transport captures the rendered message in memory.
+  await dbWork;
+  const captured = [];
+  const invokeSecret = 'synthetic-serve-browser-invocation-key';
+  const worker = createServeDeliveryHandler({
+    enabled: true, supabaseUrl: 'https://serve-browser.example.invalid',
+    serviceKey: 'synthetic-server-key', invokeSecret, siteOrigin: origin,
+    resendKey: 'synthetic-no-send-key', emailFrom: 'Serving Team <serving@example.invalid>',
+    syntheticTransport: true
+  }, {
+    rpc: (action, id = null, lease = null, data = {}) => scalar(
+      'select public.serve_delivery($1::text, $2::uuid, $3::uuid, $4::jsonb) as result', [action, id, lease, data]
+    ),
+    fetcher: async (url, options) => {
+      assert.equal(url, 'https://api.resend.com/emails');
+      const message = JSON.parse(options.body);
+      assert.ok(message.to.every(email => email.endsWith('@example.invalid')));
+      captured.push(message);
+      return Response.json({ id: randomUUID() });
+    }
+  });
+  const delivery = await as(null, 'service_role', () => worker(new Request('https://worker.example.invalid', {
+    method: 'POST', headers: { Authorization: `Bearer ${invokeSecret}` }
+  })));
+  assert.equal(delivery.status, 200, await delivery.clone().text());
+  const [requestEmail] = captured.filter(email => email.subject === 'New serving request' &&
+    email.to.includes(members.worshipMember.email) && email.text.includes(`#request-${browserRequestId}`));
+  assert.ok(requestEmail, 'the browser-created assignment generated the member email');
+  assert.deepEqual(requestEmail.to, [members.worshipMember.email]);
+  const requestHref = new URL(requestEmail.text.match(/^Respond in My Serving: (https:\/\/\S+)$/m)[1]);
+  assert.equal(requestHref.origin, origin);
+  assert.equal(requestHref.pathname, '/my-serving.html');
+  assert.equal(requestHref.searchParams.get('organization'), syntheticTenant);
+  assert.equal(requestHref.hash, `#request-${browserRequestId}`);
+  assert.ok(requestEmail.html.includes(requestHref.href));
+  if (evidence) {
+    await writeFile(join(evidence, 'serve-request-email.html'), requestEmail.html);
+    await writeFile(join(evidence, 'serve-request-email.txt'), requestEmail.text);
+  }
+
+  const member = await signIn(members.worshipMember, requestHref.pathname + requestHref.search + requestHref.hash);
   try {
     await member.page.getByRole('heading', { name: 'My Serving' }).waitFor();
-    await member.page.getByRole('button', { name: /^Accept / }).first().click();
+    await member.page.locator(requestHref.hash).getByRole('button', { name: /^Accept / }).click();
     await member.page.getByText('Confirmed', { exact: true }).first().waitFor();
     await member.page.getByRole('button', { name: /^Accept / }).waitFor();
     assert.equal(await member.page.getByText('Ushers', { exact: true }).count(), 0);
@@ -229,8 +280,9 @@ try {
     await member.context.close();
   }
   const acceptedRoster = await serving(members.admin, 'snapshot', { start_date: month.start_date, end_date: month.end_date });
-  assert.ok(acceptedRoster.assignments.some(row => row.plan_id === plans[0].id && row.person_id === members.worshipMember.person && row.state === 'confirmed'));
-  console.log('PASS signed-in member accepts their request and keeps a separate pending request');
+  assert.ok(acceptedRoster.assignments.some(row => row.id === browserRequestId && row.plan_id === plans[0].id
+    && row.person_id === members.worshipMember.person && row.state === 'confirmed'));
+  console.log(`PASS browser-created request ${browserRequestId} rendered its member email and was accepted from that email link`);
 
   const declining = await signIn(members.secondMember, myServing);
   try {
