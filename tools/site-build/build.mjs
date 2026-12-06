@@ -123,7 +123,7 @@ function tenantPreviewConfiguration(env, production) {
   return { url, publishableKey, tenantPreview: true };
 }
 
-function tenantPreviewLogin(source) {
+function tenantPreviewLogin(source, partnerRoutes) {
   const replacements = [
     [/^<header class="site-header">[^\n]+<\/header>\n/gm, ''],
     [/^      <div class="auth-links">[^\n]+<\/div>\n/gm, ''],
@@ -137,7 +137,17 @@ function tenantPreviewLogin(source) {
       '<p>Use the email address associated with your staff access or invitation.</p>'],
     [/const fallback = '\/my-discipleship\.html';/g, "const fallback = '/staff-people.html';"],
     [/if \(url\.origin !== location\.origin \|\| !\/\^https\?:\$\/\.test\(url\.protocol\) \|\|/g,
-      "if (url.origin !== location.origin || !/^https?:$/.test(url.protocol) ||\n          !['/staff-people.html', '/tenant-owner-invite.html'].includes(url.pathname) ||"],
+      `if (url.origin !== location.origin || !/^https?:$/.test(url.protocol) ||\n          !${JSON.stringify(['/staff-people.html', '/tenant-owner-invite.html', ...partnerRoutes])}.includes(url.pathname) ||`],
+    [/const next = sanitizeNext\(params\.has\('next'\) \? params\.get\('next'\) : storedNext\);/g,
+      `const next = sanitizeNext(params.has('next') ? params.get('next') : storedNext);
+  const partnerSignIn = ${JSON.stringify(partnerRoutes)}.includes(new URL(next, location.origin).pathname);
+  if (partnerSignIn) {
+    document.title = 'Partner Platform Sign-In';
+    document.querySelector('.auth-head .eyebrow').textContent = 'Partner Platform';
+    document.querySelector('.auth-head h1').textContent = 'Sign in to your partner account';
+    document.querySelector('.auth-head p').textContent = 'Use the email address associated with your partner account.';
+  }`],
+    [/shouldCreateUser:true/g, 'shouldCreateUser:!partnerSignIn'],
     [/\(fragment\.has\('type'\) && !\['magiclink','email'\]\.includes\(fragment\.get\('type'\)\)\)/g,
       "(params.has('type') || (fragment.has('type') && (fragment.getAll('type').length!==1 || !['magiclink','email','signup'].includes(fragment.get('type')))))"],
     [/Check your email for your Champion Life sign-in code or secure sign-in link\./g,
@@ -148,6 +158,12 @@ function tenantPreviewLogin(source) {
     source = source.replace(pattern, () => replacement);
   }
   return source;
+}
+
+function tenantPreviewGrip(source) {
+  const main = source.match(/<main>[\s\S]*?<\/main>/i)?.[0];
+  if (!main) throw new Error('Getting a Grip is missing its course template.');
+  return main.replaceAll('Champion Life', 'your organization');
 }
 
 export function previewConfiguration(env, production) {
@@ -233,16 +249,27 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
   const nmi=nmiPreviewConfiguration(env,isolated,config);
   const givingModule=files.includes('assets/js/nmi-giving-config.js') ? await import(pathToFileURL(path.join(root,'supabase/functions/_shared/payments/acceptance-pin.mjs')).href) : undefined;
   const giving=givingPreviewConfiguration(env,isolated,config,givingModule);
-  const previewLogin = tenantPreview ? tenantPreviewLogin(await readFile(path.join(root, 'discipleship-login.html'), 'utf8')) : null;
   const tenantSites = tenantPreview ? await import('./tenant-preview-sites.mjs') : null;
-  const tenantPages = tenantSites ? tenantSites.renderTenantPreviewSites(await tenantSites.readTenantPreviewSites(root)) : null;
+  const sites = tenantSites ? await tenantSites.readTenantPreviewSites(root) : null;
+  const partnerRoutes = sites ? [...sites.values()].filter(site => site.partnerContent)
+    .map(site => `/tenants/${site.slug}/partner-platform.html`) : [];
+  const previewLogin = tenantPreview ? tenantPreviewLogin(await readFile(path.join(root, 'discipleship-login.html'), 'utf8'), partnerRoutes) : null;
+  const partnerShell = partnerRoutes.length ? await readFile(path.join(root, 'partner-platform.html'), 'utf8') : null;
+  const tenantPages = tenantSites ? tenantSites.renderTenantPreviewSites(sites, partnerShell) : null;
+  let fileCount = files.length;
   await rm(output, { recursive: true, force: true });
   for (const file of files) {
-    const destination = path.join(output, file);
+    const previewGrip = tenantPreview && /^getting-a-grip(?:-(?:[1-9]|1[0-3]))?\.html$/.test(file);
+    if (tenantPreview && (file === 'partner-platform.html' || (previewGrip && !partnerShell))) {
+      fileCount--;
+      continue;
+    }
+    const destination = path.join(output, previewGrip ? `partner-resources/${file}` : file);
     await mkdir(path.dirname(destination), { recursive: true });
     if(giving&&file==='assets/js/nmi-giving-config.js')await writeFile(destination,'// Public dedicated acceptance config only.\nwindow.CHAMPION_NMI_GIVING = '+JSON.stringify(giving)+';\n');
     else if(file==='assets/js/staff-workspace.js')await writeFile(destination,(await readFile(path.join(root,file),'utf8')).replace('/* GATE0_ROUTES */ []',JSON.stringify(files.filter(p=>/^staff-[a-z0-9-]+\.html$/.test(p)))));
     else if (previewLogin && file === 'discipleship-login.html') await writeFile(destination, previewLogin);
+    else if (previewGrip) await writeFile(destination, tenantPreviewGrip(await readFile(path.join(root, file), 'utf8')));
     else if(nmi&&file==='assets/js/nmi-config.js')await writeFile(destination,'// Isolated sandbox public key only; never a REST credential.\nwindow.CHAMPION_NMI_SANDBOX = '+JSON.stringify(nmi)+';\n');
     else if ((isolated || tenantPreview) && file === configPath) await writeFile(destination, previewScript(config));
     else if (file === guestFlowConfigPath && env.GUEST_FLOW_PUBLIC_SITE_KEY && (!isolated || config)) {
@@ -267,7 +294,7 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
     await writeFile(path.join(output, 'robots.txt'), 'User-agent: *\nDisallow: /\n');
   }
   const backend = tenantPreview ? 'local-tenant-preview' : isolated ? (config ? 'isolated-preview' : 'blocked') : 'unchanged-production-default';
-  return { files: files.length + (tenantPages?.size ?? 0), context: context || 'local', backend, output };
+  return { files: fileCount + (tenantPages?.size ?? 0), context: context || 'local', backend, output };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

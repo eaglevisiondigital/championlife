@@ -43,6 +43,7 @@ async function verifyPreview(origin, request) {
 
 export async function provisionPreviewTenant(values, serviceKey, request = fetch) {
   const options = Object.fromEntries(keys.map(key => [key, values[key]?.trim()]));
+  let partnerContent;
   if (values.site !== undefined) {
     if (siteIdentityKeys.some(key => options[key] !== undefined)) {
       throw Error('Use either --site or explicit tenant identity options.');
@@ -54,6 +55,7 @@ export async function provisionPreviewTenant(values, serviceKey, request = fetch
       slug: site.slug, name: site.name, kind: site.kind, 'brand-color': site.brandColor,
       'giving-label': site.givingLabel
     });
+    partnerContent = site.partnerContent;
   }
   if (keys.some(key => !options[key])) throw Error('Supply all tenant and owner options. Use --help for the command syntax.');
   if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(options.slug) || options.slug.length > 63 ||
@@ -99,6 +101,25 @@ export async function provisionPreviewTenant(values, serviceKey, request = fetch
   if (!uuidPattern.test(result?.organization_id) || result.slug !== options.slug ||
       !Number.isFinite(Date.parse(result.invite_expires_at))) {
     throw Error('The preview returned an unexpected result. Check its pending invitation before retrying.');
+  }
+  if (partnerContent) {
+    const books = new Map(partnerContent.books.map(({ id }) => [id, false]));
+    for (const { id } of partnerContent.studies) books.set(id, true);
+    const setup = [
+      ['configure_partner_preview_content', {
+        p_video: partnerContent.videoCourse,
+        p_books: [...books].map(([id, study]) => ({ id, study }))
+      }],
+      ['configure_partner_preview_value_adds', { p_views: partnerContent.valueAdds }]
+    ];
+    for (const [rpc, payload] of setup) {
+      const response = await request(`${previewDatabase}/rest/v1/rpc/${rpc}`, {
+        method: 'POST', redirect: 'error',
+        headers: { ...headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ p_org: result.organization_id, ...payload })
+      });
+      if (!response.ok) throw Error(`Partner preview setup failed (HTTP ${response.status}). Apply the local preview migrations and retry provisioning.`);
+    }
   }
   return {
     organization_id: result.organization_id,

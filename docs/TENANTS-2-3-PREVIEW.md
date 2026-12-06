@@ -33,6 +33,25 @@ node tools/platform/provision-preview-tenant.mjs \
 
 The build reads `TENANT_PREVIEW_SUPABASE_URL` and `TENANT_PREVIEW_SUPABASE_PUBLISHABLE_KEY`. The provisioning command reads `CHAMPION_TENANT_LOCAL_SERVICE_ROLE_KEY`. The preview configuration accepts only loopback database URLs. Its public site artifacts go to `.supabase/tenant-preview`.
 
+## Partner Platform on an authenticated Cloud preview
+
+Build the tenant preview as above against a disposable Auth and PostgREST gateway. Configure the Auth email template to deliver `{{ .Token }}` as a code to a local mail sink and create fictional reviewers with `.test` addresses. Give each reviewer the intended tenant membership and review access in the disposable database.
+
+Use the port and HTTPS origin from the authenticated Cloud HTTP preview. The organization UUID is the provisioned tenant ID in the disposable database.
+
+```sh
+node tools/platform/serve-partner-tenant-preview.mjs \
+  --site remnant-nation --organization "$PREVIEW_ORGANIZATION_ID" \
+  --port 4177 --hosted-origin "$AUTHENTICATED_PREVIEW_ORIGIN" \
+  reviewer-one@preview.example.test reviewer-two@preview.example.test
+```
+
+For a loopback-only check, omit `--hosted-origin`. The Partner Platform is at `/tenants/remnant-nation/partner-platform.html`. The browser connects to Auth and approved Partner Platform RPCs on the same origin. The server forwards them to the isolated loopback gateway and scopes organization requests to the selected tenant. The build and gateway use the local browser key. Private review text belongs in the disposable backend, where the review RPC checks each reviewer's access.
+
+After catalog provisioning, a database operator inserts each draft into `private.partner_book_reviews` with its `organization_id`, `book_id`, and `content`. The content object has `title`, `approval`, and `chapters`. A chapter has `id`, `title`, `pages`, and `workbook`. A page has a `paragraphs` array of text. A workbook has `questions`, `blanks`, `declaration`, `keyPoint`, and `sharePoint`. Use `Pending David’s approval` for the two manuscripts and `COMPILED / PENDING David’s approval` for the compiled study. The review service applies the label to each page.
+
+For each study, insert a corresponding `organization_id`, `book_id`, and `user_id` into `private.partner_book_reviewers` for each existing tagged reviewer. Keep manuscript payloads, review grants, and account credentials out of Git and static build artifacts.
+
 ## Verify
 
 ```sh

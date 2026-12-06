@@ -15,7 +15,8 @@ export function escapeHtml(value) {
 export function renderTenantPage(tenant, { title, active, content, styles = [], scripts = [], head = '' }) {
   const base = `/tenants/${tenant.slug}/`;
   const name = escapeHtml(tenant.name);
-  const links = navigation.map(([key, path, label]) => `
+  const items = tenant.partnerContent ? [...navigation, ['partner', 'partner-platform.html', 'Partner Platform']] : navigation;
+  const links = items.map(([key, path, label]) => `
         <a href="${base}${path}"${active === key ? ' aria-current="page"' : ''}>${label}</a>`).join('');
   return `<!doctype html>
 <html lang="en">
@@ -52,6 +53,7 @@ export function renderTenantHome(tenant) {
     ['watch.html', 'Watch Live', 'Open the watch page, sermon notes, and Bible.'],
     ['give.html', 'Quick Giving', 'Review suggested donation amounts. Payments are disabled in preview.']
   ];
+  if (tenant.partnerContent) links.unshift(['partner-platform.html', 'Partner Platform', 'Open partner courses, books, and resources.']);
   return renderTenantPage(tenant, {
     title: 'Home', active: 'home', content: `
     <section class="tenant-home-hero"><h1>${escapeHtml(tenant.name)}</h1></section>
