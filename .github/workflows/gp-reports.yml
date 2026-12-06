@@ -12,6 +12,7 @@ on:
       - 'tools/site-build/public-files.json'
 
 permissions:
+  checks: read
   contents: read
   statuses: read
 
@@ -47,8 +48,12 @@ jobs:
             status=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${HEAD_SHA}/status" --jq \
               '.statuses[] | select(.context == "netlify/championlifechurch/deploy-preview") | [.state, .target_url] | @tsv')
             if [[ "$status" == success$'\t'"$preview" || "$status" == success$'\t'"$preview/"* ]]; then
-              echo "url=$preview" >> "$GITHUB_OUTPUT"
-              exit 0
+              deploy=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${HEAD_SHA}/check-runs" --jq \
+                '.check_runs[] | select(.app.slug == "netlify" and .name == "Header rules - championlifechurch" and .conclusion == "success") | .details_url')
+              if [[ "$deploy" =~ ^https://app\.netlify\.com/projects/championlifechurch/deploys/([[:xdigit:]]{24})$ ]]; then
+                echo "url=https://${BASH_REMATCH[1]}--championlifechurch.netlify.app" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
             fi
             sleep 10
           done

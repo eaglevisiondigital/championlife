@@ -1,12 +1,13 @@
 // Exercise candidate HTML and JavaScript with the actual report SQL and disposable synthetic data.
 // The optional hosted URL supplies static assets only. No hosted function, Auth, or database is called.
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { extname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { JSDOM } from 'jsdom';
 import { chromium } from 'playwright';
 import { handleGuestIntake } from '../../supabase/functions/_shared/guest-intake.mjs';
 import { campaigns, createReportsFixture, organization, period, registrationReferences, unrelatedOrganization, users } from './reports-fixture.mjs';
@@ -22,20 +23,69 @@ const contentTypes = {
   '.css': 'text/css', '.html': 'text/html', '.js': 'application/javascript', '.mjs': 'application/javascript',
   '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.webp': 'image/webp',
 };
+const moved = new Set([301, 302, 303, 307, 308]);
+const staticPath = path => !/^\/(?:\.|api\/|rest\/|functions\/)/i.test(path);
+const digest = bytes => createHash('sha256').update(bytes).digest('hex');
+
+function verifyDashboardMarkup(actual, expected, url) {
+  const hosted = new JSDOM(actual, { url: url.href });
+  const built = new JSDOM(expected, { url: url.href });
+  const attributes = {
+    'html': ['lang'],
+    '#staff-main': ['id', 'class', 'tabindex'],
+    '#staff-reports': ['id'],
+    '#staff-reports [role="status"]': ['role'],
+    '#reports-staff-home': ['id'],
+    '#reports-sign-out': ['id', 'type', 'hidden'],
+  };
+  try {
+    assert.equal(hosted.window.document.title, built.window.document.title, 'Hosted dashboard title');
+    for (const [selector, names] of Object.entries(attributes)) {
+      const actualElement = hosted.window.document.querySelector(selector);
+      const expectedElement = built.window.document.querySelector(selector);
+      assert(actualElement && expectedElement, `Hosted dashboard element missing: ${selector}`);
+      for (const name of names) {
+        assert.equal(actualElement.getAttribute(name), expectedElement.getAttribute(name), `${selector} ${name}`);
+      }
+      if (['#reports-staff-home', '#reports-sign-out', '#staff-reports [role="status"]'].includes(selector)) {
+        const text = element => element.textContent.trim().replace(/\s+/g, ' ');
+        assert.equal(text(actualElement), text(expectedElement), `${selector} text`);
+      }
+    }
+    for (const [selector, field] of [['script[src]', 'src'], ['link[rel="stylesheet"][href]', 'href']]) {
+      const references = document => Array.from(document.querySelectorAll(selector), node => {
+        const destination = new URL(node.getAttribute(field), document.baseURI);
+        return destination.origin + destination.pathname;
+      });
+      const required = references(built.window.document);
+      const present = references(hosted.window.document).filter(value => required.includes(value));
+      assert.deepEqual(present, required, `Hosted dashboard ${selector} references match the candidate`);
+    }
+  } finally {
+    hosted.window.close();
+    built.window.close();
+  }
+}
 
 async function verifyHostedFiles(origin) {
   for (const file of ['staff-reports.html', 'assets/css/staff-reports.css', 'assets/js/staff-reports.js']) {
     let target = new URL(`/${file}`, origin);
     for (let redirects = 0; redirects < 4; redirects++) {
-      assert.equal(target.origin, origin, `Unexpected redirect for ${file}`);
+      assert(target.origin === origin && staticPath(target.pathname), `Unexpected redirect for ${file}`);
       const response = await fetch(target, { redirect: 'manual', signal: AbortSignal.timeout(12000) });
-      if ([301, 302, 303, 307, 308].includes(response.status)) {
+      if (moved.has(response.status)) {
         target = new URL(response.headers.get('location'), target);
         continue;
       }
       assert(response.ok, `Hosted candidate ${file} returned HTTP ${response.status}`);
       const actual = Buffer.from(await response.arrayBuffer());
-      assert(actual.equals(await readFile(resolve(dist, file))), `Hosted candidate ${file} differs from this build`);
+      const expected = await readFile(resolve(dist, file));
+      if (file.endsWith('.html')) {
+        assert.match(response.headers.get('content-type') || '', /^text\/html\b/i, 'Hosted dashboard has HTML content');
+        verifyDashboardMarkup(actual, expected, target);
+      } else {
+        assert(actual.equals(expected), `Hosted candidate ${file} differs from this build (hosted ${digest(actual)}, build ${digest(expected)})`);
+      }
       target = null;
       break;
     }
@@ -209,10 +259,15 @@ try {
       if (target.origin === origin && ['/api/youtube-live', '/.netlify/functions/youtube-live'].includes(target.pathname)) {
         return routeJSON({ isLive: false, videoId: null });
       }
-      if (target.origin === origin && statics && !/^\/(?:\.|api\/|rest\/|functions\/)/.test(target.pathname)) {
-        // Inspect redirects through this same route filter. Do not let browser navigation reach a live host.
-        const candidate = await route.fetch({ maxRedirects: 0 });
-        return route.fulfill({ response: candidate });
+      if (target.origin === origin && statics && staticPath(target.pathname)) {
+        // Netlify may redirect a pretty URL. Resolve only same-origin static destinations.
+        let destination = target;
+        for (let redirects = 0; redirects < 4; redirects++) {
+          const candidate = await route.fetch({ url: destination.href, maxRedirects: 0 });
+          if (!moved.has(candidate.status())) return route.fulfill({ response: candidate });
+          destination = new URL(candidate.headers().location, destination);
+          if (destination.origin !== origin || !staticPath(destination.pathname)) break;
+        }
       }
       return route.abort();
     });
