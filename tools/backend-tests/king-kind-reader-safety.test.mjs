@@ -55,3 +55,4 @@ for(const path of paths){const s=read(path);assert.match(s,/king-kind-reader\.ht
 assert.match(read('huntsville/es/index.html'),/lang=es/);
 assert.match(read('my-discipleship.html'),/king-kind-reader\.html/);
 console.log('King Kind reader: source/security/link checks passed; hosted RLS and mobile acceptance still required.');
+await import('./minden-king-kind-access.test.mjs');

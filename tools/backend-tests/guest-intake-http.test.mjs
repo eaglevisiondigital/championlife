@@ -1,0 +1,184 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import netlifyGuestIntake from '../../netlify/functions/guest-intake.mjs';
+import { handleGuestIntake, hasPrayerRequest } from '../../supabase/functions/_shared/guest-intake.mjs';
+
+const origin = 'https://championlifefwb.com';
+const handlerUrl = `${origin}/.netlify/functions/guest-intake`;
+const sample = {
+  requestId: 'a84c9cd1-5383-423e-8e98-9c7818409a4f', visitNumber: 1,
+  firstName: ' Synthetic ', lastName: 'Guest', email: 'guest-preview@example.invalid',
+  interests: ['Small Groups', 'Volunteering'], notes: 'Please keep my family in your prayers.'
+};
+const backend = { url: 'https://isolated.supabase.co', key: 'test-key' };
+
+function request(body, headers = {}) {
+  return new Request(handlerUrl, {
+    method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body)
+  });
+}
+
+test('explicit prayer requests route and ordinary notes stay private from the prayer queue', () => {
+  for (const notes of [sample.notes, 'Could you pray for my dad?', 'Prayer request: healing', 'Pray that I find work.', 'Healing for my sister.']) {
+    assert.equal(hasPrayerRequest(notes), true, notes);
+  }
+  for (const notes of ['', 'I work near the church and may attend Sundays.', 'I already pray for the church.', 'No prayer requests.']) {
+    assert.equal(hasPrayerRequest(notes), false, notes);
+  }
+});
+
+test('first visit sends normalized fields and returns only a private, stable browser credential', async () => {
+  const calls = [];
+  const fetcher = async (url, options) => {
+    calls.push({ url: url.pathname, body: JSON.parse(options.body) });
+    return Response.json({ registrationId: 'internal-registration', personId: 'internal-person', issueReturnToken: true });
+  };
+  const first = await handleGuestIntake(request(sample), { ...backend, fetcher });
+  const retry = await handleGuestIntake(request(sample), { ...backend, fetcher });
+  assert.equal(first.status, 200);
+  assert.deepEqual(await first.json(), { ok: true });
+  const cookie = first.headers.get('set-cookie');
+  assert.match(cookie, /^__Secure-champion_guest_return=[a-f\d]{64};/);
+  assert.match(cookie, /HttpOnly; Secure; SameSite=Strict/);
+  assert.equal(retry.headers.get('set-cookie'), cookie);
+  const { url, body: { p_payload: payload } } = calls[0];
+  assert.equal(url, '/rest/v1/rpc/record_guest_intake');
+  assert.equal(payload.firstName, 'Synthetic');
+  assert.equal(payload.visitNumber, 1);
+  assert.equal(payload.wantsPrayer, true);
+  assert.deepEqual(payload.interests, ['Volunteering', 'Small Groups']);
+  assert.match(payload.newReturnTokenHash, /^[a-f\d]{64}$/);
+  assert.ok(!cookie.includes(payload.newReturnTokenHash));
+});
+
+test('prefill requires the browser credential and filters prayer and internal data', async () => {
+  let tokenHash;
+  const fetcher = async (url, options) => {
+    assert.equal(url.pathname, '/rest/v1/rpc/guest_intake_prefill');
+    tokenHash = JSON.parse(options.body).p_token_hash;
+    return Response.json({ firstName: 'Synthetic', notes: 'private', personId: 'internal', interests: ['Prayer Request'] });
+  };
+  const missing = await handleGuestIntake(request({ action: 'prefill' }), { ...backend, fetcher });
+  assert.deepEqual(await missing.json(), { ok: true, details: null });
+  assert.equal(tokenHash, undefined);
+  const prefilled = await handleGuestIntake(request({ action: 'prefill' }, {
+    Cookie: `__Secure-champion_guest_return=${'a'.repeat(64)}`
+  }), { ...backend, fetcher });
+  const { details } = await prefilled.json();
+  assert.match(tokenHash, /^[a-f\d]{64}$/);
+  assert.equal(details.firstName, 'Synthetic');
+  assert.equal(details.notes, undefined);
+  assert.equal(details.personId, undefined);
+  assert.equal(details.interests, undefined);
+});
+
+test('return visits can omit all contact fields and surface a safe unmatched error', async () => {
+  const fetcher = async (url, options) => {
+    const { p_payload: payload } = JSON.parse(options.body);
+    assert.equal(payload.visitNumber, 3);
+    assert.equal(payload.firstName, '');
+    assert.equal(payload.email, '');
+    assert.equal(payload.newReturnTokenHash, null);
+    return Response.json({ code: '42501', message: 'Guest match required' }, { status: 403 });
+  };
+  const response = await handleGuestIntake(request({ requestId: sample.requestId, visitNumber: 3 }), { ...backend, fetcher });
+  assert.equal(response.status, 404);
+  assert.equal((await response.json()).error.code, 'guest_not_matched');
+});
+
+test('invalid, cross-origin, honeypot and synthetic preview requests cannot write', async () => {
+  const fetcher = () => assert.fail('Database must not be called');
+  const options = { ...backend, fetcher, syntheticOnly: true };
+  assert.equal((await handleGuestIntake(request({ ...sample, firstName: '' }), options)).status, 400);
+  assert.equal((await handleGuestIntake(request(sample, { Origin: 'https://other.example' }), options)).status, 403);
+  assert.equal((await handleGuestIntake(request({ ...sample, email: 'real@example.com' }), options)).status, 403);
+  assert.equal((await handleGuestIntake(request({ ...sample, website: 'bot' }), options)).status, 200);
+  assert.equal((await netlifyGuestIntake(request(sample), { deploy: { context: 'deploy-preview' } })).status, 503);
+});
+
+test('Deploy Preview requires an exact origin and a dedicated non-production database binding', async (t) => {
+  const previewOrigin = 'https://deploy-preview-201--championlifechurch.netlify.app';
+  const previewRequest = body => new Request(`${previewOrigin}/.netlify/functions/guest-intake`, {
+    method: 'POST', headers: { Origin: previewOrigin, 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+  });
+  const values = {
+    GUEST_INTAKE_PREVIEW_ORIGIN: previewOrigin,
+    GUEST_INTAKE_PREVIEW_SUPABASE_URL: 'https://abcdefghijklmnopqrst.supabase.co',
+    GUEST_INTAKE_PREVIEW_SUPABASE_SERVICE_ROLE_KEY: 'preview-test-key',
+    SUPABASE_URL: 'https://exdocjbmylgxssanymjk.supabase.co',
+    SUPABASE_SERVICE_ROLE_KEY: 'production-test-key'
+  };
+  const oldNetlify = globalThis.Netlify;
+  globalThis.Netlify = { env: { get: name => values[name] } };
+  t.after(() => { globalThis.Netlify = oldNetlify; });
+
+  const fetcher = t.mock.method(globalThis, 'fetch', (url, options) => {
+    assert.equal(url.origin, values.GUEST_INTAKE_PREVIEW_SUPABASE_URL);
+    assert.equal(options.headers.Authorization, 'Bearer preview-test-key');
+    return Response.json({ registrationId: 'internal-registration', issueReturnToken: true });
+  });
+  const preview = { deploy: { context: 'deploy-preview', published: false } };
+  assert.equal((await netlifyGuestIntake(previewRequest(sample), preview)).status, 200);
+  assert.equal((await netlifyGuestIntake(previewRequest({ ...sample, email: 'outside-preview@example.com' }), preview)).status, 403);
+  assert.equal((await netlifyGuestIntake(request(sample), preview)).status, 503);
+  assert.equal((await netlifyGuestIntake(previewRequest(sample), { deploy: { context: 'production', published: true } })).status, 503);
+  values.GUEST_INTAKE_PREVIEW_SUPABASE_URL = values.SUPABASE_URL;
+  assert.equal((await netlifyGuestIntake(previewRequest(sample), preview)).status, 503);
+  values.GUEST_INTAKE_PREVIEW_SUPABASE_URL = 'https://bkbmjisprwmkptywtmih.supabase.co';
+  assert.equal((await netlifyGuestIntake(previewRequest(sample), preview)).status, 503);
+  assert.equal(fetcher.mock.callCount(), 1);
+});
+
+test('preview return cookies cannot prefill or update guests outside the synthetic fixture', async () => {
+  const options = {
+    ...backend, syntheticOnly: true,
+    fetcher: async url => {
+      assert.equal(url.pathname, '/rest/v1/rpc/guest_intake_prefill');
+      return Response.json({ firstName: 'Fixture', email: 'unrelated-fixture@example.com' });
+    }
+  };
+  const headers = { Cookie: `__Secure-champion_guest_return=${'a'.repeat(64)}` };
+  const prefill = await handleGuestIntake(request({ action: 'prefill' }, headers), options);
+  assert.deepEqual(await prefill.json(), { ok: true, details: null });
+  const returnVisit = await handleGuestIntake(request({ ...sample, visitNumber: 2 }, headers), options);
+  assert.equal(returnVisit.status, 403);
+});
+
+test('PR #201 can use the existing preview binding only for its pinned origin and project', async (t) => {
+  const previewOrigin = 'https://deploy-preview-201--championlifechurch.netlify.app';
+  const previewBackend = 'https://lyyunfsiiihivmelnvlt.supabase.co';
+  const proofGuest = { ...sample, email: 'proof.guest201@example.com' };
+  const values = { SUPABASE_URL: previewBackend, SUPABASE_SERVICE_ROLE_KEY: 'preview-test-key' };
+  const preview = { deploy: { context: 'deploy-preview', published: false } };
+  const submit = (body, formOrigin = previewOrigin, headers = {}) => netlifyGuestIntake(
+    new Request(`${formOrigin}/.netlify/functions/guest-intake`, {
+      method: 'POST', headers: { Origin: formOrigin, 'Content-Type': 'application/json', ...headers },
+      body: JSON.stringify(body)
+    }), preview
+  );
+  const oldNetlify = globalThis.Netlify;
+  globalThis.Netlify = { env: { get: name => values[name] } };
+  t.after(() => { globalThis.Netlify = oldNetlify; });
+  const fetcher = t.mock.method(globalThis, 'fetch', (url, options) => {
+    assert.equal(url.origin, previewBackend);
+    assert.equal(options.headers.Authorization, 'Bearer preview-test-key');
+    return url.pathname.endsWith('/guest_intake_prefill')
+      ? Response.json({ email: proofGuest.email })
+      : Response.json({ registrationId: 'internal-registration', issueReturnToken: true });
+  });
+
+  const first = await submit(proofGuest);
+  assert.equal(first.status, 200);
+  const headers = { Cookie: first.headers.get('set-cookie').split(';')[0] };
+  const prefill = await submit({ action: 'prefill' }, previewOrigin, headers);
+  assert.equal((await prefill.json()).details.email, proofGuest.email);
+  assert.equal((await submit({ requestId: sample.requestId, visitNumber: 2 }, previewOrigin, headers)).status, 200);
+  assert.equal((await submit({ ...sample, email: 'another@example.com' })).status, 403);
+  assert.equal((await submit(proofGuest, 'https://deploy-preview-202--championlifechurch.netlify.app')).status, 503);
+  values.SUPABASE_URL = 'https://exdocjbmylgxssanymjk.supabase.co';
+  assert.equal((await submit(proofGuest)).status, 503);
+  values.SUPABASE_URL = previewBackend;
+  values.GUEST_INTAKE_PREVIEW_ORIGIN = previewOrigin;
+  assert.equal((await submit(proofGuest)).status, 503);
+  assert.equal(fetcher.mock.callCount(), 4);
+});
