@@ -1,4 +1,5 @@
 import { readFile, writeFile, mkdir, copyFile, rm, lstat } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import vm from 'node:vm';
@@ -270,7 +271,32 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
   return { files: files.length + (tenantPages?.size ?? 0), context: context || 'local', backend, output };
 }
 
+function writeEmailProof(output, env) {
+  if (env.NETLIFY !== 'true' || env.CONTEXT !== 'deploy-preview' ||
+      (env.HEAD || env.BRANCH) !== 'codex/gp-guest-partner-emails-20261205') return;
+  const previewOrigin = env.DEPLOY_PRIME_URL;
+  if (!/^https:\/\/deploy-preview-\d+--championlifechurch\.netlify\.app$/.test(previewOrigin)) {
+    throw new Error('Unexpected origin for guest and partner email proof.');
+  }
+  const git = args => execFileSync('git', args, { cwd: repository, encoding: 'utf8' }).trim();
+  if (git(['rev-parse', '--is-shallow-repository']) === 'true') git(['fetch', '--unshallow', '--no-tags', 'origin']);
+  const options = { cwd: repository, stdio: 'inherit' };
+  execFileSync('npm', ['ci', '--prefix', 'tools/backend-tests', '--include=dev', '--ignore-scripts', '--no-audit', '--no-fund'], options);
+  execFileSync(process.execPath, ['tools/backend-tests/guest-partner-emails.test.mjs'], {
+    ...options,
+    env: {
+      ...env,
+      GUEST_PARTNER_EMAIL_PROOF_DIR: path.join(output, 'guest-partner-email-proof'),
+      GUEST_PARTNER_EMAIL_PROOF_ORIGIN: previewOrigin
+    }
+  });
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  try { console.log(JSON.stringify(await buildSite())); }
+  try {
+    const result = await buildSite();
+    writeEmailProof(result.output, process.env);
+    console.log(JSON.stringify(result));
+  }
   catch (error) { console.error(error.message); process.exitCode = 1; }
 }

@@ -1,3 +1,5 @@
+import { renderGuestPartnerEmail } from '../_shared/guest-partner-emails.mjs';
+
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PHONE = /^\+[1-9]\d{7,14}$/;
@@ -5,6 +7,11 @@ const TWILIO_MESSAGE_ID = /^SM[0-9a-f]{32}$/i;
 const STAFF_HREF = /^\/staff-guests\.html#(?:first-time|second-time|decision-cards|prayer-requests)$/;
 const SIGNUP_PATH = '/guest-dream-track.html';
 const GUEST_KINDS = ['second-visit', 'third-visit', 'manual-follow-up'];
+const PASTOR_EMAIL_KINDS = new Map([
+  ['first-visit-email', 'first-visit'],
+  ['second-visit-email', 'second-visit'],
+  ['partner-welcome', 'partner-welcome']
+]);
 
 export function guestDeliveryConfig(env) {
   return {
@@ -59,6 +66,10 @@ export function guestDeliveryRpc(config, fetcher = fetch) {
 
 export function guestDeliveryMessage(claim, siteOrigin) {
   if (!origin(siteOrigin)) throw new Error('Guest delivery origin unavailable');
+  const pastorTemplate = PASTOR_EMAIL_KINDS.get(claim.kind);
+  if (claim.recipient === 'guest' && claim.channel === 'email' && pastorTemplate) {
+    return renderGuestPartnerEmail(pastorTemplate, { firstName: claim.first_name, siteOrigin });
+  }
   if (claim.recipient === 'staff' && STAFF_HREF.test(claim.href) && claim.channel === 'email' &&
       typeof claim.title === 'string' && /^[a-z -]{1,100}$/i.test(claim.title)) {
     return {
@@ -131,8 +142,14 @@ export function guestDeliverySender(config, fetcher = fetch) {
       Authorization: `Basic ${btoa(`${config.twilioAccount}:${config.twilioToken}`)}`,
       'Content-Type': 'application/x-www-form-urlencoded'
     };
+    let from = config.emailFrom;
+    if (email && message.senderName) {
+      const senderAddress = /<([^<>]+)>\s*$/.exec(from)?.[1]?.trim() ?? from?.trim();
+      if (!senderAddress || !EMAIL.test(senderAddress)) return { state: 'held', code: 'sender_invalid' };
+      from = `${message.senderName} <${senderAddress}>`;
+    }
     const body = email ? JSON.stringify({
-      from: config.emailFrom, to: [claim.destination], subject: message.subject, text: message.text
+      from, to: [claim.destination], subject: message.subject, text: message.text, html: message.html
     }) : new URLSearchParams({
       To: claim.destination, MessagingServiceSid: config.twilioMessagingService, Body: message.text
     });
@@ -167,7 +184,7 @@ export function createGuestDeliveryHandler(config, { fetcher = fetch, rpc, send 
     const counts = {};
     async function drain() {
       for (let index = 0; index < 4; index++) {
-        const claim = await persist('claim', null, null, { email, sms });
+        const claim = await persist('claim', null, null, { email, sms, pastor_emails: true });
         if (claim.state === 'empty') return;
         if (claim.state !== 'sending' || !UUID.test(claim.id) || !UUID.test(claim.lease) ||
             !['email', 'sms'].includes(claim.channel)) throw new Error('Guest delivery claim unavailable');
