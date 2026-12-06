@@ -1,6 +1,9 @@
 import { mountPartnerBookStudy } from './partner-book-study.js';
 import { mountPartnerCourses } from './partner-courses.js';
 
+const studyShare = 'partner-study';
+const reviewShare = 'partner-study-review';
+
 function element(tag, text, attributes = {}) {
   const node = document.createElement(tag);
   if (text) node.textContent = text;
@@ -30,7 +33,7 @@ function listEntries(root, entries, readerOnly) {
   root.append(list);
 }
 
-async function openBook(root, { client, organization, userId, signal, entry, readerOnly, chapterId, shared }) {
+async function openBook(root, { client, organization, userId, signal, entry, readerOnly, chapterId, shareRef }) {
   const loadMessage = element('p', 'Loading book…', { role: 'status' });
   root.append(element('a', readerOnly ? 'All books' : 'All courses', { href: route(readerOnly ? 'books' : 'courses') }), loadMessage);
   const rpc = async (name, args) => {
@@ -39,14 +42,22 @@ async function openBook(root, { client, organization, userId, signal, entry, rea
     if (error || signal.aborted) throw new Error('Partner content unavailable');
     return data;
   };
-  const state = (chapter, submission) => rpc('partner_study_state', {
+  const draft = !readerOnly && shareRef !== studyShare
+    ? await rpc('partner_book_review', { p_book: entry.id })
+    : null;
+  const review = draft?.review === true;
+  if (shareRef === reviewShare && !review) {
+    loadMessage.replaceWith(element('p', 'This review chapter is unavailable.'));
+    return;
+  }
+  const state = (chapter, submission) => rpc(review ? 'partner_study_review_state' : 'partner_study_state', {
     p_study: entry.id, p_chapter: chapter, p_actor: userId, p_submission: submission
   });
-  const share = (chapter, action) => rpc('partner_study_share', {
+  const share = (chapter, action) => rpc(review ? 'partner_study_review_share' : 'partner_study_share', {
     p_study: entry.id, p_chapter: chapter, p_actor: userId, p_action: action
   });
 
-  const content = await rpc('partner_book', { p_book: entry.id });
+  const content = review ? draft : await rpc('partner_book', { p_book: entry.id });
   const chapters = Array.isArray(content?.chapters) ? content.chapters : [];
   const study = chapters.length
     ? { ...entry, ...content, approval: content.approval }
@@ -55,15 +66,15 @@ async function openBook(root, { client, organization, userId, signal, entry, rea
   if (signal.aborted) return;
   loadMessage.remove();
   mountPartnerBookStudy(root, {
-    study, progress, chapterId, readerOnly, signal,
+    study, progress, chapterId, readerOnly, review, signal,
     loadWorkbook: chapter => state(chapter, null),
     saveProgress: ({ chapterId: chapter, page, answers, notes }) => page === undefined
       ? state(chapter, { answers, notes })
       : state(null, { chapterId: chapter, page }),
-    shareUrl: chapter => route('courses', { study: entry.id, chapter, ref: 'partner-study' }),
+    shareUrl: chapter => route('courses', { study: entry.id, chapter, ref: review ? reviewShare : studyShare }),
     trackShare: chapter => share(chapter, 'shared')
   });
-  if (shared && chapters.some(chapter => chapter.id === chapterId && chapter.workbook)) {
+  if (shareRef && chapters.some(chapter => chapter.id === chapterId && chapter.workbook)) {
     const cleanUrl = new URL(location.href);
     cleanUrl.searchParams.delete('ref');
     history.replaceState(history.state, '', cleanUrl);
@@ -79,19 +90,19 @@ export async function mountPartnerContent(root, options) {
   const entryId = params.get(selector);
   const entry = entries.find(item => item.id === entryId);
   const chapterId = params.get('chapter');
-  const shared = params.get('ref') === 'partner-study';
+  const shareRef = params.get('ref');
   const hasVideo = params.has('course') || params.has('lesson');
   const allowed = new Set(['view', 'organization', selector, 'chapter', ...(readerOnly ? [] : ['course', 'lesson', 'ref'])]);
 
   if ([...params.keys()].some(key => !allowed.has(key) || params.getAll(key).length !== 1) ||
       (entryId !== null && !entry) || (chapterId !== null && (!entry || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(chapterId))) ||
-      (params.has('ref') && (!shared || !chapterId)) || (hasVideo && entry)) {
+      (shareRef !== null && (![studyShare, reviewShare].includes(shareRef) || !chapterId)) || (hasVideo && entry)) {
     root.replaceChildren(element('p', 'This resource is unavailable.'),
       element('a', readerOnly ? 'All books' : 'All courses', { href: route(view) }));
     return;
   }
 
-  if (entry) return openBook(root, { ...options, entry, readerOnly, chapterId, shared });
+  if (entry) return openBook(root, { ...options, entry, readerOnly, chapterId, shareRef });
   if (readerOnly) return listEntries(root, entries, true);
   const video = element('div');
   root.append(video);

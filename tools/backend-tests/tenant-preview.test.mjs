@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { request } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -7,6 +9,7 @@ import vm from 'node:vm';
 import { JSDOM } from 'jsdom';
 import { buildSite, isTenantPreviewBrowserKey, readTenantPreviewAssets } from '../site-build/build.mjs';
 import { tenantSitesPath } from '../site-build/tenant-preview-sites.mjs';
+import { createPartnerTenantPreviewServer } from '../platform/serve-partner-tenant-preview.mjs';
 
 const repository = fileURLToPath(new URL('../../', import.meta.url));
 const source = file => readFile(path.join(repository, file), 'utf8');
@@ -93,6 +96,8 @@ try {
   const partner = '/tenants/remnant-nation/partner-platform.html';
   const sharedStudy = `${partner}?view=courses&study=healed-is-who-you-are&chapter=first&ref=partner-study`;
   await verifyPreviewLogin(login, sharedStudy, implicit, sharedStudy);
+  const sharedReview = sharedStudy.replace(/partner-study$/, 'partner-study-review');
+  await verifyPreviewLogin(login, sharedReview, implicit, sharedReview);
   await verifyPreviewLogin(login, '/tenants/lockliel/partner-platform.html', '', '/staff-people.html');
   await verifyPreviewLogin(login, '/staff-outreach-registration.html', '', '/staff-people.html');
   await verifyPreviewLogin(login, 'https://fictional.invalid/', '', '/staff-people.html');
@@ -108,6 +113,41 @@ try {
   const grip = await readFile(path.join(result.output, 'partner-resources/getting-a-grip-1.html'), 'utf8');
   assert.match(grip, /youtube\.com\/embed\//);
   assert.doesNotMatch(grip, /Champion Life|site-header/);
+  const organizationId = '22222222-2222-4222-8222-222222222222';
+  const gateway = await createPartnerTenantPreviewServer({
+    root: fixture, siteSlug: partnerConfig.slug, organizationId, accountEmails: ['reviewer@preview.example.test']
+  });
+  try {
+    gateway.listen(0, '127.0.0.1');
+    await once(gateway, 'listening');
+    const origin = `http://127.0.0.1:${gateway.address().port}`;
+    const exactHost = { host: '127.0.0.1:4177' };
+    const previewRequest = (route, { method = 'GET', body, headers = {} } = {}) => new Promise((resolve, reject) => {
+      const req = request(origin + route, { method, headers: { ...exactHost, ...headers } }, response => {
+        response.resume();
+        response.on('end', () => resolve(response));
+        response.on('error', reject);
+      });
+      req.on('error', reject);
+      req.end(body);
+    });
+    assert.equal((await previewRequest(sharedReview)).statusCode, 200);
+    assert.equal((await previewRequest('/tenants/lockliel/')).statusCode, 404);
+    assert.equal((await previewRequest('/staff-people.html')).statusCode, 404);
+    assert.equal((await fetch(origin + partner)).status, 421);
+    const reviewRpc = '/_preview_supabase/rest/v1/rpc/partner_book_review';
+    assert.equal((await previewRequest(reviewRpc)).statusCode, 404);
+    const headers = { apikey: preview.TENANT_PREVIEW_SUPABASE_PUBLISHABLE_KEY };
+    assert.equal((await previewRequest(reviewRpc, { method: 'POST', headers })).statusCode, 403);
+    const denied = await previewRequest(reviewRpc, {
+      method: 'POST', headers: { ...headers, authorization: `Bearer ${fixtureKey({ role: 'authenticated' })}` },
+      body: JSON.stringify({ p_org: '33333333-3333-4333-8333-333333333333', p_book: partnerConfig.studies[0].id })
+    });
+    assert.equal(denied.statusCode, 403);
+    assert.equal(denied.headers['cache-control'], 'no-store');
+  } finally {
+    await new Promise(resolve => gateway.close(resolve));
+  }
   for (const route of ['partner-platform.html', 'tenants/lockliel/partner-platform.html', 'getting-a-grip-1.html']) {
     await assert.rejects(readFile(path.join(result.output, route)), { code: 'ENOENT' });
   }

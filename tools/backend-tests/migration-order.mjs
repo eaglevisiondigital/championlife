@@ -67,7 +67,8 @@ export const partnerPlatformMigrationOrder=[
   '20261203160300_partner_courses.sql',
   '20261206160000_partner_book_studies.sql',
   '20261206160100_partner_value_adds.sql',
-  '20261206160200_partner_preview_courses.sql'
+  '20261206160200_partner_preview_courses.sql',
+  '20261206160300_partner_book_reviews.sql'
 ];
 export const guestFlowMigrationOrder=[
   '20261204000100_guest_team_access.sql',

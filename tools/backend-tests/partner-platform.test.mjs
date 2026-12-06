@@ -82,6 +82,11 @@ const study = (organization, id, actor, chapter = null, submission = null) =>
   value('select public.partner_study_state($1, $2, $3, $4, $5) as value', [organization, id, chapter, actor, submission]);
 const share = (organization, id, chapter, actor, action) =>
   value('select public.partner_study_share($1, $2, $3, $4, $5) as value', [organization, id, chapter, actor, action]);
+const reviewBook = (organization, id) => value('select public.partner_book_review($1, $2) as value', [organization, id]);
+const reviewStudy = (organization, id, actor, chapter = null, submission = null) =>
+  value('select public.partner_study_review_state($1, $2, $3, $4, $5) as value', [organization, id, chapter, actor, submission]);
+const reviewShare = (organization, id, chapter, actor, action) =>
+  value('select public.partner_study_review_share($1, $2, $3, $4, $5) as value', [organization, id, chapter, actor, action]);
 
 async function verifyOwnContext(user, tenant) {
   await as('authenticated', user);
@@ -233,6 +238,89 @@ try {
   ]);
   console.log('PASS partner books redact pending text and persist per-reader state, with isolated video records and share counts');
 
+  const reviewApproval = 'Pending David’s approval';
+  const reviewFixture = {
+    title: 'Fictional private review', approval: reviewApproval,
+    chapters: [{ id: 'first', title: 'First', pages: [
+      { paragraphs: ['First pending page'] }, { approval: 'approved', paragraphs: ['Second pending page'] }
+    ], workbook }]
+  };
+  const insertReview = (id, content) => query(`insert into private.partner_book_reviews (organization_id, book_id, content)
+    values ($1, $2, $3) on conflict (organization_id, book_id) do update set content = excluded.content`, [second.id, id, content]);
+  const grantReview = (id, user) => query(`insert into private.partner_book_reviewers (organization_id, book_id, user_id)
+    values ($1, $2, $3) on conflict do nothing`, [second.id, id, user]);
+  await assert.rejects(() => insertReview(pendingId, { ...reviewFixture, approval: 'Unknown' }), { code: '23514' });
+  await insertReview(bookId, reviewFixture);
+  await insertReview(pendingId, { ...reviewFixture, approval: 'COMPILED / PENDING David’s approval' });
+  await insertReview(shelfId, reviewFixture);
+  await grantReview(bookId, secondPartner);
+  await grantReview(bookId, secondLearner);
+  await grantReview(bookId, firstPartner);
+  await grantReview(pendingId, secondPartner);
+  await grantReview(shelfId, secondPartner);
+
+  await as('authenticated', secondPartner);
+  const review = await reviewBook(second.id, bookId);
+  assert.equal(review.review, true);
+  assert.equal(review.approval, reviewApproval);
+  assert.deepEqual(review.chapters[0].pages, reviewFixture.chapters[0].pages.map(page => ({ ...page, approval: reviewApproval })));
+  assert.deepEqual(review.chapters[0].workbook, workbook);
+  assert.equal((await reviewBook(second.id, pendingId)).approval, 'COMPILED / PENDING David’s approval');
+  assert.equal(await reviewBook(second.id, shelfId), null);
+  assert.equal(await book(second.id, pendingId), null);
+  assert.deepEqual(await book(second.id, bookId), reviewedBook);
+  await denied(() => grantReview(bookId, secondPartner));
+  await denied(() => query('select * from private.partner_book_reviews'));
+  await denied(() => reviewStudy(second.id, bookId, secondLearner, 'first'));
+  await denied(() => reviewShare(second.id, bookId, 'first', secondLearner, 'shared'));
+  await denied(() => reviewShare(second.id, bookId, 'unknown', secondPartner, 'shared'));
+  await denied(() => reviewShare(second.id, bookId, 'first', secondPartner, 'unknown'));
+
+  const reviewPosition = { chapterId: 'first', page: 1 };
+  const reviewAnswers = { answers: { 'question-1': 'Private review answer', 'blank-1': 'Private blank' }, notes: 'Review note' };
+  assert.deepEqual(await reviewStudy(second.id, bookId, secondPartner, null, reviewPosition), { saved: true });
+  assert.deepEqual(await reviewStudy(second.id, bookId, secondPartner, 'first', reviewAnswers), { saved: true });
+  assert.deepEqual(await study(second.id, bookId, secondPartner, 'first'), { position, ...personal });
+  assert.deepEqual(await reviewStudy(second.id, bookId, secondPartner, 'first'), { position: reviewPosition, ...reviewAnswers });
+  assert.equal(await reviewShare(second.id, bookId, 'first', secondPartner, 'shared'), true);
+
+  await as('authenticated', secondLearner);
+  assert.deepEqual(await reviewStudy(second.id, bookId, secondLearner, 'first'), { position: null, answers: {}, notes: '' });
+  assert.equal(await reviewShare(second.id, bookId, 'first', secondLearner, 'opened'), true);
+  assert.equal(await reviewBook(second.id, pendingId), null);
+  await denied(() => reviewStudy(second.id, pendingId, secondLearner));
+  await denied(() => reviewShare(second.id, pendingId, 'first', secondLearner, 'opened'));
+
+  await as('authenticated', firstPartner);
+  assert.equal(await reviewBook(second.id, bookId), null);
+  assert.equal(await reviewBook(first.id, bookId), null);
+  await denied(() => reviewStudy(second.id, bookId, firstPartner, 'first'));
+  await denied(() => reviewShare(second.id, bookId, 'first', firstPartner, 'opened'));
+
+  await as('postgres');
+  assert.deepEqual((await query(`select review_mode, action, event_count::int from private.partner_study_share_counts
+    where organization_id = $1 and book_id = $2 order by review_mode, action`, [second.id, bookId])).rows, [
+    { review_mode: false, action: 'opened', event_count: 2 }, { review_mode: false, action: 'shared', event_count: 1 },
+    { review_mode: true, action: 'opened', event_count: 1 }, { review_mode: true, action: 'shared', event_count: 1 }
+  ]);
+  await query('delete from private.partner_book_reviewers where organization_id = $1 and book_id = $2 and user_id = $3',
+    [second.id, bookId, secondPartner]);
+  await as('authenticated', secondPartner);
+  assert.equal(await reviewBook(second.id, bookId), null);
+  await denied(() => reviewStudy(second.id, bookId, secondPartner, 'first'));
+  await denied(() => reviewShare(second.id, bookId, 'first', secondPartner, 'opened'));
+  assert.deepEqual(await study(second.id, bookId, secondPartner, 'first'), { position, ...personal });
+
+  await as('authenticated', admin);
+  await query('select public.set_portal_tag_rule($1, $2, $3, false, 1)', [second.id, second.area, second.tag]);
+  await as('authenticated', secondLearner);
+  assert.equal(await reviewBook(second.id, bookId), null);
+  await denied(() => reviewStudy(second.id, bookId, secondLearner, 'first'));
+  await denied(() => reviewShare(second.id, bookId, 'first', secondLearner, 'opened'));
+  await as('authenticated', admin);
+  await query('select public.set_portal_tag_rule($1, $2, $3, true, 2)', [second.id, second.area, second.tag]);
+  console.log('PASS explicit reviewers see pending pages, with separate per-user state and share counts and immediate revocation');
+
   for (const user of [admin, ordinary, unrelated, unverified, anonymous]) {
     await as('authenticated', user);
     assert.deepEqual(await context(), []);
@@ -246,6 +334,9 @@ try {
   await denied(context);
   await denied(() => catalog(first.id));
   await denied(() => lesson(first.id, grip, firstPartner));
+  await denied(() => reviewBook(second.id, bookId));
+  await denied(() => reviewStudy(second.id, bookId, secondLearner));
+  await denied(() => reviewShare(second.id, bookId, 'first', secondLearner, 'opened'));
   console.log('PASS portal-management staff, ordinary tagged accounts, unrelated tags, unverified and anonymous identities receive no partner data');
 
   await as('authenticated', admin);

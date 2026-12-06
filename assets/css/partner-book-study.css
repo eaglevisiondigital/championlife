@@ -30,6 +30,7 @@
   z-index: 2;
   top: .75rem;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr) auto auto;
   block-size: min(72dvh, 38rem);
   border: 1px solid #d9e0e6;
@@ -84,6 +85,8 @@
 .study-reader-page p {
   margin-block: .75rem 0;
 }
+
+.study-reader-draft p { white-space: pre-line; }
 
 .study-reader-footer {
   display: flex;

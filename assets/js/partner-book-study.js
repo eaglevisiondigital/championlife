@@ -28,39 +28,55 @@ function approvalNotice(approval) {
   return approval;
 }
 
-function renderSharePoint(part, { study, chapter, shareUrl, trackShare }) {
+function renderDraftBlock(text) {
+  if (text === '---') return element('hr');
+  const heading = /^(#{1,6}) (.+)$/.exec(text);
+  const tag = heading ? (heading[1].length > 2 ? 'h5' : 'h4') : 'p';
+  const block = element(tag);
+  const content = heading?.[2] ?? text;
+  for (const [index, part] of content.split(/\*\*([^*]+)\*\*/).entries()) {
+    block.append(index % 2 ? element('strong', part) : part);
+  }
+  return block;
+}
+
+function renderSharePoint(part, { study, chapter, shareUrl, trackShare, review }) {
   const workbook = chapter.workbook;
   const point = workbook.sharePoint === 'keyPoint' ? workbook.keyPoint : workbook.declaration;
   const card = element('figure', '', { class: 'study-share-card', 'data-study-share-card': '' });
   card.append(element('blockquote', point), element('figcaption', `${study.title} · ${chapter.title}`));
   const link = new URL(shareUrl(chapter.id), location.origin).href;
   const status = element('p', '', { class: 'study-status', role: 'status' });
-  const copyLabel = 'Copy point and study link';
+  const copyLabel = review ? 'Copy review link' : 'Copy point and study link';
   let useNativeShare = typeof navigator.share === 'function';
-  const share = element('button', useNativeShare ? 'Share with a friend' : copyLabel, {
+  const shareLabel = review ? 'Share review link' : 'Share with a friend';
+  const share = element('button', useNativeShare ? shareLabel : copyLabel, {
     type: 'button', 'data-study-share': ''
   });
-  const message = `${point}\n\n${study.title} · ${chapter.title}`;
+  const message = review ? 'Here is a study chapter to review.' : `${point}\n\n${study.title} · ${chapter.title}`;
   share.addEventListener('click', async () => {
     status.replaceChildren();
     try {
       if (useNativeShare) await navigator.share({ title: study.title, text: message, url: link });
-      else await navigator.clipboard.writeText(`${message}\n${link}`);
+      else await navigator.clipboard.writeText(review ? link : `${message}\n${link}`);
       const mode = useNativeShare ? 'native' : 'copy';
-      status.textContent = useNativeShare ? 'Study link shared.' : 'Point and study link copied.';
+      status.textContent = useNativeShare ? 'Study link shared.' : review ? 'Review link copied.' : 'Point and study link copied.';
       Promise.resolve().then(() => trackShare?.(chapter.id, mode)).catch(() => {});
     } catch (error) {
       if (error.name === 'AbortError') return;
       if (useNativeShare) {
         useNativeShare = false;
         share.textContent = copyLabel;
-        status.textContent = 'You can copy the point and study link to share it.';
+        status.textContent = review ? 'You can copy the review link to share it.' : 'You can copy the point and study link to share it.';
       } else {
         status.append(element('a', 'Open the tracked study link', { href: link }));
       }
     }
   });
-  part.append(card, element('p', 'Send this point to one friend and ask what it means to them.'), share, status);
+  const prompt = review
+    ? 'Send the review link to one friend with review access and ask what this point means to them.'
+    : 'Send this point to one friend and ask what it means to them.';
+  part.append(card, element('p', prompt), share, status);
 }
 
 function renderWorkbook(panel, workbook, draft, onSave, shareOptions) {
@@ -116,7 +132,7 @@ function renderWorkbook(panel, workbook, draft, onSave, shareOptions) {
 }
 
 export function mountPartnerBookStudy(root, {
-  study, progress, loadWorkbook, saveProgress, chapterId, shareUrl, trackShare, readerOnly = false, signal
+  study, progress, loadWorkbook, saveProgress, chapterId, shareUrl, trackShare, readerOnly = false, review = false, signal
 }) {
   if (signal?.aborted) return;
   const { title, chapters } = study;
@@ -152,7 +168,9 @@ export function mountPartnerBookStudy(root, {
   for (const [index, chapter] of chapters.entries()) {
     select.append(element('option', chapter.title, { value: String(index) }));
   }
-  const body = element('div', '', { class: 'study-reader-page', tabindex: '0', 'data-study-page': '' });
+  const body = element('div', '', {
+    class: review ? 'study-reader-page study-reader-draft' : 'study-reader-page', tabindex: '0', 'data-study-page': ''
+  });
   const footer = element('footer', '', { class: 'study-reader-footer' });
   const previous = element('button', 'Previous', { type: 'button', 'data-study-previous': '' });
   const next = element('button', 'Next', { type: 'button', 'data-study-next': '' });
@@ -170,7 +188,7 @@ export function mountPartnerBookStudy(root, {
     body.replaceChildren(element('h3', chapter.title));
     const approval = approvalNotice(current?.approval ?? chapter.approval ?? study.approval);
     if (approval) body.append(element('p', approval, { class: 'study-approval' }));
-    for (const paragraph of current?.paragraphs ?? []) body.append(element('p', paragraph));
+    for (const paragraph of current?.paragraphs ?? []) body.append(review ? renderDraftBlock(paragraph) : element('p', paragraph));
     if (!approval && !current?.paragraphs?.length) body.append(element('p', 'This chapter is currently unavailable.'));
     body.scrollTop = 0;
     pageNumber.textContent = chapter.pages.length ? `Page ${page + 1} of ${chapter.pages.length}` : '';
@@ -204,7 +222,7 @@ export function mountPartnerBookStudy(root, {
     }
     renderWorkbook(panel, chapter.workbook, draft,
       submission => saveProgress({ chapterId: chapter.id, ...submission }),
-      { study, chapter, shareUrl, trackShare });
+      { study, chapter, shareUrl, trackShare, review });
   }
 
   function showChapterWorkbook() {
