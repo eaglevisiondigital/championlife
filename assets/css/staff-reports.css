@@ -1,0 +1,244 @@
+.reports-page .staff-main {
+  max-width: 1380px;
+}
+
+.reports-topbar a, .reports-back, .reports-link {
+  color: var(--staff-gold);
+  font-weight: 700;
+  text-underline-offset: .21em;
+}
+
+.reports-page .reports-topbar button {
+  min-height: 40px;
+}
+
+.reports-heading, .reports-controls, .reports-actions, .reports-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.reports-heading {
+  align-items: end;
+  justify-content: space-between;
+  margin: 18px 0 24px;
+}
+
+.reports-page .reports-heading h1 {
+  margin: 0 0 6px;
+}
+
+.reports-tenant, .reports-range, .reports-detail, .reports-empty {
+  color: var(--staff-muted);
+  margin: 0;
+}
+
+.reports-tenant {
+  font-size: .85rem;
+  font-weight: 700;
+}
+
+.reports-range {
+  font-size: .9rem;
+}
+
+.reports-controls {
+  align-items: end;
+  border-block: 1px solid var(--staff-line);
+  padding: 16px 0;
+  margin-bottom: 28px;
+}
+
+.reports-filter, .reports-custom {
+  align-items: end;
+}
+
+.reports-custom {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.reports-controls label {
+  display: grid;
+  gap: 4px;
+}
+
+.reports-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 204px), 1fr));
+  gap: 14px;
+}
+
+.reports-card, .reports-panel {
+  min-width: 0;
+  border: 1px solid var(--staff-line);
+  border-radius: 14px;
+  background: var(--staff-panel);
+}
+
+.reports-card {
+  border-top: 2px solid var(--staff-gold);
+  padding: 18px;
+}
+
+.reports-card h2 {
+  font-size: .85rem;
+  margin: 0 0 12px;
+}
+
+.reports-figure {
+  display: block;
+  width: fit-content;
+  color: #fff5dc;
+  font-size: clamp(1.42rem, 2.25vw, 2.08rem);
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  line-height: 1.15;
+  margin: 0 0 12px;
+  overflow-wrap: anywhere;
+  text-decoration-thickness: .07em;
+  text-underline-offset: .14em;
+}
+
+a.reports-figure:hover {
+  color: var(--staff-gold);
+}
+
+.reports-gap {
+  color: var(--staff-muted);
+  font-size: .95rem;
+}
+
+.reports-card ul {
+  list-style: none;
+  padding: 0;
+  margin: 16px 0 0;
+  border-top: 1px solid var(--staff-line);
+}
+
+.reports-card li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 3px 10px;
+  font-size: .82rem;
+  margin-top: 9px;
+}
+
+.reports-card .reports-detail {
+  font-size: .81rem;
+}
+
+.reports-panel {
+  padding: clamp(15px, 3vw, 26px);
+}
+
+.reports-panel > :first-child {
+  margin-top: 0;
+}
+
+.reports-panel > :last-child {
+  margin-bottom: 0;
+}
+
+.reports-table-wrap {
+  overflow-x: auto;
+  margin-top: 20px;
+}
+
+.reports-table {
+  border-collapse: collapse;
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+
+.reports-table th, .reports-table td {
+  text-align: left;
+  vertical-align: top;
+  padding: 11px 12px;
+  border-bottom: 1px solid var(--staff-line);
+}
+
+.reports-table th {
+  min-width: 7ch;
+  color: #e5ddce;
+  font-size: .78rem;
+  background: var(--staff-raised);
+}
+
+.reports-table td {
+  font-size: .91rem;
+}
+
+.reports-warning {
+  color: #ffd798;
+  font-weight: 700;
+}
+
+.reports-status {
+  margin: 12px 0 0;
+  color: var(--staff-muted);
+}
+
+.reports-status:empty {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .reports-filter, .reports-custom {
+    align-items: stretch;
+  }
+  .reports-controls > *, .reports-filter > *, .reports-custom > * {
+    flex: 1 1 140px;
+    min-width: 0;
+  }
+}
+
+@media print {
+  body.reports-page {
+    --staff-line: #aaa;
+    --staff-muted: #383838;
+    background: white;
+    color: black;
+  }
+
+  .reports-page .staff-main {
+    max-width: none;
+    padding: 0;
+  }
+
+  .reports-page .staff-skip, .reports-topbar, .reports-back,
+  .reports-controls, .reports-actions, .reports-status {
+    display: none;
+  }
+
+  .reports-page h1, .reports-page h2, .reports-table th,
+  .reports-warning, .reports-figure, .reports-link {
+    color: black;
+  }
+
+  .reports-card, .reports-panel, .reports-table th {
+    background: transparent;
+    box-shadow: none;
+    border-color: var(--staff-line);
+  }
+
+  .reports-card, .reports-table tr {
+    break-inside: avoid;
+  }
+
+  .reports-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .reports-table-wrap {
+    overflow: visible;
+  }
+
+  .reports-table th, .reports-table td {
+    padding: 5pt;
+    overflow-wrap: anywhere;
+    font-size: 9pt;
+  }
+}

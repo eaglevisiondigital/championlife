@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Reports Dashboard · Staff Workspace</title>
+  <link rel="stylesheet" href="assets/css/outreach-campaigns.css">
+  <link rel="stylesheet" href="assets/css/staff-portal.css">
+  <link rel="stylesheet" href="assets/css/staff-reports.css">
+</head>
+<body class="staff-portal reports-page">
+  <a class="staff-skip" href="#staff-main">Skip to Reports</a>
+  <header class="staff-topbar reports-topbar">
+    <a href="staff-people.html" id="reports-staff-home">Staff Workspace</a>
+    <button type="button" id="reports-sign-out" hidden>Sign out</button>
+  </header>
+  <main id="staff-main" class="staff-main" tabindex="-1">
+    <div id="staff-reports">
+      <p role="status">Checking reports access…</p>
+    </div>
+  </main>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="assets/js/supabase-config.js"></script>
+  <script src="assets/js/champion-life-auth.js"></script>
+  <script src="assets/js/outreach-staff-common.js"></script>
+  <script src="assets/js/giving-utils.js"></script>
+  <script src="assets/js/staff-reports.js"></script>
+</body>
+</html>

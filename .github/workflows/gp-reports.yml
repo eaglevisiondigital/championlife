@@ -1,0 +1,65 @@
+name: GP Reports Dashboard
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/gp-reports.yml'
+      - 'staff-reports.html'
+      - 'staff-people.html'
+      - 'assets/css/staff-reports.css'
+      - 'assets/js/staff-reports.js'
+      - 'supabase/migrations/*reports*.sql'
+      - 'tools/backend-tests/reports-*.mjs'
+      - 'tools/site-build/public-files.json'
+
+permissions:
+  checks: read
+  contents: read
+  statuses: read
+
+jobs:
+  synthetic-reports:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts --prefix tools/backend-tests
+      - run: tools/backend-tests/node_modules/.bin/playwright install --with-deps chromium
+      - name: Build with the preview backend disabled
+        env:
+          CONTEXT: deploy-preview
+        run: node tools/site-build/build.mjs
+      - run: node tools/backend-tests/reports-preview.browser.mjs
+      - run: git diff --check
+      - name: Resolve the Netlify preview for this commit
+        id: preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          preview="https://deploy-preview-${PR_NUMBER}--championlifechurch.netlify.app"
+          for attempt in {1..45}; do
+            status=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${HEAD_SHA}/status" --jq \
+              '.statuses[] | select(.context == "netlify/championlifechurch/deploy-preview") | [.state, .target_url] | @tsv')
+            if [[ "$status" == success$'\t'"$preview" || "$status" == success$'\t'"$preview/"* ]]; then
+              deploy=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${HEAD_SHA}/check-runs" --jq \
+                '.check_runs[] | select(.app.slug == "netlify" and .name == "Header rules - championlifechurch" and .conclusion == "success") | .details_url')
+              if [[ "$deploy" =~ ^https://app\.netlify\.com/projects/championlifechurch/deploys/([[:xdigit:]]{24})$ ]]; then
+                echo "url=https://${BASH_REMATCH[1]}--championlifechurch.netlify.app" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+            fi
+            sleep 10
+          done
+          echo 'Netlify did not provide a ready Deploy Preview for this commit.' >&2
+          exit 1
+      - name: Run the synthetic acceptance on the deployed frontend
+        env:
+          REPORTS_PREVIEW_URL: ${{ steps.preview.outputs.url }}
+        run: node tools/backend-tests/reports-preview.browser.mjs
