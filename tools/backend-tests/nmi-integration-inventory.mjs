@@ -26,6 +26,9 @@ export const outreachCoordinatorCandidateBlobs=Object.freeze({
 export const serviceNotesCandidateBlobs=Object.freeze({
  'sermon-notes.html':'9ea4bc86bb247371f28f5bb23b26bab675fe8319'
 });
+// The Watch live detector candidate keeps its historical production pin.
+const watchLiveDetector='netlify/functions/youtube-live.js';
+const watchLiveDetectorCandidateBlob='eed9f11c2cf11dcfc24c38afea57d16f661ccc80';
 // Exact owner-requested Lesson 11 video update; historical production pins remain immutable.
 export const basicsVideoCandidateBlobs=Object.freeze({
  'getting-a-grip-11.html':'acd3036c5ba1c0eda19d715cef377c9be3986d17',
@@ -93,6 +96,7 @@ export function verifyIntegrationInventory({read,readRevision,files,nmiOrder,mig
  if(currentMain){
   readOutreachCoordinatorCandidate(read);
   for(const [name,hash]of Object.entries(serviceNotesCandidateBlobs))assert.equal(blob(read(name)),hash,'Service notes candidate file: '+name);
+  assert.equal(blob(read(watchLiveDetector)),watchLiveDetectorCandidateBlob,'Watch live detector candidate file: '+watchLiveDetector);
   for(const [name,hash]of Object.entries(basicsVideoCandidateBlobs))assert.equal(blob(read(name)),hash,'Basics video candidate file: '+name);
   assert.equal(blob(read('events.html')),christmasDinnerEventsBlob,'Events page with Christmas Dinner registration link removed');
   assert.throws(()=>read(christmasDinnerRegistrationPage),{code:'ENOENT'},'Christmas Dinner registration page was removed');
@@ -100,7 +104,7 @@ export function verifyIntegrationInventory({read,readRevision,files,nmiOrder,mig
  for(const [name,hash]of Object.entries(protectedFiles.files)){
   // The historical fixture and the reviewed candidate both have pins for these paths.
   const content=currentMain&&(Object.hasOwn(outreachCoordinatorCandidateBlobs,name)||Object.hasOwn(serviceNotesCandidateBlobs,name)
-   ||Object.hasOwn(basicsVideoCandidateBlobs,name)||name==='events.html'||name===christmasDinnerRegistrationPage)
+   ||Object.hasOwn(basicsVideoCandidateBlobs,name)||name===watchLiveDetector||name==='events.html'||name===christmasDinnerRegistrationPage)
    ? readRevision(currentMain.mainCommit,name)
    : read(name);
   if(combined&&Object.hasOwn(outreachPageHashes,name))assert.equal(sha256(content),outreachPageHashes[name],'Frozen Outreach staff file: '+name);
