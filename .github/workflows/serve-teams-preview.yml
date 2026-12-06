@@ -105,6 +105,39 @@ jobs:
           node tools/backend-tests/serve-teams-preview-surfaces.mjs \
             "$base_tree/dist" "$SERVE_EVIDENCE/surfaces" "$SERVE_UI_ORIGIN" 2>&1 | tee -a "$report"
 
+      - name: Verify the separate Kids Check-In Deploy Preview from draft PR 218
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        shell: bash
+        env:
+          KIDS_SHA: 3846d6ebf6e18ab192365a80b2d8f25dcfc6ad3c
+          KIDS_ORIGIN: https://6b15e6d427ac471ac5277916--championlifechurch.netlify.app
+          KIDS_BRANCH: codex/gp-kids-checkin-full-build-20261206
+        run: |
+          kids_build="$RUNNER_TEMP/kids-check-in-source"
+          kids_evidence="$SERVE_EVIDENCE/kids-check-in"
+          mkdir -p "$kids_build" "$kids_evidence"
+          if ! git cat-file -e "$KIDS_SHA^{commit}"; then
+            git fetch --no-tags origin "$KIDS_SHA"
+          fi
+          git archive "$KIDS_SHA" | tar -x -C "$kids_build"
+          (cd "$kids_build" && CONTEXT=deploy-preview HEAD="$KIDS_BRANCH" node tools/site-build/build.mjs)
+          report="$kids_evidence/comparison.txt"
+          printf 'Kids Check-In PR #218 revision %s\nNetlify %s\n' "$KIDS_SHA" "$KIDS_ORIGIN" > "$report"
+          for page in kids-check-in.html staff-kids-check-in.html staff-kids-import.html; do
+            curl --proto '=https' -fsS --max-time 15 "$KIDS_ORIGIN/$page" -o "$kids_evidence/$page"
+          done
+          ref=$(jq -er --arg branch "$KIDS_BRANCH" '.branches[$branch] | select(test("^[a-z0-9]{20}$"))' "$kids_build/config/platform/acceptance-targets.json")
+          jq -e --arg ref "$ref" '.denied | index($ref) == null' "$kids_build/config/platform/acceptance-targets.json" > /dev/null
+          curl --proto '=https' -fsS --max-time 15 "$KIDS_ORIGIN/assets/js/supabase-config.js" \
+            | grep -F "\"url\":\"https://$ref.supabase.co\"" > /dev/null
+          printf 'The hosted browser config uses the reviewed isolated project.\n' >> "$report"
+          git diff --exit-code "$BASE_SHA" "$HEAD_SHA" -- kids-check-in.html staff-kids-check-in.html staff-kids-import.html \
+            assets/css/kids-checkin\* assets/js/kids-checkin\* assets/js/vendor/qrcode-generator.js \
+            supabase/migrations/\*gp_kids\* supabase/functions/kids-contact-email-worker
+          printf 'The Serve Teams draft does not edit dedicated Kids Check-In files.\n' >> "$report"
+          node tools/backend-tests/serve-teams-preview-surfaces.mjs \
+            "$kids_build/dist" "$kids_evidence" "$KIDS_ORIGIN" kids-check-in 2>&1 | tee -a "$report"
+
       - name: Confirm the preview revision remained stable during proof
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         shell: bash
