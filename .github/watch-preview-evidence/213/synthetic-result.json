@@ -1,0 +1,112 @@
+{
+  "status": "PASS",
+  "scope": "SYNTHETIC PROVIDER FIXTURES. No actual YouTube authentication or Facebook broadcast playback.",
+  "watchUrl": "https://championlifefwb.com/watch.html",
+  "hosted": false,
+  "curlTransport": false,
+  "testProviderCoop": false,
+  "events": [
+    {
+      "step": "02-chat-dismissed popup opened",
+      "at": "2026-12-06T13:46:04.603Z",
+      "popupUrl": "https://www.youtube.com/signin",
+      "watchUrl": "https://championlifefwb.com/watch.html",
+      "inlineChatLoads": 1,
+      "simulatedCoop": false,
+      "watchHasFocus": true
+    },
+    {
+      "step": "02-chat-dismissed popup closed and chat reloaded",
+      "at": "2026-12-06T13:46:05.847Z",
+      "popupClosed": true,
+      "watchUrl": "https://championlifefwb.com/watch.html",
+      "inlineChatLoads": 2,
+      "sameChatElement": true,
+      "sameVideoElement": true,
+      "notice": "If chat still asks you to sign in, check your browser’s third-party cookie settings and retry."
+    },
+    {
+      "step": "03-chat-retry popup opened",
+      "at": "2026-12-06T13:46:07.189Z",
+      "popupUrl": "https://www.youtube.com/signin",
+      "watchUrl": "https://championlifefwb.com/watch.html",
+      "inlineChatLoads": 2,
+      "simulatedCoop": false,
+      "watchHasFocus": true
+    },
+    {
+      "step": "03-chat-retry popup closed and chat reloaded",
+      "at": "2026-12-06T13:46:08.152Z",
+      "popupClosed": true,
+      "watchUrl": "https://championlifefwb.com/watch.html",
+      "inlineChatLoads": 3,
+      "sameChatElement": true,
+      "sameVideoElement": true,
+      "notice": "If chat still asks you to sign in, check your browser’s third-party cookie settings and retry."
+    },
+    {
+      "step": "manual in-place chat reload",
+      "at": "2026-12-06T13:46:08.410Z",
+      "inlineChatLoads": 4,
+      "sameChatElement": true,
+      "sameVideoElement": true,
+      "newPages": 0
+    },
+    {
+      "step": "blocked chat popup",
+      "at": "2026-12-06T13:46:08.584Z",
+      "notice": "Allow pop-ups for this site and retry.",
+      "inlineChatLoads": 4
+    },
+    {
+      "step": "Facebook inline playback",
+      "at": "2026-12-06T13:46:10.389Z",
+      "plugin": "https://www.facebook.com/plugins/video.php?href=https%3A%2F%2Fwww.facebook.com%2FChampionLifeFWB%2Fvideos%2F12345678901%2F&show_text=false&width=418",
+      "mediaState": {
+        "paused": false,
+        "currentTime": 1.354535
+      },
+      "newPages": 0,
+      "watchUrl": "https://championlifefwb.com/watch.html"
+    },
+    {
+      "step": "Facebook scheduled",
+      "at": "2026-12-06T13:46:10.959Z",
+      "label": "SCHEDULED",
+      "playerHidden": true
+    },
+    {
+      "step": "Facebook unavailable",
+      "at": "2026-12-06T13:46:11.495Z",
+      "label": "BROADCAST UNAVAILABLE",
+      "playerHidden": true
+    },
+    {
+      "step": "mobile Watch & Participate",
+      "at": "2026-12-06T13:46:12.724Z",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "notice": "YouTube does not support embedded Live Chat on mobile web. The YouTube conversation opens separately so this Watch page stays open.",
+      "handoff": "https://www.youtube.com/watch?v=Abc123XYZ_0",
+      "iframeHidden": true,
+      "chatFrameRequests": 0
+    },
+    {
+      "step": "mobile YouTube handoff",
+      "at": "2026-12-06T13:46:12.908Z",
+      "openedUrl": "https://www.youtube.com/watch?v=Abc123XYZ_0",
+      "watchUrl": "https://championlifefwb.com/watch.html",
+      "watchStillOpen": true
+    },
+    {
+      "step": "mobile chat between broadcasts",
+      "at": "2026-12-06T13:46:14.271Z",
+      "notice": "YouTube does not support embedded Live Chat on mobile web. When the broadcast is live, you can join the conversation from here.",
+      "handoffHidden": true,
+      "iframeHidden": true
+    }
+  ],
+  "issues": []
+}
