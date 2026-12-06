@@ -32,6 +32,16 @@ const geofenceBoundary = 0.5 * 180 / (Math.PI * 3958.7613);
 const staffPage = '/staff-kids-check-in.html';
 const parentPage = '/kids-check-in.html';
 const importPage = '/staff-kids-import.html';
+const logoAssets = {
+  lion: { path: '/assets/images/synthetic-kids-lion.svg', shape: '<circle cx="20" cy="20" r="10"/>' },
+  crown: { path: '/assets/images/synthetic-kids-crown.svg', shape: '<path d="M8 28 20 12 32 28Z"/>' },
+};
+const labelConfiguration = {
+  'synthetic-kids-preview': {
+    labelLogos: Object.fromEntries(Object.entries(logoAssets).map(([key, asset]) => [key, asset.path])),
+    rooms: [],
+  },
+};
 
 const server = createServer(async (request, response) => {
   const target = new URL(request.url, 'http://127.0.0.1');
@@ -100,7 +110,7 @@ async function verifyHostedAssets(origin) {
     'assets/css/kids-checkin.css', 'assets/css/kids-checkin-parent.css',
     'assets/js/kids-checkin-staff.js', 'assets/js/kids-checkin-parent.js',
     'assets/js/kids-checkin-import.js', 'assets/js/kids-checkin-print.js', 'assets/js/kids-checkin-qr.js',
-    'assets/js/vendor/qrcode-generator.js',
+    'assets/js/kids-checkin-room-configuration.js', 'assets/js/vendor/qrcode-generator.js',
   ]) {
     const url = new URL('/' + filename, origin);
     const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(12000) });
@@ -145,6 +155,15 @@ async function open(profile, { signIn, geolocation } = {}) {
     if (target.origin === origin && target.pathname === '/assets/js/supabase-config.js') {
       return route.fulfill({ contentType: 'application/javascript',
         body: `window.CHAMPION_LIFE_SUPABASE = ${JSON.stringify({ url: syntheticBackend, publishableKey: 'sb_publishable_SYNTHETIC_ONLY' })};` });
+    }
+    if (target.origin === origin && target.pathname === '/assets/js/kids-checkin-room-configuration.js') {
+      return route.fulfill({ contentType: 'application/javascript',
+        body: `window.KidsCheckinRoomConfiguration = ${JSON.stringify(labelConfiguration)};` });
+    }
+    if (target.origin === origin) {
+      const logo = Object.values(logoAssets).find(asset => asset.path === target.pathname);
+      if (logo) return route.fulfill({ contentType: 'image/svg+xml',
+        body: `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40" fill="black">${logo.shape}</svg>` });
     }
     if (target.origin === syntheticBackend) {
       if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: {
@@ -241,6 +260,7 @@ async function mark(items, evidence, verify) {
     for (const item of [].concat(items)) outputs.push({ item, verdict: 'PROVEN', evidence });
   } catch (error) {
     for (const item of [].concat(items)) outputs.push({ item, verdict: 'DEFECT', evidence, failure: error.message });
+    process.stderr.write(`${[].concat(items).join(', ')}: ${error.message.split('\n', 1)[0]}\n`);
   }
 }
 
@@ -575,6 +595,125 @@ async function verifyStaffAndParents() {
   });
 }
 
+async function verifyRoomAssignments() {
+  const assignment = { room_id: rooms.support, household_id: household, child_id: people.assigned };
+  const supportSelection = at(stations.support, sessions.addendum, family(order([people.assigned], rooms.support)));
+  const home = selectedStation(stations.desk, sessions.addendum);
+  const admin = await open('administrator', { signIn: home });
+  const desk = await open('volunteer');
+  await launch(desk, home);
+  const classroom = await open('volunteer');
+  await launch(classroom, selectedStation(stations.support, sessions.addendum));
+  const parentViewer = await open('parent');
+  const parentOption = async () => {
+    await launch(parentViewer, path(parentPage, { organization }));
+    const form = parentViewer.locator(`form[data-household-id="${household}"]`);
+    await form.locator('select[name=session]').selectOption(sessions.addendum);
+    return form.locator(`[data-child-id="${people.assigned}"] option[value="${rooms.support}"]`);
+  };
+
+  const eligible = async () => (await parent('context')).sessions
+    .find(session => session.id === sessions.addendum).rooms.find(room => room.id === rooms.support)
+    .eligible_children_by_household[household] || [];
+  const loadSearch = async (page, query) => {
+    await page.getByLabel('Name or phone').fill(query);
+    await page.getByRole('button', { name: 'Search', exact: true }).click();
+    return page.locator(`article[data-household-id="${household}"]`);
+  };
+
+  await mark('Addendum 2 assignment gating and tenant isolation', 'Staff and parent eligibility rejected an unassigned child. A station operator cannot assign children, and administrators are limited to their own tenant and rooms.', async () => {
+    assert(!(await eligible()).includes(people.assigned));
+    assert.equal(await (await parentOption()).count(), 0);
+    await assert.rejects(() => staff('volunteer', 'check_in', supportSelection), /eligib|assign/i);
+    await assert.rejects(() => parent('precheck', parentOrder(sessions.addendum, [people.assigned], rooms.support, 'arrival')), /eligib|assign/i);
+    await assert.rejects(() => staff('volunteer', 'assign_child_to_room', assignment), { code: '42501' });
+    assert((await dbFixture.rpc('foreignAdmin', 'kids_checkin_context')).some(entry => entry.id === otherOrganization && entry.role === 'admin'));
+    await assert.rejects(() => staff('foreignAdmin', 'assign_child_to_room', assignment), { code: '42501' });
+    await assert.rejects(() => staff('administrator', 'assign_child_to_room', { ...assignment, room_id: rooms.foreign }));
+    assert.deepEqual(await staff('administrator', 'list_room_assignments', { room_id: rooms.support }), []);
+  });
+
+  await mark('Addendum 2 assignment and roster', 'A Kids administrator assigned one synthetic child through family search. The admin list, parent room eligibility and station booking all reflected the assignment.', async () => {
+    const card = await loadSearch(admin, 'Rowan Synthetic');
+    const destination = card.getByLabel('Assignment room for Rowan Synthetic', { exact: true });
+    await destination.selectOption(rooms.support);
+    const [mutation] = await Promise.all([
+      admin.waitForResponse(response => response.url().endsWith('/rest/v1/rpc/kids_checkin_staff') &&
+        response.request().postDataJSON()?.p_action === 'assign_child_to_room'),
+      card.getByRole('button', { name: 'Assign Rowan Synthetic to room', exact: true }).click(),
+    ]);
+    assert(mutation.ok());
+    assert((await eligible()).includes(people.assigned));
+    await (await parentOption()).waitFor({ state: 'attached' });
+    assert.deepEqual((await staff('administrator', 'list_room_assignments', { room_id: rooms.support }))
+      .map(item => [item.child_id, item.household_id]), [[people.assigned, household]]);
+    const section = admin.locator('details').filter({ has: admin.getByText('Room assignments', { exact: true }) });
+    await section.getByText('Room assignments', { exact: true }).click();
+    await section.getByLabel('Assignment-only room', { exact: true }).selectOption(rooms.support);
+    await section.getByRole('button', { name: 'Load room assignments', exact: true }).click();
+    await section.getByRole('button', { name: 'Remove assignment for Rowan Synthetic', exact: true }).waitFor();
+    const familyRow = await loadSearch(desk, 'Rowan Synthetic');
+    const option = familyRow.getByLabel('Room for Rowan Synthetic', { exact: true }).locator(`option[value="${rooms.support}"]`);
+    assert.equal(await option.evaluate(node => node.disabled), false);
+  });
+
+  await mark('Addendum 2 configured logos and classroom acceptance', 'Two different same-origin synthetic room logos appeared only on their assigned child labels in a mixed-room browser PDF. The unconfigured room and parent receipt printed without a logo.', async () => {
+    const settings = admin.locator('details').filter({ has: admin.getByText('Room settings', { exact: true }) });
+    for (const [id, key] of [[rooms.support, 'lion'], [rooms.elementary, 'crown']]) {
+      await settings.getByText('Room settings', { exact: true }).click();
+      await settings.getByLabel('Saved room', { exact: true }).selectOption(id);
+      await settings.getByLabel('Monochrome name label logo', { exact: true }).selectOption(key);
+      await settings.getByRole('button', { name: 'Save room', exact: true }).click();
+      await admin.getByText('Room saved.', { exact: true }).waitFor();
+    }
+
+    await launch(desk, home);
+    const card = await loadSearch(desk, 'Rowan Synthetic');
+    for (const [name, id] of [['Rowan Synthetic', rooms.support], ['Ari Synthetic', rooms.elementary], ['Drew Migration', rooms.preK]]) {
+      await card.getByRole('checkbox', { name, exact: true }).check();
+      await card.getByLabel(`Room for ${name}`, { exact: true }).selectOption(id);
+    }
+    await card.getByRole('button', { name: 'Check in selected children', exact: true }).click();
+    await pdf(desk, async surface => {
+      const childLabel = name => surface.locator('.kids-child-label').filter({
+        has: desk.getByRole('heading', { name, exact: true }),
+      });
+      for (const [name, key] of [['Rowan Synthetic', 'lion'], ['Ari Synthetic', 'crown']]) {
+        const logo = childLabel(name).locator('img.kids-print-room-logo');
+        assert.equal(new URL(await logo.getAttribute('src'), origin).pathname, logoAssets[key].path);
+        assert(await logo.evaluate(node => node.complete && node.naturalWidth > 0));
+        assert.equal(await logo.evaluate(node => getComputedStyle(node).filter), 'grayscale(1)');
+      }
+      assert.equal(await childLabel('Drew Migration').locator('img.kids-print-room-logo').count(), 0);
+      assert.equal(await surface.locator('.kids-parent-label img.kids-print-room-logo').count(), 0);
+    });
+    await roster(classroom, 'Rowan Synthetic').locator('[data-state=checked_in]').waitFor();
+    assert.equal(await roster(classroom, 'Ari Synthetic').count(), 0);
+  });
+
+  await mark('Addendum 2 revoked room assignment', 'Revoking the assignment removed future eligibility and the assignment listing, while the child already in the room kept a recorded check-out and could not re-enter that assignment-only room.', async () => {
+    const section = admin.locator('details').filter({ has: admin.getByText('Room assignments', { exact: true }) });
+    await section.getByText('Room assignments', { exact: true }).click();
+    await section.getByLabel('Assignment-only room', { exact: true }).selectOption(rooms.support);
+    await section.getByRole('button', { name: 'Load room assignments', exact: true }).click();
+    const [mutation] = await Promise.all([
+      admin.waitForResponse(response => response.url().endsWith('/rest/v1/rpc/kids_checkin_staff') &&
+        response.request().postDataJSON()?.p_action === 'revoke_child_from_room'),
+      section.getByRole('button', { name: 'Remove assignment for Rowan Synthetic', exact: true }).click(),
+    ]);
+    assert(mutation.ok());
+    assert.deepEqual(await staff('administrator', 'list_room_assignments', { room_id: rooms.support }), []);
+    assert(!(await eligible()).includes(people.assigned));
+    const record = (await staff('volunteer', 'roster', at(stations.support, sessions.addendum))).find(row => row.child_id === people.assigned);
+    assert.equal(record.status, 'checked_in');
+    const receipt = (await parent('context')).receipts.find(row => row.session_id === sessions.addendum);
+    assert.equal((await staff('volunteer', 'checkout', at(stations.support, sessions.addendum, {
+      attendance_id: record.id, pickup_person_id: people.parent, credential: receipt.security_code,
+    }))).status, 'checked_out');
+    await assert.rejects(() => staff('volunteer', 'check_in', supportSelection), /eligib|assign/i);
+  });
+}
+
 async function verifyImport() {
   await mark([15, 24], 'A synthetic administrator signs in from the preview, loads a Planning Center CSV, reviews the overwrite plan, confirms, and re-runs with zero children or households created.', async () => {
     const enabled = await open('migration', { signIn: importPage });
@@ -615,6 +754,7 @@ try {
   dbFixture = await createKidsPreviewFixture();
   browser = await chromium.launch(process.env.TEST_CHROMIUM_BIN ? { executablePath: process.env.TEST_CHROMIUM_BIN } : {});
   await verifyStaffAndParents();
+  await verifyRoomAssignments();
   await verifyImport();
   await mark('regressions', 'Synthetic Connection Card submit, Watch reader, sermon booklet navigation and public outreach pages ran on this build.', regressions);
   block(11, 'The checkout contains no general platform event registration feed to connect. See the Kids registration list one-tap result.');

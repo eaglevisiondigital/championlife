@@ -40,6 +40,8 @@
   .kids-print-surface .kids-print-label { width: 3.8in; max-width: 100%; padding: .12in; border: 1px solid #777; break-inside: avoid; break-after: page; overflow-wrap: anywhere; }
   .kids-print-surface .kids-print-label:last-child { break-after: auto; }
   .kids-print-surface .kids-print-label h2 { color: black; font-size: 16pt; margin: 0 0 .05in; }
+  .kids-print-surface .kids-print-label-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: .1in; }
+  .kids-print-surface .kids-print-room-logo { width: .6in; height: .42in; flex: none; object-fit: contain; filter: grayscale(1); print-color-adjust: exact; -webkit-print-color-adjust: exact; }
   .kids-print-surface .kids-print-dot { color: #b00020 !important; font-size: 26pt; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
   .kids-print-surface .kids-print-allergies { color: #900020 !important; font-weight: 800; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
   .kids-print-surface .kids-print-security { font: 800 22pt/1.25 Arial, sans-serif; letter-spacing: .08em; }

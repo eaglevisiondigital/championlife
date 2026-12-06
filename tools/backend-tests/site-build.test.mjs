@@ -59,6 +59,18 @@ for (const file of [...peopleRoutes, ...kidsRoutes]) {
 const discipleship = new JSDOM(await readFile(path.join(root, 'my-discipleship.html'), 'utf8'));
 for (const file of peopleRoutes.slice(0, 2)) assert(discipleship.window.document.querySelector(`a[href="${file}"]`));
 discipleship.window.close();
+
+const roomConfiguration = { window: {} };
+vm.runInNewContext(await readFile(path.join(root, 'assets/js/kids-checkin-room-configuration.js'), 'utf8'), roomConfiguration);
+const championRooms = roomConfiguration.window.KidsCheckinRoomConfiguration['champion-life'];
+const logoByRoom = Object.fromEntries(championRooms.rooms.map(room => [room.name, room.label_logo]));
+assert.deepEqual(logoByRoom, {
+  Nursery: 'lion', Toddlers: 'lion', 'Early Elementary': 'lion', 'Upper Elementary': 'crown', 'Level Up': 'crown'
+});
+assert.equal(championRooms.rooms.find(room => room.name === 'Level Up').assignment_only, true);
+for (const image of Object.values(championRooms.labelLogos)) {
+  assert(manifest.includes(image.slice(1)), `Unpublished classroom logo ${image}`);
+}
 // Released main pages must survive the development branch's explicit publish allowlist.
 const retiredChristmasDinnerFiles = ['christmas-dinner-2026.html', 'assets/css/christmas-dinner-2026.css', 'assets/js/christmas-dinner-2026.js'];
 for (const file of retiredChristmasDinnerFiles) assert(!manifest.includes(file), `Retired registration file stays unpublished: ${file}`);

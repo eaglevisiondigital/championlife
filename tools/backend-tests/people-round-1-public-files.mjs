@@ -102,6 +102,7 @@ const kidsCheckInFiles = [
   'assets/js/kids-checkin-parent.js',
   'assets/js/kids-checkin-print.js',
   'assets/js/kids-checkin-qr.js',
+  'assets/js/kids-checkin-room-configuration.js',
   'assets/js/kids-checkin-staff.js',
   'assets/js/vendor/qrcode-generator.js',
   'kids-check-in.html',
@@ -111,6 +112,6 @@ const kidsCheckInFiles = [
 
 export function withoutKidsCheckInFiles(manifest) {
   const additions = manifest.filter(file => kidsCheckInFiles.includes(file));
-  assert.deepEqual(additions.sort(), kidsCheckInFiles, 'Exactly eleven Kids Check-In entries appear once');
+  assert.deepEqual(additions.sort(), kidsCheckInFiles, 'Exactly the reviewed Kids Check-In entries appear once');
   return manifest.filter(file => !kidsCheckInFiles.includes(file));
 }

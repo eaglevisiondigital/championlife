@@ -15,6 +15,8 @@ const preschool = id(105);
 const gradeSchool = id(106);
 const nextSession = id(107);
 const station = id(108);
+const secondHousehold = id(109);
+const assignedRoom = id(110);
 
 async function actor(user, role = 'authenticated') {
   await db.exec('reset role');
@@ -49,12 +51,17 @@ try {
     insert into portal_account_links(organization_id,person_id,user_id,verification_note) values
       ('${f.org}','${f.person}','${f.donor}','Synthetic parent'),
       ('${f.org}','${f.secondPerson}','${f.otherDonor}','Synthetic adult');
+    alter table households disable trigger user;
+    insert into households(id,organization_id,name) values ('${secondHousehold}','${f.org}','Two Homes Synthetic');
+    alter table households enable trigger user;
     alter table household_members disable trigger user;
     update household_members set is_family_manager = true, family_manager_slot = 1 where household_id = '${f.household}';
     insert into household_members(organization_id,household_id,person_id,relationship) values
       ('${f.org}','${f.household}','${child}','child'),
       ('${f.org}','${f.household}','${sibling}','child'),
-      ('${f.org}','${f.household}','${f.secondPerson}','adult');
+      ('${f.org}','${f.household}','${f.secondPerson}','adult'),
+      ('${f.org}','${secondHousehold}','${f.person}','adult'),
+      ('${f.org}','${secondHousehold}','${child}','child');
     alter table household_members enable trigger user;
     insert into private.member_intake_person_details (organization_id,person_id,grade) values
       ('${f.org}','${child}','3rd'), ('${f.org}','${sibling}','4th');
@@ -63,6 +70,8 @@ try {
     insert into private.kids_rooms (organization_id,id,campus_id,name,min_grade,max_grade) values
       ('${f.org}','${preschool}','${campus}','Synthetic Preschool',-1,-1),
       ('${f.org}','${gradeSchool}','${campus}','Synthetic Grade School',1,5);
+    insert into private.kids_rooms (organization_id,id,campus_id,name,assignment_only)
+      values ('${f.org}','${assignedRoom}','${campus}','Synthetic Assigned Room',true);
     insert into private.kids_stations (organization_id,id,campus_id,name,mode) values
       ('${f.org}','${station}','${campus}','Synthetic Staff Desk','volunteer');
     insert into private.kids_sessions (organization_id,id,campus_id,name,starts_at,ends_at) values
@@ -81,7 +90,7 @@ try {
   assert.equal(context.sessions.length, 1);
   assert.equal(context.sessions[0].campus.radius_miles, 0.5);
   assert.equal(context.households[0].can_edit, true);
-  assert.deepEqual(context.sessions[0].rooms.find(room => room.id === preschool).eligible_children, []);
+  assert.deepEqual(context.sessions[0].rooms.find(room => room.id === preschool).eligible_children_by_household, {});
   let profile = context.households[0].children.find(row => row.id === child);
   assert.equal(profile.allergy_review_due, true);
   assert.equal(profile.allergy_confirmed_at, null);
@@ -117,9 +126,22 @@ try {
   await assert.rejects(() => parent('precheck', {
     ...checkin, children: [{ child_id: child, room_id: preschool }]
   }), { code: '23514' });
+  const assignedRoomSelection = [{ child_id: child, room_id: assignedRoom }];
+  const roomEligibility = data => data.sessions[0].rooms.find(room => room.id === assignedRoom).eligible_children_by_household;
+  assert.deepEqual(roomEligibility(context), {});
+  await assert.rejects(() => parent('precheck', { ...checkin, children: assignedRoomSelection }), { code: '23514' });
+  await db.exec('reset role');
+  await db.query(`insert into private.kids_room_assignments
+    (organization_id,campus_id,room_id,household_id,child_id,assigned_by) values ($1,$2,$3,$4,$5,$6)`,
+  [f.org, campus, assignedRoom, f.household, child, f.admin]);
+  await actor(f.donor);
+  assert.deepEqual(roomEligibility(await parent('context')), { [f.household]: [child] });
+  await assert.rejects(() => parent('precheck', {
+    ...checkin, household_id: secondHousehold, children: assignedRoomSelection
+  }), { code: '23514' });
   const receipt = await parent('precheck', {
     ...checkin,
-    children: [{ child_id: child, room_id: gradeSchool }, { child_id: sibling, room_id: gradeSchool }]
+    children: [...assignedRoomSelection, { child_id: sibling, room_id: gradeSchool }]
   });
   assert.equal(receipt.state, 'prechecked');
   assert.equal(receipt.print_mode, 'immediate');
@@ -128,6 +150,8 @@ try {
   assert.ok(receipt.scan_token);
   assert.equal(receipt.labels_collected_at, null);
   assert.equal(receipt.children[0].checked_in_at, null);
+  assert.equal(receipt.children.find(entry => entry.child_id === child).room_name, 'Synthetic Assigned Room');
+  console.log('PASS assignment-only room options and pre-check-in use the selected household and child');
   assert.equal((await parent('context')).receipts[0].id, receipt.id);
   await actor(f.otherDonor);
   assert.deepEqual((await parent('context')).receipts, []);
@@ -146,6 +170,23 @@ try {
   await actor(f.otherDonor);
   assert.deepEqual((await parent('context')).receipts, []);
   console.log('PASS room eligibility, group pre-check state, shared receipt, and authorized receipt access');
+
+  await db.exec('reset role');
+  await db.query(`insert into private.kids_staff_grants (organization_id,user_id,role,granted_by)
+    values ($1,$2,'station',$2)`, [f.org, f.admin]);
+  await db.query(`update private.kids_room_assignments set revoked_at=clock_timestamp(), revoked_by=$2
+    where room_id=$1`, [assignedRoom, f.admin]);
+  await actor(f.donor);
+  assert.deepEqual(roomEligibility(await parent('context')), {});
+  await actor(f.admin);
+  const labelPickup = {
+    station_id: station, session_id: session, receipt_id: receipt.id, credential: receipt.security_code, claim_token: id(111)
+  };
+  await db.query("select public.kids_checkin_staff($1, 'print_claim', $2)", [f.org, labelPickup]);
+  await db.query("select public.kids_checkin_staff($1, 'print_ack', $2)", [f.org, labelPickup]);
+  await assert.rejects(() => db.query("select public.kids_checkin_staff($1, 'arrival_complete', $2)", [f.org, labelPickup]),
+    /no longer meets the selected room eligibility rules/);
+  console.log('PASS arrival rechecks assignment after revocation');
 
   await db.exec('reset role');
   await db.exec(`update private.kids_sessions set starts_at=now()-interval '1 hour',ends_at=now()-interval '1 second'

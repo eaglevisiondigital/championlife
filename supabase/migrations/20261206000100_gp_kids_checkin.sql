@@ -66,17 +66,42 @@ create table private.kids_rooms (
   id uuid not null default gen_random_uuid(),
   campus_id uuid not null,
   name text not null check (length(btrim(name)) between 1 and 100),
+  assignment_only boolean not null default false,
   min_age integer check (min_age between 0 and 18),
   max_age integer check (max_age between 0 and 18),
+  min_age_months integer check (min_age_months between 0 and 227),
+  max_age_months integer check (max_age_months between 0 and 227),
   min_grade integer check (min_grade between -1 and 12),
   max_grade integer check (max_grade between -1 and 12),
+  label_logo text check (length(label_logo) between 1 and 64 and label_logo ~ '^[a-z0-9]+(-[a-z0-9]+)*$'),
   requires_background_check boolean not null default false,
   active boolean not null default true,
   primary key (organization_id,id),
   unique (organization_id,campus_id,id),
   foreign key (organization_id,campus_id) references private.kids_campuses(organization_id,id),
   check (min_age <= max_age),
-  check (min_grade <= max_grade)
+  check (min_age_months <= max_age_months),
+  check (min_grade <= max_grade),
+  check (not assignment_only or (min_age is null and max_age is null and min_age_months is null
+    and max_age_months is null and min_grade is null and max_grade is null))
+);
+
+create table private.kids_room_assignments (
+  organization_id uuid not null,
+  campus_id uuid not null,
+  room_id uuid not null,
+  household_id uuid not null,
+  child_id uuid not null,
+  assigned_by uuid not null references auth.users(id),
+  assigned_at timestamptz not null default clock_timestamp(),
+  revoked_by uuid references auth.users(id),
+  revoked_at timestamptz,
+  primary key (organization_id,room_id,household_id,child_id),
+  foreign key (organization_id,campus_id,room_id) references private.kids_rooms(organization_id,campus_id,id),
+  foreign key (organization_id,household_id) references public.households(organization_id,id),
+  foreign key (organization_id,child_id) references public.organization_people(organization_id,id),
+  foreign key (household_id,child_id) references public.household_members(household_id,person_id) on delete cascade,
+  check ((revoked_by is null) = (revoked_at is null))
 );
 
 create table private.kids_stations (
@@ -223,6 +248,7 @@ create index kids_audit_attendance on private.kids_audit (organization_id,attend
 alter table private.kids_staff_grants enable row level security;
 alter table private.kids_campuses enable row level security;
 alter table private.kids_rooms enable row level security;
+alter table private.kids_room_assignments enable row level security;
 alter table private.kids_stations enable row level security;
 alter table private.kids_sessions enable row level security;
 alter table private.kids_child_profiles enable row level security;
@@ -231,7 +257,7 @@ alter table private.kids_event_registrations enable row level security;
 alter table private.kids_receipts enable row level security;
 alter table private.kids_attendance enable row level security;
 alter table private.kids_audit enable row level security;
-revoke all on private.kids_staff_grants,private.kids_campuses,private.kids_rooms,private.kids_stations,
+revoke all on private.kids_staff_grants,private.kids_campuses,private.kids_rooms,private.kids_room_assignments,private.kids_stations,
   private.kids_sessions,private.kids_child_profiles,private.kids_pickup_people,private.kids_event_registrations,
   private.kids_receipts,private.kids_attendance,private.kids_audit from public,anon,authenticated,service_role;
 
@@ -265,18 +291,30 @@ language sql immutable set search_path = '' as $$
   end
 $$;
 
-create function private.kids_eligible(p_org uuid,p_room uuid,p_child uuid,p_date date) returns boolean
+create function private.kids_eligible(p_org uuid,p_room uuid,p_child uuid,p_date date,p_household uuid default null) returns boolean
 language sql stable set search_path = '' as $$
   select coalesce((select r.active
-    and (r.min_age is null or facts.age >= r.min_age)
-    and (r.max_age is null or facts.age <= r.max_age)
-    and (r.min_grade is null or facts.grade >= r.min_grade)
-    and (r.max_grade is null or facts.grade <= r.max_grade)
-    and (d.birth_date is null or d.birth_date <= p_date)
+    and case when r.assignment_only then exists (
+      select 1 from private.kids_room_assignments a
+      join public.households h on (h.organization_id,h.id)=(a.organization_id,a.household_id)
+      join public.household_members m
+        on (m.organization_id,m.household_id,m.person_id)=(a.organization_id,a.household_id,a.child_id)
+      where (a.organization_id,a.campus_id,a.room_id,a.household_id,a.child_id)=(p_org,r.campus_id,r.id,p_household,p_child)
+        and a.revoked_at is null and h.status='active' and m.active and m.relationship='child'
+    ) else (r.min_age is null or facts.age >= r.min_age)
+      and (r.max_age is null or facts.age <= r.max_age)
+      and (r.min_age_months is null or facts.months >= r.min_age_months)
+      and (r.max_age_months is null or facts.months <= r.max_age_months)
+      and (r.min_grade is null or facts.grade >= r.min_grade)
+      and (r.max_grade is null or facts.grade <= r.max_grade)
+      and (d.birth_date is null or d.birth_date <= p_date)
+    end
     from private.kids_rooms r
     left join private.member_intake_person_details d
       on d.organization_id=r.organization_id and d.person_id=p_child
-    cross join lateral (select coalesce(extract(year from age(p_date,d.birth_date))::integer,d.age) as age,
+    cross join lateral (select age(p_date,d.birth_date) as interval_age) computed
+    cross join lateral (select coalesce(extract(year from computed.interval_age)::integer,d.age) as age,
+      (extract(year from computed.interval_age) * 12 + extract(month from computed.interval_age))::integer as months,
       private.kids_grade(d.grade) as grade) facts
     where r.organization_id=p_org and r.id=p_room),false)
 $$;
@@ -332,7 +370,7 @@ language sql stable set search_path = '' as $$
   where (a.organization_id,a.id)=(p_org,p_attendance)
 $$;
 
-create function private.kids_receipt_view(p_org uuid,p_receipt uuid) returns jsonb
+create function private.kids_receipt_view(p_org uuid,p_receipt uuid,p_include_label_logo boolean default false) returns jsonb
 language sql stable set search_path = '' as $$
   select jsonb_build_object('id',r.id,'session_id',r.session_id,'household_id',r.household_id,
     'security_code',r.security_code,'scan_token',r.scan_token,'print_mode',r.print_mode,
@@ -341,10 +379,13 @@ language sql stable set search_path = '' as $$
     'state',case when bool_or(a.status='prechecked') then 'prechecked'
       when bool_or(a.status='checked_in') then 'checked_in'
       when bool_or(a.status='checked_out') then 'checked_out' else 'no_show' end,
-    'children',jsonb_agg(private.kids_attendance_view(p_org,a.id) order by a.id))
+    'children',jsonb_agg(private.kids_attendance_view(p_org,a.id)
+      || case when p_include_label_logo then jsonb_build_object('label_logo',room.label_logo) else '{}'::jsonb end
+      order by a.id))
   from private.kids_receipts r
   join public.organization_people g on (g.organization_id,g.id)=(r.organization_id,r.guardian_id)
   join private.kids_attendance a on (a.organization_id,a.receipt_id)=(r.organization_id,r.id)
+  join private.kids_rooms room on (room.organization_id,room.id)=(a.organization_id,a.room_id)
   where (r.organization_id,r.id)=(p_org,p_receipt)
   group by r.organization_id,r.id,g.organization_id,g.id
 $$;
@@ -408,7 +449,7 @@ begin
     then raise exception 'This adult is not authorized to check in the selected child' using errcode='42501'; end if;
     if not exists(select 1 from private.kids_rooms r where (r.organization_id,r.campus_id,r.id)=(p_org,s.campus_id,selection.room_id))
       or (station.room_id is not null and station.room_id is distinct from selection.room_id)
-      or not private.kids_eligible(p_org,selection.room_id,selection.child_id,(s.starts_at at time zone 'UTC')::date)
+      or not private.kids_eligible(p_org,selection.room_id,selection.child_id,(s.starts_at at time zone 'UTC')::date,p_household)
     then raise exception 'This child does not meet the selected room eligibility rules' using errcode='23514'; end if;
     if not p_precheck then perform private.kids_require_clearance(p_org,selection.room_id); end if;
     if exists(select 1 from private.kids_attendance a where (a.organization_id,a.child_id)=(p_org,selection.child_id)
@@ -443,7 +484,7 @@ begin
     returning organization_id,id,status
   ) insert into private.kids_audit (organization_id,attendance_id,actor,event_type,station_id,occurred_at)
     select organization_id,id,auth.uid(),status,p_station,event_time from children;
-  return private.kids_receipt_view(p_org,result);
+  return private.kids_receipt_view(p_org,result,not p_precheck);
 end
 $$;
 
@@ -472,7 +513,7 @@ returns jsonb language sql stable set search_path = '' as $$
         'pickup_people',private.kids_pickup_list(p_org,h.id,c.id),
         'eligible_room_ids',coalesce((select jsonb_agg(r.id order by r.name,r.id) from private.kids_rooms r
           where (r.organization_id,r.campus_id)=(p_org,s.campus_id)
-            and private.kids_eligible(p_org,r.id,c.id,(s.starts_at at time zone 'UTC')::date)),'[]')
+            and private.kids_eligible(p_org,r.id,c.id,(s.starts_at at time zone 'UTC')::date,h.id)),'[]')
       ) order by c.last_name,c.first_name,c.id),'[]')
       from public.household_members m join public.organization_people c
         on (c.organization_id,c.id)=(m.organization_id,m.person_id)
@@ -655,7 +696,7 @@ begin
         or (r.print_claim_token,r.print_claimed_by)=(claim,actor))
       and exists(select 1 from private.kids_attendance a where (a.organization_id,a.receipt_id)=(p_org,r.id) and a.status='prechecked');
     if not found then return null; end if;
-    return private.kids_receipt_view(p_org,receipt);
+    return private.kids_receipt_view(p_org,receipt,true);
   end if;
   if p_action='print_release' then
     update private.kids_receipts r set print_claim_token=null,print_claimed_by=null,print_claim_expires_at=null
@@ -672,7 +713,7 @@ begin
     and exists(select 1 from private.kids_attendance a where (a.organization_id,a.receipt_id)=(p_org,r.id) and a.status='prechecked')
     for update;
   if not found then raise exception 'No incoming check-in matches that receipt' using errcode='42501'; end if;
-  if p_action='arrival_lookup' then return private.kids_receipt_view(p_org,batch.id); end if;
+  if p_action='arrival_lookup' then return private.kids_receipt_view(p_org,batch.id,true); end if;
   if p_action='print_ack' then
     -- A late confirmation is safe while the claim is still ours. If the lease
     -- expired and another browser has taken it, only that browser may confirm.
@@ -682,7 +723,7 @@ begin
     end if;
     update private.kids_receipts set printed_at=coalesce(printed_at,clock_timestamp())
       where (organization_id,id)=(p_org,batch.id);
-    return private.kids_receipt_view(p_org,batch.id);
+    return private.kids_receipt_view(p_org,batch.id,true);
   end if;
   if batch.printed_at is null and batch.print_mode='immediate' then
     raise exception 'Confirm label printing before recording pickup' using errcode='23514';
@@ -705,7 +746,8 @@ begin
         and m.active and m.relationship='child' and h.status='active')
       or not private.kids_guardian_allowed(p_org,batch.household_id,child_record.child_id,batch.dropoff_person_id) then
       raise exception 'The guardian is no longer authorized for this child' using errcode='42501'; end if;
-    if not private.kids_eligible(p_org,child_record.room_id,child_record.child_id,(child_record.starts_at at time zone 'UTC')::date)
+    if not private.kids_eligible(p_org,child_record.room_id,child_record.child_id,
+      (child_record.starts_at at time zone 'UTC')::date,batch.household_id)
     then raise exception 'This child no longer meets the selected room eligibility rules' using errcode='23514'; end if;
   end loop;
   event_time := clock_timestamp();
@@ -719,7 +761,7 @@ begin
   if not found then raise exception 'This receipt no longer has children expected' using errcode='23514'; end if;
   update private.kids_receipts set printed_at=coalesce(printed_at,event_time),labels_collected_at=event_time
     where (organization_id,id)=(p_org,batch.id);
-  return private.kids_receipt_view(p_org,batch.id);
+  return private.kids_receipt_view(p_org,batch.id,true);
 end
 $$;
 
@@ -769,14 +811,17 @@ begin
     on conflict (organization_id,id) do update set name=excluded.name,latitude=excluded.latitude,
       longitude=excluded.longitude,radius_miles=excluded.radius_miles returning to_jsonb(c) into result;
   when 'save_room' then
-    insert into private.kids_rooms as r (organization_id,id,campus_id,name,min_age,max_age,min_grade,max_grade,
-      requires_background_check,active)
-    values(p_org,key,campus,btrim(p_payload->>'name'),nullif(p_payload->>'min_age','')::integer,
-      nullif(p_payload->>'max_age','')::integer,nullif(p_payload->>'min_grade','')::integer,
-      nullif(p_payload->>'max_grade','')::integer,coalesce((p_payload->>'requires_background_check')::boolean,false),
+    insert into private.kids_rooms as r (organization_id,id,campus_id,name,assignment_only,min_age,max_age,
+      min_age_months,max_age_months,min_grade,max_grade,label_logo,requires_background_check,active)
+    values(p_org,key,campus,btrim(p_payload->>'name'),coalesce((p_payload->>'assignment_only')::boolean,false),
+      nullif(p_payload->>'min_age','')::integer,nullif(p_payload->>'max_age','')::integer,
+      nullif(p_payload->>'min_age_months','')::integer,nullif(p_payload->>'max_age_months','')::integer,
+      nullif(p_payload->>'min_grade','')::integer,nullif(p_payload->>'max_grade','')::integer,
+      nullif(btrim(p_payload->>'label_logo'),''),coalesce((p_payload->>'requires_background_check')::boolean,false),
       coalesce((p_payload->>'active')::boolean,true))
-    on conflict (organization_id,id) do update set name=excluded.name,min_age=excluded.min_age,max_age=excluded.max_age,
-      min_grade=excluded.min_grade,max_grade=excluded.max_grade,
+    on conflict (organization_id,id) do update set name=excluded.name,assignment_only=excluded.assignment_only,
+      min_age=excluded.min_age,max_age=excluded.max_age,min_age_months=excluded.min_age_months,
+      max_age_months=excluded.max_age_months,min_grade=excluded.min_grade,max_grade=excluded.max_grade,label_logo=excluded.label_logo,
       requires_background_check=excluded.requires_background_check,active=excluded.active
     where r.campus_id=excluded.campus_id returning to_jsonb(r) into result;
   when 'save_station' then
@@ -819,6 +864,54 @@ begin
 end
 $$;
 
+create function private.kids_manage_room_assignment(p_org uuid,p_action text,p_payload jsonb) returns jsonb
+language plpgsql set search_path = '' as $$
+declare
+  room private.kids_rooms;
+  household uuid := nullif(p_payload->>'household_id','')::uuid;
+  child uuid := nullif(p_payload->>'child_id','')::uuid;
+begin
+  select * into room from private.kids_rooms r where (r.organization_id,r.id)=(p_org,(p_payload->>'room_id')::uuid) for share;
+  if not found then raise exception 'Choose a classroom in this organization' using errcode='42501'; end if;
+  if p_action='list_room_assignments' then
+    return (select coalesce(jsonb_agg(jsonb_build_object('child_id',a.child_id,
+      'child_name',concat_ws(' ',p.first_name,p.last_name),'household_id',a.household_id,'household_name',h.name)
+      order by h.name,p.last_name,p.first_name,p.id),'[]')
+    from private.kids_room_assignments a
+    join public.households h on (h.organization_id,h.id)=(a.organization_id,a.household_id)
+    join public.household_members m on (m.organization_id,m.household_id,m.person_id)=(a.organization_id,a.household_id,a.child_id)
+    join public.organization_people p on (p.organization_id,p.id)=(a.organization_id,a.child_id)
+    where (a.organization_id,a.campus_id,a.room_id)=(p_org,room.campus_id,room.id)
+      and a.revoked_at is null and m.active and m.relationship='child' and h.status='active');
+  end if;
+  if household is null or child is null then raise exception 'Select a household and child' using errcode='22023'; end if;
+
+  -- These locks match check-in/arrival so a concurrent revocation and admission cannot both win.
+  perform 1 from public.households h where (h.organization_id,h.id)=(p_org,household) for update;
+  perform 1 from public.organization_people p where (p.organization_id,p.id)=(p_org,child) for update;
+  if private.kids_staff_role(p_org,auth.uid()) is distinct from 'admin' then
+    raise exception 'Kids administrator access is required' using errcode='42501'; end if;
+  if p_action='revoke_child_from_room' then
+    update private.kids_room_assignments a set revoked_by=auth.uid(),revoked_at=clock_timestamp()
+    where (a.organization_id,a.campus_id,a.room_id,a.household_id,a.child_id)=(p_org,room.campus_id,room.id,household,child)
+      and a.revoked_at is null;
+    return 'true'::jsonb;
+  end if;
+  if not room.assignment_only or not room.active then
+    raise exception 'Choose an active assignment-only classroom' using errcode='23514'; end if;
+  if not exists(select 1 from public.households h join public.household_members m
+    on (m.organization_id,m.household_id)=(h.organization_id,h.id)
+    where (h.organization_id,h.id,m.person_id)=(p_org,household,child) and h.status='active'
+      and m.active and m.relationship='child') then
+    raise exception 'Choose an active child in this household' using errcode='42501'; end if;
+  insert into private.kids_room_assignments as a (organization_id,campus_id,room_id,household_id,child_id,assigned_by)
+    values(p_org,room.campus_id,room.id,household,child,auth.uid())
+    on conflict (organization_id,room_id,household_id,child_id) do update set assigned_by=excluded.assigned_by,
+      assigned_at=excluded.assigned_at,revoked_by=null,revoked_at=null where a.revoked_at is not null;
+  return 'true'::jsonb;
+end
+$$;
+
 create function private.kids_checkin_context() returns jsonb
 language sql stable security definer set search_path = '' as $$
   select coalesce(jsonb_agg(jsonb_build_object('id',o.id,'slug',o.slug,'name',o.name,'role',g.role)
@@ -839,11 +932,14 @@ declare
 begin
   if actor_role is null then raise exception 'An active Kids Check-In grant is required' using errcode='42501'; end if;
   if jsonb_typeof(p_payload) is distinct from 'object' then raise exception 'Enter a check-in request' using errcode='22023'; end if;
-  if p_action in ('save_campus','save_room','save_station','save_session','register_child','save_pickup') then
+  if p_action in ('save_campus','save_room','save_station','save_session','register_child','save_pickup',
+    'assign_child_to_room','revoke_child_from_room','list_room_assignments') then
     if actor_role<>'admin' then raise exception 'Kids administrator access is required' using errcode='42501'; end if;
     case p_action
     when 'register_child' then return private.kids_register_child(org,p_payload);
     when 'save_pickup' then return private.kids_save_pickup(org,p_payload);
+    when 'assign_child_to_room','revoke_child_from_room','list_room_assignments' then
+      return private.kids_manage_room_assignment(org,p_action,p_payload);
     else return private.kids_save_configuration(org,p_action,p_payload);
     end case;
   end if;
@@ -921,14 +1017,15 @@ create function public.kids_checkin_set_access(p_organization uuid,p_user uuid,p
 language sql security invoker set search_path = '' as $$ select private.kids_checkin_set_access(p_organization,p_user,p_role) $$;
 
 revoke all on function private.kids_staff_role(uuid,uuid),private.kids_station_session(uuid,uuid,uuid),
-  private.kids_grade(text),private.kids_eligible(uuid,uuid,uuid,date),private.kids_pickup_status(uuid,uuid,uuid,uuid),
-  private.kids_pickup_list(uuid,uuid,uuid),private.kids_attendance_view(uuid,uuid),private.kids_receipt_view(uuid,uuid),
+  private.kids_grade(text),private.kids_eligible(uuid,uuid,uuid,date,uuid),private.kids_pickup_status(uuid,uuid,uuid,uuid),
+  private.kids_pickup_list(uuid,uuid,uuid),private.kids_attendance_view(uuid,uuid),private.kids_receipt_view(uuid,uuid,boolean),
   private.kids_expire(uuid,uuid),private.kids_require_clearance(uuid,uuid),
   private.kids_issue_receipt(uuid,uuid,uuid,uuid,uuid,jsonb,boolean,text),private.kids_guardian_allowed(uuid,uuid,uuid,uuid),
   private.kids_household_view(uuid,uuid,uuid,uuid),private.kids_search(uuid,uuid,text),private.kids_create_family(uuid,uuid,jsonb),
   private.kids_save_pickup(uuid,jsonb),private.kids_arrival(uuid,private.kids_stations,uuid,text,jsonb),
   private.kids_checkout(uuid,private.kids_stations,uuid,jsonb),private.kids_save_configuration(uuid,text,jsonb),
-  private.kids_register_child(uuid,jsonb),private.kids_checkin_context(),private.kids_checkin_staff(uuid,text,jsonb),
+  private.kids_register_child(uuid,jsonb),private.kids_manage_room_assignment(uuid,text,jsonb),
+  private.kids_checkin_context(),private.kids_checkin_staff(uuid,text,jsonb),
   private.kids_checkin_set_access(uuid,uuid,text),public.kids_checkin_context(),public.kids_checkin_staff(uuid,text,jsonb),
   public.kids_checkin_set_access(uuid,uuid,text) from public,anon,authenticated,service_role;
 grant execute on function private.kids_checkin_context(),private.kids_checkin_staff(uuid,text,jsonb),

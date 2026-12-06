@@ -210,7 +210,10 @@
         const rooms = element('select');
         rooms.id = `kids-parent-room-${household.id}-${child.id}`;
         rooms.name = `room-${child.id}`;
-        const availableRooms = selected.rooms.filter(room => room.eligible_children.includes(child.id));
+        const availableRooms = selected.rooms.filter(room => {
+          const eligibleChildren = room.eligible_children_by_household?.[household.id];
+          return Array.isArray(eligibleChildren) && eligibleChildren.includes(child.id);
+        });
         rooms.append(option('', availableRooms.length ? 'Skip this child' : 'No eligible rooms'));
         for (const room of availableRooms) rooms.append(option(room.id, room.name));
         if (availableRooms.some(room => room.id === preserved?.rooms.get(child.id))) rooms.value = preserved.rooms.get(child.id);

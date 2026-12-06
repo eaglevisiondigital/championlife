@@ -177,6 +177,7 @@
   "assets/js/kids-checkin-parent.js",
   "assets/js/kids-checkin-print.js",
   "assets/js/kids-checkin-qr.js",
+  "assets/js/kids-checkin-room-configuration.js",
   "assets/js/kids-checkin-staff.js",
   "assets/js/king-kind-reader.js",
   "assets/js/member-intake.js",

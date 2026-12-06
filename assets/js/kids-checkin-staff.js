@@ -13,6 +13,7 @@
   const workspaceName = document.getElementById('kids-workspace-name');
   const requested = new URLSearchParams(location.search);
   const time = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  const roomEligibilityFields = ['min_age', 'max_age', 'min_age_months', 'max_age_months', 'min_grade', 'max_grade'];
   const cardContents = new WeakMap();
   const state = {
     version: 0, user: undefined, organizations: [], organization: null, configuration: null,
@@ -549,7 +550,13 @@
     function showFamilies(households, empty) {
       results.replaceChildren();
       if (!households.length) results.append(el('p', empty, { class: 'kids-muted' }));
-      const options = { checkIn, refreshFamilies: () => loadSearch(query.value.trim()) };
+      const options = {
+        checkIn,
+        refreshFamilies: household => {
+          if (household && !query.value.trim()) query.value = household.guardian_phone || household.household_name;
+          return loadSearch(query.value.trim());
+        }
+      };
       for (const household of households) results.append(familyCard(household, options));
     }
 
@@ -565,7 +572,7 @@
         const labels = needsClaim ? await staff('print_claim', atStation(claim)) : receipt;
         if (!labels) throw new Error('Another station is handling these labels.');
         acquired = needsClaim;
-        await printer.print(printer.labels(labels));
+        await printer.print(printer.labels(labels, state.organization.slug));
         if (scope === state.scope && acquired) {
           state.offeredPrints.add(receipt.id);
           for (const region of [queueList, arrivalResults]) {
@@ -750,8 +757,26 @@
         (!state.station.room_id || room.id === state.station.room_id))
       .map(room => {
         const eligible = child.eligible_room_ids?.includes(room.id);
-        return [room.id, eligible ? room.name : `${room.name} · Ineligible for age or grade`, !eligible];
+        const reason = room.assignment_only ? 'Room assignment required' : 'Ineligible for age or grade';
+        return [room.id, eligible ? room.name : `${room.name} · ${reason}`, !eligible];
       });
+  }
+
+  function assignToRoom(household, child, rooms, refreshFamilies) {
+    const container = el('div', null, { class: 'kids-actions' });
+    const room = select(rooms.map(entry => [entry.id, entry.name]), 'Choose an assignment-only room');
+    const message = feedback();
+    const assign = button(`Assign ${child.name} to room`, () => void run(assign, message, async () => {
+      const chosen = rooms.find(entry => entry.id === room.value);
+      if (!chosen) throw new Error('Choose an assignment-only room.');
+      await staff('assign_child_to_room', {
+        room_id: chosen.id, household_id: household.household_id, child_id: child.id
+      });
+      await refreshFamilies(household);
+      status.textContent = `${child.name} assigned to ${chosen.name}.`;
+    }));
+    container.append(field(`Assignment room for ${child.name}`, room), assign, message);
+    return container;
   }
 
   function familyCard(household, { checkIn, refreshFamilies }) {
@@ -760,6 +785,8 @@
     const form = el('form', null, { class: 'kids-section' });
     const message = feedback();
     const selection = [];
+    const assignmentRooms = state.configuration.role === 'admin' ? state.configuration.rooms.filter(room =>
+      room.active !== false && room.assignment_only && room.campus_id === state.station.campus_id) : [];
     const adults = new Map((household.guardians || []).map(person => [person.id, [person.id, person.name]]));
     if (household.guardian_id && !adults.has(household.guardian_id)) {
       adults.set(household.guardian_id, [household.guardian_id, household.guardian_name]);
@@ -808,6 +835,7 @@
         }));
         section.append(register);
       }
+      if (assignmentRooms.length) section.append(assignToRoom(household, child, assignmentRooms, refreshFamilies));
       form.append(section);
       selection.push({ child, include, room });
     }
@@ -948,6 +976,81 @@
     return date.toISOString().slice(0, 16);
   }
 
+  function roomAssignments(config) {
+    const rooms = config.rooms.filter(room => room.assignment_only && room.active !== false);
+    if (!rooms.length) return null;
+    const section = details('Room assignments');
+    section.classList.add('kids-setup-section');
+    const form = el('form', null, { class: 'campaign-form' });
+    const room = select(rooms.map(entry => {
+      const campus = config.campuses.find(item => item.id === entry.campus_id);
+      return [entry.id, campus ? `${entry.name} · ${campus.name}` : entry.name];
+    }), 'Choose a room', { required: true });
+    const message = feedback();
+    const results = el('div', null, { 'aria-label': 'Assigned children' });
+    let revision = 0;
+
+    async function load(id) {
+      const version = ++revision;
+      const assignments = await staff('list_room_assignments', { room_id: id });
+      if (version !== revision) return;
+      results.replaceChildren();
+      if (!assignments.length) results.append(el('p', 'No children assigned to this room.', { class: 'kids-muted' }));
+      for (const assignment of assignments) {
+        const row = el('article', null, { class: 'kids-card', 'data-room-assigned-child': assignment.child_id });
+        const remove = button(`Remove assignment for ${assignment.child_name}`, () => void run(remove, message, async () => {
+          await staff('revoke_child_from_room', {
+            room_id: id, household_id: assignment.household_id, child_id: assignment.child_id
+          });
+          if (version === revision) {
+            await load(id);
+            if (room.value === id) message.textContent = `${assignment.child_name} removed from the room.`;
+          }
+        }));
+        row.append(el('h3', assignment.child_name), el('p', assignment.household_name), remove);
+        results.append(row);
+      }
+    }
+
+    room.addEventListener('change', () => {
+      revision++;
+      results.replaceChildren();
+      message.textContent = '';
+    });
+    form.append(field('Assignment-only room', room));
+    bind(form, 'Load room assignments', message, () => load(room.value));
+    section.append(form, results);
+    return section;
+  }
+
+  function addRoomPresets(organization, setup, fields, setRoomLogo, syncEligibility) {
+    const catalog = window.KidsCheckinRoomConfiguration;
+    const entries = catalog && Object.hasOwn(catalog, organization) ? catalog[organization]?.rooms : null;
+    if (!Array.isArray(entries)) return;
+    const presets = entries.filter(entry => entry?.enabled === true && typeof entry.name === 'string' && entry.name.trim());
+    if (!presets.length) return;
+    const picker = select(presets.map((entry, index) => [index, entry.name]), 'Choose a preset');
+    setup.form.prepend(field('Room preset', picker));
+    setup.editor.addEventListener('change', () => {
+      picker.value = '';
+      picker.disabled = Boolean(setup.editor.value);
+    });
+    picker.addEventListener('change', () => {
+      const preset = picker.value === '' ? null : presets[Number(picker.value)];
+      const campus = fields.campus_id[1].value;
+      setup.fill();
+      fields.campus_id[1].value = campus;
+      if (!preset) return;
+      for (const [key, [, control]] of Object.entries(fields)) {
+        if (key === 'campus_id' || !Object.hasOwn(preset, key)) continue;
+        if (key === 'label_logo') setRoomLogo(preset[key]);
+        else if (control.type === 'checkbox') control.checked = preset[key] === true;
+        else control.value = preset[key] ?? '';
+      }
+      syncEligibility();
+    });
+  }
+
   function adminPanel(config) {
     const container = panel('Manage Kids Check-In');
     const campuses = config.campuses.map(campus => [campus.id, campus.name]);
@@ -956,6 +1059,7 @@
     const grades = Array.from({ length: 14 }, (_, index) => [index - 1, gradeName(index - 1)]);
     const gradeField = () => select(grades, 'Any grade');
     const ageField = () => input('number', { min: '0', max: '18' });
+    const monthsField = () => input('number', { min: '0', max: '227' });
 
     configurationForm(container, 'Campus', 'campus', config.campuses, {
       name: ['Campus name', nameField()],
@@ -963,13 +1067,39 @@
       longitude: ['Longitude', input('number', { min: '-180', max: '180', step: 'any' })],
       radius_miles: ['Geofence radius in miles', input('number', { min: '.001', max: '10', step: 'any', required: true }), .5]
     });
-    configurationForm(container, 'Room', 'room', config.rooms, {
+    const approvedLogos = new Map(printer.roomLogos(state.organization.slug));
+    const logo = select([...approvedLogos.keys()].map(key => [key, key.replaceAll('-', ' ')]), 'No room logo');
+    const assignmentOnly = input('checkbox');
+    const roomFields = {
       name: ['Room name', nameField()], campus_id: ['Campus', campusField()],
+      assignment_only: ['Assignment-only room', assignmentOnly, false],
       min_age: ['Minimum age', ageField()], max_age: ['Maximum age', ageField()],
+      min_age_months: ['Minimum age in months', monthsField()], max_age_months: ['Maximum age in months', monthsField()],
       min_grade: ['Minimum grade', gradeField()], max_grade: ['Maximum grade', gradeField()],
+      label_logo: ['Monochrome name label logo', logo],
       requires_background_check: ['Require a cleared Kids background check', input('checkbox'), false],
       active: ['Active room', input('checkbox'), true]
+    };
+    function syncEligibility() {
+      for (const key of roomEligibilityFields) {
+        roomFields[key][1].disabled = assignmentOnly.checked;
+      }
+    }
+    function setRoomLogo(saved) {
+      logo.querySelector('[data-unavailable-logo]')?.remove();
+      if (saved && !approvedLogos.has(saved)) {
+        logo.append(el('option', `Unavailable logo · ${saved}`, { value: saved, disabled: true, 'data-unavailable-logo': '' }));
+      }
+      logo.value = saved || '';
+    }
+    assignmentOnly.addEventListener('change', syncEligibility);
+    const roomSetup = configurationForm(container, 'Room', 'room', config.rooms, roomFields, entry => {
+      setRoomLogo(entry?.label_logo);
+      syncEligibility();
     });
+    addRoomPresets(state.organization.slug, roomSetup, roomFields, setRoomLogo, syncEligibility);
+    const assignments = roomAssignments(config);
+    if (assignments) container.append(assignments);
 
     const campus = campusField();
     const mode = select([['volunteer', 'Volunteer desk'], ['classroom', 'Classroom']], '', { required: true });
@@ -1036,7 +1166,7 @@
       for (const [key, [, control]] of Object.entries(fields)) {
         if (control.type === 'checkbox') payload[key] = control.checked;
         else if (control.type === 'datetime-local') payload[key] = new Date(control.value).toISOString();
-        else if (key === 'room_id' && control.disabled) payload[key] = null;
+        else if (control.disabled && (key === 'room_id' || roomEligibilityFields.includes(key))) payload[key] = null;
         else payload[key] = trimmed(control.value) || null;
       }
       await staff(`save_${kind}`, payload);
@@ -1044,6 +1174,7 @@
     });
     disclosure.append(form);
     container.append(disclosure);
+    return { form, editor, fill };
   }
 
   let signingOut = false;

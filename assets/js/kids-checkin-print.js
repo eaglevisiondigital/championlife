@@ -34,13 +34,34 @@
     return fragment;
   }
 
-  function labels(receipt) {
+  function roomLogos(tenant) {
+    const configuration = window.KidsCheckinRoomConfiguration;
+    if (!configuration || !Object.hasOwn(configuration, tenant)) return [];
+    const logos = configuration[tenant]?.labelLogos;
+    return Object.entries(logos || {}).filter(([key, source]) =>
+      /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(key) && key.length <= 64 &&
+      typeof source === 'string' && /^\/assets\/images\/(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-]+\.(?:svg|png|webp)$/.test(source)
+    );
+  }
+
+  function labels(receipt, tenant) {
     const container = node('section', null, 'kids-print-labels');
     container.setAttribute('aria-label', 'Check-in labels');
     const qr = receipt.scan_token && window.KidsCheckinQr?.image(receipt.scan_token);
+    const logos = new Map(roomLogos(tenant));
     for (const child of receipt.children) {
       const card = node('section', null, 'kids-print-label kids-child-label');
-      card.append(node('h2', child.name), node('p', child.room_name));
+      const heading = node('div', null, 'kids-print-label-heading');
+      heading.append(node('h2', child.name));
+      const source = logos.get(child.label_logo);
+      if (source) {
+        const logo = node('img', null, 'kids-print-room-logo');
+        logo.alt = 'Room logo';
+        logo.referrerPolicy = 'no-referrer';
+        logo.src = source;
+        heading.append(logo);
+      }
+      card.append(heading, node('p', child.room_name));
       card.append(node('p', `Guardian: ${receipt.guardian_name}`));
       if (receipt.guardian_phone) card.append(node('p', `Phone: ${receipt.guardian_phone}`));
       card.append(safetyDetails(child, true));
@@ -119,7 +140,11 @@
       window.addEventListener('afterprint', pending, { once: true });
     });
     try {
-      await Promise.allSettled([...content.querySelectorAll('img')].filter(image => typeof image.decode === 'function').map(image => image.decode()));
+      await Promise.allSettled([...content.querySelectorAll('img')]
+        .filter(image => typeof image.decode === 'function')
+        .map(image => image.decode().catch(() => {
+          if (image.classList.contains('kids-print-room-logo')) image.remove();
+        })));
       if (!surface.isConnected) return;
       document.body.classList.add('kids-printing');
       window.print();
@@ -129,5 +154,5 @@
     }
   }
 
-  window.KidsCheckinPrint = Object.freeze({ labels, roster, print, clear, safetyDetails, formatAction });
+  window.KidsCheckinPrint = Object.freeze({ labels, roomLogos, roster, print, clear, safetyDetails, formatAction });
 })();

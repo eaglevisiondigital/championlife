@@ -23,6 +23,7 @@ export const users = {
   parent: { id: id(13), email: 'kids-preview-parent@example.test' },
   ordinary: { id: id(14), email: 'kids-preview-ordinary@example.test' },
   migration: { id: id(15), email: 'kids-preview-migration@example.test' },
+  foreignAdmin: { id: id(16), email: 'kids-preview-foreign-admin@example.test' },
 };
 export const household = id(20);
 export const otherHousehold = id(21);
@@ -30,12 +31,12 @@ const importHousehold = id(22);
 export const people = {
   parent: id(30), volunteer: id(31), uncleared: id(32), administrator: id(33), migration: id(34),
   child: id(35), sibling: id(36), young: id(37), trusted: id(38), denied: id(39), eventChild: id(40), eventGuardian: id(41),
-  importGuardian: id(42), importChild: id(43),
+  importGuardian: id(42), importChild: id(43), assigned: id(44), logoBuddy: id(45),
 };
-export const campuses = { main: id(50), second: id(51) };
-export const rooms = { elementary: id(60), preK: id(61), second: id(62) };
-export const stations = { desk: id(70), classroom: id(71), preK: id(72), second: id(73) };
-export const sessions = { service: id(80), arrival: id(81), immediate: id(82), noShow: id(83), second: id(84), event: id(85) };
+export const campuses = { main: id(50), second: id(51), foreign: id(52) };
+export const rooms = { elementary: id(60), preK: id(61), second: id(62), support: id(63), foreign: id(64) };
+export const stations = { desk: id(70), classroom: id(71), preK: id(72), second: id(73), support: id(74) };
+export const sessions = { service: id(80), arrival: id(81), immediate: id(82), noShow: id(83), second: id(84), event: id(85), addendum: id(86) };
 
 const init = async db => {
   await db.exec(await source('tools/backend-tests/fixtures/supabase-test-bootstrap.sql'));
@@ -90,9 +91,11 @@ async function seedPeople(db) {
     ['eventGuardian', 'Dakota', 'Event Adult', null, '+12025550104'],
     ['importGuardian', 'Avery', 'North', 'avery-migration@example.test', '+15555550141'],
     ['importChild', 'Casey', 'North', null, null],
+    ['assigned', 'Rowan', 'Synthetic', null, null],
+    ['logoBuddy', 'Ari', 'Synthetic', null, null],
   ];
   for (const [key, firstName, lastName, email, phone] of entries) {
-    const isChild = ['child', 'sibling', 'young', 'eventChild', 'importChild'].includes(key);
+    const isChild = ['child', 'sibling', 'young', 'eventChild', 'importChild', 'assigned', 'logoBuddy'].includes(key);
     await db.query('insert into private.people(id) values ($1)', [people[key]]);
     await db.query(`
       insert into public.organization_people(id,organization_id,human_id,user_id,first_name,last_name,email,phone,is_child)
@@ -115,16 +118,18 @@ async function seedPeople(db) {
     values ($1,$2,$3,'adult',true,1), ($1,$2,$4,'child',false,null),
       ($1,$2,$5,'child',false,null), ($1,$2,$6,'child',false,null),
       ($1,$7,$8,'child',false,null), ($1,$7,$9,'adult',false,null),
-      ($1,$10,$11,'adult',false,null), ($1,$10,$12,'child',false,null)
+      ($1,$10,$11,'adult',false,null), ($1,$10,$12,'child',false,null),
+      ($1,$2,$13,'child',false,null), ($1,$2,$14,'child',false,null)
   `, [organization, household, people.parent, people.child, people.sibling, people.young, otherHousehold, people.eventChild,
-       people.eventGuardian, importHousehold, people.importGuardian, people.importChild]);
+       people.eventGuardian, importHousehold, people.importGuardian, people.importChild, people.assigned, people.logoBuddy]);
   await db.query(`
     insert into private.member_intake_person_details(organization_id,person_id,birth_date,grade)
     values ($1,$2,(current_date - interval '8 years')::date,'3'),
       ($1,$3,(current_date - interval '8 years')::date,'3'),
       ($1,$4,(current_date - interval '4 years')::date,'Pre-K'),
-      ($1,$5,(current_date - interval '8 years')::date,'3'), ($1,$6,date '2019-11-05','1')
-  `, [organization, people.child, people.sibling, people.young, people.eventChild, people.importChild]);
+      ($1,$5,(current_date - interval '8 years')::date,'3'), ($1,$6,date '2019-11-05','1'),
+      ($1,$7,(current_date - interval '8 years')::date,'3'), ($1,$8,(current_date - interval '8 years')::date,'3')
+  `, [organization, people.child, people.sibling, people.young, people.eventChild, people.importChild, people.assigned, people.logoBuddy]);
   await db.exec(`
     alter table public.household_members enable trigger user;
     alter table public.households enable trigger user;
@@ -144,13 +149,21 @@ async function seedPeople(db) {
     insert into private.person_serving_background_checks(organization_id,person_id,area,passed,set_by)
     values ($1,$2,'kids',true,$3), ($1,$4,'kids',true,$3)
   `, [organization, people.volunteer, users.administrator.id, people.administrator]);
+  await db.query(`
+    insert into public.organization_staff_directory(organization_id,user_id,display_name)
+    values ($1,$2,'Synthetic Foreign Administrator')
+  `, [otherOrganization, users.foreignAdmin.id]);
+  await db.query(`
+    insert into private.kids_staff_grants(organization_id,user_id,role,granted_by)
+    values ($1,$2,'admin',$2)
+  `, [otherOrganization, users.foreignAdmin.id]);
 }
 
 async function seedCheckIn(db) {
   await db.query(`
     insert into private.kids_campuses(organization_id,id,name,latitude,longitude)
-    values ($1,$2,'Synthetic Main Campus',0,0), ($1,$3,'Synthetic Second Campus',40,40)
-  `, [organization, campuses.main, campuses.second]);
+    values ($1,$2,'Synthetic Main Campus',0,0), ($1,$3,'Synthetic Second Campus',40,40), ($4,$5,'Synthetic Foreign Campus',null,null)
+  `, [organization, campuses.main, campuses.second, otherOrganization, campuses.foreign]);
   await db.query(`
     insert into private.kids_rooms
       (organization_id,id,campus_id,name,min_age,max_age,min_grade,max_grade,requires_background_check)
@@ -158,11 +171,16 @@ async function seedCheckIn(db) {
       ($1,$4,$3,'Pre-K',3,5,-1,-1,false), ($1,$5,$6,'Second campus room',null,null,null,null,false)
   `, [organization, rooms.elementary, campuses.main, rooms.preK, rooms.second, campuses.second]);
   await db.query(`
+    insert into private.kids_rooms(organization_id,id,campus_id,name,assignment_only)
+    values ($1,$2,$3,'Synthetic Support Class',true), ($4,$5,$6,'Synthetic Foreign Support Class',true)
+  `, [organization, rooms.support, campuses.main, otherOrganization, rooms.foreign, campuses.foreign]);
+  await db.query(`
     insert into private.kids_stations(organization_id,id,campus_id,room_id,name,mode)
     values ($1,$2,$3,null,'Welcome Desk','volunteer'), ($1,$4,$3,$5,'Elementary Classroom','classroom'),
-      ($1,$6,$3,$7,'Pre-K Classroom','classroom'), ($1,$8,$9,null,'Second Campus Desk','volunteer')
+      ($1,$6,$3,$7,'Pre-K Classroom','classroom'), ($1,$8,$9,null,'Second Campus Desk','volunteer'),
+      ($1,$10,$3,$11,'Synthetic Support Class Station','classroom')
   `, [organization, stations.desk, campuses.main, stations.classroom, rooms.elementary, stations.preK, rooms.preK,
-       stations.second, campuses.second]);
+       stations.second, campuses.second, stations.support, rooms.support]);
   for (const [key, title, campus, starts, mode, event] of [
     ['service', 'Synthetic Sunday Service', campuses.main, -15, 'arrival', null],
     ['arrival', 'Synthetic Arrival Print Service', campuses.main, 10, 'parent_choice', null],
@@ -170,6 +188,7 @@ async function seedCheckIn(db) {
     ['noShow', 'Synthetic Expiry Service', campuses.main, 30, 'arrival', null],
     ['second', 'Synthetic Second Campus Service', campuses.second, 10, 'arrival', null],
     ['event', 'Synthetic Fall Family Event', campuses.main, 10, 'arrival', 'synthetic-fall'],
+    ['addendum', 'Synthetic Classroom Assignment Service', campuses.main, 35, 'arrival', null],
   ]) {
     await db.query(`
       insert into private.kids_sessions(organization_id,id,campus_id,name,starts_at,ends_at,print_mode,event_key)

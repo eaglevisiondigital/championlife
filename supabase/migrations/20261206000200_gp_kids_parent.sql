@@ -146,12 +146,17 @@ begin
                                       'longitude', c.longitude, 'radius_miles', c.radius_miles),
           'rooms', (
             select coalesce(jsonb_agg(jsonb_build_object(
-              'id', r.id, 'name', r.name, 'eligible_children', (
-                select coalesce(jsonb_agg(distinct m.person_id), '[]'::jsonb)
-                from private.kids_parent_households(actor, tenant) h
-                join public.household_members m on (m.organization_id, m.household_id) = (h.organization_id, h.household_id)
-                where m.active and m.relationship = 'child'
-                  and private.kids_eligible(tenant, r.id, m.person_id, (s.starts_at at time zone 'UTC')::date)
+              'id', r.id, 'name', r.name, 'eligible_children_by_household', (
+                select coalesce(jsonb_object_agg(allowed.household_id, allowed.children), '{}'::jsonb)
+                from (
+                  select h.household_id, jsonb_agg(m.person_id order by m.person_id) as children
+                  from private.kids_parent_households(actor, tenant) h
+                  join public.household_members m
+                    on (m.organization_id, m.household_id) = (h.organization_id, h.household_id)
+                  where m.active and m.relationship = 'child'
+                    and private.kids_eligible(tenant, r.id, m.person_id, (s.starts_at at time zone 'UTC')::date, h.household_id)
+                  group by h.household_id
+                ) allowed
               )
             ) order by r.name, r.id), '[]'::jsonb)
             from private.kids_rooms r
