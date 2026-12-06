@@ -101,7 +101,7 @@ let admitted={},receipts={},session=null,resource=null,resourceRevision=null,pro
 let youtube=$('worship-player'),facebook=$('facebook-player'),boundaryTimer,pollTimer,request=0,contextKey=null,active=true,blockedMessage='';
 let youtubeAPI=null,facebookMount=null,facebookSDKPromise=null,facebookPlayer=null;
 const youtubeFrameTemplate=youtube.cloneNode(false);
-const chat=$('conversation-frame'),chatSignIn=$('chat-sign-in'),chatSignInStatus=$('chat-sign-in-status');
+const chat=$('conversation-frame'),chatSignIn=$('chat-sign-in'),reloadChat=$('reload-chat'),chatSignInStatus=$('chat-sign-in-status');
 let chatPopup=null,chatPopupTimer;
 const dismissed=new Set();
 const providerAvailable = provider => provider==='youtube' ? Boolean(config.channelId || exactYouTube) : Boolean(config.facebookPage);
@@ -169,12 +169,22 @@ function resetChatSignIn(){
  stopWatchingChatPopup();
  chatSignIn.textContent='Sign in to chat';
  chatSignInStatus.textContent='';
+ reloadChat.hidden=true;
 }
 function retireConversation(){
  if(chat.getAttribute('src')&&chat.getAttribute('src')!=='about:blank')chat.src='about:blank';
  chat.dataset.target='';chat.hidden=true;$('conversation-scroll').hidden=true;
  chatSignIn.hidden=true;resetChatSignIn();
 }
+function reloadConversation(target){
+ stopWatchingChatPopup();
+ if(!active||!target||chat.hidden||chat.dataset.target!==target)return;
+ chat.src=target;
+ chatSignIn.textContent='Retry sign-in';
+ // YouTube does not expose the signed-in state of a cross-origin live chat iframe.
+ chatSignInStatus.textContent='If chat still asks you to sign in, check your browser’s third-party cookie settings and retry.';
+}
+reloadChat.onclick=()=>reloadConversation(chat.dataset.target);
 chatSignIn.onclick=()=>{
  const target=chat.dataset.target;
  if(!active||!target||chat.hidden)return;
@@ -190,16 +200,12 @@ chatSignIn.onclick=()=>{
  popup.opener=null;
  popup.location.replace('https://www.youtube.com/signin');
  chatPopup=popup;
+ reloadChat.hidden=false;
  chatSignInStatus.textContent='Close the YouTube sign-in window when you’re done.';
  chatPopupTimer=setInterval(()=>{
   // A provider can sever the handle with COOP. In that case, refresh when the viewer returns.
   if(!popup.closed||!document.hasFocus())return;
-  stopWatchingChatPopup();
-  if(!active||chat.hidden||chat.dataset.target!==target)return;
-  chat.src=target;
-  chatSignIn.textContent='Retry sign-in';
-  // YouTube does not expose the signed-in state of a cross-origin live chat iframe.
-  chatSignInStatus.textContent='If chat still asks you to sign in, check your browser’s third-party cookie settings and retry.';
+  reloadConversation(target);
  },400);
 };
 function releaseYouTube({player,frame}){
@@ -281,16 +287,24 @@ function conversations(now){
  const selected=selectedFor(provider);
  const receipt=receipts[provider]||(config.partner&&selected?{...selected,state:'candidate'}:null);
  const current=admitted[provider],retained=current&&mountedKey===provider+':'+current.identity?current:null;
- const plan=conversationPlan({provider,receipt,admitted:retained,host:location.hostname,desktop:desktopChatEnvironment(),viewerMode,playerSupported:$('player-shell').clientWidth>=356,config,now,selectedState:'selected'});
+ const desktop=desktopChatEnvironment();
+ const plan=conversationPlan({provider,receipt,admitted:retained,host:location.hostname,desktop,viewerMode,playerSupported:$('player-shell').clientWidth>=356,config,now,selectedState:'selected'});
+ const mobileYouTube=!config.partner&&provider==='youtube'&&!desktop;
+ const mobileChatLive=mobileYouTube&&plan.exactBroadcast&&receipt?.state==='live'&&now-receipt.checkedAt<90000;
  $('conversation-panel').hidden=viewerMode!=='participate';
  const accountName=config.accountName;
  $('viewing-mode-help').textContent=viewerMode==='participate'
   ? 'Use your YouTube or Facebook account to join the conversation.'+(accountName?' '+accountName+' is not needed to comment.':'')
   : 'Watch an eligible public broadcast without joining the conversation.'+(accountName?' No '+accountName+' account is needed to watch.':'');
- $('conversation-title').textContent=plan.title;$('chat-help').textContent=plan.iframeURL?'Sign in through YouTube to join this live chat.':plan.help;
+ $('conversation-title').textContent=plan.title;
+ let chatHelp=plan.help;
+ if(plan.iframeURL)chatHelp='Sign in through YouTube to join this live chat.';
+ if(mobileYouTube)chatHelp='YouTube does not support embedded Live Chat on mobile web. '+(mobileChatLive?'The YouTube conversation opens separately so this Watch page stays open.':'When the broadcast is live, you can join the conversation from here.');
+ $('chat-help').textContent=chatHelp;
  const y=$('youtube-chat-link'),f=$('facebook-chat-link'),link=provider==='youtube'?y:f;y.hidden=true;f.hidden=true;
  const providerLink=providerAvailable(provider)?plan.href:null;
- bindLink(link,providerLink);link.textContent=(plan.exactBroadcast?'Open The Original '+(provider==='youtube'?'YouTube':'Facebook')+' Conversation':'Open The '+(provider==='youtube'?'YouTube Channel':'Facebook Page'))+' (New Tab) ↗';
+ bindLink($('mobile-youtube-chat'),mobileChatLive?providerLink:null);
+ bindLink(link,mobileYouTube?null:providerLink);link.textContent=(plan.exactBroadcast?'Open The Original '+(provider==='youtube'?'YouTube':'Facebook')+' Conversation':'Open The '+(provider==='youtube'?'YouTube Channel':'Facebook Page'))+' (New Tab) ↗';
  bindLink($('open-broadcast'),providerLink);$('open-broadcast').textContent='Open '+(provider==='youtube'?'YouTube':'Facebook')+' '+(plan.exactBroadcast?'Broadcast':provider==='youtube'?'Channel':'Page')+' (New\u00a0Tab)\u00a0↗';
  const facebookRecovery=$('facebook-recovery'),reloadFacebook=$('reload-facebook');
  const exactFacebookLink=provider==='facebook'&&plan.exactBroadcast?providerLink:null;

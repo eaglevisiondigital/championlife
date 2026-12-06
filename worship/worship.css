@@ -39,8 +39,7 @@ html:has(.worship){scroll-behavior:auto}
 .conversation-scroll{max-height:clamp(180px,34dvh,360px);overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable;border-radius:6px}
 .conversation-scroll:focus-visible{outline:3px solid #d3ad4f;outline-offset:3px}
 .native-conversation .conversation-scroll #conversation-frame{height:320px}
-#chat-sign-in{background:#222;cursor:pointer;font:inherit;font-size:14px;font-weight:600}
-#chat-sign-in[hidden]{display:none}
+#chat-sign-in,#reload-chat{margin-bottom:8px;background:#222;cursor:pointer;font-size:14px;font-weight:600}
 #chat-sign-in-status:empty{margin:0}
 .viewport-help{padding:12px 18px;margin:0;color:#e6cb84;font-size:12px;line-height:1.6}
 .worship-workspace[data-short-viewport=true] .left-workspace{max-height:none;overflow:visible}
