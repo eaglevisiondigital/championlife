@@ -20,6 +20,8 @@ jobs:
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.x
+      - name: Fetch immutable Gate 0 test sources
+        run: git fetch --no-tags origin d82ed7fdb049389ae43d50a2ceb1ac300665a7cc bff9612ac9385cf963c5e7e41f9091da7af86cf0
       - run: npm ci --ignore-scripts --prefix tools/backend-tests
       - run: npm ci --ignore-scripts --prefix tools/nmi-component
       - run: node tools/nmi-component/build.mjs && git diff --exit-code -- assets/js/nmi-component.js

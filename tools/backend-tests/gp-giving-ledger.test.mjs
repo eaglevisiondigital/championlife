@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { after, before, test } from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
-import { createFakeGpGivingProcessor } from '../../supabase/functions/_shared/payments/gp-giving-processor.mjs';
+import { createFakeGpGivingProcessor, GpGivingProcessorError } from '../../supabase/functions/_shared/payments/gp-giving-processor.mjs';
 import {
   createGpGivingLedger, createGpGivingLedgerStore,
 } from '../../supabase/functions/_shared/giving/gp-giving-ledger.mjs';
@@ -258,6 +258,32 @@ test('one declined designation remains failed while another settles through a ne
   assert.equal(rows[0].failure_code, 'card_declined');
   assert.equal(rows[0].settled_at, null);
   assert.ok(rows[1].settled_at);
+});
+
+test('one unavailable designation stays pending while the next submits and a retry reuses its key', async () => {
+  const processor = createFakeGpGivingProcessor();
+  const attempts = [];
+  const ledger = makeLedger({
+    ...processor,
+    charge: async (input) => {
+      attempts.push(input.idempotencyKey);
+      const result = await processor.charge(input);
+      if (attempts.length === 1) {
+        throw new GpGivingProcessorError('processor_unavailable', 'Fixture response was interrupted.');
+      }
+      return result;
+    },
+  });
+  const { pending, session } = await prepare(ledger, 'unavailable-leg');
+  const vaultReference = await enroll(processor);
+  const submit = () => ledger.submitCheckout({ ...session, vaultReference });
+  assert.deepEqual((await submit()).legs.map(({ state }) => state), ['pending', 'submitted']);
+  assert.equal(attempts.length, 2);
+  assert.deepEqual((await submit()).legs.map(({ state }) => state), ['pending', 'submitted']);
+  assert.equal(attempts.length, 2);
+  await db.query("update private.gp_giving_submissions set started_at = now() - interval '31 seconds' where leg_id = $1", [pending.legs[0].id]);
+  assert.deepEqual((await submit()).legs.map(({ state }) => state), ['submitted', 'submitted']);
+  assert.deepEqual(attempts, [attempts[0], attempts[1], attempts[0]]);
 });
 
 test('status, full-leg refund and void transitions preserve independent designations and processor references', async () => {

@@ -1,0 +1,201 @@
+{
+  "evidence_mode": "synthetic_fixture",
+  "run_reference": "fixture-gp-giving-settlement",
+  "currency": "USD",
+  "routes": [
+    {
+      "processor_id": "mock-processor-online",
+      "mid": "mock-mid-online",
+      "designation_id": "mock-fund-online",
+      "designation": "Online"
+    },
+    {
+      "processor_id": "mock-processor-youth",
+      "mid": "mock-mid-youth",
+      "designation_id": "mock-fund-youth",
+      "designation": "Youth"
+    },
+    {
+      "processor_id": "mock-processor-kids",
+      "mid": "mock-mid-kids",
+      "designation_id": "mock-fund-kids",
+      "designation": "Kids"
+    },
+    {
+      "processor_id": "mock-processor-outreach",
+      "mid": "mock-mid-outreach",
+      "designation_id": "mock-fund-outreach",
+      "designation": "SowGo Outreach"
+    }
+  ],
+  "gateway": {
+    "window": {
+      "start_at": "2026-12-07T00:00:00Z",
+      "end_at": "2026-12-09T00:00:00Z"
+    },
+    "complete": true,
+    "covered_processor_ids": [
+      "mock-processor-online",
+      "mock-processor-youth",
+      "mock-processor-kids",
+      "mock-processor-outreach"
+    ],
+    "events": [
+      {
+        "event_reference": "mock-txn-online-1",
+        "transaction_reference": "mock-txn-online-1",
+        "processor_id": "mock-processor-online",
+        "kind": "sale",
+        "settled_at": "2026-12-07T00:00:00Z",
+        "currency": "USD",
+        "amount_minor": "731"
+      },
+      {
+        "event_reference": "mock-txn-online-2",
+        "transaction_reference": "mock-txn-online-2",
+        "processor_id": "mock-processor-online",
+        "kind": "sale",
+        "settled_at": "2026-12-07T20:01:00Z",
+        "currency": "USD",
+        "amount_minor": "1101"
+      },
+      {
+        "event_reference": "mock-txn-online-3",
+        "transaction_reference": "mock-txn-online-3",
+        "processor_id": "mock-processor-online",
+        "kind": "sale",
+        "settled_at": "2026-12-08T21:02:00Z",
+        "currency": "USD",
+        "amount_minor": "2104"
+      },
+      {
+        "event_reference": "mock-txn-youth",
+        "transaction_reference": "mock-txn-youth",
+        "processor_id": "mock-processor-youth",
+        "kind": "sale",
+        "settled_at": "2026-12-07T20:01:00Z",
+        "currency": "USD",
+        "amount_minor": "1202"
+      },
+      {
+        "event_reference": "mock-refund-youth",
+        "transaction_reference": "mock-txn-youth",
+        "processor_id": "mock-processor-youth",
+        "kind": "refund",
+        "settled_at": "2026-12-08T21:00:05Z",
+        "currency": "USD",
+        "amount_minor": "1202"
+      },
+      {
+        "event_reference": "mock-txn-kids",
+        "transaction_reference": "mock-txn-kids",
+        "processor_id": "mock-processor-kids",
+        "kind": "sale",
+        "settled_at": "2026-12-07T20:02:00Z",
+        "currency": "USD",
+        "amount_minor": "1303"
+      },
+      {
+        "event_reference": "mock-txn-outreach",
+        "transaction_reference": "mock-txn-outreach",
+        "processor_id": "mock-processor-outreach",
+        "kind": "sale",
+        "settled_at": "2026-12-08T21:02:00Z",
+        "currency": "USD",
+        "amount_minor": "2306"
+      }
+    ]
+  },
+  "platform": {
+    "window": {
+      "start_at": "2026-12-07T00:00:00.000Z",
+      "end_at": "2026-12-09T00:00:00.000Z"
+    },
+    "complete": true,
+    "covered_mids": [
+      "mock-mid-online",
+      "mock-mid-youth",
+      "mock-mid-kids",
+      "mock-mid-outreach"
+    ],
+    "events": [
+      {
+        "event_reference": "mock-txn-online-1",
+        "transaction_reference": "mock-txn-online-1",
+        "mid": "mock-mid-online",
+        "designation_id": "mock-fund-online",
+        "record_reference": "mock-leg-online-1",
+        "kind": "sale",
+        "settled_at": "2026-12-07T00:00:00.329Z",
+        "currency": "USD",
+        "amount_minor": "731"
+      },
+      {
+        "event_reference": "mock-txn-online-2",
+        "transaction_reference": "mock-txn-online-2",
+        "mid": "mock-mid-online",
+        "designation_id": "mock-fund-online",
+        "record_reference": "mock-leg-online-2",
+        "kind": "sale",
+        "settled_at": "2026-12-07T20:01:00.328Z",
+        "currency": "USD",
+        "amount_minor": "1101"
+      },
+      {
+        "event_reference": "mock-txn-online-3",
+        "transaction_reference": "mock-txn-online-3",
+        "mid": "mock-mid-online",
+        "designation_id": "mock-fund-online",
+        "record_reference": "mock-leg-online-3",
+        "kind": "sale",
+        "settled_at": "2026-12-08T21:02:03Z",
+        "currency": "USD",
+        "amount_minor": "2104"
+      },
+      {
+        "event_reference": "mock-txn-youth",
+        "transaction_reference": "mock-txn-youth",
+        "mid": "mock-mid-youth",
+        "designation_id": "mock-fund-youth",
+        "record_reference": "mock-leg-youth",
+        "kind": "sale",
+        "settled_at": "2026-12-07T20:01:01Z",
+        "currency": "USD",
+        "amount_minor": "1202"
+      },
+      {
+        "event_reference": "mock-refund-youth",
+        "transaction_reference": "mock-txn-youth",
+        "mid": "mock-mid-youth",
+        "designation_id": "mock-fund-youth",
+        "record_reference": "mock-leg-youth",
+        "kind": "refund",
+        "settled_at": "2026-12-08T21:00:06Z",
+        "currency": "USD",
+        "amount_minor": "1202"
+      },
+      {
+        "event_reference": "mock-txn-kids",
+        "transaction_reference": "mock-txn-kids",
+        "mid": "mock-mid-kids",
+        "designation_id": "mock-fund-kids",
+        "record_reference": "mock-leg-kids",
+        "kind": "sale",
+        "settled_at": "2026-12-07T20:04:00Z",
+        "currency": "USD",
+        "amount_minor": "1303"
+      },
+      {
+        "event_reference": "mock-txn-outreach",
+        "transaction_reference": "mock-txn-outreach",
+        "mid": "mock-mid-outreach",
+        "designation_id": "mock-fund-outreach",
+        "record_reference": "mock-leg-outreach",
+        "kind": "sale",
+        "settled_at": "2026-12-08T21:02:02Z",
+        "currency": "USD",
+        "amount_minor": "2306"
+      }
+    ]
+  }
+}

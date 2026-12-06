@@ -1,6 +1,8 @@
 // Server-only checkout and transaction orchestration. The gateway supplies the
 // authenticated tenant, person and vault reference. The database resolves MIDs.
 
+import { GpGivingProcessorError } from '../payments/gp-giving-processor.mjs';
+
 export function createGpGivingLedgerStore({ rpc }) {
   return {
     listFunds: (organizationId) => rpc('funds', organizationId, {}),
@@ -21,7 +23,13 @@ export function createGpGivingLedger({ store, processor }) {
     const { mid, amountCents, idempotencyKey, transactionReference, leaseToken } = claim;
     let result;
     if (operation === 'charge') {
-      result = await processor.charge({ vaultReference, mid, amountCents, idempotencyKey });
+      try {
+        result = await processor.charge({ vaultReference, mid, amountCents, idempotencyKey });
+      } catch (error) {
+        // Keep the pending leg and its operation key for retry without blocking the other legs.
+        if (error instanceof GpGivingProcessorError && error.code === 'processor_unavailable') return;
+        throw error;
+      }
     } else if (operation === 'refund') {
       result = await processor.refund({ transactionReference, mid, amountCents, idempotencyKey });
     } else {

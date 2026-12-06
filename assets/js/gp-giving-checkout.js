@@ -198,7 +198,9 @@ export async function mountGpGivingCheckout(win) {
       checkout = await call({ action, checkoutId: checkout.id });
       cache();
       renderReview();
-      message.textContent = confirmation;
+      message.textContent = action === 'submit' && checkout.legs.some(leg => leg.state === 'pending')
+        ? 'Some designations are still pending. Retry submission shortly.'
+        : confirmation;
     }));
   }
   element('new').addEventListener('click', () => {
