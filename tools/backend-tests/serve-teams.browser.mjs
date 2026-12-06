@@ -34,7 +34,6 @@ try {
   }
   await assignment(members.worshipLeader, plans[0], positions.keys, members.firstParent, true);
   await assignment(members.worshipLeader, plans[1], positions.vocals, members.worshipLeader, true);
-  await assignment(members.worshipLeader, plans[0], positions.vocals, members.worshipMember);
   await assignment(members.worshipLeader, plans[2], positions.vocals, members.worshipMember);
   await assignment(members.worshipLeader, plans[0], positions.sound, members.secondMember);
   await assignment(members.ushersLeader, plans[0], positions.captain, members.ushersLeader, true, ['household']);
@@ -178,6 +177,9 @@ try {
     await vocals.locator('select[name="person_id"]').selectOption(members.worshipLeader.person);
     await vocals.getByRole('button', { name: 'Assign Vocals' }).click();
     await vocals.getByRole('alert').getByText(/parent or guardian in this household/).waitFor();
+    await vocals.locator('select[name="person_id"]').selectOption(members.worshipMember.person);
+    await vocals.getByRole('button', { name: 'Assign Vocals' }).click();
+    await page.getByText('Scheduling request created.', { exact: true }).waitFor();
 
     const print = page.getByRole('dialog');
     await page.getByRole('button', { name: 'View printable roster for Worship' }).click();
@@ -226,6 +228,8 @@ try {
   } finally {
     await member.context.close();
   }
+  const acceptedRoster = await serving(members.admin, 'snapshot', { start_date: month.start_date, end_date: month.end_date });
+  assert.ok(acceptedRoster.assignments.some(row => row.plan_id === plans[0].id && row.person_id === members.worshipMember.person && row.state === 'confirmed'));
   console.log('PASS signed-in member accepts their request and keeps a separate pending request');
 
   const declining = await signIn(members.secondMember, myServing);
