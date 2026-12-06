@@ -1,7 +1,7 @@
 Champion Life Decision Card Update — Revised
 
 Final Next Steps order:
-01 Connect Card
+01 Connection Card
 02 Decision Card
 03 Dream Track
 04 Prayer
@@ -21,4 +21,4 @@ decision-card.html:
 - Optional comments
 - Redirects to /getting-a-grip.html after successful submission
 
-Netlify form name: decision-card
+Decision cards are recorded in the Champion Life CRM and create a follow-up task for the Guest Team.

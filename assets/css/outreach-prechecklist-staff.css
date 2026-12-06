@@ -1,0 +1,67 @@
+.prechecklist-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.prechecklist-enable {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.prechecklist-enable input {
+  width: auto;
+}
+
+.prechecklist-campaigns, .prechecklist-records {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.prechecklist-records li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding-block: 12px;
+  border-top: 1px solid var(--staff-line);
+}
+
+.prechecklist-campaigns li + li {
+  margin-top: 12px;
+}
+
+.prechecklist-answers {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(4rem, 1fr);
+  gap: 12px 16px;
+  margin: 0;
+}
+
+.prechecklist-answers dd {
+  font-weight: 700;
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.prechecklist-responsibilities {
+  padding-inline-start: 1.4rem;
+}
+
+.prechecklist-responsibilities li + li {
+  margin-top: 8px;
+}
+
+@media (max-width: 480px) {
+  .prechecklist-answers {
+    grid-template-columns: 1fr;
+    gap: 5px;
+  }
+
+  .prechecklist-answers dd + dt {
+    margin-top: 10px;
+  }
+}

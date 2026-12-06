@@ -1,0 +1,30 @@
+.quick-giving {
+  max-width: 42rem;
+}
+
+.quick-giving-details {
+  display: grid;
+  gap: 1rem;
+  margin: 2rem 0;
+}
+
+.quick-giving-details div {
+  padding-top: 1rem;
+  border-top: 1px solid currentColor;
+}
+
+.quick-giving-details dt {
+  font-weight: 650;
+}
+
+.quick-giving-details dd {
+  margin: .3rem 0 0;
+}
+
+.quick-giving-amounts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem 1.5rem;
+  padding-inline-start: 1.25rem;
+  margin: 0;
+}

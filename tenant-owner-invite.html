@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <title>Organization setup | Global Propel</title>
+  <link rel="stylesheet" href="assets/css/tenant-owner-invite.css">
+</head>
+<body>
+  <main class="tenant-panel">
+    <h1 id="tenant-title">Organization setup</h1>
+    <p id="tenant-status" role="status" aria-live="polite">Checking access…</p>
+    <a id="tenant-sign-in" class="primary" hidden>Sign in with email</a>
+    <section id="tenant-invitation" hidden>
+      <h2>Owner invitation</h2>
+      <p>Signed in as <strong id="tenant-email"></strong>. Use the email address on your invitation.</p>
+      <div class="tenant-actions">
+        <button id="tenant-accept" class="primary" type="button">Accept invitation</button>
+      </div>
+    </section>
+    <form id="tenant-settings" hidden>
+      <label for="tenant-name">Organization name</label>
+      <input id="tenant-name" name="name" required maxlength="150">
+      <label for="tenant-color">Brand color</label>
+      <input id="tenant-color" name="brand_color" type="color" required>
+      <label for="tenant-giving-label">Giving placeholder label</label>
+      <input id="tenant-giving-label" name="giving_label" required maxlength="100" aria-describedby="tenant-giving-status">
+      <p id="tenant-giving-status">Payments are disabled.</p>
+      <div class="tenant-actions">
+        <button id="tenant-save" class="primary" type="submit">Save settings</button>
+        <a id="tenant-people">Open People</a>
+      </div>
+    </form>
+    <button id="tenant-switch" class="tenant-switch" type="button" hidden>Switch account</button>
+  </main>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="assets/js/supabase-config.js"></script>
+  <script src="assets/js/champion-life-auth.js"></script>
+  <script src="assets/js/tenant-owner-invite.js"></script>
+</body>
+</html>

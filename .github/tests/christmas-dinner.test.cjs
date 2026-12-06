@@ -4,19 +4,7 @@ const path=require('node:path');
 const {JSDOM}=require('jsdom');
 const root=path.resolve(__dirname,'../..');
 const read=p=>fs.readFileSync(path.join(root,p),'utf8');
-const script=read('assets/js/christmas-dinner-2026.js');
-const core=require(path.join(root,'assets/js/christmas-dinner-2026.js'));
 let checks=0;const check=(a,b,label)=>{assert.deepEqual(a,b,label);checks++};
-for(const [date,tier]of [
- ['2026-10-04T04:59:59Z','upcoming'],['2026-10-04T05:00:00Z','early'],
- ['2026-11-08T18:00:00Z','early'],['2026-11-09T05:59:59Z','early'],['2026-11-09T06:00:00Z','regular'],
- ['2026-11-29T18:00:00Z','regular'],['2026-11-30T05:59:59Z','regular'],['2026-11-30T06:00:00Z','closed']])check(core.tierAt(new Date(date)),tier,date);
-for(const tier of ['early','regular'])for(const [age,cents]of [[0,0],[5,0],[6,500],[12,500],[13,tier==='early'?1000:1500],[120,tier==='early'?1000:1500]])check(core.ageRate(String(age),tier),cents,`${age}/${tier}`);
-for(const age of ['','-1','1.5','121','Infinity','abc','2e1']){assert.throws(()=>core.ageRate(age,'early'));checks++}
-const household={primary_first_name:'John',primary_last_name:'Smith',spouse_selected:true,spouse_first_name:'Jane',spouse_last_name:'Smith',family:[{first_name:'Sarah',last_name:'Smith',age:'8'},{first_name:'Luke',last_name:'Smith',age:'3'}]};
-check(core.calculate(household,new Date('2026-10-04T18:00Z')).cents,2500,'example family early');
-check(core.calculate(household,new Date('2026-11-09T18:00Z')).cents,3500,'example family regular');
-assert.throws(()=>core.calculate(household,new Date('2026-11-30T06:00Z')),/closed/);checks++;
 
 const events = new JSDOM(read('events.html'), {runScripts: 'outside-only'});
 const {window} = events;
@@ -33,12 +21,45 @@ check(document.querySelector('.christmas-event-time').textContent, 'Sunday, Dece
 assert.match(document.querySelector('.christmas-feature-copy').textContent, /650 Denton Blvd NW\s*Fort Walton Beach, FL 32547/);
 checks++;
 check(document.querySelectorAll('script[src="assets/js/site.js"]').length, 1);
+check(document.querySelector('[src*="christmas-dinner-2026"], [href*="christmas-dinner-2026"]'), null, 'retired assets are not loaded');
+check(window.getComputedStyle(document.querySelector('.christmas-feature')).display, 'grid', 'event card is still styled');
+
 const NativeDate = window.Date;
+let now = '2026-10-04T04:59:59Z';
 window.Date = class extends NativeDate {
-  constructor(...args) { super(...(args.length ? args : ['2026-12-02T18:00:00Z'])); }
+  constructor(...args) { super(...(args.length ? args : [now])); }
 };
-window.eval(script);
-check(document.querySelector('[data-tier-label]').textContent, 'Online registration closed');
+let update;
+window.setInterval = (callback, delay) => {
+  check(delay, 30000, 'status refresh interval');
+  update = callback;
+};
+window.eval(document.querySelector('#christmas-event-status').textContent);
+const heading = document.querySelector('[data-tier-label]');
+const pricing = document.querySelector('[data-current-pricing]');
+const upcoming = ['Registration opens October 4', 'Early registration: ages 13+ $10 · ages 6–12 $5 · ages 0–5 FREE'];
+const early = ['Early registration · through November 8', 'Ages 13+: $10.00 · Ages 6–12: $5.00 · Ages 0–5: FREE'];
+const regular = ['Regular registration · through November 29', 'Ages 13+: $15.00 · Ages 6–12: $5.00 · Ages 0–5: FREE'];
+const closed = ['Online registration closed', 'Online registration for the 2026 Champion Life Christmas Dinner is now closed.'];
+const status = () => [heading.textContent, pricing.textContent];
+check(status(), upcoming, 'initial pricing copy');
+for (const [date, expected] of [
+  ['2026-10-04T04:59:59Z', upcoming], ['2026-10-04T05:00:00Z', early],
+  ['2026-11-08T18:00:00Z', early], ['2026-11-09T05:59:59Z', early],
+  ['2026-11-09T06:00:00Z', regular], ['2026-11-29T18:00:00Z', regular],
+  ['2026-11-30T05:59:59Z', regular], ['2026-11-30T06:00:00Z', closed]
+]) {
+  now = date;
+  update();
+  check(status(), expected, date);
+}
+now = '2026-11-30T05:59:59Z';
+window.dispatchEvent(new window.Event('pageshow'));
+check(status(), regular, 'returning to an open page refreshes the status');
+now = '2026-11-30T06:00:00Z';
+Object.defineProperty(document, 'hidden', {value: false});
+document.dispatchEvent(new window.Event('visibilitychange'));
+check(status(), closed, 'showing the tab refreshes the status');
 check(document.querySelector('[data-registration-cta], a[href*="christmas-dinner-2026"]'), null, 'script leaves registration link removed');
 window.close();
 

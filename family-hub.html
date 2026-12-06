@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Family Hub · Champion Life</title>
+  <link rel="icon" href="assets/images/logo-gold.png">
+  <link rel="stylesheet" href="assets/css/family-hub.css">
+</head>
+<body>
+  <a class="skip-link" href="#family-main">Skip to Family Hub</a>
+  <header class="family-header">
+    <a href="/" aria-label="Champion Life home"><img src="assets/images/logo-gold.png" alt="Champion Life" width="142" height="62"></a>
+    <nav data-partner-navigation aria-label="Account" hidden></nav>
+    <button id="family-sign-out" type="button" hidden>Sign out</button>
+  </header>
+  <main id="family-main" tabindex="-1">
+    <div class="family-heading">
+      <h1>Family Hub</h1>
+      <button id="family-refresh" type="button" hidden>Refresh</button>
+    </div>
+    <p id="family-status" role="status">Checking your account…</p>
+    <a id="family-sign-in" class="family-action" href="discipleship-login.html?next=%2Ffamily-hub.html" hidden>Sign in</a>
+    <a id="family-intake" class="family-action" href="member-intake.html" hidden>Open member intake</a>
+    <div id="family-households"></div>
+  </main>
+  <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script defer src="assets/js/supabase-config.js"></script>
+  <script defer src="assets/js/champion-life-auth.js"></script>
+  <script defer src="assets/js/partner-platform-access.js"></script>
+  <script defer src="assets/js/partner-platform-navigation.js"></script>
+  <script defer src="assets/js/giving-utils.js"></script>
+  <script defer src="assets/js/family-hub.js"></script>
+</body>
+</html>

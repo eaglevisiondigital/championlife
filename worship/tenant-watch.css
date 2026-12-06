@@ -1,0 +1,33 @@
+#tenant-main:has(.tenant-watch) { width: 100%; }
+
+.tenant-watch {
+  --gold: var(--tenant-accent);
+  background: #f4f2ed;
+}
+
+.tenant-watch .intro { padding-block: 2rem 1.5rem; }
+.tenant-watch .intro h1 { margin: 0; }
+.tenant-watch #waiting-design {
+  background: radial-gradient(ellipse at 90% 15%, color-mix(in srgb, var(--tenant-accent), #111 60%), #111 72%);
+}
+.tenant-watch #waiting-detail:empty { display: none; }
+.tenant-watch .provider-picker button[aria-pressed='true'],
+.tenant-watch .viewing-mode-picker button[aria-pressed='true'],
+.tenant-watch .grip-video-tools .btn.gold { background: #f7f3e8; color: #151515; border-color: var(--tenant-accent); }
+.tenant-watch .grip-video-tools button.btn { background: #16191e; color: #f8f5eb; border: 1px solid #87806c; border-radius: 6px; }
+.tenant-watch #published-booklet-host label,
+.tenant-sermon-notes label { display: block; }
+.tenant-watch #published-booklet-host input,
+.tenant-sermon-notes input { display: block; width: 100%; max-width: 38rem; padding: .65rem; margin-block: .5rem 1rem; }
+.tenant-watch .notebook-footer { justify-content: flex-start; }
+.tenant-watch .schedule-grid:empty { display: none; }
+.tenant-watch .gatherings { padding-block: 2rem; }
+.tenant-sermon-notes { width: min(100% - 2rem, 47rem); margin: 3rem auto; }
+.tenant-sermon-notes article { margin-block: 2rem; padding-block: 1rem; border-block-start: 1px solid #cfc4ad; }
+.tenant-sermon-notes blockquote { border-inline-start: .2rem solid var(--tenant-accent); margin-inline: 0; padding-inline: 1rem; }
+
+@media (min-width: 981px) and (max-width: 1280px) {
+  .tenant-watch .left-workspace { display: flex; overflow: auto; }
+  .tenant-watch .left-workspace > .native-conversation { min-height: auto; max-height: none; overflow: visible; }
+  .tenant-watch .left-workspace > .video-support { overflow: visible; }
+}

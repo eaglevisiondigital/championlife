@@ -48,10 +48,11 @@ test('unconfigured source, stream, amount, fund, and duplicate attributions are 
 test('Watch QR and its keyboard-accessible link encode the same stream-tagged giving route', () => {
   const doc = page('watch.html');
   const root = doc.querySelector('[data-gp-quick-giving="watch"]');
-  const original = doc.querySelector('a[href="/giving-portal"]');
+  const original = doc.querySelector('a[data-watch-giving]');
   mountQuickGiving(root, watch);
   assert.equal(root.hidden, false);
   assert.equal(original.textContent, 'Worship Through Giving');
+  assert.equal(original.getAttribute('href'), null, 'The shared Watch template gets its giving URL when mounted');
   const qrLink = root.querySelector('details a');
   const qrURL = new URL(qrLink.href);
   assert.deepEqual(quickGivingSelection(qrURL.search), { ...watch, fund: 'main', amountCents: null });

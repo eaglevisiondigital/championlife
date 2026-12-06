@@ -7,7 +7,7 @@ const read=p=>readFileSync(new URL('../../'+p,import.meta.url),'utf8');
 const source=read('assets/js/outreach-staff-session.js');
 let checks=0;const ok=(v,m)=>{assert.ok(v,m);checks++};
 const tick=()=>new Promise(r=>setTimeout(r,10));
-for(const page of ['staff-outreach-team-travel.html']){
+for(const page of ['staff-outreach-team-travel.html','staff-outreach-registration.html']){
  for(const email of ['dave@championlifefwb.com','dave@theboss.biz']){
   for(const mode of ['success','failure','session-remains','external-signout','switch','back','late-initial']){
    const dom=new JSDOM(read(page),{url:'https://staff.local.test/'+page,runScripts:'outside-only'}),w=dom.window,d=w.document;
@@ -32,7 +32,7 @@ for(const page of ['staff-outreach-team-travel.html']){
     else{
      d.querySelector('#staff-logout').click();d.querySelector('#staff-logout').click();ok(signoutCalls===1,'double-click cannot duplicate signout');ok(!main.textContent,'protected content cleared before network response');mount.textContent='Late protected response';ok(!main.textContent,'late response remains detached');finishSignout();await tick();await tick();
      if(mode==='failure'||mode==='session-remains'){ok(!redirects.length,'failed signout cannot claim completion');ok(!d.querySelector('#staff-logout').disabled,'failure supports retry');ok(d.querySelector('#staff-session-message').textContent.includes('could not be completed'),'safe error visible');ok(!d.body.textContent.includes('private backend'),'no backend detail leakage')}
-     else{ok(redirects[0]==='outreach-login.html?next=%2Fstaff-outreach-team-travel.html','fixed staff login destination');ok(!w.sessionStorage.getItem('championlife-outreach-auth-next'),'only app return hint removed')}
+     else{ok(redirects[0]==='outreach-login.html?next='+encodeURIComponent('/'+page),'fixed staff login destination');ok(!w.sessionStorage.getItem('championlife-outreach-auth-next'),'only app return hint removed')}
     }
    }
    ok(w.localStorage.getItem('unrelated-setting')==='preserve'&&w.sessionStorage.getItem('unrelated-draft')==='preserve','unrelated browser information preserved');

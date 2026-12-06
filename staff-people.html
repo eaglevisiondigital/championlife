@@ -5,8 +5,7 @@
  <meta name="viewport" content="width=device-width,initial-scale=1">
  <meta name="referrer" content="no-referrer">
  <meta name="robots" content="noindex,nofollow">
- <title>People &amp; Follow-Up · Champion Life</title>
- <link rel="icon" type="image/png" href="assets/images/logo-gold.png">
+ <title>People &amp; Follow-Up · Staff Workspace</title>
  <link rel="stylesheet" href="assets/css/outreach-campaigns.css">
  <link rel="stylesheet" href="assets/css/staff-portal.css">
 </head>
@@ -14,24 +13,28 @@
  <a class="staff-skip" href="#staff-main">Skip to Workspace</a>
  <div class="campaign-shell">
   <aside class="campaign-sidebar" aria-label="Staff Navigation">
-   <a class="campaign-brand" href="/" aria-label="Champion Life Home"><img src="assets/images/logo-gold.png" alt="Champion Life"></a>
+   <a class="campaign-brand" id="people-workspace-brand" href="staff-people.html">
+    <img id="people-workspace-logo" src="assets/images/logo-gold.png" alt="Champion Life" hidden>
+    <span id="people-workspace-name" class="people-workspace-name">Staff Workspace</span>
+   </a>
    <div><p class="eyebrow">Staff Workspace</p><nav aria-label="Staff Workspace">
-    <a href="staff-people.html" aria-current="page">People &amp; Follow-Up</a>
-    <a href="staff-outreach-registration.html">Registration &amp; Check-In</a>
+    <a id="people-workspace-link" href="staff-people.html" aria-current="page">People &amp; Follow-Up</a>
+    <a id="people-outreach-link" href="staff-outreach-registration.html" hidden>Registration &amp; Check-In</a>
     <a id="volunteer-staff-link" href="staff-outreach-volunteers.html" hidden>Volunteer Applications</a>
     <a id="dream-track-staff-link" href="staff-dream-track.html" hidden>Dream Track</a>
     <a id="financial-outreach-link" href="staff-outreach-partners.html" hidden>Financial Outreach Review</a>
+    <a id="tenant-settings-link" href="tenant-owner-invite.html" hidden>Organization Settings</a>
    </nav></div>
-   <div class="staff-sidebar-footer"><span>Raise. Reign. Reach.</span><a href="/">Back to Champion Life <span aria-hidden="true">↗</span></a><a class="staff-propel-credit" href="https://kingdompropel.com/" target="_blank" rel="noopener noreferrer" aria-label="Powered by Kingdom Propel (opens in new tab)"><span>Powered by</span><img src="assets/images/propel-logo-header-transparent.png" alt="Propel by Eagle Vision" width="164" height="34"></a></div>
+   <div class="staff-sidebar-footer"><span data-legacy-people-brand hidden>Raise. Reign. Reach.</span><a data-legacy-people-brand href="/" hidden>Back to Champion Life <span aria-hidden="true">↗</span></a><a class="staff-propel-credit" href="https://kingdompropel.com/" target="_blank" rel="noopener noreferrer" aria-label="Powered by Kingdom Propel (opens in new tab)"><span>Powered by</span><img src="assets/images/propel-logo-header-transparent.png" alt="Propel by Eagle Vision" width="164" height="34"></a></div>
   </aside>
   <div class="staff-body">
-   <header class="staff-topbar"><span>Champion Life <span class="staff-topbar-divider" aria-hidden="true">/</span> Staff Portal</span><div id="staff-session" class="staff-session" hidden><span class="staff-session-identity"><span>Signed In As</span><span id="staff-session-email"></span></span><button id="staff-logout" type="button">Log Out</button></div></header>
+   <header class="staff-topbar"><span><span id="people-workspace-topbar">Staff Workspace</span><span class="staff-topbar-divider" aria-hidden="true">/</span> Staff Portal</span><div id="staff-session" class="staff-session" hidden><span class="staff-session-identity"><span>Signed In As</span><span id="staff-session-email"></span></span><button id="staff-logout" type="button">Log Out</button></div></header>
    <p id="staff-session-message" class="staff-session-message" role="status"></p>
    <main id="staff-main" class="staff-main" tabindex="-1">
     <header class="staff-page-heading"><p class="eyebrow">People &amp; Ministry Care</p><h1>People &amp; Follow-Up</h1><p>Care for the people connected to your ministry.<br class="staff-desktop-break"> Find contacts and keep their next steps moving.</p></header>
     <div id="outreach-people"><p class="staff-status" role="status">Loading your workspace…</p></div>
    </main>
-   <footer class="campaign-footer">Champion Life · Raise. Reign. Reach.</footer>
+   <footer class="campaign-footer" id="people-workspace-footer">Staff Workspace</footer>
   </div>
  </div>
  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -40,5 +43,6 @@
  <script src="assets/js/staff-session.js"></script>
  <script src="assets/js/outreach-staff-common.js"></script>
  <script src="assets/js/outreach-people.js"></script>
+ <script src="assets/js/guest-team-navigation.js"></script>
 </body>
 </html>
