@@ -1,0 +1,121 @@
+:root {
+  color-scheme: light;
+  --sign-in-background: #f4f2ed;
+  --sign-in-ink: #212021;
+  --sign-in-heading: #252323;
+  --sign-in-accent: #d0a650;
+  --sign-in-focus: #6e521b;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  padding: clamp(24px, 8vh, 88px) 16px 48px;
+  background: var(--sign-in-background);
+  color: var(--sign-in-ink);
+  font: 1rem/1.5 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+body[data-account-brand="sowgo"] {
+  --sign-in-background: #f1f5fa;
+  --sign-in-ink: #142c48;
+  --sign-in-heading: #ffffff;
+  --sign-in-accent: #e65313;
+  --sign-in-focus: #1b5da8;
+}
+
+.account-sign-in {
+  width: min(100%, 470px);
+  margin: 0 auto;
+  overflow: hidden;
+  border: 1px solid #dedcd6;
+  border-top: 4px solid var(--sign-in-accent);
+  border-radius: 18px;
+  background: #fff;
+  box-shadow: 0 16px 40px #20202012;
+}
+
+.sign-in-header {
+  padding: 27px clamp(22px, 5vw, 36px) 21px;
+  background: var(--sign-in-heading);
+  color: #fff;
+}
+
+[data-account-brand="sowgo"] .sign-in-header { color: var(--sign-in-ink); }
+
+.sign-in-header img {
+  display: block;
+  width: 190px;
+  max-width: 100%;
+  height: auto;
+}
+
+.sign-in-header h1 {
+  margin: 23px 0 0;
+  font-size: clamp(2rem, 5vw, 2.6rem);
+  line-height: 1.12;
+  letter-spacing: -.025em;
+}
+
+.sign-in-body { padding: 25px clamp(22px, 5vw, 36px) 30px; }
+.sign-in-body label { display: block; margin-bottom: 7px; font-weight: 650; }
+.sign-in-body input + label { margin-top: 16px; }
+
+.sign-in-body input, .sign-in-body button {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 46px;
+  border-radius: 8px;
+  padding: 10px 13px;
+  font: inherit;
+}
+
+.sign-in-body input {
+  border: 1px solid #9ba1a8;
+  background: #fff;
+  color: inherit;
+}
+
+.sign-in-body input:focus-visible, .sign-in-body button:focus-visible {
+  outline: 3px solid var(--sign-in-focus);
+  outline-offset: 3px;
+}
+
+.sign-in-body button { font-weight: 700; cursor: pointer; }
+.sign-in-body button:disabled { opacity: .65; cursor: wait; }
+
+.sign-in-body .sign-in-primary {
+  margin-top: 18px;
+  border: 1px solid var(--sign-in-ink);
+  background: var(--sign-in-ink);
+  color: #fff;
+}
+
+.sign-in-body .sign-in-primary:hover:not(:disabled) { opacity: .9; }
+
+.sign-in-body .sign-in-secondary {
+  margin-top: 10px;
+  border: 1px solid #b4b7ba;
+  background: #fff;
+  color: inherit;
+}
+
+.sign-in-body .sign-in-secondary:hover:not(:disabled) { background: var(--sign-in-background); }
+
+.sign-in-body .sign-in-text-button {
+  margin-top: 5px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: .18em;
+}
+
+.sign-in-body .sign-in-code { font-weight: 700; letter-spacing: .2em; }
+.sign-in-help { margin: 9px 0 0; color: #44494f; font-size: .9rem; }
+.sign-in-message { margin: 0 0 16px; border-radius: 8px; padding: 10px 12px; background: #eaf2f9; }
+.sign-in-message[data-tone="error"] { background: #fff0ee; color: #84251c; }

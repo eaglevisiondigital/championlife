@@ -21,6 +21,12 @@ export async function createTenantPreviewServer({ root = repository, detector = 
   const sites = await readTenantPreviewSites(root);
   const output = path.join(root, '.supabase', 'tenant-preview');
   await access(path.join(output, 'assets/js/supabase-config.js'));
+  const redirects = await readFile(path.join(output, '_redirects'), 'utf8');
+  const accountRoutes = new Map();
+  for (const line of redirects.split('\n')) {
+    const [from, to, status] = line.trim().split(/\s+/);
+    if (/^\/tenant-account-[a-z-]+\.html$/.test(to) && /^200!?$/.test(status)) accountRoutes.set(from, to);
+  }
 
   return createServer(async (request, response) => {
     response.setHeader('Cache-Control', 'no-store');
@@ -50,7 +56,7 @@ export async function createTenantPreviewServer({ root = repository, detector = 
       }
     }
 
-    const file = pathname.endsWith('/') ? `${pathname}index.html` : pathname;
+    const file = accountRoutes.get(pathname) ?? (pathname.endsWith('/') ? `${pathname}index.html` : pathname);
     const contentType = contentTypes[path.extname(file)];
     if (!contentType) return send(404, 'Page not found');
     try {

@@ -1,5 +1,7 @@
 
 (() => {
+  const account = window.ChampionLifeTenantAccount;
+  if (account?.forwarding) return;
   const cfg = window.CHAMPION_LIFE_SUPABASE;
   if (!cfg || !window.supabase?.createClient) {
     console.warn('Champion Life Supabase client not available');
@@ -10,7 +12,7 @@
     auth: {
       persistSession: true,
       autoRefreshToken: true,
-      detectSessionInUrl: true
+      detectSessionInUrl: !account?.isAuthPath()
     }
   });
 

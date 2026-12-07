@@ -1,4 +1,16 @@
 [
+  "_redirects",
+  "assets/images/sowgo-logo.png",
+  "assets/css/tenant-account-sign-in.css",
+  "assets/js/tenant-account-finish.js",
+  "assets/js/tenant-account-home.js",
+  "assets/js/tenant-account-legacy.js",
+  "assets/js/tenant-account-routing.js",
+  "assets/js/tenant-account-sign-in.js",
+  "tenant-account-finish.html",
+  "tenant-account-home.html",
+  "tenant-account-legacy.html",
+  "tenant-account-sign-in.html",
   "assets/css/grip-course.css",
   "assets/css/outreach-campaigns.css",
   "assets/css/staff-portal.css",
@@ -18,7 +30,6 @@
   "assets/js/supabase-config.js",
   "assets/js/tenant-courses.js",
   "assets/js/tenant-owner-invite.js",
-  "discipleship-login.html",
   "staff-people.html",
   "tenant-owner-invite.html"
 ]
