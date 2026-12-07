@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {
-  createClassroomPreviewFixture, organization, household, people, campuses, stations, sessions,
+  createClassroomPreviewFixture, organization, household, otherHousehold, people, users, campuses, rooms, stations, sessions,
 } from './classroom-checkin-preview.fixture.mjs';
 
 const fixture = await createClassroomPreviewFixture();
@@ -18,6 +18,110 @@ const dateYearsAgo = years => {
   date.setUTCFullYear(date.getUTCFullYear() - years);
   return date.toISOString().slice(0, 10);
 };
+
+async function verifyAllergyReports() {
+  const args = { p_organization: organization, p_action: 'allergy_roster', p_payload: station };
+  await assert.rejects(rpc('parent', 'classroom_checkin_staff', args), { code: '42501' });
+  await assert.rejects(rpc(null, 'classroom_checkin_staff', args, 'anon'), { code: '42501' });
+  assert.deepEqual((await family('profiles', { household_ids: [otherHousehold] })).households, []);
+  const parentProfiles = async () => (await family('profiles', { household_ids: [household] })).households[0];
+  const profiles = await parentProfiles();
+  assert.equal(profiles.id, household);
+  assert.equal(profiles.organization_id, organization);
+  assert.ok(!profiles.participants.some(child => child.id === people.parent || child.id === people.allergyC));
+  const child = profiles.participants.find(child => child.id === people.allergyA);
+  assert.deepEqual(child.allergies, ['food dye', 'oranges']);
+  assert.equal(child.allergy_review_due, true);
+  const portal = await rpc('parent', 'family_hub', { p_organization: 'synthetic-classroom-preview' });
+  assert.deepEqual(await rpc('parent', 'family_hub', { p_organization: organization }), portal);
+  assert.ok(portal.find(home => home.id === household).members.some(member => member.id === child.id));
+  assert.ok(!JSON.stringify(portal).includes('food dye'));
+  await db.exec('alter table public.giving_organization_config rename to synthetic_missing_giving_config');
+  try {
+    const classroomOnly = await rpc('parent', 'family_hub', { p_organization: organization });
+    assert.deepEqual(classroomOnly.find(home => home.id === household).giving_totals, []);
+  } finally {
+    await db.exec('alter table public.synthetic_missing_giving_config rename to giving_organization_config');
+  }
+  await assert.rejects(family('update_profile', {
+    household_id: household, person_id: people.allergyC, version: child.version, confirm_allergies: true,
+  }), { code: '42501' });
+
+  await call('volunteer', 'check_in', {
+    ...station, household_id: household, checkin_contact_id: people.parent, participants: [
+      { participant_id: people.allergyA, room_id: rooms.elementary },
+      { participant_id: people.allergyB, room_id: rooms.elementary },
+    ],
+  });
+  await call('volunteer', 'check_in', {
+    ...station, household_id: otherHousehold, checkin_contact_id: people.eventGuardian,
+    participants: [{ participant_id: people.allergyC, room_id: rooms.preK }],
+  });
+  await family('update_profile', { household_id: household, person_id: child.id, version: child.version, confirm_allergies: true });
+  const confirmed = (await parentProfiles()).participants.find(participant => participant.id === child.id);
+  assert.equal(confirmed.allergy_review_due, false);
+  assert.ok(Date.parse(confirmed.allergy_confirmed_at) > Date.parse(child.allergy_confirmed_at));
+  assert.deepEqual(confirmed.allergies, child.allergies);
+  assert.equal(confirmed.emergency_note, child.emergency_note);
+
+  const allergies = await call('volunteer', 'allergy_roster', station);
+  assert.deepEqual(new Set(allergies.map(record => record.participant_id)), new Set([people.allergyA, people.allergyC]));
+  const childA = allergies.find(record => record.participant_id === people.allergyA);
+  const childC = allergies.find(record => record.participant_id === people.allergyC);
+  assert.equal(childA.room_id, rooms.elementary);
+  assert.equal(childA.emergency_note, child.emergency_note);
+  assert.equal(childC.room_id, rooms.preK);
+  assert.equal(childC.own_treats, true);
+  assert.ok(!Object.hasOwn(childA, 'medical_notes'));
+  assert.ok(!Object.hasOwn(childA, 'pickup_people'));
+  const classroom = { ...station, station_id: stations.classroom };
+  const full = await call('volunteer', 'classroom_roster', classroom);
+  assert.deepEqual(full.map(record => record.participant_id), [people.allergyA, people.allergyB]);
+  assert.deepEqual(full.find(record => record.participant_id === people.allergyB).allergies, []);
+  assert.deepEqual((await call('volunteer', 'allergy_roster', classroom)).map(record => record.id), [childA.id]);
+
+  const treat = { attendance_id: childC.id, own_treats: false };
+  await assert.rejects(call('volunteer', 'set_own_treats', { ...classroom, ...treat }), { code: '42501' });
+  await assert.rejects(call('parent', 'set_own_treats', { ...station, ...treat }), { code: '42501' });
+  const updated = await call('volunteer', 'set_own_treats', { ...station, ...treat, allergies: ['ignored'] });
+  assert.equal(updated.own_treats, false);
+  assert.deepEqual(updated.allergies, childC.allergies);
+  await call('volunteer', 'set_own_treats', { ...station, ...treat, own_treats: true });
+  console.log('PASS verified parent confirmation, scoped master report, full classroom rows, and staff treats without allergy edits');
+}
+
+async function verifyKidsPortalReportRole() {
+  // Emulate the already-installed canonical area and separate Team and Publisher rules.
+  await db.exec(`alter table public.portal_areas drop constraint portal_areas_area_key_check;
+    alter table public.organization_departments disable trigger user;
+    alter table public.organization_tags disable trigger user;
+    alter table public.organization_person_tags disable trigger user`);
+  const { id: area } = (await db.query(`insert into public.portal_areas (organization_id,area_key,title,organization_label)
+    values ($1,'childrens_ministry','Synthetic Kids','Synthetic Tenant') returning id`, [organization])).rows[0];
+  const { id: department } = (await db.query(`insert into public.organization_departments (organization_id,name)
+    values ($1,'Synthetic Kids') returning id`, [organization])).rows[0];
+  await db.query(`update private.classroom_staff_grants set revoked_at=now() where (organization_id,user_id)=($1,$2)`,
+    [organization, users.volunteer.id]);
+  const context = () => rpc('volunteer', 'classroom_checkin_context');
+  assert.deepEqual(await context(), []);
+  for (const name of ['Synthetic Kids Team','Synthetic Kids Publisher']) {
+    const { id: tag } = (await db.query(`insert into public.organization_tags (organization_id,department_id,name)
+      values ($1,$2,$3) returning id`, [organization, department, name])).rows[0];
+    await db.query(`insert into public.organization_person_tags (organization_id,person_id,tag_id) values ($1,$2,$3),($1,$4,$3)`,
+      [organization, people.volunteer, tag, people.parent]);
+    const { id: rule } = (await db.query(`insert into public.portal_tag_rules (organization_id,area_id,tag_id,enabled)
+      values ($1,$2,$3,true) returning id`, [organization, area, tag])).rows[0];
+    assert.equal((await context())[0].role, 'allergy_roster');
+    assert.equal((await call('volunteer', 'bootstrap')).role, 'allergy_roster');
+    const ids = (await call('volunteer', 'allergy_roster', station)).map(record => record.participant_id);
+    assert.ok(ids.includes(people.allergyA) && ids.includes(people.allergyC));
+    await assert.rejects(call('volunteer', 'search', { ...station, query: 'Synthetic' }), { code: '42501' });
+    await assert.rejects(call('parent', 'allergy_roster', station), { code: '42501' });
+    await db.query(`update public.portal_tag_rules set enabled=false where id=$1`, [rule]);
+    assert.deepEqual(await context(), []);
+  }
+  console.log('PASS current Kids Team and Publisher rules allow reports only with verified staff access');
+}
 
 async function verifyRoomClearanceCategory() {
   const youth = await savedRoom({ name: 'Synthetic Youth Clearance', min_age: 0,
@@ -93,6 +197,7 @@ async function verifyCampusBirthdayBoundary() {
 }
 
 try {
+  await verifyAllergyReports();
   const adultRoom = await savedRoom({ name: 'Synthetic Adult Age Band', min_age: 30, max_age: 55,
     min_age_months: 360, max_age_months: 671 });
   const advancedGrade = await savedRoom({ name: 'Synthetic Advanced Grade Band', min_grade: 13, max_grade: 15 });
@@ -152,12 +257,15 @@ try {
     checkin_contact_phone: '+12025550170', participants: [
       { first_name: 'Morgan', last_name: 'Household', relationship: 'adult', birth_date: dateYearsAgo(35) },
       { first_name: 'Reese', last_name: 'Household', relationship: 'child', birth_date: dateYearsAgo(15) },
+      { first_name: 'Robin', last_name: 'Household', relationship: 'child', birth_date: dateYearsAgo(12), allergies: [] },
       { first_name: 'Jules', last_name: 'Household', relationship: 'other', birth_date: dateYearsAgo(23) },
     ],
   });
   const participants = new Map(group.participants.map(person => [person.name, person]));
   assert.equal(participants.get('Morgan Household').relationship, 'adult');
   assert.equal(participants.get('Reese Household').relationship, 'child');
+  assert.equal(participants.get('Reese Household').allergy_confirmed_at, null);
+  assert.ok(participants.get('Robin Household').allergy_confirmed_at);
   assert.equal(participants.get('Jules Household').relationship, 'other');
   await assert.rejects(call('volunteer','check_in',{ ...station, household_id: group.household_id, checkin_contact_id: group.checkin_contact_id,
     participants: [{ participant_id: participants.get('Morgan Household').id, room_id: adultRoom.id }] }), { code: '42501' });
@@ -167,6 +275,7 @@ try {
   console.log('PASS tenant bands beyond childhood, adult/event/assignment check-in, custody and code enforcement, adult-only intake and neutral household participation');
   await verifyCampusBirthdayBoundary();
   await verifyRoomClearanceCategory();
+  await verifyKidsPortalReportRole();
 } finally {
   await fixture.close();
 }

@@ -2,8 +2,10 @@
   'use strict';
 
   const auth = window.ChampionLifeAuth;
+  const profile = window.ClassroomCheckinProfile;
   const byId = id => document.getElementById(id);
   const status = byId('classroom-family-status');
+  const familyHubLink = byId('classroom-family-hub');
   const signIn = byId('classroom-family-sign-in');
   const signOut = byId('classroom-family-sign-out');
   const refreshButton = byId('classroom-family-refresh');
@@ -26,9 +28,10 @@
   const printChoices = {
     arrival: 'Print labels when I arrive', immediate: 'Print labels now for pickup'
   };
+  const pendingCheckIns = new Set();
   const earthRadiusMiles = 3958.7613;
   const organizationFromUrl = new URLSearchParams(location.search).get('organization');
-  let tenant = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(organizationFromUrl || '') ? organizationFromUrl : null;
+  let tenant = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(organizationFromUrl || '') ? organizationFromUrl.toLowerCase() : null;
   let userId = null;
   let state = null;
   let generation = 0;
@@ -61,6 +64,10 @@
       return error.message;
     }
     return fallback;
+  }
+
+  function updateFamilyHubLink() {
+    familyHubLink.href = '/family-hub.html' + (tenant ? '?' + new URLSearchParams({ organization: tenant }) : '');
   }
 
   async function rpc(action, payload = {}, organization = tenant) {
@@ -102,6 +109,7 @@
 
   function profileEditor(household, participant) {
     const details = element('details', null, 'classroom-family-profile');
+    details.id = `classroom-family-profile-${household.id}-${participant.id}`;
     details.append(element('summary', `Edit profile · ${participant.first_name} ${participant.last_name}`));
     const form = element('form', null, 'classroom-family-editor');
     form.dataset.participantProfileId = participant.id;
@@ -123,26 +131,12 @@
       field.value = value ?? '';
       form.append(label(title, field));
     };
-    const addCheck = (title, name, checked) => {
-      const field = element('input');
-      field.name = name;
-      field.type = 'checkbox';
-      field.checked = checked;
-      const wrapper = element('label', null, 'classroom-family-checkbox');
-      wrapper.append(field, document.createTextNode(title));
-      form.append(wrapper);
-    };
     addInput('First name', 'first_name', 'text', participant.first_name, 100, true);
     addInput('Last name', 'last_name', 'text', participant.last_name, 100, true);
     addInput('Date of birth', 'birth_date', 'date', participant.birth_date);
     addInput('Grade', 'grade', 'text', participant.grade, 40);
-    addNotes('Allergies, one per line', 'allergies', participant.allergies.join('\n'), 2029);
-    addNotes('Emergency note', 'emergency_note', participant.emergency_note, 2000);
+    form.append(profile.allergyFields(participant));
     addNotes('Medical notes', 'medical_notes', participant.medical_notes, 2000);
-    addCheck('Brings their own treats from home', 'own_treats', participant.own_treats);
-    form.append(element('p', participant.allergy_confirmed_at ?
-      `Allergies last confirmed ${dateTime.format(new Date(participant.allergy_confirmed_at))}.` : 'Allergies have not yet been confirmed.'));
-    addCheck('I confirm the allergy information is current', 'confirm_allergies', false);
     const save = element('button', 'Save profile');
     save.type = 'submit';
     const feedback = element('p');
@@ -151,18 +145,16 @@
     form.addEventListener('submit', async event => {
       event.preventDefault();
       const fields = new FormData(form);
-      const payload = Object.fromEntries(fields);
-      payload.household_id = household.id;
-      payload.person_id = participant.id;
-      payload.version = participant.version;
-      payload.allergies = fields.get('allergies').split(/\r?\n/).map(value => value.trim()).filter(Boolean);
-      payload.own_treats = fields.has('own_treats');
-      payload.confirm_allergies = fields.has('confirm_allergies');
+      const payload = {
+        ...Object.fromEntries(fields), ...profile.allergyPayload(fields),
+        household_id: household.id, person_id: participant.id, version: participant.version
+      };
       save.disabled = true;
       feedback.textContent = 'Saving profile…';
       const request = generation;
       try {
         await rpc('update_profile', payload);
+        await Promise.allSettled(pendingCheckIns);
         if (request !== generation) return;
         await load({ message: `${participant.first_name}’s profile was saved.` });
         document.getElementById(`classroom-family-room-${household.id}-${participant.id}`)?.focus();
@@ -174,6 +166,24 @@
     });
     details.append(form);
     return details;
+  }
+
+  function allergyReview(household, participant, focusAfterConfirm) {
+    const editorId = `classroom-family-profile-${household.id}-${participant.id}`;
+    return profile.reviewPrompt(participant, {
+      confirm: async () => {
+        const request = generation;
+        await rpc('update_profile', {
+          household_id: household.id, person_id: participant.id, version: participant.version, confirm_allergies: true
+        });
+        await Promise.allSettled(pendingCheckIns);
+        if (request !== generation) return;
+        await load({ message: `${participant.first_name}’s allergy information was confirmed.` });
+        (byId(focusAfterConfirm) || byId(editorId)?.querySelector('summary'))?.focus();
+      },
+      edit: () => profile.openEditor(byId(editorId)),
+      statusMessage
+    });
   }
 
   function checkinForm(household, sessions, previous, preferredSession) {
@@ -220,11 +230,7 @@
         if (availableRooms.length) eligible++;
         rooms.disabled = availableRooms.length === 0;
         container.append(label(`${participant.first_name} ${participant.last_name}`, rooms));
-        if (participant.allergy_review_due) {
-          const prompt = participant.can_edit ? 'Please review and confirm the allergy information.' :
-            'Please ask the household manager to confirm the allergy information.';
-          container.append(element('p', `${prompt} You can still check in.`, 'family-warning'));
-        }
+        if (participant.can_edit && participant.allergy_review_due) container.append(allergyReview(household, participant, rooms.id));
         participantList.append(container);
       }
       submit.disabled = eligible === 0;
@@ -246,11 +252,13 @@
       submit.disabled = true;
       feedback.textContent = 'Submitting pre-check-in…';
       const request = generation;
+      const checkIn = rpc('precheck', {
+        household_id: household.id, session_id: sessionSelect.value,
+        participants: selection, print_mode: printSelect.value
+      });
+      pendingCheckIns.add(checkIn);
       try {
-        const receipt = await rpc('precheck', {
-          household_id: household.id, session_id: sessionSelect.value,
-          participants: selection, print_mode: printSelect.value
-        });
+        const receipt = await checkIn;
         if (request !== generation) return;
         state.receipts.unshift(receipt);
         renderReceipts(state.receipts);
@@ -260,6 +268,7 @@
       } catch (error) {
         if (request === generation) feedback.textContent = statusMessage(error, 'Pre-check-in could not be completed.');
       } finally {
+        pendingCheckIns.delete(checkIn);
         submit.disabled = false;
       }
     });
@@ -317,6 +326,7 @@
     tenantLabel.hidden = data.organizations.length <= 1;
     if (!data.organization) return;
     tenant = data.organization.id;
+    updateFamilyHubLink();
     locationPanel.hidden = !navigator.geolocation;
     for (const household of data.households) {
       const panel = element('section', null, 'family-household');
@@ -329,7 +339,7 @@
         profiles.append(element('h3', 'Profiles'));
         for (const participant of editableParticipants) {
           if (!data.sessions.length && participant.allergy_review_due) {
-            profiles.append(element('p', `Please review and confirm ${participant.first_name}’s allergies.`, 'family-warning'));
+            profiles.append(allergyReview(household, participant));
           }
           profiles.append(profileEditor(household, participant));
         }
@@ -398,6 +408,7 @@
         status.textContent = statusMessage(error, 'Classroom Check-In is temporarily unavailable.');
         if (tenant && error?.code === '42501') {
           tenant = null;
+          updateFamilyHubLink();
           history.replaceState(null, '', location.pathname);
           status.textContent += ' Refresh to choose an organization.';
         }
@@ -476,6 +487,7 @@
 
   tenantSelect.addEventListener('change', () => {
     tenant = tenantSelect.value || null;
+    updateFamilyHubLink();
     history.replaceState(null, '', location.pathname + (tenant ? '?' + new URLSearchParams({ organization: tenant }) : ''));
     void load();
   });
@@ -520,5 +532,6 @@
   setInterval(() => {
     if (locationEnabled && !pageHidden) void checkLocation({ refreshSessions: true });
   }, 60000);
+  updateFamilyHubLink();
   void load();
 })();

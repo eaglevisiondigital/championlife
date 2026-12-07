@@ -32,6 +32,7 @@ export const people = {
   parent: id(30), volunteer: id(31), uncleared: id(32), administrator: id(33), migration: id(34),
   child: id(35), sibling: id(36), young: id(37), trusted: id(38), denied: id(39), eventChild: id(40), eventGuardian: id(41),
   importGuardian: id(42), importChild: id(43), assigned: id(44), logoBuddy: id(45), youth: id(46),
+  allergyA: id(47), allergyB: id(48), allergyC: id(49),
 };
 export const campuses = { main: id(50), second: id(51), foreign: id(52) };
 export const rooms = { elementary: id(60), preK: id(61), second: id(62), support: id(63), foreign: id(64) };
@@ -94,9 +95,13 @@ async function seedPeople(db) {
     ['assigned', 'Rowan', 'Synthetic', null, null],
     ['logoBuddy', 'Ari', 'Synthetic', null, null],
     ['youth', 'Morgan', 'Teen', null, null],
+    ['allergyA', 'Synthetic Child', 'A', null, null],
+    ['allergyB', 'Synthetic Child', 'B', null, null],
+    ['allergyC', 'Synthetic Child', 'C', null, null],
   ];
   for (const [key, firstName, lastName, email, phone] of entries) {
-    const isChild = ['child', 'sibling', 'young', 'eventChild', 'importChild', 'assigned', 'logoBuddy', 'youth'].includes(key);
+    const isChild = ['child', 'sibling', 'young', 'eventChild', 'importChild', 'assigned', 'logoBuddy', 'youth',
+      'allergyA', 'allergyB', 'allergyC'].includes(key);
     await db.query('insert into private.people(id) values ($1)', [people[key]]);
     await db.query(`
       insert into public.organization_people(id,organization_id,human_id,user_id,first_name,last_name,email,phone,is_child)
@@ -120,9 +125,11 @@ async function seedPeople(db) {
       ($1,$2,$5,'child',false,null), ($1,$2,$6,'child',false,null),
       ($1,$7,$8,'child',false,null), ($1,$7,$9,'adult',false,null),
       ($1,$10,$11,'adult',false,null), ($1,$10,$12,'child',false,null),
-      ($1,$2,$13,'child',false,null), ($1,$2,$14,'child',false,null), ($1,$2,$15,'child',false,null)
+      ($1,$2,$13,'child',false,null), ($1,$2,$14,'child',false,null), ($1,$2,$15,'child',false,null),
+      ($1,$2,$16,'child',false,null), ($1,$2,$17,'child',false,null), ($1,$7,$18,'child',false,null)
   `, [organization, household, people.parent, people.child, people.sibling, people.young, otherHousehold, people.eventChild,
-       people.eventGuardian, importHousehold, people.importGuardian, people.importChild, people.assigned, people.logoBuddy, people.youth]);
+       people.eventGuardian, importHousehold, people.importGuardian, people.importChild, people.assigned, people.logoBuddy, people.youth,
+       people.allergyA, people.allergyB, people.allergyC]);
   await db.query(`
     insert into private.member_intake_person_details(organization_id,person_id,birth_date,grade)
     values ($1,$2,(current_date - interval '8 years')::date,'3'),
@@ -130,9 +137,11 @@ async function seedPeople(db) {
       ($1,$4,(current_date - interval '4 years')::date,'Pre-K'),
       ($1,$5,(current_date - interval '8 years')::date,'3'), ($1,$6,date '2019-11-05','1'),
       ($1,$7,(current_date - interval '8 years')::date,'3'), ($1,$8,(current_date - interval '8 years')::date,'3'),
-      ($1,$9,(current_date - interval '38 years')::date,null), ($1,$10,(current_date - interval '15 years')::date,'9')
+      ($1,$9,(current_date - interval '38 years')::date,null), ($1,$10,(current_date - interval '15 years')::date,'9'),
+      ($1,$11,(current_date - interval '8 years')::date,'3'), ($1,$12,(current_date - interval '8 years')::date,'3'),
+      ($1,$13,(current_date - interval '4 years')::date,'Pre-K')
   `, [organization, people.child, people.sibling, people.young, people.eventChild, people.importChild, people.assigned,
-      people.logoBuddy, people.parent, people.youth]);
+      people.logoBuddy, people.parent, people.youth, people.allergyA, people.allergyB, people.allergyC]);
   await db.exec(`
     alter table public.household_members enable trigger user;
     alter table public.households enable trigger user;
@@ -205,8 +214,10 @@ async function seedCheckIn(db) {
   await db.query(`
     insert into private.classroom_participant_profiles
       (organization_id,person_id,allergies,emergency_note,medical_notes,own_treats,allergy_confirmed_at)
-    values ($1,$2,array['Peanut'],'Emergency synthetic note','Synthetic medical note',true,now()-interval '7 months')
-  `, [organization, people.child]);
+    values ($1,$2,array['Peanut'],'Emergency synthetic note','Synthetic medical note',true,now()-interval '7 months'),
+      ($1,$3,array['food dye','oranges'],'Synthetic emergency plan in the blue bag',null,false,now()-interval '7 months'),
+      ($1,$4,array['peanuts'],'Synthetic emergency plan in the green bag',null,true,now())
+  `, [organization, people.child, people.allergyA, people.allergyC]);
   await db.query(`
     insert into private.classroom_pickup_people(organization_id,participant_id,person_id,status,updated_by)
     values ($1,$2,$3,'trusted',$5), ($1,$2,$4,'not_authorized',$5)
@@ -222,7 +233,7 @@ export async function createClassroomPreviewFixture() {
   try {
     await init(db);
     await db.exec(await source('supabase/bootstrap/automatic-rls.sql'));
-    assert.equal(classroomCheckinMigrationOrder.length, 5, 'Every classroom migration is registered');
+    assert.equal(classroomCheckinMigrationOrder.length, 6, 'Every classroom migration is registered');
     for (const file of nmiMigrationOrder) {
       try {
         await db.exec(await migration(file));

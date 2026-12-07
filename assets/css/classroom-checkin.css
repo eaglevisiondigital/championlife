@@ -16,6 +16,7 @@
 .classroom-staff .classroom-participant { display: grid; grid-template-columns: minmax(0, 1fr) minmax(9rem, 1fr); gap: .65rem; align-items: center; margin-top: .6rem; }
 .classroom-staff .classroom-roster-layout { display: grid; gap: 1rem; }
 .classroom-staff .classroom-roster-room { margin-top: 1rem; }
+.classroom-staff .classroom-allergy-roster .classroom-card .classroom-inline { margin-top: .5rem; }
 .classroom-staff .classroom-row-heading { display: flex; justify-content: space-between; flex-wrap: wrap; align-items: baseline; gap: .5rem; }
 .classroom-staff .classroom-status-chip { display: inline-block; margin: 0; padding: .2rem .6rem; border: 1px solid #728494; border-radius: 1rem; color: #dae7f0; font-size: .78rem; font-weight: 700; }
 .classroom-staff .classroom-status-chip[data-state=prechecked] { color: #f3da9e; border-color: #a38755; }
@@ -41,6 +42,9 @@
   .classroom-print-surface .classroom-print-label:last-child { break-after: auto; }
   .classroom-print-surface .classroom-print-label h2 { color: black; font-size: 16pt; margin: 0 0 .05in; }
   .classroom-print-surface .classroom-print-label-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: .1in; }
+  .classroom-print-surface .classroom-participant-label { position: relative; }
+  .classroom-print-surface .classroom-print-label-dot { position: absolute; top: .12in; left: .12in; width: .36in; height: .36in; margin: 0; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .classroom-print-surface .classroom-print-label-dot + .classroom-print-label-heading { min-height: .36in; padding-left: .46in; }
   .classroom-print-surface .classroom-print-room-logo { width: .6in; height: .42in; flex: none; object-fit: contain; filter: grayscale(1); print-color-adjust: exact; -webkit-print-color-adjust: exact; }
   .classroom-print-surface .classroom-print-dot { color: #b00020 !important; font-size: 26pt; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
   .classroom-print-surface .classroom-print-allergies { color: #900020 !important; font-weight: 800; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
@@ -49,5 +53,8 @@
   .classroom-print-surface .classroom-print-roster table { width: 100%; border-collapse: collapse; }
   .classroom-print-surface .classroom-print-roster th, .classroom-print-surface .classroom-print-roster td { text-align: left; vertical-align: top; padding: .09in; border-bottom: 1px solid #888; }
   .classroom-print-surface .classroom-print-roster .classroom-print-dot { font-size: 16pt; margin-inline-end: .05in; }
+  .classroom-print-surface .classroom-print-inline-allergies { font-weight: 700; }
+  .classroom-print-surface .classroom-print-roster-room h2 { break-after: avoid; }
+  .classroom-print-surface .classroom-print-room-copy { break-before: page; }
   .classroom-print-surface .classroom-print-roster tr { break-inside: avoid; }
 }

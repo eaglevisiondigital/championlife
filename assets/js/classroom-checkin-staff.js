@@ -277,31 +277,51 @@
   }
 
   function renderStation(container) {
-    const roster = panel(state.station.mode === 'classroom' ? 'Classroom roster' : 'Attendance & security');
+    const allergyAccess = state.configuration.role === 'allergy_roster';
+    const volunteer = state.station.mode === 'volunteer';
+    const roster = panel(volunteer && !allergyAccess ? 'Attendance & security' : 'Classroom roster');
     const reportActions = el('div', null, { class: 'classroom-actions' });
     const reportStatus = feedback();
     const list = el('div', null, { 'aria-label': 'Live roster' });
     const title = `${state.session.name} · ${state.station.name}`;
-    const manual = button('Refresh roster', () => void run(manual, reportStatus, refreshRoster));
-    for (const [label, allergyOnly] of [['Print classroom roster', false], ['Print allergy roster', true]]) {
-      const control = button(label, () => void run(control, reportStatus, async () => {
-        const rows = await readRoster();
-        await printer.print(printer.roster(title, rows, statusName, allergyOnly));
-      }));
-      reportActions.append(control);
-    }
-    reportActions.append(manual);
-    roster.append(reportActions, reportStatus, list);
-
-    const volunteer = state.station.mode === 'volunteer';
-    const work = stationWorkspace(volunteer);
-    if (volunteer) container.append(...work.panels, roster);
-    else container.append(roster, ...work.panels);
     const scope = state.scope;
+    const allergies = allergyRosterPanel(title, loseAccess);
+    const printRoster = button('Print classroom roster', () => void run(printRoster, reportStatus, async () => {
+      const rows = await readRoster();
+      await printer.print(printer.roster(title, rows, statusName));
+    }));
+    reportActions.append(printRoster);
+    roster.append(reportActions, reportStatus);
+
+    if (allergyAccess) {
+      container.append(roster, allergies.section);
+      void allergies.refresh();
+      state.timers.push(setInterval(allergies.refresh, 4000));
+      return;
+    }
+
+    const manual = button('Refresh roster', () => void run(manual, reportStatus, refresh));
+    reportActions.append(manual);
+    roster.append(list);
+    const work = stationWorkspace(volunteer);
+    if (volunteer) container.append(...work.panels, roster, allergies.section);
+    else container.append(roster, allergies.section, ...work.panels);
     let active = false;
 
     async function readRoster() {
-      return staff('roster', atStation());
+      return staff(allergyAccess ? 'classroom_roster' : 'roster', atStation());
+    }
+
+    function loseAccess() {
+      if (scope !== state.scope) return;
+      stopStation();
+      container.replaceChildren();
+      status.textContent = 'This account no longer has access to the station.';
+    }
+
+    function refresh() {
+      void allergies.refresh();
+      return refreshRoster();
     }
 
     async function refreshRoster() {
@@ -313,27 +333,109 @@
         const signature = JSON.stringify(rows);
         if (signature !== state.rosterSignature) {
           state.rosterSignature = signature;
-          renderRoster(list, rows, refreshRoster, volunteer ? work.openArrival : null);
+          renderRoster(list, rows, refresh, volunteer ? work.openArrival : null);
         }
         if (volunteer) await work.refreshQueue();
       } catch (error) {
         if (scope === state.scope) {
           reportStatus.textContent = errorMessage(error);
-          if (error?.code === '42501') {
-            stopStation();
-            container.replaceChildren();
-            status.textContent = 'This account no longer has access to the station.';
-          }
+          if (error?.code === '42501') loseAccess();
         }
       } finally {
         active = false;
       }
     }
 
-    work.setRefresh(refreshRoster);
+    work.setRefresh(refresh);
     if (state.session.event_key) work.loadRegistrations();
-    void refreshRoster();
-    state.timers.push(setInterval(refreshRoster, 4000));
+    void refresh();
+    state.timers.push(setInterval(refresh, 4000));
+  }
+
+  function allergyRosterPanel(title, loseAccess) {
+    const section = panel('Allergy Roster');
+    section.setAttribute('aria-label', 'Allergy Roster');
+    const actions = el('div', null, { class: 'classroom-actions' });
+    const message = feedback();
+    const list = el('div', null, { class: 'classroom-allergy-roster' });
+    const filter = input('checkbox');
+    const scope = state.scope;
+    const pending = new Map();
+    let active = false;
+    let revision = 0;
+    let rows = [];
+    let signature;
+
+    const read = () => staff('allergy_roster', atStation());
+    const print = button('Print allergy roster', () => void run(print, message, async () => {
+      const current = await staff('classroom_roster', atStation());
+      await printer.print(printer.allergyRoster(title, current));
+    }));
+    actions.append(print, field('Only participants with own treats', filter, 'classroom-inline'));
+    section.append(actions, message, list);
+    filter.addEventListener('change', render);
+
+    function render() {
+      const rooms = printer.groupByRoom(filter.checked ? rows.filter(participant => participant.own_treats) : rows);
+      const sections = rooms.map(room => {
+        const group = el('section', null, { class: 'classroom-roster-room', 'data-room-id': room.id });
+        group.append(el('h3', room.name));
+        for (const participant of room.participants) {
+          const card = el('article', null, { class: 'classroom-card', 'data-allergy-attendance-id': participant.id });
+          card.append(el('h4', participant.name), el('p', `Allergies: ${participant.allergies.join(', ')}`, { class: 'classroom-alert' }));
+          if (participant.emergency_note) card.append(el('p', `Emergency note: ${participant.emergency_note}`));
+          const treats = input('checkbox');
+          treats.checked = pending.get(participant.id) ?? participant.own_treats;
+          treats.disabled = pending.has(participant.id);
+          const control = field(participant.own_treats ? 'Own treats' : 'Mark own treats', treats, 'classroom-inline');
+          treats.setAttribute('aria-label', `Own treats from home for ${participant.name}`);
+          treats.addEventListener('change', () => void run(treats, message, async () => {
+            pending.set(participant.id, treats.checked);
+            revision++;
+            try {
+              const updated = await staff('set_own_treats', atStation({ attendance_id: participant.id, own_treats: treats.checked }));
+              rows = rows.map(entry => entry.id === updated.id ? updated : entry);
+              signature = JSON.stringify(rows);
+              message.textContent = updated.own_treats ? `Own treats marked for ${participant.name}.` : `Own treats cleared for ${participant.name}.`;
+            } finally {
+              pending.delete(participant.id);
+              if (scope === state.scope) render();
+            }
+          }));
+          card.append(control);
+          group.append(card);
+        }
+        return group;
+      });
+      list.replaceChildren(...sections);
+      if (!sections.length) list.append(el('p', filter.checked ? 'No checked-in participants with allergies have own treats marked.' :
+        'No checked-in participants have allergies on file.', { class: 'classroom-muted' }));
+    }
+
+    async function refresh() {
+      if (active || pending.size || scope !== state.scope || document.hidden) return;
+      active = true;
+      const currentRevision = revision;
+      try {
+        const current = await read();
+        if (currentRevision !== revision || scope !== state.scope) return;
+        const next = JSON.stringify(current);
+        if (next !== signature) {
+          signature = next;
+          rows = current;
+          render();
+        }
+      } catch (error) {
+        if (scope === state.scope) {
+          message.textContent = errorMessage(error);
+          if (error?.code === '42501') loseAccess();
+        }
+      } finally {
+        active = false;
+      }
+    }
+
+    return { section, refresh };
   }
 
   function renderRoster(target, rows, refresh, openArrival) {
@@ -975,14 +1077,20 @@
       const grade = input('number', { min: '-1' });
       const relationship = select([['child', 'Minor'], ['adult', 'Adult'], ['other', 'Other dependent']], 'Choose a relationship', { required: true });
       const allergy = el('textarea', null, { maxlength: '1200' });
+      const noAllergies = input('checkbox');
       const medical = el('textarea', null, { maxlength: '1200' });
       const emergency = el('textarea', null, { maxlength: '1200' });
       const ownTreats = el('input', null, { type: 'checkbox' });
-      const item = { card, firstName, lastName, birth, grade, relationship, allergy, medical, emergency, ownTreats };
+      const item = { card, firstName, lastName, birth, grade, relationship, allergy, noAllergies, medical, emergency, ownTreats };
       card.append(el('legend', `Participant ${subject.length + 1}`), field('Participant first name', firstName), field('Participant last name', lastName),
         field('Household relationship', relationship), field('Date of birth', birth), field('Grade', grade),
-        field('Allergies, one per line', allergy), field('Medical notes', medical),
+        el('p', 'For minors, record allergy information supplied by a parent or guardian.', { class: 'classroom-muted full' }),
+        field('Allergies, one per line', allergy), field('Confirmed no known allergies', noAllergies, 'classroom-inline'), field('Medical notes', medical),
         field('Emergency note', emergency), field('Own treats from home', ownTreats, 'classroom-inline'));
+      allergy.addEventListener('input', () => {
+        noAllergies.disabled = Boolean(allergy.value.trim());
+        if (noAllergies.disabled) noAllergies.checked = false;
+      });
       if (subject.length) card.append(button('Remove this participant', () => {
         subject.splice(subject.indexOf(item), 1);
         card.remove();
@@ -1002,13 +1110,16 @@
         checkin_contact_phone: trimmed(phone.value), checkin_contact_email: trimmed(email.value),
         checkin_contact_birth_date: contactBirth.value || null, checkin_contact_grade: contactGrade.value === '' ? null : Number(contactGrade.value),
         include_primary_contact: contactOnly.checked,
-        participants: contactOnly.checked ? [] : subject.map(entry => ({
-          first_name: trimmed(entry.firstName.value), last_name: trimmed(entry.lastName.value),
-          relationship: entry.relationship.value,
-          birth_date: entry.birth.value || null, grade: entry.grade.value === '' ? null : Number(entry.grade.value),
-          allergies: entry.allergy.value.split(/\r?\n/).map(trimmed).filter(Boolean),
-          medical_notes: trimmed(entry.medical.value), emergency_note: trimmed(entry.emergency.value), own_treats: entry.ownTreats.checked
-        }))
+        participants: contactOnly.checked ? [] : subject.map(entry => {
+          const allergies = entry.allergy.value.split(/\r?\n/).map(trimmed).filter(Boolean);
+          return {
+            first_name: trimmed(entry.firstName.value), last_name: trimmed(entry.lastName.value),
+            relationship: entry.relationship.value,
+            birth_date: entry.birth.value || null, grade: entry.grade.value === '' ? null : Number(entry.grade.value),
+            ...(allergies.length || entry.noAllergies.checked ? { allergies } : {}),
+            medical_notes: trimmed(entry.medical.value), emergency_note: trimmed(entry.emergency.value), own_treats: entry.ownTreats.checked
+          };
+        })
       }));
       onFamily(created);
       form.reset();

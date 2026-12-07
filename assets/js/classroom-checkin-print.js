@@ -10,9 +10,23 @@
     return result;
   }
 
-  function allergyDot() {
-    const dot = node('span', '●', 'classroom-print-dot');
+  function allergyDot(onLabel = false) {
+    if (!onLabel) {
+      const dot = node('span', '●', 'classroom-print-dot');
+      dot.setAttribute('aria-hidden', 'true');
+      return dot;
+    }
+    const svgNamespace = 'http://www.w3.org/2000/svg';
+    const dot = document.createElementNS(svgNamespace, 'svg');
+    dot.classList.add('classroom-print-dot', 'classroom-print-label-dot');
+    dot.setAttribute('viewBox', '0 0 36 36');
     dot.setAttribute('aria-hidden', 'true');
+    const circle = document.createElementNS(svgNamespace, 'circle');
+    circle.setAttribute('cx', '18');
+    circle.setAttribute('cy', '18');
+    circle.setAttribute('r', '18');
+    circle.setAttribute('fill', '#d00000');
+    dot.append(circle);
     return dot;
   }
 
@@ -20,12 +34,13 @@
     return participant.allergies?.length ? `Allergies: ${participant.allergies.join(', ')}` : '';
   }
 
-  function safetyDetails(participant, printed = false) {
+  function safetyDetails(participant, printed = false, showMarker = true) {
     const fragment = document.createDocumentFragment();
     const allergies = allergiesText(participant);
     if (allergies) {
       const line = node('p', null, printed ? 'classroom-print-allergies' : 'classroom-alert');
-      line.append(allergyDot(), document.createTextNode(allergies));
+      if (showMarker) line.append(allergyDot());
+      line.append(allergies);
       fragment.append(line);
     }
     if (participant.emergency_note) fragment.append(node('p', `Emergency note: ${participant.emergency_note}`));
@@ -51,6 +66,7 @@
     const logos = new Map(roomLogos(tenant));
     for (const participant of receipt.participants) {
       const card = node('section', null, 'classroom-print-label classroom-participant-label');
+      if (allergiesText(participant)) card.append(allergyDot(true));
       const heading = node('div', null, 'classroom-print-label-heading');
       heading.append(node('h2', participant.name));
       const source = logos.get(participant.label_logo);
@@ -64,7 +80,7 @@
       card.append(heading, node('p', participant.room_name));
       if (receipt.checkin_contact_name) card.append(node('p', `Check-in contact: ${receipt.checkin_contact_name}`));
       if (receipt.checkin_contact_phone) card.append(node('p', `Phone: ${receipt.checkin_contact_phone}`));
-      card.append(safetyDetails(participant, true));
+      card.append(safetyDetails(participant, true, false));
       if (qr) {
         const participantQr = qr.cloneNode(true);
         participantQr.classList.add('classroom-print-qr');
@@ -88,33 +104,94 @@
     return at ? [dateTime.format(new Date(at)), by].filter(Boolean).join(' · ') : '';
   }
 
-  function roster(title, rows, statusName, allergyOnly = false) {
-    const container = node('section', null, 'classroom-print-roster');
-    container.append(node('h1', allergyOnly ? 'Allergy roster' : 'Classroom roster'), node('p', title));
+  function groupByRoom(rows) {
+    const rooms = new Map();
+    for (const participant of rows) {
+      if (!rooms.has(participant.room_id)) rooms.set(participant.room_id, {
+        id: participant.room_id, name: participant.room_name, participants: []
+      });
+      rooms.get(participant.room_id).participants.push(participant);
+    }
+    return [...rooms.values()];
+  }
+
+  function rosterTable(headers) {
     const table = node('table');
     const head = table.createTHead().insertRow();
-    const headers = ['Participant', 'Room', 'Status', 'Allergies & care'];
-    if (!allergyOnly) headers.push('Checked in', 'Checked out');
     for (const label of headers) {
       const cell = node('th', label);
       cell.scope = 'col';
       head.append(cell);
     }
-    const body = table.createTBody();
-    for (const participant of rows) {
-      if (allergyOnly && !participant.allergies?.length) continue;
-      const row = body.insertRow();
-      row.insertCell().textContent = participant.name;
-      row.insertCell().textContent = participant.room_name;
-      row.insertCell().textContent = statusName(participant);
-      row.insertCell().append(safetyDetails(participant, true));
-      if (!allergyOnly) {
+    table.createTBody();
+    return table;
+  }
+
+  function roster(title, rows, statusName) {
+    const container = node('section', null, 'classroom-print-roster classroom-print-full-roster');
+    container.append(node('h1', 'Classroom roster'), node('p', title));
+    const rooms = groupByRoom(rows.filter(participant => participant.status === 'checked_in'));
+    for (const room of rooms) {
+      const section = node('section', null, 'classroom-print-roster-room');
+      section.dataset.roomId = room.id;
+      const table = rosterTable(['Participant', 'Status', 'Care', 'Checked in']);
+      for (const participant of room.participants) {
+        const row = table.tBodies[0].insertRow();
+        const name = row.insertCell();
+        name.className = 'classroom-print-roster-name';
+        const { allergies, ...care } = participant;
+        if (allergies?.length) name.append(allergyDot());
+        name.append(document.createTextNode(participant.name));
+        if (allergies?.length) name.append(node('span', ` · ${allergiesText(participant)}`, 'classroom-print-inline-allergies'));
+        row.insertCell().textContent = statusName(participant);
+        row.insertCell().append(safetyDetails(care, true));
         row.insertCell().textContent = formatAction(participant.checked_in_at, participant.checked_in_by_name || participant.checked_in_by);
-        row.insertCell().textContent = formatAction(participant.checked_out_at, participant.checked_out_by_name || participant.checked_out_by);
       }
+      section.append(node('h2', room.name), table);
+      container.append(section);
     }
-    if (body.rows.length) container.append(table);
-    else container.append(node('p', allergyOnly ? 'No participants with allergies on this roster.' : 'No participants on this roster.'));
+    if (!rooms.length) container.append(node('p', 'No participants are checked in.'));
+    return container;
+  }
+
+  function allergyRoster(title, rows) {
+    const container = node('section', null, 'classroom-print-roster classroom-print-allergy-roster');
+    const desk = node('section', null, 'classroom-print-desk-copy');
+    desk.append(node('h1', 'Allergy Roster'), node('p', `${title} · Check-in desk copy`));
+    const rooms = groupByRoom(rows).map(room => ({
+      ...room, participants: room.participants.filter(participant => participant.is_child && participant.allergies?.length)
+    }));
+    const allergyRooms = rooms.filter(room => room.participants.length);
+
+    function roomSection(room) {
+      const section = node('section', null, 'classroom-print-roster-room');
+      section.dataset.roomId = room.id;
+      section.append(node('h2', room.name));
+      if (!room.participants.length) {
+        section.append(node('p', 'No checked-in participants have allergies on file.'));
+        return section;
+      }
+      const table = rosterTable(['Participant', 'Allergies', 'Emergency note', 'Own treats']);
+      for (const participant of room.participants) {
+        const row = table.tBodies[0].insertRow();
+        row.insertCell().textContent = participant.name;
+        row.insertCell().textContent = participant.allergies.join(', ');
+        row.insertCell().textContent = participant.emergency_note || '';
+        row.insertCell().textContent = participant.own_treats ? 'Own treats from home' : '';
+      }
+      section.append(table);
+      return section;
+    }
+
+    for (const room of allergyRooms) desk.append(roomSection(room));
+    if (!allergyRooms.length) desk.append(node('p', 'No checked-in participants have allergies on file.'));
+    container.append(desk);
+    for (const room of rooms) {
+      const copy = node('section', null, 'classroom-print-room-copy');
+      copy.dataset.roomId = room.id;
+      copy.append(node('h1', 'Allergy Roster'), node('p', `${title} · Classroom copy`), roomSection(room));
+      container.append(copy);
+    }
     return container;
   }
 
@@ -154,5 +231,5 @@
     }
   }
 
-  window.ClassroomCheckinPrint = Object.freeze({ labels, roomLogos, roster, print, clear, safetyDetails, formatAction });
+  window.ClassroomCheckinPrint = Object.freeze({ labels, roomLogos, roster, allergyRoster, groupByRoom, print, clear, safetyDetails, formatAction });
 })();

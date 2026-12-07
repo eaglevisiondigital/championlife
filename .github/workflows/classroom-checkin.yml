@@ -52,6 +52,7 @@ jobs:
         continue-on-error: true
         env:
           CLASSROOM_PROOF_OUTPUT: ${{ runner.temp }}/classroom-local.json
+          CLASSROOM_PROOF_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: node tools/backend-tests/classroom-checkin-preview.browser.mjs
       - name: Check the candidate diff
         env:
@@ -74,6 +75,7 @@ jobs:
                 '.check_runs[] | select(.app.slug == "netlify" and .name == "Header rules - championlifechurch" and .conclusion == "success") | .details_url' | head -1)
               if [[ "$deploy" =~ ^https://app\.netlify\.com/projects/championlifechurch/deploys/([[:xdigit:]]{24})$ ]]; then
                 echo "url=https://${BASH_REMATCH[1]}--championlifechurch.netlify.app" >> "$GITHUB_OUTPUT"
+                echo "alias=$preview" >> "$GITHUB_OUTPUT"
                 exit 0
               fi
             fi
@@ -88,14 +90,18 @@ jobs:
       - name: Exercise the deployed pages with synthetic accounts and disposable SQL
         env:
           CLASSROOM_PREVIEW_URL: ${{ steps.preview.outputs.url }}
+          CLASSROOM_PREVIEW_ALIAS: ${{ steps.preview.outputs.alias }}
           CLASSROOM_PROOF_OUTPUT: ${{ runner.temp }}/classroom-hosted.json
+          CLASSROOM_PROOF_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: node tools/backend-tests/classroom-checkin-preview.browser.mjs
       - name: Save per-item evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: classroom-checkin-proof-${{ github.event.pull_request.head.sha }}
-          path: ${{ runner.temp }}/classroom-*.json
+          path: |
+            ${{ runner.temp }}/classroom-*.json
+            ${{ runner.temp }}/classroom-*.pdf
       - name: Require the local browser run to pass
         if: always() && steps.local-browser.outcome == 'failure'
         run: exit 1

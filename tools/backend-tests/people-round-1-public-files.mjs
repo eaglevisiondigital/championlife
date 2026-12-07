@@ -103,6 +103,7 @@ const classroomCheckInFiles = [
   'assets/js/classroom-checkin-family.js',
   'assets/js/classroom-checkin-import.js',
   'assets/js/classroom-checkin-print.js',
+  'assets/js/classroom-checkin-profile.js',
   'assets/js/classroom-checkin-qr.js',
   'assets/js/classroom-checkin-room-configuration.js',
   'assets/js/classroom-checkin-staff.js',
