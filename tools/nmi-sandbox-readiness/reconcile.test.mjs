@@ -5,6 +5,20 @@ import { reconcile, renderReport } from './reconcile.mjs';
 
 const fixture = JSON.parse(await readFile(new URL('./reconciliation-fixture.json', import.meta.url), 'utf8'));
 
+function groupedOnlineSale() {
+  const input = structuredClone(fixture);
+  const allocation = input.platform.events[0];
+  input.routes[0].additional_designation_ids = ['mock-fund-online-missions'];
+  allocation.amount_minor = '231';
+  input.platform.events.push({
+    ...allocation,
+    designation_id: 'mock-fund-online-missions',
+    record_reference: 'mock-leg-online-missions-1',
+    amount_minor: '500',
+  });
+  return input;
+}
+
 test('renders four exact MID totals and a single settled designation refund', () => {
   const report = reconcile(fixture);
   assert.equal(report.balanced, true);
@@ -15,6 +29,71 @@ test('renders four exact MID totals and a single settled designation refund', ()
   assert.match(markdown, /SYNTHETIC FIXTURE/);
   assert.match(markdown, /Youth \| mock-mid-youth \| \$12\.02 \| \$12\.02 \| \$12\.02 \| \$12\.02 \| \$0\.00 \| \$0\.00/);
   assert.match(markdown, /Differences\n\n\*\*Zero\./);
+});
+
+test('matches one authoritative MID sale against the exact sum of its itemized allocations', () => {
+  const input = groupedOnlineSale();
+  const report = reconcile(input);
+  assert.equal(report.balanced, true);
+  assert.equal(report.rows[0].gateway.sales, 3936n);
+  assert.equal(report.rows[0].platform.sales, 3936n);
+
+  input.platform.events.at(-1).designation_id = input.routes[0].designation_id;
+  assert.equal(reconcile(input).balanced, true, 'distinct records may allocate to the same approved fund');
+});
+
+test('shows all allocation records and the exact difference for an unmatched grouped sale amount', () => {
+  const input = groupedOnlineSale();
+  input.platform.events.at(-1).amount_minor = '499';
+  input.platform.events[1].amount_minor = '1102';
+  const report = reconcile(input);
+  assert.equal(report.balanced, false);
+  assert.equal(report.rows[0].differences.sales, 0n);
+  assert.equal(report.differences.length, 2);
+  assert.match(renderReport(report), /mock-txn-online-1 \| mock-leg-online-1, mock-leg-online-missions-1 \| \$7\.31 \| \$7\.30 \| amount differs/);
+});
+
+test('holds for a grouped allocation outside its fund scope and rejects ambiguous route configuration', () => {
+  const input = groupedOnlineSale();
+  const extraId = input.routes[0].additional_designation_ids.pop();
+  const report = reconcile(input);
+  assert.equal(report.balanced, false);
+  assert.equal(report.differences[0].reason, 'platform designation does not match reviewed route');
+
+  input.routes[0].additional_designation_ids.push(extraId);
+  input.routes[1].additional_designation_ids = [extraId];
+  assert.throws(() => reconcile(input), /Duplicate route designation_id/);
+  input.routes[1].additional_designation_ids = null;
+  assert.throws(() => reconcile(input), /Additional designation IDs must be an array/);
+});
+
+test('rejects a platform record counted twice within a group or across sales', () => {
+  const input = groupedOnlineSale();
+  const allocation = input.platform.events.at(-1);
+  allocation.record_reference = input.platform.events[0].record_reference;
+  assert.throws(() => reconcile(input), /duplicate giving record/);
+  allocation.record_reference = input.platform.events[1].record_reference;
+  assert.throws(() => reconcile(input), /duplicate giving record/);
+});
+
+test('keeps distinct designation refunds tied to the same original sale and rejects duplicate refund events', () => {
+  const input = groupedOnlineSale();
+  const refunds = [
+    { reference: 'mock-refund-online-general', amount: '131', allocation: input.platform.events[0] },
+    { reference: 'mock-refund-online-missions', amount: '500', allocation: input.platform.events.at(-1) },
+  ];
+  for (const { reference, amount, allocation } of refunds) {
+    const settlement = { kind: 'refund', event_reference: reference, amount_minor: amount, settled_at: '2026-12-08T21:03:00Z' };
+    input.gateway.events.push({ ...input.gateway.events[0], ...settlement });
+    input.platform.events.push({ ...allocation, ...settlement });
+  }
+  const report = reconcile(input);
+  assert.equal(report.balanced, true);
+  assert.equal(report.rows[0].gateway.refunds, 631n);
+  assert.equal(report.rows[0].platform.refunds, 631n);
+
+  input.platform.events.at(-1).event_reference = refunds[0].reference;
+  assert.throws(() => reconcile(input), /Platform has a duplicate settlement event/);
 });
 
 test('holds for transaction differences that cancel out in the same MID', () => {

@@ -15,6 +15,11 @@ export const plan = Object.freeze({
     { designation: 'Kids', amount_minor: '75', decline: true },
     { designation: 'SowGo Outreach', amount_minor: '2306' },
   ],
+  grouped: [
+    { designation: 'Online', amount_minor: '5000' },
+    { designation: 'Online', amount_minor: '5000' },
+    { designation: 'Online', amount_minor: '5000' },
+  ],
 });
 
 const expectations = {
@@ -23,7 +28,9 @@ const expectations = {
   vault: 'One successful $0 vault enrollment and the same NMI-returned vault identity for all three sales.',
   refund: 'One $12.02 reversal of the Youth sale. Online and Kids retain their original settled sale and platform leg.',
   partial: 'Kids $0.75 declines. Online and SowGo Outreach settle independently for $21.04 and $23.06, with the failed Kids leg visible.',
-  webhook: 'Each gateway transaction and the refund has an authenticated provider event matched to the correct platform leg.',
+  grouped: 'One $0 vault enrollment and three $50 Online allocations produce one $150 sale and three ledger legs sharing its provider transaction ID.',
+  receipt: 'One itemized receipt per checked split checkout shows each fund name, amount, transaction ID and exact provider descriptor.',
+  webhook: 'Each gateway transaction and the refund has an authenticated provider event matched to all its platform legs.',
 };
 
 const saleStates = new Set(['settled', 'declined', 'refunded']);
@@ -33,6 +40,10 @@ const validDigest = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(
 const cents = value => typeof value === 'string' && /^[1-9][0-9]{0,11}$/.test(value) ? `${value}¢` : 'amount unverified';
 const validUtc = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(value) &&
   Number.isFinite(Date.parse(value)) && new Date(value).toISOString() === value;
+const validText = value => typeof value === 'string' && value.length <= 200 && value.trim().length > 0 &&
+  !/[\u0000-\u001f\u007f]/.test(value);
+const fixtureReference = value => typeof value === 'string' && /^(?:gp_tx_|gp_refund_|mock-|fixture-|synthetic-)/.test(value);
+const descriptorSources = new Set(['processor_settlement', 'authoritative_transaction_lookup']);
 
 function verifiedRoutes(routes) {
   if (!Array.isArray(routes) || routes.length !== designations.length ||
@@ -56,6 +67,12 @@ function countLabel(value, label) {
 function hasSaleEvidence(snapshot) {
   return snapshot?.gateway?.complete === true && Array.isArray(snapshot.gateway.sales) &&
     snapshot?.platform?.complete === true && Array.isArray(snapshot.platform.legs);
+}
+
+function matchesVault(sales, enrollments) {
+  const [enrollment] = enrollments;
+  return enrollments.length === 1 && enrollment?.status === 'enrolled' && enrollment.preauthorization_minor === '0' &&
+    validDigest(enrollment.vault_digest) && sales.every(sale => sale?.vault_digest === enrollment.vault_digest);
 }
 
 function matchSales(snapshot, expected, routes) {
@@ -92,6 +109,60 @@ function matchSales(snapshot, expected, routes) {
   return { matched, actual: actual.join('; ') };
 }
 
+function matchGroupedSale(snapshot, routes) {
+  const { gateway: { sales, enrollments }, platform: { legs }, checkout_reference } = snapshot;
+  const { designation, amount_minor } = plan.grouped[0];
+  const { mid, processor_id } = routes.get(designation);
+  const allocations = plan.grouped.length;
+  const total = (BigInt(amount_minor) * BigInt(allocations)).toString();
+  const [sale] = sales;
+  const matched = validId(checkout_reference) && sales.length === 1 && sale?.designation === designation &&
+    sale.mid === mid && sale.processor_id === processor_id && sale.status === 'settled' &&
+    sale.currency === 'USD' && sale.amount_minor === total && validId(sale.transaction_reference) &&
+    matchesVault(sales, enrollments) &&
+    legs.length === allocations && new Set(legs.map(leg => leg?.leg_reference)).size === allocations &&
+    legs.every(leg => validId(leg?.leg_reference) && leg.checkout_reference === checkout_reference &&
+      leg.designation === designation && leg.mid === mid && leg.state === 'settled' && leg.currency === 'USD' &&
+      leg.amount_minor === amount_minor && leg.transaction_reference === sale.transaction_reference);
+  const actual = `${countLabel(sales, 'gateway sale observation')}, ${countLabel(legs, 'platform leg')}; ` +
+    (matched ? 'One $0 enrollment, 15000¢ sale, three 5000¢ legs and one common transaction ID.' :
+      'Grouped amount, route, enrollment or ledger evidence differs.');
+  return { matched, actual };
+}
+
+function hasReceiptEvidence(snapshot) {
+  return hasSaleEvidence(snapshot) && snapshot.platform.receipts_complete === true &&
+    Array.isArray(snapshot.platform.receipts) && snapshot.gateway.sales.every(sale =>
+      sale?.statement_descriptor !== undefined && sale?.descriptor_evidence_reference !== undefined &&
+      sale?.descriptor_evidence_source !== undefined);
+}
+
+function matchReceipt(snapshot, mode) {
+  const { gateway: { sales }, platform: { legs, receipts }, checkout_reference } = snapshot;
+  const [receipt] = receipts;
+  if (receipts.length !== 1 || !validId(receipt?.receipt_reference) || receipt.checkout_reference !== checkout_reference ||
+      receipt.currency !== 'USD' || !Array.isArray(receipt.lines) || receipt.lines.length !== legs.length ||
+      new Set(receipt.lines.map(line => line?.leg_reference)).size !== legs.length) return false;
+
+  return legs.every(leg => {
+    const line = receipt.lines.find(item => item?.leg_reference === leg?.leg_reference);
+    const sale = sales.find(item => item?.transaction_reference === leg?.transaction_reference && item?.mid === leg?.mid);
+    return validId(leg?.leg_reference) && validId(leg.fund_id) && validText(leg.fund_name) &&
+      line?.fund_name === leg.fund_name && line.amount_minor === leg.amount_minor &&
+      validId(line.transaction_reference) && line.transaction_reference === leg.transaction_reference &&
+      validText(sale?.statement_descriptor) && line.statement_descriptor === sale.statement_descriptor &&
+      validId(sale.descriptor_evidence_reference) && (mode === 'synthetic_fixture'
+        ? sale.descriptor_evidence_source === 'synthetic_fixture' || descriptorSources.has(sale.descriptor_evidence_source)
+        : descriptorSources.has(sale.descriptor_evidence_source) && !fixtureReference(sale.descriptor_evidence_reference));
+  });
+}
+
+function matchedEventLegs(posted, legs) {
+  if (legs.length === 1) return posted.leg_reference === legs[0];
+  return Array.isArray(posted.leg_references) && posted.leg_references.length === legs.length &&
+    legs.every(leg => posted.leg_references.includes(leg));
+}
+
 export function verifyEvidence(evidence) {
   if (!['nmi_sandbox', 'synthetic_fixture'].includes(evidence?.evidence_mode) || !validId(evidence.run_reference)) {
     throw Error('Use a recognized evidence mode and safe run reference.');
@@ -106,19 +177,34 @@ export function verifyEvidence(evidence) {
         ...(Array.isArray(sales) ? sales.map(sale => sale?.transaction_reference) : []),
         ...(Array.isArray(refunds) ? refunds.map(refund => refund?.refund_reference) : []),
       ];
-      if (references.some(reference => typeof reference === 'string' && /^(?:gp_tx_|gp_refund_|mock-|fixture-|synthetic-)/.test(reference))) {
+      if (references.some(fixtureReference)) {
         throw Error('A fixture transaction reference cannot supply genuine NMI sandbox evidence.');
       }
     }
   }
   const rows = [];
-  for (const key of ['single', 'multi', 'partial']) {
+  for (const key of Object.keys(plan)) {
     if (!hasSaleEvidence(cases[key])) {
       rows.push(result(key, 'Waiting for complete gateway and platform sale observations.', 'PENDING'));
       continue;
     }
-    const match = matchSales(cases[key], plan[key], routes);
+    if (key === 'grouped' && !Array.isArray(cases[key].gateway.enrollments)) {
+      rows.push(result(key, 'Waiting for grouped checkout vault enrollment evidence.', 'PENDING'));
+      continue;
+    }
+    const match = key === 'grouped' ? matchGroupedSale(cases[key], routes) : matchSales(cases[key], plan[key], routes);
     rows.push(result(key, match.actual, match.matched ? 'PASS' : 'FAIL'));
+  }
+
+  const receiptCases = [cases.multi, cases.grouped];
+  if (!receiptCases.every(hasReceiptEvidence)) {
+    rows.push(result('receipt', 'Waiting for complete checkout receipt records and independently reported descriptors.', 'PENDING'));
+  } else {
+    const matched = receiptCases.every(snapshot => matchReceipt(snapshot, evidence.evidence_mode)) &&
+      rows.filter(row => ['multi', 'grouped'].includes(row.case)).every(row => row.status === 'PASS') &&
+      receiptCases[0].platform.receipts[0].receipt_reference !== receiptCases[1].platform.receipts[0].receipt_reference;
+    rows.push(result('receipt', matched ? 'Both checkouts have one itemized receipt with all provider descriptors matched.' :
+      'Receipt count, fund, amount, transaction ID or authoritative descriptor differs.', matched ? 'PASS' : 'FAIL'));
   }
 
   const before = cases.multi;
@@ -126,11 +212,8 @@ export function verifyEvidence(evidence) {
   if (!hasSaleEvidence(before) || !Array.isArray(enrollments)) {
     rows.push(result('vault', 'Waiting for the gateway enrollment and sale response evidence.', 'PENDING'));
   } else {
-    const [enrollment] = enrollments;
     const { sales } = before.gateway;
-    const matched = enrollments.length === 1 && enrollment?.status === 'enrolled' &&
-      enrollment.preauthorization_minor === '0' && validDigest(enrollment.vault_digest) &&
-      sales.length === plan.multi.length && sales.every(sale => sale?.vault_digest === enrollment.vault_digest) &&
+    const matched = sales.length === plan.multi.length && matchesVault(sales, enrollments) &&
       rows.find(row => row.case === 'multi').status === 'PASS';
     rows.push(result('vault', `${enrollments.length} enrollment responses, ` +
       `${sales.filter(sale => validDigest(sale?.vault_digest)).length} of ${sales.length} sales with returned vault identity; ` +
@@ -170,28 +253,32 @@ export function verifyEvidence(evidence) {
     matched ? 'PASS' : 'FAIL'));
   }
 
-  if (![cases.single, cases.multi, cases.partial, after].every(hasSaleEvidence) ||
+  const checkoutCases = Object.keys(plan).map(key => cases[key]);
+  if (![...checkoutCases, after].every(hasSaleEvidence) ||
       !Array.isArray(after?.gateway?.refunds) || evidence.webhooks?.complete !== true ||
       !Array.isArray(evidence.webhooks?.gateway) || !Array.isArray(evidence.webhooks?.platform)) {
     rows.push(result('webhook', 'Waiting for complete provider delivery and authenticated platform match evidence.', 'PENDING'));
   } else {
-    const transactions = [cases.single, cases.multi, cases.partial].flatMap(snapshot =>
+    const transactions = checkoutCases.flatMap(snapshot =>
       snapshot.gateway.sales.filter(sale => validId(sale?.transaction_reference)).map(sale => ({
         reference: sale.transaction_reference, kind: sale.status === 'declined' ? 'decline' : 'sale',
-        leg: snapshot.platform.legs.find(row => row?.designation === sale.designation)?.leg_reference,
+        legs: snapshot.platform.legs.filter(row => row?.transaction_reference === sale.transaction_reference)
+          .map(row => row.leg_reference),
       })));
     const adjustments = after.gateway.refunds.map(refund => ({
       reference: refund?.refund_reference, kind: 'refund',
-      leg: after.platform.legs.find(row => row?.transaction_reference === refund?.transaction_reference)?.leg_reference,
+      legs: after.platform.legs.filter(row => row?.transaction_reference === refund?.transaction_reference)
+        .map(row => row.leg_reference),
     }));
     const required = [...transactions, ...adjustments];
-    const matched = required.filter(({ reference, kind, leg }) => validId(reference) && validId(leg) &&
+    const matched = required.filter(({ reference, kind, legs }) => validId(reference) && legs.length > 0 &&
+      legs.every(validId) && new Set(legs).size === legs.length &&
       evidence.webhooks.gateway.some(event => event?.reference === reference && event.kind === kind &&
         validId(event.event_reference) && event.delivered === true &&
         evidence.webhooks.platform.some(posted => posted?.event_reference === event.event_reference &&
-          posted.reference === reference && posted.kind === kind && posted.leg_reference === leg &&
+          posted.reference === reference && posted.kind === kind && matchedEventLegs(posted, legs) &&
           posted.signature_verified === true)));
-    const knownCases = rows.filter(row => ['single', 'multi', 'partial', 'refund'].includes(row.case))
+    const knownCases = rows.filter(row => [...Object.keys(plan), 'refund'].includes(row.case))
       .every(row => row.status === 'PASS');
     const distinctTransactions = new Set(required.map(row => `${row.kind}:${row.reference}`)).size === required.length;
     const distinctEvents = [evidence.webhooks.gateway, evidence.webhooks.platform].every(events =>
@@ -240,7 +327,7 @@ export async function runSandbox(gate, driver = sandboxDriver) {
       if (step.status !== 'PASS') return evidence;
     }
     const rows = verifyEvidence(evidence);
-    if (rows.find(row => row.case === 'vault').status === 'PASS') {
+    if (rows.filter(row => ['vault', 'receipt'].includes(row.case)).every(row => row.status === 'PASS')) {
       cases.after_refund = await driver.refund({
         checkout: cases.multi, designation: 'Youth', intentReference: `${gate.run_reference}:refund-youth`,
       });

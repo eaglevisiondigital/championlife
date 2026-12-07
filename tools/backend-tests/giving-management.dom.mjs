@@ -27,6 +27,53 @@ const h=await page('donor');input(h,'household','household').dispatchEvent(new h
 const h=await page('funds');click(h,'Edit Missions');await tick();ok(h.d.querySelector('[name=accounting_code]')&&h.d.querySelector('[name=tax_eligible]')&&h.d.querySelector('[name=parent_id]'),'fund editor required management fields');ok(h.d.body.textContent.includes('Move up')&&h.d.body.textContent.includes('Archive Missions'),'accessible reorder/archive controls');h.close();
 }
 {
+  const h = await page('funds');
+  click(h, 'Add Fund');
+  const form = h.d.querySelector('[name=destination_id]').form;
+  ok(form.elements.destination_id.value === 'dest', 'one merchant destination defaults every new fund to its MID');
+  input(h, 'name', 'Building Fund', form);
+  input(h, 'code', 'building', form);
+  form.requestSubmit();
+  click(h, 'Confirm record');
+  await tick();
+  ok(h.g.calls.find(c => c.args.p_action === 'fund_create')?.args.p_payload.destination_id === 'dest',
+    'fund setup persists the default destination as an explicit attachment');
+  h.close();
+}
+{
+  const h = await page('funds', undefined, g => {
+    g.data.fund_management.destinations.push({ id: 'dest-youth', label: 'Youth Merchant', currency: 'USD' });
+    g.data.fund_management.destinations.push({ id: 'dest-an', label: 'Main Merchant', currency: 'USD' });
+    g.data.fund_management.config.default_destination_id = 'dest';
+  });
+  click(h, 'Edit Youth Camp');
+  await tick();
+  ok(h.d.querySelector('[name=destination_id]').value === 'dest-an',
+    'existing fund retains its own MID when the organization default is different');
+  click(h, 'Add Fund');
+  const form = [...h.d.querySelectorAll('[name=destination_id]')].at(-1).form;
+  ok(form.elements.destination_id.value === 'dest', 'configured default takes precedence when several MIDs exist');
+  input(h, 'name', 'Youth Equipment', form);
+  input(h, 'code', 'youth-equipment', form);
+  input(h, 'destination_id', 'dest-youth', form);
+  form.requestSubmit();
+  click(h, 'Confirm record');
+  await tick();
+  ok(h.g.calls.find(c => c.args.p_action === 'fund_create')?.args.p_payload.destination_id === 'dest-youth',
+    'operator can choose another settlement MID for the new fund');
+  h.close();
+}
+{
+  const h = await page('funds', undefined, g => {
+    g.data.fund_management.destinations.push({ id: 'dest-youth', label: 'Youth Merchant', currency: 'USD' });
+  });
+  click(h, 'Add Fund');
+  const destination = h.d.querySelector('[name=destination_id]');
+  ok(destination.value === '' && destination.validity.valueMissing,
+    'several destinations with no church default require an explicit MID choice');
+  h.close();
+}
+{
 const h=await page('recurring');click(h,'Add another fund');const form=h.d.querySelector('form');input(h,'amount','200',form);input(h,'starts_on','2026-10-10',form);input(h,'next_run_at','2026-11-01T09:00',form);input(h,'extra_amount','25',form);form.requestSubmit();await tick();click(h,'Confirm record');await tick();const c=h.g.calls.find(c=>c.args.p_action==='recurring_draft');ok(c.args.p_payload.lines.length===2&&c.args.p_payload.lines[1].amount_minor==='2500'&&c.args.p_payload.next_local==='2026-11-01T09:00','multi-fund recurring one draft and org-local run time');h.close();
 }
 for(const view of ['overview','gifts','donors','merchants']){const h=await page(view);h.g.deny=true;h.w.dispatchEvent(new h.w.Event('focus'));await tick();ok(hasSharedRecovery(h.d)&&!h.d.querySelector('[data-group=giving]'),view+' current-session revoke clears content/navigation');h.close();}

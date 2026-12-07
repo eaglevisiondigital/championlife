@@ -30,7 +30,7 @@ The current GP checkout and enrollment Edge Functions read `readGpGivingRehearsa
 ## Written NMI confirmation received
 
 1. Use the Payments API with `type=validate` for `$0.00` and `customer_vault=add_customer`. Retain the returned `customer_vault_id` without retaining raw card data.
-2. Reuse that one vault ID for one direct Sale per designation. Send the leg amount and `processor_id` on each Sale. Use the transaction ID for each leg’s independent settlement, reporting and refund, and show one line per fund on the receipt.
+2. Reuse that one vault ID for one direct Sale per distinct MID. David's 12:19 p.m. CST ruling requires summing the allocations attached to each MID and sending that total with its `processor_id`. Keep every fund allocation under the returned transaction ID. Produce one gift receipt email with fund name, amount, transaction ID and the exact observed statement descriptor on each charged line.
 3. A decline affects its own leg. NMI’s duplicate checker applies per MID.
 
 ## Remaining implementation and switch inputs

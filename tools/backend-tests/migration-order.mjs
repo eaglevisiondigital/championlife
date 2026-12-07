@@ -82,6 +82,8 @@ export const gpGivingOrder=Object.freeze([
   '20261203055109_gp_giving_vault_enrollment.sql',
   '20261203055257_gp_giving_ledger.sql',
   '20261203055314_gp_giving_reports.sql',
+  '20261207000100_gp_giving_consolidated_sales.sql',
+  '20261207000200_gp_giving_receipt_outbox.sql',
 ]);
 // NMI fixtures use the exact current-main and candidate inventories.
 export const nmiMigrationOrder=selectIntegrationMigrationOrder({

@@ -108,16 +108,7 @@ export function createGpGivingText({ store, ledger, messaging, organizationId, f
       const amount = new Intl.NumberFormat('en-US', { style: 'currency', currency: submitted.currency }).format(leg.amountMinor / 100);
       const detail = `${amount} to ${leg.fundName}`;
       await sendSms(`Your rehearsal gift of ${detail} was ${leg.state}. This message records a rehearsal only.`);
-      await messaging.sendEmail({
-        idempotencyKey: `gp-giving:email:${event.requestId}`,
-        to: event.email,
-        subject: 'Your text giving rehearsal receipt',
-        text: [
-          `Your rehearsal gift of ${detail} was ${leg.state}.`,
-          `Reference ${submitted.id}.`,
-          'This rehearsal receipt is for testing only.',
-        ].join('\n\n'),
-      });
+      await ledger.deliverReceipt({ organizationId, personId: event.personId, checkoutId: submitted.id }, event.email, messaging);
       return { outcome: leg.state, checkoutId: submitted.id };
     },
   };

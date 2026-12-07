@@ -19,6 +19,7 @@ const publicKey = 'sb_publishable_rehearsal_fixture';
 const donorBearer = 'Bearer confirmed-donor-fixture-access-token';
 const secondBearer = 'Bearer confirmed-second-fixture-access-token';
 const unrelatedBearer = 'Bearer confirmed-unrelated-fixture-access-token';
+const donorEmail = 'confirmed-web-giver@example.test';
 const env = {
   GP_GIVING_REHEARSAL_ENABLED: 'true',
   GP_GIVING_ORGANIZATION_ID: f.org,
@@ -45,10 +46,10 @@ async function localRest(url, options) {
     const bearer = options.headers.Authorization;
     const user = new Map([[donorBearer, f.donor], [secondBearer, f.otherDonor], [unrelatedBearer, f.ordinary]]).get(bearer);
     if (!user) return json({}, 401);
-    return json({ id: user, email_confirmed_at: 'fixture' });
+    return json({ id: user, email: donorEmail, email_confirmed_at: 'fixture' });
   }
   const rpcName = new URL(url).pathname.split('/').at(-1);
-  assert.ok(['gp_giving_ledger', 'gp_giving_enrollment_service'].includes(rpcName));
+  assert.ok(['gp_giving_ledger', 'gp_giving_enrollment_service', 'gp_giving_receipt'].includes(rpcName));
   assert.equal(options.headers.apikey, config.serviceKey);
   const { p_action, p_org, p_payload } = JSON.parse(options.body);
   await db.exec('set role service_role');
@@ -141,7 +142,10 @@ test('signed-in fund catalog excludes MID and checkout requires confirmed vault 
   assert.deepEqual(await unbound.json(), { error: 'enrollment_required' });
 });
 
-test('one browser enrollment feeds two MID submissions, status, and simulated settlement', async () => {
+test('one browser enrollment feeds two MID submissions and one receipt across settlement and retries', async () => {
+  const receipts = [];
+  const createMessaging = () => ({ sendEmail: async message => { receipts.push(message); } });
+  const receiptHandler = createGpGivingCheckoutHandler(config, localRest, undefined, createMessaging);
   const enroll = createGpGivingEnrollmentHandler(config, { fetcher: localRest });
   for (const bearer of [donorBearer, secondBearer]) {
     const enrollment = await read(await enroll(request({
@@ -150,23 +154,65 @@ test('one browser enrollment feeds two MID submissions, status, and simulated se
     assert.deepEqual(enrollment, { status: 'enrolled', preauthorizationAmountCents: 0 });
   }
   const checkoutRequest = tagged();
-  const pending = await read(await handler(request(checkoutRequest)));
+  const pending = await read(await receiptHandler(request(checkoutRequest)));
   assert.equal(pending.totalMinor, 3500);
   assert.equal(pending.attributedFundId, f.mainFund);
   assert.equal(pending.streamTag, checkoutRequest.streamTag);
   assert.deepEqual(pending.legs.map(leg => leg.state), ['pending', 'pending']);
-  assert.deepEqual(await read(await handler(request(checkoutRequest))), pending);
+  assert.deepEqual(await read(await receiptHandler(request(checkoutRequest))), pending);
   assert.equal((await handler(request({ ...checkoutRequest, designations: [{ fundId: f.youthFund, amountCents: 100 }] }))).status, 400);
   const command = { checkoutId: pending.id };
-  assert.equal((await handler(request({ ...command, action: 'status' }, { bearer: secondBearer }))).status, 403);
-  const submitted = await read(await handler(request({ ...command, action: 'submit' })));
+  assert.equal((await receiptHandler(request({ ...command, action: 'submit' }, { bearer: secondBearer }))).status, 403);
+  assert.deepEqual(receipts, []);
+  const submitted = await read(await receiptHandler(request({ ...command, action: 'submit' })));
   assert.deepEqual(submitted.legs.map(leg => leg.state), ['submitted', 'submitted']);
-  const freshIsolate = createGpGivingCheckoutHandler(config, localRest);
+  assert.equal(receipts.length, 1);
+  assert.equal(receipts[0].to, donorEmail);
+  assert.equal(receipts[0].idempotencyKey, `gp-giving-receipt-v1/${pending.id}`);
+  const receiptLines = receipts[0].text.split('\n').filter(line => line.includes('Transaction ID'));
+  assert.equal(receiptLines.length, 2);
+  assert.match(receiptLines[0], /^Foreign Missions · \$25\.00 · Submitted · Statement descriptor .+ · Transaction ID gp_tx_/);
+  assert.match(receiptLines[1], /^Local Missions · \$10\.00 · Submitted · Statement descriptor .+ · Transaction ID gp_tx_/);
+  const transactions = await db.query(`select statement_descriptor, transaction_reference
+    from private.gp_giving_legs where checkout_id=$1 order by designation_number`, [pending.id]);
+  assert.equal(new Set(transactions.rows.map(row => row.transaction_reference)).size, 2);
+  transactions.rows.forEach(({ statement_descriptor, transaction_reference }, index) => {
+    assert.ok(receiptLines[index].endsWith(`Statement descriptor ${statement_descriptor} · Transaction ID ${transaction_reference}`));
+  });
+  assert.ok(!JSON.stringify(submitted).includes(donorEmail));
+  const freshIsolate = createGpGivingCheckoutHandler(config, localRest, undefined, createMessaging);
+  assert.deepEqual(await read(await freshIsolate(request({ ...command, action: 'submit' }))), submitted);
   const settled = await read(await freshIsolate(request({ ...command, action: 'settle' })));
   assert.deepEqual(settled.legs.map(leg => leg.state), ['settled', 'settled']);
-  assert.deepEqual(await read(await handler(request({ ...command, action: 'status' }))), settled);
+  assert.deepEqual(await read(await receiptHandler(request({ ...command, action: 'status' }))), settled);
+  assert.equal(receipts.length, 1);
   assert.ok(!JSON.stringify(settled).includes('synthetic-mid'));
   assert.equal((await db.query("select count(*)::int as total from public.giving_ledger")).rows[0].total, 0);
+});
+
+test('a receipt delivery error preserves checkout success and status retries the frozen receipt', async () => {
+  const attempts = [];
+  const createMessaging = () => ({
+    async sendEmail(message) {
+      attempts.push(message);
+      if (attempts.length === 1) throw new Error('Indeterminate fixture delivery');
+    },
+  });
+  const receiptHandler = createGpGivingCheckoutHandler(config, localRest, undefined, createMessaging);
+  const pending = await read(await receiptHandler(request(tagged())));
+  const action = action => request({ action, checkoutId: pending.id });
+  const submitted = await read(await receiptHandler(action('submit')));
+  assert.ok(submitted.legs.every(leg => leg.state === 'submitted'));
+  assert.deepEqual(await read(await receiptHandler(action('status'))), submitted);
+  assert.equal(attempts.length, 1);
+  await db.query(`update private.gp_giving_receipt_outbox set lease_until=now()-interval '1 second'
+    where checkout_id=$1`, [pending.id]);
+  const freshIsolate = createGpGivingCheckoutHandler(config, localRest, undefined, createMessaging);
+  assert.deepEqual(await read(await freshIsolate(action('status'))), submitted);
+  assert.equal(attempts.length, 2);
+  assert.deepEqual(attempts[0], attempts[1]);
+  assert.deepEqual(await read(await receiptHandler(action('status'))), submitted);
+  assert.equal(attempts.length, 2);
 });
 
 test('browser selects tagged designation and enters a second amount before submitting', async () => {

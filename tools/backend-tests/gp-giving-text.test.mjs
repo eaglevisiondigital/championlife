@@ -29,7 +29,7 @@ async function offlineFetch(url, init) {
   assert.equal(new Headers(init.headers).get('authorization'), 'Bearer ' + config.serviceKey);
   const { p_action, p_org, p_payload, p_message_id, p_phone, p_command, p_amount, p_fund, p_setup_hash } = JSON.parse(init.body);
   const name = new URL(url).pathname.split('/').at(-1);
-  const allowed = new Set(['gp_giving_text_begin', 'gp_giving_enrollment_service', 'gp_giving_ledger']);
+  const allowed = new Set(['gp_giving_text_begin', 'gp_giving_enrollment_service', 'gp_giving_ledger', 'gp_giving_receipt']);
   assert.ok(allowed.has(name), name);
   const isText = name === 'gp_giving_text_begin';
   const parameters = isText
@@ -155,13 +155,13 @@ test('first text enrolls a one-time phone-bound vault; the next amount uses the 
   const result = await response.json();
   assert.equal(result.outcome, 'submitted');
   assert.deepEqual(result.captured.map(({ channel, to }) => [channel, to]), [['sms', phone], ['email', email]]);
-  for (const message of result.captured) {
-    assert.match(message.text, /\$12\.34 to Local Missions was submitted/);
-    assert.match(message.text, /rehearsal|rehearse/);
-  }
-  assert.match(result.captured[1].text, new RegExp(result.checkoutId));
+  const [sms, receipt] = result.captured;
+  assert.match(sms.text, /\$12\.34 to Local Missions was submitted.*rehearsal/);
+  assert.equal(receipt.idempotencyKey, `gp-giving-receipt-v1/${result.checkoutId}`);
+  assert.match(receipt.text, /Local Missions · \$12\.34 · Submitted · Statement descriptor .+ · Transaction ID gp_tx_/);
+  assert.match(receipt.text, new RegExp(result.checkoutId));
   const replay = await ingress(inbound('confirmed-text', 'GIVE 12.34'));
-  assert.deepEqual(await replay.json(), result);
+  assert.deepEqual(await replay.json(), { ...result, captured: [sms] });
   assert.equal((await ingress(inbound('confirmed-text', 'GIVE 18'))).status, 409);
 
   const legs = await db.query(`

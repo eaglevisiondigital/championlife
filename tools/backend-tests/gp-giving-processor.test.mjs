@@ -97,43 +97,43 @@ test('charge distinguishes a declined leg from a processor transport error', asy
   await assert.rejects(retryable.charge(input), { code: 'processor_unavailable' });
 });
 
-test('settlement and refund are scoped to the original designation and full charge amount', async () => {
+test('settlement and refund are scoped to the original sale and its remaining amount', async () => {
   const processor = createFakeGpGivingProcessor();
   const input = await chargeInput(processor);
-  const { transactionReference } = await processor.charge(input);
+  const { transactionReference, statementDescriptor } = await processor.charge(input);
   const other = await processor.charge({ ...input, mid: secondMid, idempotencyKey: 'leg-2' });
   const lookup = { transactionReference, mid: fundMid };
   const refund = { ...lookup, amountCents: input.amountCents, idempotencyKey: 'refund-1' };
   await assert.rejects(processor.refund(refund), { code: 'invalid_state' });
   await processor.settle(transactionReference, fundMid);
-  assert.deepEqual(await processor.status(lookup), { transactionReference, state: 'settled' });
+  assert.deepEqual(await processor.status(lookup), { transactionReference, state: 'settled', statementDescriptor });
   await assert.rejects(processor.refund({ ...refund, mid: secondMid }), { code: 'routing_error' });
-  await assert.rejects(processor.refund({ ...refund, amountCents: 1200 }), { code: 'invalid_state' });
+  await assert.rejects(processor.refund({ ...refund, amountCents: input.amountCents + 1 }), { code: 'invalid_state' });
   const result = await processor.refund(refund);
   assert.match(result.refundReference, /^gp_refund_[a-f0-9]{64}$/);
   assert.deepEqual(result, { transactionReference, refundReference: result.refundReference, state: 'refunded' });
   assert.deepEqual(await processor.refund(refund), result);
-  assert.deepEqual(await processor.status(lookup), { transactionReference, state: 'refunded' });
+  assert.deepEqual(await processor.status(lookup), { transactionReference, state: 'refunded', statementDescriptor });
   assert.deepEqual(await processor.status({ transactionReference: other.transactionReference, mid: secondMid }), other);
 });
 
 test('settlement can replay a charge recorded by the rehearsal ledger in another isolate', async () => {
   const initial = createFakeGpGivingProcessor();
   const input = await chargeInput(initial);
-  const { transactionReference } = await initial.charge(input);
+  const { transactionReference, statementDescriptor } = await initial.charge(input);
   const processor = createFakeGpGivingProcessor();
   await assert.rejects(processor.settle(transactionReference, fundMid), { code: 'invalid_state' });
   await assert.rejects(processor.settle(transactionReference, secondMid, { amountCents: input.amountCents }), { code: 'routing_error' });
   await processor.settle(transactionReference, fundMid, { amountCents: input.amountCents });
   await processor.settle(transactionReference, fundMid, { amountCents: input.amountCents });
   await assert.rejects(processor.settle(transactionReference, fundMid, { amountCents: 100 }), { code: 'invalid_state' });
-  assert.deepEqual(await processor.status({ transactionReference, mid: fundMid }), { transactionReference, state: 'settled' });
+  assert.deepEqual(await processor.status({ transactionReference, mid: fundMid }), { transactionReference, state: 'settled', statementDescriptor });
 });
 
 test('void is idempotent, route-scoped, and requires pending settlement', async () => {
   const processor = createFakeGpGivingProcessor();
   const input = await chargeInput(processor);
-  const { transactionReference } = await processor.charge(input);
+  const { transactionReference, statementDescriptor } = await processor.charge(input);
   const lookup = { transactionReference, mid: fundMid };
   const voidInput = { ...lookup, idempotencyKey: 'void-1' };
   await assert.rejects(processor.void({ ...voidInput, mid: secondMid }), { code: 'routing_error' });
@@ -141,7 +141,7 @@ test('void is idempotent, route-scoped, and requires pending settlement', async 
   assert.match(result.voidReference, /^gp_void_[a-f0-9]{64}$/);
   assert.deepEqual(result, { transactionReference, voidReference: result.voidReference, state: 'voided' });
   assert.deepEqual(await processor.void(voidInput), result);
-  assert.deepEqual(await processor.status(lookup), { transactionReference, state: 'voided' });
+  assert.deepEqual(await processor.status(lookup), { transactionReference, state: 'voided', statementDescriptor });
   await assert.rejects(processor.settle(transactionReference, fundMid), { code: 'invalid_state' });
   const settled = await processor.charge({ ...input, idempotencyKey: 'leg-2' });
   await processor.settle(settled.transactionReference, fundMid);

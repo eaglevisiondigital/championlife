@@ -1378,11 +1378,17 @@
         r.fund_id,
         r
       ]));
-    note(section, 'Hierarchy groups ministry giving. Merchant routing is independent. Historical transactions retain their frozen route.');
+    note(section, 'Each fund has its own settlement MID through its merchant destination. A church can use one MID for all funds or choose a different destination for any fund. Historical transactions retain their recorded routes.');
     const actions = E('div', null, { class: 'giving-actions' });
     section.append(actions);
     function editor(f, parentId = null) {
       const target = panel(f ? 'Edit ' + f.name : parentId ? 'Add Sub-Fund' : 'Add Fund');
+      const configuredDefault = data.destinations.find(d => d.id === data.config?.default_destination_id);
+      const defaultDestination = configuredDefault || (data.destinations.length === 1 ? data.destinations[0] : null);
+      const destinationRoutes = new Map(data.routing.filter(r => r.destination_id && r.route)
+        .map(r => [r.destination_id, r.route]));
+      if (!f && defaultDestination)
+        note(target, 'This fund starts with the church’s default settlement destination. You can choose a different destination before saving.');
       const fields = [
         [
           'name',
@@ -1423,13 +1429,13 @@
         ],
         [
           'destination_id',
-          'Merchant destination',
+          'Settlement MID (merchant destination)',
           {
-            choices: data.destinations.map(d => [
-              d.id,
-              d.label
-            ]),
-            value: f?.destination_id
+            choices: [
+              ['', 'Choose a settlement destination'],
+              ...data.destinations.map(d => [d.id, [d.label, destinationRoutes.get(d.id)].filter(Boolean).join(' · ')])
+            ],
+            value: f?.destination_id ?? defaultDestination?.id
           }
         ],
         [
@@ -1575,7 +1581,7 @@
           f.tax_eligible ? 'Tax eligible' : 'Not tax eligible'
         ],
         [
-          'Current route',
+          'Settlement route',
           routingText(routing.get(f.id))
         ]
       ]);
@@ -1604,7 +1610,7 @@
             c => state(c.status)
           ],
           [
-            'Current route',
+            'Settlement route',
             c => routingText(routing.get(c.id))
           ],
           [

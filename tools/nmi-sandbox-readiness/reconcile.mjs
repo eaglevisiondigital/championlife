@@ -42,13 +42,22 @@ function utc(value, label) {
 
 function readRoutes(input) {
   requireEvidence(Array.isArray(input) && input.length === designations.length, 'Exactly four reviewed routes are required.');
+  const designationIds = new Set();
   for (const route of input) {
-    fields(route, ['processor_id', 'mid', 'designation_id', 'designation'], 'Route');
+    const keys = ['processor_id', 'mid', 'designation_id', 'designation'];
+    if (route && Object.hasOwn(route, 'additional_designation_ids')) keys.push('additional_designation_ids');
+    fields(route, keys, 'Route');
     reference(route.processor_id, 'Processor ID');
     reference(route.mid, 'MID');
-    reference(route.designation_id, 'Designation ID');
+    const additional = Object.hasOwn(route, 'additional_designation_ids') ? route.additional_designation_ids : [];
+    requireEvidence(Array.isArray(additional), 'Additional designation IDs must be an array.');
+    for (const designationId of [route.designation_id, ...additional]) {
+      reference(designationId, 'Designation ID');
+      requireEvidence(!designationIds.has(designationId), 'Duplicate route designation_id.');
+      designationIds.add(designationId);
+    }
   }
-  for (const field of ['processor_id', 'mid', 'designation_id']) {
+  for (const field of ['processor_id', 'mid']) {
     requireEvidence(new Set(input.map((route) => route[field])).size === input.length, `Duplicate route ${field}.`);
   }
   return designations.map((designation) => {
@@ -108,15 +117,27 @@ function readSource(source, routes, sourceName, evidenceMode) {
       `${sourceName} amounts must be positive whole-cent strings.`,
     );
     const key = JSON.stringify([route.mid, event.kind, eventRef]);
-    requireEvidence(!entries.has(key), `${sourceName} has a duplicate settlement event.`);
-    if (!isGateway) {
-      reference(event.designation_id, 'Platform designation ID');
-      const recordRef = reference(event.record_reference, 'Platform record ID');
-      const recordKey = JSON.stringify([event.kind, recordRef]);
-      requireEvidence(!platformRecords.has(recordKey), 'Platform has a duplicate giving record for the same movement.');
-      platformRecords.add(recordKey);
+    const prior = entries.get(key);
+    requireEvidence(!prior || (!isGateway && event.kind === 'sale'), `${sourceName} has a duplicate settlement event.`);
+    const amount = BigInt(event.amount_minor);
+    if (isGateway) {
+      entries.set(key, { ...event, mid: route.mid, route, amount });
+      continue;
     }
-    entries.set(key, { ...event, mid: route.mid, route, amount: BigInt(event.amount_minor) });
+
+    const designationId = reference(event.designation_id, 'Platform designation ID');
+    const recordRef = reference(event.record_reference, 'Platform record ID');
+    const recordKey = JSON.stringify([event.kind, recordRef]);
+    requireEvidence(!platformRecords.has(recordKey), 'Platform has a duplicate giving record for the same movement.');
+    platformRecords.add(recordKey);
+
+    const allocation = { designationId, recordRef };
+    if (prior) {
+      prior.amount += amount;
+      prior.allocations.push(allocation);
+    } else {
+      entries.set(key, { ...event, route, amount, allocations: [allocation] });
+    }
   }
   return { start, end, entries };
 }
@@ -142,7 +163,8 @@ function eventDifferences(gateway, platform) {
     const problems = [];
     if (!gatewayEvent) problems.push('missing from gateway settlement');
     if (!platformEvent) problems.push('missing from platform giving records');
-    if (platformEvent && platformEvent.designation_id !== event.route.designation_id) {
+    const approvedIds = [event.route.designation_id, ...(event.route.additional_designation_ids ?? [])];
+    if (platformEvent?.allocations.some((allocation) => !approvedIds.includes(allocation.designationId))) {
       problems.push('platform designation does not match reviewed route');
     }
     if (gatewayEvent && platformEvent) {
@@ -155,7 +177,7 @@ function eventDifferences(gateway, platform) {
         designation: event.route.designation,
         kind: event.kind,
         eventRef: event.event_reference,
-        recordRef: platformEvent?.record_reference,
+        recordRef: platformEvent?.allocations.map((allocation) => allocation.recordRef).sort().join(', '),
         gatewayMinor: gatewayEvent?.amount,
         platformMinor: platformEvent?.amount,
         reason: problems.join(', '),

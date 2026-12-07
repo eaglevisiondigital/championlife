@@ -103,6 +103,7 @@ export function createGpGivingTextHandler(config, { fetcher = fetch, processor =
   const ledger = createGpGivingLedger({
     store: createGpGivingLedgerStore({
       rpc: (action, org, payload) => rpc('gp_giving_ledger', { p_action: action, p_org: org, p_payload: payload }),
+      receiptRpc: (action, org, payload) => rpc('gp_giving_receipt', { p_action: action, p_org: org, p_payload: payload }),
     }),
     processor,
   });

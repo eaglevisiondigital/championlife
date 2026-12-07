@@ -13,7 +13,7 @@ import { minor } from './providers.mjs';
  *   vaultReference: string|null, state: 'enrolled'|'failed', preauthorizationAmountCents: 0, failureCode?: string
  * }>} enrollVault
  * @property {(input: {vaultReference: string, mid: string, amountCents: number, idempotencyKey: string}) => Promise<{
- *   transactionReference: string|null, state: 'submitted'|'failed', failureCode?: string
+ *   transactionReference: string|null, state: 'submitted'|'failed', statementDescriptor?: string, failureCode?: string
  * }>} charge
  * @property {(input: {transactionReference: string, mid: string, amountCents: number, idempotencyKey: string}) => Promise<{
  *   transactionReference: string, refundReference: string, state: 'refunded'
@@ -22,7 +22,7 @@ import { minor } from './providers.mjs';
  *   transactionReference: string, voidReference: string, state: 'voided'
  * }>} void
  * @property {(input: {transactionReference: string, mid: string}) => Promise<{
- *   transactionReference: string, state: 'submitted'|'settled'|'refunded'|'voided'
+ *   transactionReference: string, state: 'submitted'|'settled'|'refunded'|'voided', statementDescriptor: string
  * }>} status
  */
 
@@ -85,6 +85,10 @@ async function verifyTransactionRoute(transactionReference, mid) {
   if (!transactionReference.startsWith(`gp_tx_${await routeDigest(mid)}_`)) {
     fail('routing_error', 'Transaction does not belong to this merchant route.');
   }
+}
+
+function fixtureStatementDescriptor(transactionReference) {
+  return `GP SANDBOX ${transactionReference.slice(6, 14).toUpperCase()}`;
 }
 
 /** @returns {GpGivingProcessor & {settle: (reference: string, mid: string, persisted?: {amountCents: number}) => Promise<void>}} */
@@ -158,7 +162,7 @@ export function createFakeGpGivingProcessor({ chargeScenario = 'approved' } = {}
         const hash = await digest(['gp-fake-charge', idempotencyKey, vaultReference, mid, amountCents]);
         const transactionReference = `gp_tx_${route}_${hash}`;
         transactions.set(transactionReference, { state: 'submitted', amountCents });
-        return { transactionReference, state: 'submitted' };
+        return { transactionReference, state: 'submitted', statementDescriptor: fixtureStatementDescriptor(transactionReference) };
       });
     },
 
@@ -170,12 +174,14 @@ export function createFakeGpGivingProcessor({ chargeScenario = 'approved' } = {}
       await verifyTransactionRoute(transactionReference, mid);
 
       return once('refund', idempotencyKey, [transactionReference, mid, amountCents], async () => {
-        const transaction = transactions.get(transactionReference);
         const refundReference = `gp_refund_${await digest(['gp-fake-refund', transactionReference, idempotencyKey])}`;
-        if (transaction?.state !== 'settled' || transaction.amountCents !== amountCents) {
-          fail('invalid_state', 'Sandbox refund requires the full amount of a settled designation.');
+        const transaction = transactions.get(transactionReference);
+        const refundedCents = (transaction?.refundedCents ?? 0) + amountCents;
+        if (transaction?.state !== 'settled' || refundedCents > transaction.amountCents) {
+          fail('invalid_state', 'Sandbox refund exceeds the remaining settled amount.');
         }
-        transaction.state = 'refunded';
+        transaction.refundedCents = refundedCents;
+        if (refundedCents === transaction.amountCents) transaction.state = 'refunded';
         return { transactionReference, refundReference, state: 'refunded' };
       });
     },
@@ -201,7 +207,11 @@ export function createFakeGpGivingProcessor({ chargeScenario = 'approved' } = {}
       requireFields(input, ['transactionReference', 'mid']);
       const { transactionReference, mid } = input;
       await verifyTransactionRoute(transactionReference, mid);
-      return { transactionReference, state: transactions.get(transactionReference)?.state ?? 'submitted' };
+      return {
+        transactionReference,
+        state: transactions.get(transactionReference)?.state ?? 'submitted',
+        statementDescriptor: fixtureStatementDescriptor(transactionReference),
+      };
     },
 
     async settle(transactionReference, mid, { amountCents } = {}) {

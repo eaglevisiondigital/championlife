@@ -1,6 +1,7 @@
 import { createFakeGpGivingProcessor } from '../_shared/payments/gp-giving-processor.mjs';
 import { createGpGivingLedger, createGpGivingLedgerStore } from '../_shared/giving/gp-giving-ledger.mjs';
 import { gpUuid } from '../_shared/giving/gp-giving-rehearsal.mjs';
+import { createFakeGpGivingMessaging } from '../_shared/giving/gp-giving-text.mjs';
 
 const actions = {
   funds: [],
@@ -49,7 +50,7 @@ function validRequest(data) {
       Number.isSafeInteger(line.amountCents) && line.amountCents > 0 && line.amountCents <= 99_999_999);
 }
 
-export function createGpGivingCheckoutHandler(config, fetcher = fetch, processor = createFakeGpGivingProcessor()) {
+export function createGpGivingCheckoutHandler(config, fetcher = fetch, processor = createFakeGpGivingProcessor(), createMessaging = createFakeGpGivingMessaging) {
   const { project, publicKey, serviceKey, organizationId, origins } = config;
   async function rpc(name, action, org, payload) {
     const response = await fetcher(project + '/rest/v1/rpc/' + name, {
@@ -65,7 +66,8 @@ export function createGpGivingCheckoutHandler(config, fetcher = fetch, processor
 
   const ledger = createGpGivingLedger({
     store: createGpGivingLedgerStore({
-      rpc: (action, org, payload) => rpc('gp_giving_ledger', action, org, payload)
+      rpc: (action, org, payload) => rpc('gp_giving_ledger', action, org, payload),
+      receiptRpc: (action, org, payload) => rpc('gp_giving_receipt', action, org, payload),
     }),
     processor
   });
@@ -108,16 +110,18 @@ export function createGpGivingCheckoutHandler(config, fetcher = fetch, processor
         return reply(403, { error: 'enrollment_required' });
       }
       const giver = { organizationId, personId: binding.person_id };
-      if (data.action === 'status') {
-        return reply(200, await ledger.getCheckout({ ...giver, checkoutId: data.checkoutId }));
-      }
-      if (data.action === 'settle') {
-        return reply(200, await ledger.settleCheckout({ ...giver, checkoutId: data.checkoutId }));
-      }
-      if (data.action === 'submit') {
-        return reply(200, await ledger.submitCheckout({
-          ...giver, checkoutId: data.checkoutId, vaultReference: binding.vault_reference
-        }));
+      if (data.action !== 'create') {
+        const identity = { ...giver, checkoutId: data.checkoutId };
+        let checkout;
+        if (data.action === 'submit') {
+          checkout = await ledger.submitCheckout({ ...identity, vaultReference: binding.vault_reference });
+        } else if (data.action === 'settle') {
+          checkout = await ledger.settleCheckout(identity);
+        } else {
+          checkout = await ledger.getCheckout(identity);
+        }
+        await ledger.deliverReceipt(identity, actor.email, createMessaging());
+        return reply(200, checkout);
       }
       let attributedFundId;
       if (data.attributedFundCode) {

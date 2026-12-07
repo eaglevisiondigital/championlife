@@ -19,7 +19,13 @@ function makeStore(connection) {
     );
     return result.rows[0].value;
   };
-  return createGpGivingLedgerStore({ rpc });
+  const receiptRpc = async (action, organizationId, payload) => {
+    const result = await connection.query(
+      'select public.gp_giving_receipt($1, $2, $3) as value', [action, organizationId, payload],
+    );
+    return result.rows[0].value;
+  };
+  return createGpGivingLedgerStore({ rpc, receiptRpc });
 }
 const store = makeStore(db);
 const makeLedger = (processor = createFakeGpGivingProcessor()) => createGpGivingLedger({ store, processor });
@@ -48,7 +54,7 @@ const roles = ['anon', 'authenticated', 'service_role'];
 before(async () => {
   await load('fixtures/supabase-test-bootstrap.sql');
   await load('../../supabase/bootstrap/automatic-rls.sql');
-  for (const migration of [...nmiMigrationOrder, gpGivingOrder.find((file) => file.endsWith('_gp_giving_ledger.sql'))]) {
+  for (const migration of [...nmiMigrationOrder, ...gpGivingOrder]) {
     await load('../../supabase/migrations/' + migration);
   }
   await db.exec(fixtureSQL);
@@ -173,8 +179,12 @@ test('direct client calls and raw table access are denied', async () => {
   }
 });
 
-test('concurrent submissions charge each leg once with one vault, including multiple legs on a MID', async () => {
+test('concurrent submissions charge each distinct MID once with one vault', async () => {
   const processor = createFakeGpGivingProcessor();
+  const eventFund = crypto.randomUUID();
+  await db.query(`insert into public.giving_funds
+    (id,organization_id,destination_id,name,code,is_public) values ($1,$2,$3,'Event Fund','event-main',true)`,
+  [eventFund, f.org, f.mainDest]);
   const charges = [];
   const recorder = {
     ...processor,
@@ -186,8 +196,9 @@ test('concurrent submissions charge each leg once with one vault, including mult
   const ledger = makeLedger(recorder);
   const { session } = await prepare(ledger, 'concurrent', {
     designations: [
-      { fundId: f.mainFund, amountCents: 1000 },
-      { fundId: f.mainFund, amountCents: 250 },
+      { fundId: eventFund, amountCents: 5000 },
+      { fundId: f.parent, amountCents: 5000 },
+      { fundId: f.mainFund, amountCents: 5000 },
       { fundId: f.youthFund, amountCents: 500 },
     ],
   });
@@ -200,13 +211,72 @@ test('concurrent submissions charge each leg once with one vault, including mult
     concurrent.submitCheckout({ ...session, vaultReference }),
   ]);
   const final = await ledger.submitCheckout({ ...session, vaultReference });
-  assert.deepEqual(final.legs.map(({ state }) => state), ['submitted', 'submitted', 'submitted']);
-  assert.equal(charges.length, 3);
+  assert.deepEqual(final.legs.map(({ state }) => state), ['submitted', 'submitted', 'submitted', 'submitted']);
+  assert.equal(charges.length, 2);
   assert.ok(charges.every((charge) => charge.vaultReference === vaultReference));
-  assert.equal(new Set(charges.map(({ idempotencyKey }) => idempotencyKey)).size, 3);
-  assert.deepEqual(charges.map(({ mid }) => mid).sort(), ['synthetic-mid-main', 'synthetic-mid-main', 'synthetic-mid-youth']);
+  assert.equal(new Set(charges.map(({ idempotencyKey }) => idempotencyKey)).size, 2);
+  assert.deepEqual(Object.fromEntries(charges.map(({ mid, amountCents }) => [mid, amountCents])), {
+    'synthetic-mid-main': 15000, 'synthetic-mid-youth': 500,
+  });
+  const [main, second, third, youth] = final.legs;
+  for (const allocation of [main, second, third]) {
+    assert.equal(allocation.amountMinor, 5000);
+    assert.equal(allocation.transactionReference, main.transactionReference);
+    assert.equal(allocation.statementDescriptor, main.statementDescriptor);
+  }
+  assert.notEqual(youth.transactionReference, main.transactionReference);
   const { rows } = await db.query('select count(distinct transaction_reference)::int as count from private.gp_giving_legs where checkout_id = $1', [session.checkoutId]);
-  assert.equal(rows[0].count, 3);
+  assert.equal(rows[0].count, 2);
+  const receipts = [];
+  const messaging = { sendEmail: async (message) => { receipts.push(message); } };
+  await Promise.all([
+    ledger.deliverReceipt(session, 'donor@example.test', messaging),
+    concurrent.deliverReceipt(session, 'donor@example.test', messaging),
+  ]);
+  assert.equal(receipts.length, 1);
+  const lines = receipts[0].text.split('\n').filter(line => line.includes('Transaction ID'));
+  assert.equal(lines.length, 4);
+  final.legs.forEach((allocation, index) => {
+    assert.ok(lines[index].startsWith(`${allocation.fundName} · ${allocation.amountMinor === 5000 ? '$50.00' : '$5.00'} · `));
+    assert.ok(lines[index].endsWith(`Statement descriptor ${allocation.statementDescriptor} · Transaction ID ${allocation.transactionReference}`));
+  });
+  const settled = await ledger.settleCheckout(session);
+  assert.deepEqual(settled.legs.map(({ state }) => state), ['settled', 'settled', 'settled', 'settled']);
+  const refunded = await ledger.refundLeg({ ...session, legId: second.id });
+  assert.deepEqual(refunded.legs.map(({ state }) => state), ['settled', 'refunded', 'settled', 'settled']);
+  assert.equal(refunded.legs[1].transactionReference, main.transactionReference);
+  assert.equal((await processor.status({ transactionReference: main.transactionReference, mid: 'synthetic-mid-main' })).state, 'settled');
+});
+
+test('upgrade groups untouched allocations and resumes only the original attempt for an ambiguous MID', async () => {
+  const processor = createFakeGpGivingProcessor();
+  const ledger = makeLedger(processor);
+  const designations = [{ fundId: f.mainFund, amountCents: 5000 }, { fundId: f.parent, amountCents: 5000 }];
+  const vaultReference = await enroll(processor);
+  const untouched = await prepare(ledger, 'legacy-untouched', { designations });
+  await db.query('update private.gp_giving_legs set charge_leg_id = null where checkout_id = $1', [untouched.session.checkoutId]);
+  const recovered = await ledger.submitCheckout({ ...untouched.session, vaultReference });
+  assert.equal(new Set(recovered.legs.map(({ transactionReference }) => transactionReference)).size, 1);
+  assert.ok(recovered.legs.every(({ state }) => state === 'submitted'));
+
+  const attempted = await prepare(ledger, 'legacy-attempted', {
+    designations: [...designations, { fundId: f.youthFund, amountCents: 500 }],
+  });
+  await db.query('update private.gp_giving_legs set charge_leg_id = null where checkout_id = $1', [attempted.session.checkoutId]);
+  await db.query(`select private.gp_giving_allocation_ledger('claim', $1, $2)`, [f.org, {
+    personId: f.person, checkoutId: attempted.session.checkoutId, legId: attempted.pending.legs[0].id,
+    operation: 'charge', vaultReference,
+  }]);
+  await db.query("update private.gp_giving_submissions set started_at = now() - interval '31 seconds' where leg_id = $1",
+    [attempted.pending.legs[0].id]);
+  const next = await ledger.submitCheckout({ ...attempted.session, vaultReference });
+  assert.deepEqual(next.legs.map(({ state }) => state), ['submitted', 'pending', 'submitted']);
+  const claims = await db.query('select leg_id, idempotency_key from private.gp_giving_submissions where leg_id = any($1::uuid[])',
+    [attempted.pending.legs.map(({ id }) => id)]);
+  assert.deepEqual(Object.fromEntries(claims.rows.map(({ leg_id, idempotency_key }) => [leg_id, idempotency_key])), {
+    [attempted.pending.legs[0].id]: `${attempted.pending.legs[0].id}_charge`,
+    [attempted.pending.legs[2].id]: `${attempted.pending.legs[2].id}_charge`,
+  });
 });
 
 test('retry after interrupted final write reuses the original charge and rejects a different vault', async () => {

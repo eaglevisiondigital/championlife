@@ -12,7 +12,7 @@ try {
   if (mode === 'plan') {
     const { emptyRun } = await import('./sandbox-fixture.mjs');
     table('Genuine sandbox results pending', verifyEvidence(emptyRun));
-    console.log('\nHOLD for Paul’s written confirmation and DT GO for the reviewed sandbox candidate.');
+    console.log('\nHOLD until the reviewed candidate, dedicated gateway and all four sandbox routes are verified under DT GO.');
   } else {
     let evidence;
     if (mode === 'fixture' || mode === 'fixture-evidence' || mode === 'fixture-settlement') {

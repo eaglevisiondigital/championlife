@@ -2,8 +2,9 @@
 // authenticated tenant, person and vault reference. The database resolves MIDs.
 
 import { GpGivingProcessorError } from '../payments/gp-giving-processor.mjs';
+import { formatGpGivingReceipt } from './gp-giving-receipt.mjs';
 
-export function createGpGivingLedgerStore({ rpc }) {
+export function createGpGivingLedgerStore({ rpc, receiptRpc }) {
   return {
     listFunds: (organizationId) => rpc('funds', organizationId, {}),
     createCheckout: ({ organizationId, ...intent }) => rpc('create', organizationId, intent),
@@ -12,6 +13,8 @@ export function createGpGivingLedgerStore({ rpc }) {
     claim: ({ organizationId, ...operation }) => rpc('claim', organizationId, operation),
     finish: ({ organizationId, ...result }) => rpc('finish', organizationId, result),
     observe: ({ organizationId, ...result }) => rpc('observe', organizationId, result),
+    claimReceipt: ({ organizationId, ...request }) => receiptRpc?.('claim', organizationId, request),
+    finishReceipt: ({ organizationId, ...request }) => receiptRpc?.('finish', organizationId, request),
   };
 }
 
@@ -26,7 +29,7 @@ export function createGpGivingLedger({ store, processor }) {
       try {
         result = await processor.charge({ vaultReference, mid, amountCents, idempotencyKey });
       } catch (error) {
-        // Keep the pending leg and its operation key for retry without blocking the other legs.
+        // Keep this MID pending with the same operation key while other MIDs proceed.
         if (error instanceof GpGivingProcessorError && error.code === 'processor_unavailable') return;
         throw error;
       }
@@ -44,6 +47,7 @@ export function createGpGivingLedger({ store, processor }) {
       transactionReference: result.transactionReference,
       operationReference: result.refundReference ?? result.voidReference ?? result.transactionReference,
       failureCode: result.failureCode,
+      statementDescriptor: result.statementDescriptor,
     });
   }
 
@@ -57,6 +61,23 @@ export function createGpGivingLedger({ store, processor }) {
     listFunds: ({ organizationId }) => store.listFunds(organizationId),
     createCheckout: (intent) => store.createCheckout(intent),
     getCheckout: (identity) => store.getCheckout(identity),
+
+    async deliverReceipt(identity, recipient, messaging) {
+      if (!recipient || !messaging) return false;
+      try {
+        const claim = await store.claimReceipt({ ...identity, recipient });
+        if (!claim) return false;
+        await messaging.sendEmail({
+          ...formatGpGivingReceipt(claim.checkout),
+          to: claim.recipient,
+          idempotencyKey: claim.idempotencyKey,
+        });
+        return await store.finishReceipt({ ...identity, leaseToken: claim.leaseToken });
+      } catch {
+        // Receipt delivery is retried independently of the already recorded sale.
+        return false;
+      }
+    },
 
     async submitCheckout({ vaultReference, ...identity }) {
       const checkout = await store.getCheckout(identity);
