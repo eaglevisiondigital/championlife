@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
 // Run from the exact draft checkout: node tools/backend-tests/tenant-login-phase-a.hosted.mjs
+// Use node --use-env-proxy on managed Cloud so both HTTPS requests use its configured proxy.
 // Supply GP_PHASE_A_COMMIT (40-character SHA), GP_PHASE_A_PREVIEW_ORIGIN (immutable Netlify
 // permalink), GP_PHASE_A_NETLIFY_DEPLOY_FILE (Netlify deploy detail JSON),
 // GP_PHASE_A_SUPABASE_REF, GP_PHASE_A_SUPABASE_PUBLISHABLE_KEY and GP_PHASE_A_FIXTURES_FILE.

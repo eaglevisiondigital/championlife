@@ -221,14 +221,28 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
   const sourceConfig = await readFile(path.join(root, configPath), 'utf8');
   const sandbox = { window: {} };
   vm.runInNewContext(sourceConfig, sandbox, { timeout: 1000 });
-  let config = isolated ? previewConfiguration(env, sandbox.window.CHAMPION_LIFE_SUPABASE) : null;
-  if (tenantPreview) config = tenantPreviewConfiguration(env, sandbox.window.CHAMPION_LIFE_SUPABASE);
+  const production = sandbox.window.CHAMPION_LIFE_SUPABASE;
+  let config = tenantPreview ? tenantPreviewConfiguration(env, production) : null;
   // Candidate pins must be reviewed separately; no shared/prod fallback.
-  if(isolated) {
-    const targets=JSON.parse(await readFile(path.join(root,'config/platform/acceptance-targets.json'),'utf8'));
-    const ref=targets.branches[branch];
-    config=null;
-    if(ref && /^[a-z0-9]{20}$/.test(ref) && !targets.denied.includes(ref) && env.CHAMPION_PREVIEW_SUPABASE_URL===`https://${ref}.supabase.co` && /^sb_publishable_[A-Za-z0-9_-]+$/.test(env.CHAMPION_PREVIEW_SUPABASE_PUBLISHABLE_KEY||'') && env.CHAMPION_PREVIEW_SUPABASE_PUBLISHABLE_KEY!==sandbox.window.CHAMPION_LIFE_SUPABASE.publishableKey) config={url:env.CHAMPION_PREVIEW_SUPABASE_URL,publishableKey:env.CHAMPION_PREVIEW_SUPABASE_PUBLISHABLE_KEY,outreachSiteKey:'1x00000000000000000000AA'};
+  if (isolated) {
+    const targets = JSON.parse(await readFile(path.join(root, 'config/platform/acceptance-targets.json'), 'utf8'));
+    const ref = targets.branches[branch];
+    const url = `https://${ref}.supabase.co`;
+    if (/^[a-z0-9]{20}$/.test(ref) && !targets.denied.includes(ref) && url !== production.url) {
+      const deploy = targets.previewBuilds?.[branch];
+      let previewUrl = env.CHAMPION_PREVIEW_SUPABASE_URL;
+      let publishableKey = env.CHAMPION_PREVIEW_SUPABASE_PUBLISHABLE_KEY;
+      if (deploy) {
+        const matchesDeploy = context === 'deploy-preview' && env.NETLIFY === 'true' &&
+          deploy.origin && env.DEPLOY_PRIME_URL === deploy.origin;
+        previewUrl = matchesDeploy ? url : null;
+        publishableKey = deploy.publishableKey;
+      }
+      if (previewUrl === url && typeof publishableKey === 'string' && /^sb_publishable_[A-Za-z0-9_-]+$/.test(publishableKey) &&
+          publishableKey !== production.publishableKey) {
+        config = { url, publishableKey, outreachSiteKey: '1x00000000000000000000AA' };
+      }
+    }
   }
   const nmi=nmiPreviewConfiguration(env,isolated,config);
   const givingModule=files.includes('assets/js/nmi-giving-config.js') ? await import(pathToFileURL(path.join(root,'supabase/functions/_shared/payments/acceptance-pin.mjs')).href) : undefined;
