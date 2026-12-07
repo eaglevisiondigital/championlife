@@ -1,6 +1,6 @@
 // Disposable read overlays exercise fail-closed guards without changing source files.
 import assert from 'node:assert/strict';
-import {diskInventory,verifyIntegrationInventory,compositionPins,outreachPageHashes,outreachSQLHashes,outreachCoordinatorCandidateBlobs,serviceNotesCandidateBlobs,basicsWorksheetCandidateBlobs,sowgoAdvanceCandidateBlobs,peopleRound1Base,peopleRound1CandidateBlobs,selectIntegrationMigrationOrder,tenantPreviewBase,tenantPreviewCandidateBlobs,partnerPlatformBase,partnerPlatformCandidateBlobs,guestFlowBase,guestFlowCandidateBlobs,guestIntakeBase,guestIntakeCandidateBlobs} from './nmi-integration-inventory.mjs';
+import {diskInventory,verifyIntegrationInventory,compositionPins,outreachPageHashes,outreachSQLHashes,outreachCoordinatorCandidateBlobs,serviceNotesCandidateBlobs,basicsWorksheetCandidateBlobs,sowgoAdvanceCandidateBlobs,peopleRound1Base,peopleRound1CandidateBlobs,selectIntegrationMigrationOrder,tenantPreviewBase,tenantPreviewCandidateBlobs,partnerPlatformBase,partnerPlatformCandidateBlobs,guestFlowBase,guestFlowCandidateBlobs,guestIntakeBase,guestIntakeCandidateBlobs,inviteSetupBase,inviteSetupCandidateBlobs} from './nmi-integration-inventory.mjs';
 import {nmiOrder,nmiMigrationOrder as migrationOrder,currentMainOrder,peopleRound1Order,tenantMigrationOrder,partnerPlatformMigrationOrder,guestFlowMigrationOrder,guestIntakeMigrationOrder} from './migration-order.mjs';
 const root=new URL('../../',import.meta.url),source=diskInventory(root);
 const base={...source,nmiOrder,migrationOrder,currentMainOrder,peopleRound1Order,tenantMigrationOrder,partnerPlatformMigrationOrder,guestFlowMigrationOrder,guestIntakeMigrationOrder};
@@ -88,8 +88,15 @@ reject({},/Outreach coordinator candidate file: assets\/js\/outreach-people.js/,
 for(const file of tenantMigrationOrder)reject({},/Exact physical SQL inventory/,{files:()=>source.files().filter(x=>x!==file)});
 for(const file of partnerPlatformMigrationOrder)reject({},/Exact physical SQL inventory/,{files:()=>source.files().filter(x=>x!==file)});
 for(const file of guestFlowMigrationOrder)reject({},/Exact physical SQL inventory/,{files:()=>source.files().filter(x=>x!==file)});
+for(const path of Object.keys(inviteSetupCandidateBlobs)){
+ reject({[path]:'changed invite setup file'},new RegExp('Invite setup candidate file: '+path));
+ const previousLabel=Object.hasOwn(guestIntakeCandidateBlobs,path)?'Guest intake candidate file: ':'Protected production file: ';
+ reject({},new RegExp(previousLabel+path),{
+  readRevision:(revision,name)=>revision===inviteSetupBase&&name===path?Buffer.from('changed pre-invite setup file'):source.readRevision(revision,name)
+ });
+}
 for(const path of Object.keys(guestIntakeCandidateBlobs)){
- reject({[path]:'changed guest intake link'},new RegExp('Guest intake candidate file: '+path));
+ if(!Object.hasOwn(inviteSetupCandidateBlobs,path))reject({[path]:'changed guest intake link'},new RegExp('Guest intake candidate file: '+path));
  if(!Object.hasOwn(guestFlowCandidateBlobs,path))reject({},new RegExp('Protected production file: '+path),{
   readRevision:(revision,name)=>revision===guestIntakeBase&&name===path?Buffer.from('changed pre-guest intake file'):source.readRevision(revision,name)
  });

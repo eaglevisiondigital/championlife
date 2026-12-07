@@ -17,7 +17,7 @@ failSave=false;[...w.document.querySelectorAll('button')].find(b=>b.textContent=
 holdSave=true;[...w.document.querySelectorAll('button')].find(b=>b.textContent==='Save now').click();await wait();check(typeof resolveSave==='function','late-save response is pending during account departure');
 user=null;callback('SIGNED_OUT',null);await wait();check(!w.document.getElementById('dream-q-1')&&!w.document.body.textContent.includes('Saved note'),'sign-out clears answers and notes');resolveSave();await wait();check(!w.document.getElementById('dream-q-2')&&!w.document.body.textContent.includes('Retained retry draft'),'late save response cannot restore departed-account data');check(calls.every(c=>c.authorization==='Bearer A'),'requests pin verified session token');w.close();
 // Keep the newer production callback/sanitizer contract; do not restore September's older login.
-const login=read('discipleship-login.html'),fn=login.slice(login.indexOf('  function sanitizeNext(value)'),login.indexOf('  const params ='));
+const login=read('discipleship-login.html'),fn=login.slice(login.indexOf('  function sanitizeNext('),login.indexOf('  const params ='));
 const ctx={URL,location:{origin:'https://preview.example'}};vm.createContext(ctx);vm.runInContext(fn,ctx);
 for(const n of [1,2,3,4,5,6,7])assert.equal(ctx.sanitizeNext('/dream-track-'+n+'.html'),'/dream-track-'+n+'.html');
 check(true,'all seven course return paths accepted by unchanged production sanitizer');

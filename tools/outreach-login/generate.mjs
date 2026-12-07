@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 export const root=fileURLToPath(new URL('../../',import.meta.url));
 export const context=Object.freeze({callback:'/outreach-login.html',fallback:'/outreach.html',storage:'championlife-outreach-auth-next'});
 export const preservedHashes=Object.freeze({
- 'discipleship-login.html':'7e783b81c580aad730c0ddceed5ef045d56e958d0192bffa2c58b0fb9b0d994b',
+ 'discipleship-login.html':'e32b4e6d21693d90ce736a41666b5d046ab98cfd7939ac7743f1bb7bcc1f2b1c',
  'assets/js/champion-life-auth.js':'f1d277ea1cb5cf608de471b0a62f6ae41c9ecdc3b675960628083ee4e1df3cb4',
  'assets/js/staff-session.js':'3cdb0357988d022bd8f9a9ad8fb95f8ff3d44841444993b7f20eb2193e3656a4',
  'assets/images/sowgo-logo.png':'3cddfc935317290967f98e7697cee625756141706e7b46c72d96fba3af4d219c'
@@ -18,12 +18,10 @@ export function adaptScript(source){
  let result=replaceExact(source,"const fallback = '/my-discipleship.html';",`const fallback = '${context.fallback}';`,1);
  result=replaceExact(result,"new URL('/discipleship-login.html', location.origin)",`new URL('${context.callback}', location.origin)`,1);
  result=replaceExact(result,'championlife-auth-next',context.storage,3);
- // A first-confirmation ConfirmationURL legitimately returns type=signup.
- // Only the SDK implicit fragment accepts it; direct TokenHash types stay intact.
- // Reject duplicate fragment types and query/fragment type mixing before restore.
- return replaceExact(result,
-  "(fragment.has('type') && !['magiclink','email'].includes(fragment.get('type')))",
-  "(params.has('type') || (fragment.has('type') && (fragment.getAll('type').length!==1 || !['magiclink','email','signup'].includes(fragment.get('type')))))",1);
+ // Outreach supports first-confirmation signup fragments and the existing OTP
+ // methods. Dashboard-invited staff complete password setup on the staff login.
+ result=replaceExact(result,"const implicitTypes = ['magiclink','email','invite'];","const implicitTypes = ['magiclink','email','signup'];",1);
+ return replaceExact(result,"!['magiclink','email','invite'].includes(type)","!['magiclink','email'].includes(type)",1);
 }
 export function adaptSuite(source){
  let result=replaceExact(source,'discipleship-login.html','outreach-login.html',5);

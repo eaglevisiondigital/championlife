@@ -61,7 +61,12 @@ export const guestIntakeCandidateBlobs=Object.freeze({
  'index.html':'7fb0a90bbe41daf5e335c5fa6ea41fc2c5e4c5e9',
  'next-steps.html':'44e5c005775af8d6aeb5cc032e45b2f3146a4eed',
  'plan-your-visit.html':'7f98f075dda1914a2c83ea7493c470c7f9e772b1',
- 'tap/index.html':'f50bfea3c5cc7b20df9f1978ec8c7efbebe8dab3'
+  'tap/index.html':'f50bfea3c5cc7b20df9f1978ec8c7efbebe8dab3'
+});
+export const inviteSetupBase='923d74906e073cb91ab113ffe792f3d6504c3563';
+export const inviteSetupCandidateBlobs=Object.freeze({
+ 'index.html':'28facf30b04ff439ea0427eb2d8974727022287f',
+ 'discipleship-login.html':'8aef1135add028f55d74f2dcacc80536fa10f04e'
 });
 // Exact owner-requested December 2 notes rollover; historical production pins remain immutable.
 export const serviceNotesCandidateBlobs=Object.freeze({
@@ -158,9 +163,12 @@ export function verifyIntegrationInventory({read,readRevision,files,nmiOrder,mig
  const expected=[...nmiOrder,...currentMainOrder,...peopleRound1Order,...tenantMigrationOrder,...partnerPlatformMigrationOrder,...guestFlowMigrationOrder,...guestIntakeMigrationOrder,...(combined?Object.keys(outreachSQLHashes):[])].sort();
  assert.deepEqual(migrationOrder,expected,'Exact selected migration order');
  assert.deepEqual(files().sort(),expected,'Exact physical SQL inventory');
+ const beforeInviteSetup=name=>guestIntakeMigrationOrder.length&&Object.hasOwn(inviteSetupCandidateBlobs,name)
+  ? readRevision(inviteSetupBase,name)
+  : read(name);
  const beforeGuestIntake=name=>guestIntakeMigrationOrder.length&&Object.hasOwn(guestIntakeCandidateBlobs,name)
   ? readRevision(guestIntakeBase,name)
-  : read(name);
+  : beforeInviteSetup(name);
  const beforeGuestFlow=name=>guestFlowMigrationOrder.length&&Object.hasOwn(guestFlowCandidateBlobs,name)
   ? readRevision(guestFlowBase,name)
   : beforeGuestIntake(name);
@@ -204,7 +212,11 @@ export function verifyIntegrationInventory({read,readRevision,files,nmiOrder,mig
  }
  if(guestIntakeMigrationOrder.length)for(const [name,hash]of Object.entries(guestIntakeCandidateBlobs)){
   assert(Object.hasOwn(protectedFiles.files,name),'Guest intake candidate must retain a historical pin: '+name);
-  assert.equal(blob(read(name)),hash,'Guest intake candidate file: '+name);
+  assert.equal(blob(beforeInviteSetup(name)),hash,'Guest intake candidate file: '+name);
+ }
+ if(guestIntakeMigrationOrder.length)for(const [name,hash]of Object.entries(inviteSetupCandidateBlobs)){
+  assert(Object.hasOwn(protectedFiles.files,name),'Invite setup must retain a historical pin: '+name);
+  assert.equal(blob(read(name)),hash,'Invite setup candidate file: '+name);
  }
  for(const [name,hash]of Object.entries(protectedFiles.files)){
   // The historical fixture and the reviewed candidate both have pins for these paths.
