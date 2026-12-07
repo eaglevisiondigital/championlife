@@ -261,19 +261,33 @@ let browser;
 try {
   await loadSchema();
   const { huntsville, minden, bessemer, markers } = await seed();
+  let workbookProof;
+  if (registrationExports) {
+    const { seedExportCities, verifyCityWorkbooks } = await import('./outreach-registration-exports.browser-fixture.mjs');
+    const [huntsvilleExport, mindenExport] = await seedExportCities(query, { huntsville, minden }, markers, subjects.coordinator.id);
+    workbookProof = { verifyCityWorkbooks, huntsvilleExport, mindenExport };
+  }
   const executablePath = process.env.OUTREACH_BROWSER_EXECUTABLE;
   browser = await chromium.launch({ headless: true, ...(executablePath ? { executablePath } : { channel: 'chrome' }) });
 
   await assertAssignmentScope(subjects.coordinator, [huntsville, minden], true);
-  await scenario(browser, subjects.coordinator, huntsville, async (page, city) => {
+  await scenario(browser, subjects.coordinator, huntsville, async (page, city, calls) => {
     await showOnly(page, huntsville, markers);
     await city.waitFor();
     const values = await city.locator('option:enabled').evaluateAll(options => options.map(option => option.value));
     assert.deepEqual(new Set(values), new Set([huntsville, minden]));
     assert.equal(await city.inputValue(), huntsville);
+    if (workbookProof) await workbookProof.verifyCityWorkbooks(page, workbookProof.huntsvilleExport, workbookProof.mindenExport);
     await city.selectOption(minden);
     await showOnly(page, minden, markers);
     assert.equal(await city.inputValue(), minden);
+    if (workbookProof) {
+      await workbookProof.verifyCityWorkbooks(page, workbookProof.mindenExport, workbookProof.huntsvilleExport);
+      assert.deepEqual(calls.filter(call => call.name === 'outreach_registration_exports').map(call => call.args), [
+        { p_campaign: huntsville, p_kind: 'households' }, { p_campaign: huntsville, p_kind: 'individuals' },
+        { p_campaign: minden, p_kind: 'households' }, { p_campaign: minden, p_kind: 'individuals' },
+      ]);
+    }
     await city.selectOption(huntsville);
     await showOnly(page, huntsville, markers);
   });
@@ -324,20 +338,6 @@ try {
   });
   console.log('PASS Huntsville local leader is Huntsville-only, with direct Minden and Bessemer workspace requests denied by SQL.');
   if (registrationExports) {
-    const { seedExportCities, verifyCityWorkbooks } = await import('./outreach-registration-exports.browser-fixture.mjs');
-    await db.exec('reset role');
-    const [huntsvilleExport, mindenExport] = await seedExportCities(query, { huntsville, minden }, markers, subjects.coordinator.id);
-    await scenario(browser, subjects.coordinator, huntsville, async (page, city, calls) => {
-      await showOnly(page, huntsville, markers);
-      await verifyCityWorkbooks(page, huntsvilleExport, mindenExport);
-      await city.selectOption(minden);
-      await showOnly(page, minden, markers);
-      await verifyCityWorkbooks(page, mindenExport, huntsvilleExport);
-      assert.deepEqual(calls.filter(call => call.name === 'outreach_registration_exports').map(call => call.args), [
-        { p_campaign: huntsville, p_kind: 'households' }, { p_campaign: huntsville, p_kind: 'individuals' },
-        { p_campaign: minden, p_kind: 'households' }, { p_campaign: minden, p_kind: 'individuals' },
-      ]);
-    });
     await as(subjects.partner);
     for (const kind of ['households', 'individuals']) {
       await assert.rejects(value(rpc.get('outreach_registration_exports')[1], [huntsville, kind]), { code: '42501' });

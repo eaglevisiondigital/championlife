@@ -6,11 +6,11 @@ import { JSDOM } from 'jsdom';
 // household members, contacts, statuses and course records are synthetic.
 const cityShapes = {
   huntsville: {
-    slug: 'huntsville-2026', city: 'Huntsville', families: 345, adults: 317, legacy: 14,
+    slug: 'huntsville-2026', city: 'Huntsville', families: 345, adults: 317, matchedPrimary: 187, notAttending: 12, legacy: 14,
     youth: [15, 32, 49, 65, 54, 67, 62, 61, 60, 75, 50, 43, 35, 40, 9, 17, 14, 8],
   },
   minden: {
-    slug: 'minden-2026', city: 'Minden', families: 23, adults: 24, legacy: 0,
+    slug: 'minden-2026', city: 'Minden', families: 23, adults: 24, matchedPrimary: 16, notAttending: 0, legacy: 0,
     youth: [1, 2, 4, 3, 4, 6, 4, 5, 3, 4, 2, 4, 2, 4, 1, 1, 0, 0],
   },
 };
@@ -66,13 +66,14 @@ export async function seedExportCities(query, ids, markers, actor) {
       { first_name: `${marker}Teen`, last_name: 'Fixture', age: 13, relationship: 'child', guardian: 'Parent', checked: true },
       { first_name: `${marker}Kid`, last_name: 'Fixture', age: 0, relationship: 'child', guardian: 'Parent', checked: true },
     ].map(person => ({ ...person, registration_id: flagship.id }));
-    const selfAdults = otherFamilies.slice(0, shape.adults - 1).map(family => ({
+    const selfAdults = otherFamilies.slice(0, shape.matchedPrimary - 1).map(family => ({
       registration_id: family.id, first_name: family.first_name, last_name: family.last_name,
       age: 18, relationship: 'self', guardian: '', checked: false,
     }));
     const additionalAdults = Array.from({ length: shape.adults - selfAdults.length - 1 }, (_, index) => ({
-      registration_id: flagship.id, first_name: `${marker}Adult${index + 1}`, last_name: 'Fixture',
-      age: 18, relationship: 'spouse', guardian: '', checked: true,
+      registration_id: otherFamilies[(shape.matchedPrimary - 1 + index) % otherFamilies.length].id,
+      first_name: `${marker}Adult${index + 1}`, last_name: 'Fixture',
+      age: 18, relationship: 'spouse', guardian: '', checked: false,
     }));
     const youth = shape.youth.flatMap((count, age) => Array.from({ length: count - Number(age === 0 || age === 13) }, () => age));
     const additionalYouth = youth.map((age, index) => ({
@@ -80,13 +81,18 @@ export async function seedExportCities(query, ids, markers, actor) {
       first_name: `${marker}Youth${index + 1}`, last_name: 'Fixture', age,
       relationship: 'child', guardian: 'Parent', checked: false,
     }));
-    const attendees = [...representative, ...selfAdults, ...additionalAdults, ...additionalYouth];
+    const attending = [...representative, ...selfAdults, ...additionalAdults, ...additionalYouth];
+    const notAttendingMarker = `${marker}NotAttending`;
+    const attendees = [...attending, ...Array.from({ length: shape.notAttending }, (_, index) => ({
+      registration_id: otherFamilies[index].id, first_name: `${notAttendingMarker}${index + 1}`,
+      last_name: 'Fixture', age: 18, relationship: 'other', guardian: '', checked: false, attending: false,
+    }))];
     const { rows: persistedAttendees } = await query(`insert into public.outreach_event_attendees
-      (campaign_id,registration_id,client_key,first_name,last_name,age,relationship,guardian_relationship,checked_in_at,checked_in_by)
-      select $1,a.registration_id,gen_random_uuid(),a.first_name,a.last_name,a.age,a.relationship,a.guardian,
+      (campaign_id,registration_id,client_key,first_name,last_name,age,relationship,guardian_relationship,attending,checked_in_at,checked_in_by)
+      select $1,a.registration_id,gen_random_uuid(),a.first_name,a.last_name,a.age,a.relationship,a.guardian,coalesce(a.attending,true),
         case when a.checked then now() end,case when a.checked then $3::uuid end
       from jsonb_to_recordset($2::jsonb) as a(registration_id uuid,first_name text,last_name text,age integer,
-        relationship text,guardian text,checked boolean) returning id,first_name,last_name`, [id, JSON.stringify(attendees), actor]);
+        relationship text,guardian text,checked boolean,attending boolean) returning id,first_name,last_name`, [id, JSON.stringify(attendees), actor]);
     const { rows: [waiver] } = await query(`insert into public.outreach_waiver_versions
       (campaign_id,template_key,version,effective_at,text_snapshot,created_by)
       values($1,'export-fixture',1,now(),'This is a disposable fixture waiver.',$2) returning id,text_snapshot`, [id, actor]);
@@ -100,7 +106,6 @@ export async function seedExportCities(query, ids, markers, actor) {
       where r.campaign_id=$1 and r.status <> 'no_show' group by r.id`, [id, waiver.id, waiver.text_snapshot]);
 
     const legacyMarker = `${marker}Decision`;
-    const walkUpMarker = `${marker}WalkUp`;
     const cancelledMarker = `${marker}Cancelled`;
     if (shape.legacy) {
       await query(`insert into public.outreach_registrations(first_name,last_name,email,phone,decision,consent,source)
@@ -109,18 +114,17 @@ export async function seedExportCities(query, ids, markers, actor) {
     }
     await query(`insert into public.outreach_event_registrations
       (campaign_id,organization_id,request_key,request_snapshot,first_name,last_name,email,phone,source,status)
-      select c.id,c.organization_id,gen_random_uuid(),'{}',example.name,'Fixture',example.email,'+15555550104',example.source,example.status
-      from public.outreach_campaigns c cross join (values
-        ($2::text,'walkup@example.test','walkup','submitted'),($3::text,'cancelled@example.test','public','cancelled'))
-      example(name,email,source,status) where c.id=$1`, [id, walkUpMarker, cancelledMarker]);
+      select id,organization_id,gen_random_uuid(),'{}',$2,'Fixture','cancelled@example.test','+15555550104','public','cancelled'
+      from public.outreach_campaigns where id=$1`, [id, cancelledMarker]);
 
     const primaryAttendee = persistedAttendees.find(person => person.first_name === flagship.first_name);
     const courseProgress = await seedVerifiedCourse(query, { ...shape, id, marker }, `course-${key}@example.test`, primaryAttendee.id);
-    const knownAges = new Map(attendees.map(person => [fullName(person), person.age]));
-    const people = attendees.length + otherFamilies.length - selfAdults.length + shape.legacy + 1;
+    const knownAges = new Map(attending.map(person => [fullName(person), person.age]));
+    const people = attendees.length + shape.families - shape.matchedPrimary + shape.legacy;
+    const contactOnly = fullName(otherFamilies[selfAdults.length]);
 
     fixtures.push({ ...shape, id, marker, flagship, address, representative, people, knownAges,
-      courseProgress, legacyMarker, walkUpMarker, cancelledMarker });
+      courseProgress, legacyMarker, notAttendingMarker, cancelledMarker, contactOnly });
   }
   return fixtures;
 }
@@ -168,7 +172,7 @@ export async function verifyCityWorkbooks(page, city, foreign) {
   assert(!all.includes(foreign.marker), 'other city data is absent from both downloaded files');
   assert(!all.includes(city.cancelledMarker), 'a cancelled family is excluded from both lists');
   assert(!JSON.stringify(pre).includes(city.legacyMarker), 'decision-only records are excluded from preregistration');
-  assert(!JSON.stringify(pre).includes(city.walkUpMarker), 'walk-ups are excluded from preregistration');
+  assert(!JSON.stringify(pre).includes(city.notAttendingMarker), 'nonattending people are excluded from preregistration');
 
   const header = pre.findIndex(row => row.A === 'Families' && row.B === 'Adults' && row.C === 'Teens' && row.D === 'Kids');
   assert(header >= 0, 'family, adult, teen and kid dashboard labels exist');
@@ -227,8 +231,9 @@ export async function verifyCityWorkbooks(page, city, foreign) {
   const legacy = individualBlocks.filter(row => row.B.startsWith(city.legacyMarker));
   assert.equal(legacy.length, city.legacy);
   assert(legacy.every(row => row.D === '' && row.F.endsWith('@example.test')));
-  const walkUp = individualBlocks.find(row => row.B === `${city.walkUpMarker} Fixture`);
-  assert.equal(walkUp?.D, '', 'unavailable walk-up age stays blank');
+  assert.equal(individualBlocks.filter(row => row.B.startsWith(city.notAttendingMarker)).length, city.notAttending);
+  const contactOnly = individualBlocks.find(row => row.B === city.contactOnly);
+  assert.equal(contactOnly?.D, '', 'an unattributed primary contact has no invented age');
   const labels = new Set(follow.map(row => row.A).filter(Boolean));
   labels.delete(follow[0].A);
   assert.deepEqual(labels, new Set(['Name', 'Address', 'Course progress']), 'only requested recorded fields appear');
