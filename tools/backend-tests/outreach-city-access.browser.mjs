@@ -149,6 +149,10 @@ async function scenario(browser, subject, start, run) {
         unexpected.push(url.href);
         return route.abort();
       }
+      // The Netlify preview toolbar is outside the workspace under test.
+      if (preview && url.pathname === '/.netlify/scripts/cdp' && route.request().method() === 'GET') {
+        return route.fulfill({ contentType: types['.js'], body: '' });
+      }
       if (url.pathname === '/fixture-auth') {
         const { action, args } = route.request().postDataJSON();
         authCalls.push(action);
