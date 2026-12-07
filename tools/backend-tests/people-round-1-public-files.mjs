@@ -98,6 +98,8 @@ export function withoutGuestIntakeFiles(manifest) {
 const classroomCheckInFiles = [
   'assets/css/classroom-checkin-family.css',
   'assets/css/classroom-checkin.css',
+  'assets/images/champion-kids-logo-crown-bw.png',
+  'assets/images/champion-kids-logo-lion-bw.png',
   'assets/js/classroom-checkin-family.js',
   'assets/js/classroom-checkin-import.js',
   'assets/js/classroom-checkin-print.js',
