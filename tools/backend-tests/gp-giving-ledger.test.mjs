@@ -168,10 +168,7 @@ test('another tenant, another giver and wrong household cannot use a checkout', 
   });
 });
 
-test('direct client calls and raw table access are denied', async () => {
-  const { rows } = await db.query(`select to_regprocedure(
-    'public.gp_giving_claim_nmi_sandbox_intent(uuid,uuid,text,text,text)') as old_public_claim`);
-  assert.equal(rows[0].old_public_claim, null);
+test('direct client calls, superseded claims and raw table access are denied', async () => {
   try {
     for (const role of roles) {
       await db.exec('reset role');
@@ -179,6 +176,8 @@ test('direct client calls and raw table access are denied', async () => {
       for (const table of ['gp_giving_checkouts', 'gp_giving_legs', 'gp_giving_submissions', 'gp_giving_nmi_sandbox_intents']) {
         await assert.rejects(db.query('select * from private.' + table), { code: '42501' });
       }
+      await assert.rejects(db.query(`select public.gp_giving_claim_nmi_sandbox_intent(
+        $1, $2, 'enroll', 'no-account', $3)`, [f.org, f.nmi, makeOrderReference('0')]), { code: '42501' });
       const claim = () => claimNmiIntent(db, f.org, f.nmi, 'no-account', makeOrderReference('0'));
       if (role === 'service_role') {
         assert.ok((await store.listFunds(f.org)).length);

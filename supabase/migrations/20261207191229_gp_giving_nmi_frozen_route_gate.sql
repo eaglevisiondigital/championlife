@@ -1,7 +1,7 @@
 -- Bind every non-enrollment dispatch to the frozen leg and its currently verified
 -- processor on the same gateway that supplies the sandbox credential.
-drop function public.gp_giving_claim_nmi_sandbox_intent(uuid, uuid, text, text, text);
-revoke execute on function private.gp_giving_claim_nmi_sandbox_intent(uuid, uuid, text, text, text) from service_role;
+revoke all on function public.gp_giving_claim_nmi_sandbox_intent(uuid, uuid, text, text, text),
+  private.gp_giving_claim_nmi_sandbox_intent(uuid, uuid, text, text, text) from public, anon, authenticated, service_role;
 
 create function private.gp_giving_claim_nmi_sandbox_intent(
   p_org uuid, p_gateway uuid, p_operation text, p_operation_key text, p_order_reference text, p_processor_id text
