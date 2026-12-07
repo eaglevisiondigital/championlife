@@ -27,9 +27,11 @@ const currentManifest=withoutDecember6SermonBooklet(withoutMindenFollowUpPage(wi
 const manifest=withoutPartnerPlatformFiles(withoutOutreachPrechecklistFiles(charterPublicFiles(currentManifest)));
 assert.equal(manifest.filter(v=>v===target.replace(/^\//,'')).length,1,'Sunday booklet appears once in the explicit public manifest');
 const coordinator=['staff-outreach-access.html','assets/js/staff-outreach-access.js','assets/css/staff-outreach-access.css'];
-assert.equal(manifest.length,512,'Reviewed public files after Christmas Dinner registration removal');
+const quickGiving=['assets/css/gp-quick-giving.css','assets/js/gp-quick-giving.mjs','assets/js/vendor/uqr-0.1.2.mjs'];
+assert.equal(manifest.length,515,'Reviewed public files include the three quick-giving assets');
+assert.deepEqual(manifest.filter(file=>quickGiving.includes(file)),quickGiving);
 assert.equal(manifest.at(-1),currentTarget.slice(1),'Only the new December 2 booklet is appended');
-const priorManifest=manifest.slice(0,-1);
+const priorManifest=manifest.slice(0,-1).filter(file=>!quickGiving.includes(file));
 // Canonical JSON of the c50 production manifest with the Christmas Dinner registration page and assets removed.
 assert.equal(createHash('sha256').update(JSON.stringify(priorManifest.slice(0,-coordinator.length))).digest('hex'),'1ba7ee8559041d3cc16d2baa1424a7c5b014d4a06693db1fe72c133aa2d82e38','All 508 remaining production entries retain their order');
 assert.equal(new Set(manifest).size,manifest.length,'No duplicate public manifest entries');

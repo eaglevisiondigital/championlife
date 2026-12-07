@@ -3,6 +3,8 @@ import {publicWatchConfig,publicSchedule as scheduled,serviceKind,inFallbackWind
 import {mountBible} from './bible.mjs';
 import {mountSchedule} from './config.mjs';
 import {conversationPlan,desktopChatEnvironment,playerWidthLimit} from './engagement.mjs';
+import {mountQuickGiving,watchGivingStream} from '../assets/js/gp-quick-giving.mjs';
+
 function tenantURL(value, origins) {
   if (typeof value !== 'string' || !value) return null;
   try {
@@ -81,6 +83,7 @@ export async function mountPartnerWatch(container, organization, { shareURL, giv
 function mountWatch(root, config, { shareURL = '/watch.html', givingURL, signal } = {}) {
 const workspace=root.querySelector('#worship-workspace'),gatherings=root.querySelector('#gatherings');
 const $=id=>workspace.querySelector('#'+id);
+const quickGiving=config.partner ? null : root.querySelector('[data-gp-quick-giving="watch"]');
 const lifetime = new AbortController();
 const listen = (target, type, handler) => target?.addEventListener(type, handler, {signal:lifetime.signal});
 const bindLink = (element, href) => {
@@ -288,6 +291,10 @@ function paint(){
  else if(r?.identity&&['live','completed'].includes(state)&&!narrow)mountMedia(r);
  else if(mountedKey)stopPlayback();
  const show=!!mountedKey&&mountedKey.startsWith(provider+':')&&!narrow;frameFor(provider).hidden=!show;$('waiting-design').hidden=show||!!mobileFacebookHandoff;$('facebook-mobile-handoff').hidden=!mobileFacebookHandoff;
+ if(quickGiving){
+  const givingIdentity=selected?.identity??(candidate||['live','completed'].includes(state)?r?.identity:null);
+  mountQuickGiving(quickGiving,{source:'watch',stream:watchGivingStream({provider,identity:givingIdentity,gathering:schedule.gathering})});
+ }
  applyContext();conversations(now);viewportGeometry();
  const nextBoundary=Math.min(schedule.nextBoundary,r?.state==='live'&&r.checkedAt+90000>now?r.checkedAt+90000:Infinity);
  if(Number.isFinite(nextBoundary))boundaryTimer=setTimeout(paint,Math.max(1,Math.min(2147483647,nextBoundary-now)));

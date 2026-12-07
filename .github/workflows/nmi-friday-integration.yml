@@ -20,11 +20,16 @@ jobs:
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.x
+      - name: Fetch immutable Gate 0 test sources
+        run: git fetch --no-tags origin d82ed7fdb049389ae43d50a2ceb1ac300665a7cc bff9612ac9385cf963c5e7e41f9091da7af86cf0
       - run: npm ci --ignore-scripts --prefix tools/backend-tests
       - run: npm ci --ignore-scripts --prefix tools/nmi-component
       - run: node tools/nmi-component/build.mjs && git diff --exit-code -- assets/js/nmi-component.js
       - run: npm test --prefix tools/backend-tests
       - run: npm run test:frozen:nmi --prefix tools/backend-tests
+      - run: npm run test:gp-giving --prefix tools/backend-tests
+      - name: GP Giving grouped sales and receipt claims on PostgreSQL
+        run: TEST_NATIVE_PG=1 TEST_POSTGRES_BIN="$(pg_config --bindir)" node --test tools/backend-tests/gp-giving-ledger.test.mjs
       - name: People and household integration on PostgreSQL
         run: TEST_POSTGRES_BIN="$(pg_config --bindir)" npm run test:people-round-1:native --prefix tools/backend-tests
       - name: Tenant provisioning and isolation on PostgreSQL
@@ -39,5 +44,5 @@ jobs:
           npm run test:nmi-execution-concurrency --prefix tools/backend-tests
           npm run test:huntsville-native --prefix tools/backend-tests
           npm run test:concurrency --prefix tools/backend-tests
-      - run: deno check supabase/functions/payments-nmi/index.ts supabase/functions/payments-nmi-webhook/index.ts supabase/functions/forms-submit/index.ts supabase/functions/forms-file-access/index.ts supabase/functions/payments-webhook/index.ts supabase/functions/nmi-giving/index.ts supabase/functions/nmi-giving-webhook/index.ts
+      - run: deno check supabase/functions/payments-nmi/index.ts supabase/functions/payments-nmi-webhook/index.ts supabase/functions/forms-submit/index.ts supabase/functions/forms-file-access/index.ts supabase/functions/payments-webhook/index.ts supabase/functions/nmi-giving/index.ts supabase/functions/nmi-giving-webhook/index.ts supabase/functions/gp-giving-checkout/index.ts supabase/functions/gp-giving-enrollment/index.ts supabase/functions/gp-giving-text/index.ts
       - run: git diff --check

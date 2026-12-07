@@ -1,0 +1,20 @@
+{
+  "organization": "champion-life",
+  "status": "draft",
+  "designations": {
+    "merch-bookstore": {
+      "label": "Merch / Bookstore",
+      "destination": "sowgo-outreach",
+      "mid": "8494089",
+      "midStatus": "launch_route_selected",
+      "paymentsEnabled": false,
+      "fallbackDestination": null
+    }
+  },
+  "placeholders": {
+    "events": {
+      "label": "Events",
+      "status": "deferred"
+    }
+  }
+}
