@@ -304,7 +304,10 @@
     reportActions.append(manual);
     roster.append(list);
     const work = stationWorkspace(volunteer);
-    if (volunteer) container.append(...work.panels, roster, allergies.section);
+    if (volunteer) {
+      const [search, ...arrivalPanels] = work.panels;
+      container.append(search, familyCheckout(refresh), ...arrivalPanels, roster, allergies.section);
+    }
     else container.append(roster, allergies.section, ...work.panels);
     let active = false;
 
@@ -547,7 +550,7 @@
     return actions;
   }
 
-  function cameraControl(target) {
+  function cameraControl(target, { onScan, capturedMessage = 'QR code captured. Verify the checkout contact before submitting.' } = {}) {
     if (!window.BarcodeDetector || !navigator.mediaDevices?.getUserMedia) return null;
     const wrapper = el('div', null, { class: 'classroom-scan full' });
     const video = el('video', null, { muted: true, playsinline: true, hidden: true });
@@ -575,7 +578,12 @@
       control.textContent = 'Stop camera';
       const current = ++revision;
       try {
-        const detector = new window.BarcodeDetector({ formats: ['qr_code'] });
+        const supported = await window.BarcodeDetector.getSupportedFormats?.();
+        const formats = supported ? ['qr_code', 'code_128', 'code_39'].filter(format => supported.includes(format)) : ['qr_code'];
+        if (revision !== current) return;
+        if (!wrapper.isConnected) return stop();
+        if (!formats.length) throw new Error('No compatible camera barcode format.');
+        const detector = new window.BarcodeDetector({ formats });
         const result = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
         if (revision !== current || !wrapper.isConnected) {
           for (const track of result.getTracks()) track.stop();
@@ -591,12 +599,14 @@
           reading = true;
           try {
             const [scan] = await detector.detect(video);
-            if (!scan?.rawValue || current !== revision) return;
-            target.value = scan.rawValue;
+            const credential = scan?.rawValue?.trim();
+            if (!credential || credential.length > 128 || current !== revision) return;
+            stop();
+            target.value = credential;
             target.dispatchEvent(new Event('input', { bubbles: true }));
             target.focus();
-            stop();
-            message.textContent = 'QR code captured. Verify the checkout contact before submitting.';
+            message.textContent = capturedMessage;
+            onScan?.(credential);
           } catch {
             stop();
             message.textContent = 'Camera scan failed. Enter the security code or use a handheld scanner.';
@@ -614,27 +624,82 @@
     return wrapper;
   }
 
+  function familyCheckout(refresh) {
+    const section = panel('Family checkout');
+    section.setAttribute('aria-label', 'Family checkout');
+    const form = el('form', null, { class: 'campaign-form' });
+    const credential = input('text', { spellcheck: 'false', autocapitalize: 'off', enterkeyhint: 'go', required: true,
+      maxlength: '128' });
+    const message = feedback();
+    const results = el('ul', null, { class: 'classroom-family-checkout-results', 'aria-label': 'Family checkout results', hidden: true });
+    const scanner = cameraControl(credential, { onScan: () => form.requestSubmit(), capturedMessage: 'Receipt scanned.' });
+    form.append(field('Family security code or QR scan', credential));
+    if (scanner) form.append(scanner);
+    credential.addEventListener('keydown', event => {
+      if (event.key !== 'Enter' || event.isComposing) return;
+      event.preventDefault();
+      form.requestSubmit();
+    });
+    bind(form, 'Check out family', message, async () => {
+      const value = credential.value.trim();
+      if (!value) throw new Error('Scan a receipt or enter its security code.');
+      credential.value = '';
+      credential.disabled = true;
+      results.hidden = true;
+      results.replaceChildren();
+      try {
+        const result = await staff('checkout_family', atStation({ credential: value }));
+        for (const participant of result.participants) {
+          const row = el('li', null);
+          row.append(el('strong', participant.name), el('span', participant.room_name));
+          results.append(row);
+        }
+        results.hidden = !results.children.length;
+        if (result.state === 'manual_required') {
+          message.textContent = result.reason === 'pickup_not_authorized' ?
+            'Family checkout stopped. Verify each participant’s current pickup authorization using individual checkout.' :
+            'Family checkout stopped. Use individual checkout for participants currently in the room.';
+        } else if (result.state === 'already_checked_out') {
+          message.textContent = 'This family has already checked out.';
+        } else {
+          const count = result.released_count;
+          message.textContent = `${count} ${count === 1 ? 'participant' : 'participants'} checked out.`;
+          await refresh();
+        }
+      } finally {
+        credential.disabled = false;
+        if (credential.isConnected && (document.activeElement === document.body || form.contains(document.activeElement))) {
+          credential.focus();
+        }
+      }
+    });
+    section.append(el('p', 'Verify the pickup contact’s identity and authorization before scanning the family receipt.'), form, results);
+    return section;
+  }
+
   function stationWorkspace(volunteer) {
     const search = panel('Find a household');
+    search.setAttribute('aria-label', 'Find a household');
     const arrival = panel('Pre-check-in arrivals');
     const queue = panel('Immediate label printing');
     const receipts = panel('Check-in labels');
     receipts.hidden = true;
     const results = el('div', null, { 'aria-label': 'Family search results' });
-    const form = el('form', null, { class: 'classroom-controls' });
-    const query = el('input', null, { type: 'search', autocomplete: 'off', maxlength: '100', required: true });
+    const form = el('form', null, { class: volunteer ? 'classroom-household-search' : 'classroom-controls' });
+    const query = el('input', null, { type: 'search', autocomplete: 'off', maxlength: '320', required: true });
     const searchStatus = feedback();
     const arrivalCredential = el('input', null, { type: 'text', autocomplete: 'off', spellcheck: 'false', required: true, maxlength: '128' });
     const arrivalResults = el('div', null);
     const arrivalMessage = feedback();
     const queueMessage = feedback();
-    const automatic = el('input', null, { type: 'checkbox' });
     const queueList = el('div', null);
     const claimToken = volunteer ? crypto.randomUUID() : null;
     let refresh = async () => {};
     let searchRevision = 0;
     let arrivalRevision = 0;
+    let lookupCredential;
     let reviewedArrival;
+    let pendingArrivalPrint;
 
     async function loadSearch(value) {
       const revision = ++searchRevision;
@@ -704,7 +769,10 @@
         }
         throw error;
       } finally {
-        if (scope === state.scope) state.printing = false;
+        if (scope === state.scope) {
+          state.printing = false;
+          flushArrivalPrint();
+        }
       }
     }
 
@@ -768,10 +836,18 @@
       arrivalResults.replaceChildren(
         el('h3', receipt.participants.map(participant => participant.name).join(', ')), el('p', instructions), actions, message
       );
+      return reprint;
+    }
+
+    function flushArrivalPrint() {
+      if (!pendingArrivalPrint || state.printing || document.hidden) return;
+      const control = pendingArrivalPrint;
+      pendingArrivalPrint = null;
+      if (control.isConnected) control.click();
     }
 
     async function refreshQueue() {
-      if (!['immediate', 'parent_choice'].includes(state.session.print_mode)) return;
+      flushArrivalPrint();
       const rows = await staff('print_queue', atStation({ claim_token: claimToken }));
       const signature = rows.map(row => row.id).join(',');
       if (signature !== state.queueSignature || !queueList.childElementCount) {
@@ -796,15 +872,20 @@
           queueList.append(row);
         }
       }
-      if (!automatic.checked || state.printing || document.hidden) return;
+      if (state.printing || document.hidden) return;
       const next = rows.find(receipt => !state.offeredPrints.has(receipt.id));
       if (!next) return;
       const row = [...queueList.children].find(entry => entry.dataset.printReceipt === next.id);
       row?.querySelector('button')?.click();
     }
 
-    form.append(field('Name or phone', query));
+    form.append(field('Last name, email, or phone', query));
     bind(form, 'Search', searchStatus, () => loadSearch(query.value.trim()));
+    const creation = volunteer ? familyCreation(household => {
+      showFamilies([household]);
+      results.scrollIntoView({ block: 'nearest' });
+    }) : null;
+    if (creation) form.insertBefore(creation.control, searchStatus);
     search.append(form);
     if (state.session.event_key) {
       const registrations = button('Show registered participants', () => void run(registrations, searchStatus, () => {
@@ -813,33 +894,58 @@
       }));
       search.append(registrations);
     }
+    if (creation) search.append(creation.section);
     search.append(results);
-    if (volunteer) search.append(familyCreation(household => {
-      showFamilies([household]);
-      results.scrollIntoView({ block: 'nearest' });
-    }));
+
+    async function reviewArrival() {
+      const credential = arrivalCredential.value.trim();
+      if (!credential || lookupCredential === credential || reviewedArrival?.credential === credential) return;
+      const revision = ++arrivalRevision;
+      const scope = state.scope;
+      lookupCredential = credential;
+      reviewedArrival = null;
+      arrivalResults.replaceChildren();
+      arrivalMessage.textContent = 'Looking up arrival…';
+      try {
+        const receipt = await staff('arrival_lookup', atStation({ credential }));
+        if (revision !== arrivalRevision || scope !== state.scope) return;
+        arrivalMessage.textContent = '';
+        const printButton = presentArrival(receipt, credential);
+        if (receipt.print_mode === 'arrival' && !receipt.printed_at) {
+          pendingArrivalPrint = printButton;
+          flushArrivalPrint();
+        }
+      } catch (error) {
+        if (revision === arrivalRevision && scope === state.scope) arrivalMessage.textContent = errorMessage(error);
+      } finally {
+        if (revision === arrivalRevision) lookupCredential = null;
+      }
+    }
 
     const arrivalForm = el('form', null, { class: 'campaign-form' });
     arrivalForm.append(field('Arrival security code or QR scan', arrivalCredential));
-    const scanner = cameraControl(arrivalCredential);
+    const scanner = cameraControl(arrivalCredential, {
+      onScan: () => void reviewArrival(), capturedMessage: 'Security tag scanned.'
+    });
     if (scanner) arrivalForm.append(scanner);
     arrivalCredential.addEventListener('input', () => {
       arrivalRevision++;
+      lookupCredential = null;
       reviewedArrival = null;
+      pendingArrivalPrint = null;
       arrivalResults.replaceChildren();
+      arrivalMessage.textContent = '';
+      if (/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(arrivalCredential.value.trim())) {
+        void reviewArrival();
+      }
     });
-    bind(arrivalForm, 'Review arrival', arrivalMessage, async () => {
-      const revision = ++arrivalRevision;
-      const credential = arrivalCredential.value.trim();
-      reviewedArrival = null;
-      arrivalResults.replaceChildren();
-      const receipt = await staff('arrival_lookup', atStation({ credential }));
-      if (revision === arrivalRevision) presentArrival(receipt, credential);
+    arrivalForm.append(el('button', 'Review arrival', { type: 'submit', class: 'campaign-gold' }), arrivalMessage);
+    arrivalForm.addEventListener('submit', event => {
+      event.preventDefault();
+      void reviewArrival();
     });
     arrival.append(arrivalForm, arrivalResults);
-    queue.append(field('Open the print dialog automatically for incoming labels', automatic, 'classroom-inline'), queueMessage, queueList);
-    queue.hidden = !['immediate', 'parent_choice'].includes(state.session.print_mode);
-    automatic.addEventListener('change', () => void run(null, queueMessage, refreshQueue));
+    queue.append(queueMessage, queueList);
     return {
       panels: volunteer ? [search, arrival, queue, receipts] : [search, receipts],
       refreshQueue,
@@ -1044,7 +1150,8 @@
   }
 
   function familyCreation(onFamily) {
-    const section = details('Create a household');
+    const section = el('section', null, { id: 'classroom-new-family', class: 'classroom-new-family', hidden: true,
+      'aria-labelledby': 'classroom-new-family-heading' });
     const form = el('form', null, { class: 'campaign-form' });
     const household = el('input', null, { maxlength: '150', required: true, autocomplete: 'off' });
     const first = el('input', null, { maxlength: '100', required: true, autocomplete: 'off' });
@@ -1057,6 +1164,15 @@
     const group = el('div', null, { class: 'full' });
     const subject = [];
     const message = feedback();
+    const control = button('New Family', () => {
+      section.hidden = false;
+      control.setAttribute('aria-expanded', 'true');
+      household.focus();
+    }, { class: 'campaign-gold', 'aria-expanded': 'false', 'aria-controls': section.id });
+    const cancel = button('Cancel', () => {
+      closeForm();
+      control.focus();
+    });
     const add = button('Add another participant', addParticipant);
     form.append(field('Household name', household), field('Primary contact first name', first), field('Primary contact last name', last),
       field('Primary contact phone', phone), field('Primary contact email', email),
@@ -1067,6 +1183,17 @@
       group.hidden = contactOnly.checked;
       add.hidden = contactOnly.checked;
       for (const participant of subject) participant.card.disabled = contactOnly.checked;
+    }
+
+    function closeForm() {
+      form.reset();
+      group.replaceChildren();
+      subject.length = 0;
+      addParticipant();
+      syncParticipants();
+      section.hidden = true;
+      control.setAttribute('aria-expanded', 'false');
+      message.textContent = '';
     }
 
     function addParticipant() {
@@ -1105,33 +1232,34 @@
     contactOnly.addEventListener('change', syncParticipants);
     addParticipant();
     bind(form, 'Save household', message, async () => {
-      const created = await staff('create_family', atStation({
-        household_name: trimmed(household.value), checkin_contact_first_name: trimmed(first.value), checkin_contact_last_name: trimmed(last.value),
-        checkin_contact_phone: trimmed(phone.value), checkin_contact_email: trimmed(email.value),
-        checkin_contact_birth_date: contactBirth.value || null, checkin_contact_grade: contactGrade.value === '' ? null : Number(contactGrade.value),
-        include_primary_contact: contactOnly.checked,
-        participants: contactOnly.checked ? [] : subject.map(entry => {
-          const allergies = entry.allergy.value.split(/\r?\n/).map(trimmed).filter(Boolean);
-          return {
-            first_name: trimmed(entry.firstName.value), last_name: trimmed(entry.lastName.value),
-            relationship: entry.relationship.value,
-            birth_date: entry.birth.value || null, grade: entry.grade.value === '' ? null : Number(entry.grade.value),
-            ...(allergies.length || entry.noAllergies.checked ? { allergies } : {}),
-            medical_notes: trimmed(entry.medical.value), emergency_note: trimmed(entry.emergency.value), own_treats: entry.ownTreats.checked
-          };
-        })
-      }));
-      onFamily(created);
-      form.reset();
-      group.replaceChildren();
-      subject.length = 0;
-      addParticipant();
-      syncParticipants();
-      section.open = false;
-      status.textContent = 'Household saved. Choose participants and rooms to check in.';
+      cancel.disabled = true;
+      try {
+        const created = await staff('create_family', atStation({
+          household_name: trimmed(household.value), checkin_contact_first_name: trimmed(first.value), checkin_contact_last_name: trimmed(last.value),
+          checkin_contact_phone: trimmed(phone.value), checkin_contact_email: trimmed(email.value),
+          checkin_contact_birth_date: contactBirth.value || null, checkin_contact_grade: contactGrade.value === '' ? null : Number(contactGrade.value),
+          include_primary_contact: contactOnly.checked,
+          participants: contactOnly.checked ? [] : subject.map(entry => {
+            const allergies = entry.allergy.value.split(/\r?\n/).map(trimmed).filter(Boolean);
+            return {
+              first_name: trimmed(entry.firstName.value), last_name: trimmed(entry.lastName.value),
+              relationship: entry.relationship.value,
+              birth_date: entry.birth.value || null, grade: entry.grade.value === '' ? null : Number(entry.grade.value),
+              ...(allergies.length || entry.noAllergies.checked ? { allergies } : {}),
+              medical_notes: trimmed(entry.medical.value), emergency_note: trimmed(entry.emergency.value), own_treats: entry.ownTreats.checked
+            };
+          })
+        }));
+        closeForm();
+        onFamily(created);
+        status.textContent = 'Household saved. Choose participants and rooms to check in.';
+      } finally {
+        cancel.disabled = false;
+      }
     });
-    section.append(form);
-    return section;
+    form.insertBefore(cancel, message);
+    section.append(el('h3', 'Create a household', { id: 'classroom-new-family-heading' }), form);
+    return { control, section };
   }
 
   function input(type, attributes = {}) {
@@ -1363,6 +1491,45 @@
     return section;
   }
 
+  function tagPolicySettings() {
+    const disclosure = details('Tag printing settings');
+    disclosure.classList.add('classroom-setup-section');
+    const form = el('form', null, { class: 'campaign-form' });
+    const mode = select([
+      ['immediate', 'Print automatically at app pre-check-in'],
+      ['arrival', 'Print when the arrival tag is scanned']
+    ], '', { required: true, disabled: true });
+    const message = feedback();
+    const organization = state.organization.id;
+    function policy(p_mode) {
+      const args = { p_organization: organization };
+      if (p_mode) args.p_mode = p_mode;
+      return rpc('classroom_checkin_tag_policy', args, { stationScoped: false });
+    }
+    form.append(field('Tag printing policy', mode));
+    const save = bind(form, 'Save tag printing policy', message, async () => {
+      mode.value = (await policy(mode.value)).mode;
+      message.textContent = 'Tag printing policy saved.';
+    });
+    save.disabled = true;
+    let loading = false;
+    disclosure.addEventListener('toggle', () => {
+      if (!disclosure.open || loading || !mode.disabled) return;
+      loading = true;
+      void run(null, message, async () => {
+        try {
+          mode.value = (await policy()).mode;
+          mode.disabled = false;
+          save.disabled = false;
+        } finally {
+          loading = false;
+        }
+      });
+    });
+    disclosure.append(form);
+    return disclosure;
+  }
+
   function adminPanel(config) {
     const container = panel('Manage Classroom Check-In');
     const campuses = config.campuses.map(campus => [campus.id, campus.name]);
@@ -1370,6 +1537,8 @@
     const nameField = () => input('text', { required: true, maxlength: '100' });
     const gradeField = () => input('number', { min: '-1' });
     const ageField = () => input('number', { min: '0' });
+
+    container.append(tagPolicySettings());
 
     configurationForm(container, 'Campus', 'campus', config.campuses, {
       name: ['Campus name', nameField()],
@@ -1450,9 +1619,6 @@
       starts_at: [`Starts (${zone})`, input('datetime-local', { required: true })],
       ends_at: [`Ends (${zone})`, input('datetime-local', { required: true })],
       opens_minutes_before: ['Pre-check-in opens minutes before start', input('number', { min: '0', max: '1440', required: true }), 60],
-      print_mode: ['Label print policy', select([
-        ['parent_choice', 'Account holder chooses'], ['arrival', 'Print on arrival'], ['immediate', 'Print on pre-check-in']
-      ], '', { required: true }), 'parent_choice'],
       event_key: ['', eventKey]
     }, picker.reset);
     picker.attach(sessionSetup);

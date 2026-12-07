@@ -137,7 +137,11 @@ try {
   assert.deepEqual(await parent('geofence_prompt', { session_id: session }), { prompt: false });
   console.log('PASS prompt event deduplicates by parent and open session, and rejects coordinates');
 
-  const checkin = { household_id: f.household, session_id: session, print_mode: 'immediate' };
+  await db.exec('reset role');
+  await db.query(`insert into private.classroom_tag_policies (organization_id, mode, updated_by)
+    values ($1, 'immediate', $2)`, [f.org, f.admin]);
+  await actor(f.donor);
+  const checkin = { household_id: f.household, session_id: session, print_mode: 'arrival' };
   await assert.rejects(() => parent('precheck', {
     ...checkin, participants: [{ participant_id: child, room_id: preschool }]
   }), { code: '23514' });

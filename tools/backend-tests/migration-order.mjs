@@ -81,7 +81,10 @@ export const classroomCheckinMigrationOrder=[
   '20261206000300_classroom_import.sql',
   '20261206000400_classroom_contact.sql',
   '20261206000500_classroom_events.sql',
-  '20261207133000_classroom_allergy_alert.sql'
+  '20261207133000_classroom_allergy_alert.sql',
+  '20261207180000_classroom_family_checkout.sql',
+  '20261207180100_classroom_tag_policy.sql',
+  '20261207180200_classroom_email_search.sql'
 ];
 export const nmiOrder=[...productionOrder,...givingOrder,...integrationOrder,...executionOrder,...gate0Order,...checkoutOrder];
 // NMI fixtures use the exact current-main and candidate inventories.

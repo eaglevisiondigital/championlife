@@ -215,15 +215,29 @@ const signIns = [];
 const apiRequests = [];
 const apiErrors = [];
 
-async function open(profile, { signIn, geolocation } = {}) {
+async function open(profile, { signIn, geolocation, simulatedCamera = false } = {}) {
   const context = await browser.newContext({
-    serviceWorkers: 'block', viewport: { width: 1350, height: 900 },
+    serviceWorkers: 'block', viewport: simulatedCamera ? { width: 1024, height: 768 } : { width: 1350, height: 900 },
     ...(geolocation ? { geolocation, permissions: ['geolocation'] } : {}),
   });
   contexts.add(context);
   await context.addInitScript(() => {
     window.kidsPrintCalls = 0;
     window.print = () => { window.kidsPrintCalls++; };
+  });
+  if (simulatedCamera) await context.addInitScript(() => {
+    // Supply a decoded QR to the real camera handler in headless Chromium.
+    // The fixture never connects to a camera or printer.
+    window.classroomTestScan = null;
+    window.BarcodeDetector = class {
+      async detect() {
+        const rawValue = window.classroomTestScan;
+        window.classroomTestScan = null;
+        return rawValue ? [{ rawValue }] : [];
+      }
+    };
+    navigator.mediaDevices.getUserMedia = async () => new MediaStream();
+    HTMLMediaElement.prototype.play = async () => {};
   });
   const user = users[profile] ?? null;
   const session = user && { user, access_token: 'synthetic-' + randomUUID() };
@@ -322,6 +336,7 @@ const roster = (page, name) => page.locator('article[data-attendance-id]').filte
   has: page.getByRole('heading', { name, exact: true }),
 });
 const selectedStation = (station, session) => path(staffPage, { organization, station, session });
+const stationSearchLabel = 'Last name, email, or phone';
 const staff = (profile, action, payload) => dbFixture.rpc(profile, 'classroom_checkin_staff', {
   p_organization: organization, p_action: action, p_payload: payload,
 });
@@ -419,13 +434,21 @@ async function verifyStaffAndParents() {
   const viewer = await open('parent', { signIn: parentRoute, geolocation: { latitude: geofenceBoundary, longitude: 0 } });
   let receipt;
 
-  await mark(1, 'Volunteer station searched by synthetic guardian name and phone and submitted household check-in from the browser.', async () => {
-    const search = desk.getByLabel('Name or phone');
-    await search.fill('2025550101');
+  await mark('Station email search', 'The volunteer searched by the synthetic guardian’s uppercase email. The same household appeared without exposing the stored email in the results.', async () => {
+    const search = desk.getByLabel(stationSearchLabel);
+    await search.fill(users.parent.email.toUpperCase());
     await desk.getByRole('button', { name: 'Search', exact: true }).click();
     const card = desk.locator(`article[data-household-id="${household}"]`);
     await card.getByText('Sage Migration', { exact: true }).waitFor();
-    await search.fill('Sage Migration');
+    assert(!((await card.innerText()).toLowerCase().includes(users.parent.email)));
+  });
+  await mark(1, 'Volunteer station searched by last name and formatted phone, then submitted household check-in from the browser.', async () => {
+    const search = desk.getByLabel(stationSearchLabel);
+    await search.fill('(202) 555-0101');
+    await desk.getByRole('button', { name: 'Search', exact: true }).click();
+    const card = desk.locator(`article[data-household-id="${household}"]`);
+    await card.getByText('Sage Migration', { exact: true }).waitFor();
+    await search.fill('Migration');
     await desk.getByRole('button', { name: 'Search', exact: true }).click();
     await card.getByRole('checkbox', { name: 'Sage Migration', exact: true }).check();
     await card.getByRole('checkbox', { name: 'Sky Migration', exact: true }).check();
@@ -443,10 +466,16 @@ async function verifyStaffAndParents() {
     receipt = (await parent('context')).receipts.find(item => item.session_id === sessions.service) ||
       await staff('volunteer', 'check_in', at(stations.desk, sessions.service, family(order([people.child, people.sibling], rooms.elementary))));
   }
-  await mark('1 family creation', 'The volunteer created a guardian and child from the station, recorded a guardian-provided allergy, and verified the new household and allergy confirmation timestamp.', async () => {
+  await mark('1 family creation', 'The New Family button beside Search opened the inline form above results and focused Household name. The volunteer created a guardian and child, then verified the household and allergy confirmation timestamp.', async () => {
     const creation = await open('volunteer');
     await launch(creation, selectedStation(stations.desk, sessions.service));
-    await creation.getByText('Create a household', { exact: true }).click();
+    const find = creation.getByRole('region', { name: 'Find a household' });
+    const newFamily = find.getByRole('button', { name: 'New Family', exact: true });
+    await newFamily.click();
+    const householdName = find.getByLabel('Household name', { exact: true });
+    assert(await householdName.evaluate(input => input === document.activeElement));
+    assert(await householdName.evaluate(input => Boolean(input.compareDocumentPosition(
+      document.querySelector('[aria-label="Family search results"]')) & Node.DOCUMENT_POSITION_FOLLOWING)));
     for (const [label, value] of Object.entries({
       'Household name': 'Synthetic New Household', 'Primary contact first name': 'Ellis', 'Primary contact last name': 'New',
       'Primary contact phone': '+12025550150', 'Primary contact email': 'classroom-preview-new@example.test',
@@ -458,7 +487,7 @@ async function verifyStaffAndParents() {
     await creation.getByLabel('Allergies, one per line', { exact: true }).fill('pears');
     await creation.getByRole('button', { name: 'Save household', exact: true }).click();
     await creation.getByText('Household saved. Choose participants and rooms to check in.').waitFor();
-    await creation.getByLabel('Name or phone').fill('12025550150');
+    await creation.getByLabel(stationSearchLabel).fill('classroom-preview-new@example.test');
     await creation.getByRole('button', { name: 'Search', exact: true }).click();
     await creation.getByText('Kai New', { exact: true }).waitFor();
     const canonical = await dbFixture.db.query(
@@ -471,7 +500,7 @@ async function verifyStaffAndParents() {
 
     const classStation = await open('volunteer');
     await launch(classStation, selectedStation(stations.classroom, sessions.service));
-    await classStation.getByLabel('Name or phone').fill('Kai New');
+    await classStation.getByLabel(stationSearchLabel).fill('Kai New');
     await classStation.getByRole('button', { name: 'Search', exact: true }).click();
     const familyRow = classStation.locator('article[data-household-id]').filter({ hasText: 'Kai New' });
     await familyRow.getByRole('checkbox', { name: 'Kai New', exact: true }).check();
@@ -520,7 +549,7 @@ async function verifyStaffAndParents() {
   });
   await mark(9, 'An authenticated volunteer with Youth clearance alone saw the stop in a room requiring the Children’s Services clearance.', async () => {
     const uncleared = await open('uncleared', { signIn: selectedStation(stations.desk, sessions.service) });
-    await uncleared.getByLabel('Name or phone').fill('Sage Migration');
+    await uncleared.getByLabel(stationSearchLabel).fill('Sage Migration');
     await uncleared.getByRole('button', { name: 'Search', exact: true }).click();
     const card = uncleared.locator(`article[data-household-id="${household}"]`);
     await card.getByRole('checkbox', { name: 'Sage Migration', exact: true }).check();
@@ -607,13 +636,27 @@ async function verifyStaffAndParents() {
     assert.equal(apiRequests.filter(row => row.action === 'geofence_prompt').length, fields.length);
   });
 
+  const tagAdmin = await open('administrator');
+  await launch(tagAdmin, selectedStation(stations.desk, sessions.service));
+  await mark('Tenant tag policy', 'The admin UI exposed only arrival-scan and immediate printing. The tenant saved and read back immediate printing while station accounts could not alter it.', async () => {
+    const args = { p_organization: organization };
+    assert.deepEqual(await dbFixture.rpc('administrator', 'classroom_checkin_tag_policy', args), { mode: 'arrival' });
+    await assert.rejects(() => dbFixture.rpc('volunteer', 'classroom_checkin_tag_policy', { ...args, p_mode: 'immediate' }), { code: '42501' });
+    await assert.rejects(() => dbFixture.rpc('administrator', 'classroom_checkin_tag_policy', { ...args, p_mode: 'parent_choice' }), { code: '22023' });
+    await tagAdmin.getByText('Tag printing settings', { exact: true }).click();
+    const policy = tagAdmin.getByLabel('Tag printing policy', { exact: true });
+    assert.deepEqual(await policy.locator('option').evaluateAll(options => options.map(option => option.value)), ['immediate', 'arrival']);
+    await policy.selectOption('immediate');
+    await tagAdmin.getByRole('button', { name: 'Save tag printing policy', exact: true }).click();
+    await tagAdmin.getByText('Tag printing policy saved.', { exact: true }).waitFor();
+    assert.deepEqual(await dbFixture.rpc('administrator', 'classroom_checkin_tag_policy', args), { mode: 'immediate' });
+  });
   await mark([2, 12, 17], 'Signed-in household parent selected an eligible room and child in the browser. The receipt immediately showed the child, room, code and QR, and the classroom displayed the child as expected.', async () => {
     await launch(room, selectedStation(stations.classroom, sessions.immediate));
-    await earlyDesk.getByRole('checkbox', { name: 'Open the print dialog automatically for incoming labels' }).check();
     const form = viewer.locator(`form[data-household-id="${household}"]`);
     await form.locator('select[name=session]').selectOption(sessions.immediate);
     await form.locator(`[data-participant-id="${people.sibling}"] select`).selectOption(rooms.elementary);
-    await form.locator('select[name=print_mode]').selectOption('immediate');
+    assert.equal(await form.locator('select[name=print_mode]').count(), 0);
     await form.getByRole('button', { name: 'Pre-check in', exact: true }).click();
     const panel = viewer.locator('#classroom-family-receipts');
     await panel.getByText('Sky Migration', { exact: false }).first().waitFor();
@@ -622,15 +665,16 @@ async function verifyStaffAndParents() {
     await roster(room, 'Sky Migration').locator('[data-state=prechecked]').waitFor();
   });
 
-  await mark(18, 'Arrival and immediate batches printed to browser PDF. Another station could not claim the immediate batch, and children remained expected until staff confirmed collection.', async () => {
+  await mark(18, 'The active desk opened the print dialog automatically after immediate app pre-check-in and after an arrival QR was supplied. Both produced browser PDFs, and attendance remained expected until label pickup was confirmed.', async () => {
     for (const [session, childName] of [[sessions.arrival, 'Sage Migration'], [sessions.immediate, 'Sky Migration']]) {
       const arrivalDesk = session === sessions.immediate ? earlyDesk : desk;
       if (arrivalDesk === desk) await launch(desk, selectedStation(stations.desk, session));
       const current = (await parent('context')).receipts.find(item => item.session_id === session);
       assert(current, 'Parent receipt exists');
       assert.equal(current.state, 'prechecked');
+      assert.equal(current.print_mode, session === sessions.immediate ? 'immediate' : 'arrival');
       if (current.print_mode === 'immediate') {
-        await pdf(earlyDesk, async surface => assert.match(await surface.innerText(), new RegExp(childName)));
+        await pdf(earlyDesk, async surface => assert.match(await surface.innerText(), new RegExp(childName)), { file: 'automatic-immediate-tags.pdf' });
         const competingClaim = { receipt_id: current.id, claim_token: randomUUID() };
         assert.equal(await staff('volunteer', 'print_claim', at(stations.desk, session, competingClaim)), null);
         await assert.rejects(() => staff('volunteer', 'print_ack', at(stations.desk, session, competingClaim)), /no longer holds/i);
@@ -639,15 +683,17 @@ async function verifyStaffAndParents() {
       }
       const scan = current.print_mode === 'arrival' ? current.scan_token : current.security_code;
       await arrivalDesk.getByLabel('Arrival security code or QR scan', { exact: true }).fill(scan);
-      await arrivalDesk.getByRole('button', { name: 'Review arrival', exact: true }).click();
       if (current.print_mode === 'arrival') {
-        await arrivalDesk.getByRole('button', { name: 'Print labels', exact: true }).first().click();
-        await pdf(arrivalDesk, async surface => assert.match(await surface.innerText(), new RegExp(childName)));
-      }
+        await pdf(arrivalDesk, async surface => assert.match(await surface.innerText(), new RegExp(childName)), { file: 'automatic-arrival-tags.pdf' });
+      } else await arrivalDesk.getByRole('button', { name: 'Review arrival', exact: true }).click();
+      assert.equal((await parent('context')).receipts.find(item => item.id === current.id).state, 'prechecked');
       await arrivalDesk.getByRole('button', { name: 'Confirm label pickup', exact: true }).click();
       await roster(arrivalDesk, childName).locator('[data-state=checked_in]').waitFor();
     }
   });
+  await tagAdmin.getByLabel('Tag printing policy', { exact: true }).selectOption('arrival');
+  await tagAdmin.getByRole('button', { name: 'Save tag printing policy', exact: true }).click();
+  await tagAdmin.getByText('Tag printing policy saved.', { exact: true }).waitFor();
 
   await mark(19, 'A pre-check never releases the child. Moving a synthetic session through its end made the linked no-show visible.', async () => {
     const pass = await parent('precheck', parentOrder(sessions.noShow, [people.young], rooms.preK, 'arrival'));
@@ -687,6 +733,115 @@ async function verifyStaffAndParents() {
   });
 }
 
+async function verifyFamilyCheckout() {
+  const instant = Date.now();
+  const session = await staff('administrator', 'save_session', {
+    campus_id: campuses.main, name: 'Synthetic family checkout service',
+    starts_at: new Date(instant - 60_000).toISOString(), ends_at: new Date(instant + 3_600_000).toISOString(),
+  });
+  const station = at(stations.desk, session.id);
+  const desk = await open('volunteer', { simulatedCamera: true });
+  await launch(desk, selectedStation(stations.desk, session.id));
+  const checkout = desk.getByRole('region', { name: 'Family checkout' });
+  const credential = checkout.getByLabel('Family security code or QR scan', { exact: true });
+  const resultList = checkout.getByRole('list', { name: 'Family checkout results' });
+  const call = scan => staff('volunteer', 'checkout_family', { ...station, credential: scan });
+  const create = (lastName, email, phone, entries) => staff('volunteer', 'create_family', {
+    ...station, household_name: `Synthetic ${lastName} Household`, checkin_contact_first_name: 'Guardian',
+    checkin_contact_last_name: lastName, checkin_contact_email: email, checkin_contact_phone: phone,
+    participants: entries.map(([first_name, years, grade]) => ({
+      first_name, last_name: lastName, relationship: 'child', grade,
+      birth_date: new Date(instant - Math.round(years * 365.25 * 86_400_000)).toISOString().slice(0, 10),
+    })),
+  });
+  const tagEmail = 'synthetic-family-checkout@example.test';
+  const scanHousehold = await create('Checkout', tagEmail, '+12025550185', [['Avery', 8, 3], ['Robin', 4, -1]]);
+  const unrelated = await create('Separate', 'synthetic-other-checkout@example.test', '+12025550187', [['Sky', 8, 3]]);
+  const unrelatedId = unrelated.participants.find(entry => entry.relationship === 'child').id;
+  const borrowed = (house, participants) => ({ ...station,
+    household_id: house.household_id, checkin_contact_id: house.checkin_contact_id, participants });
+  const third = await staff('volunteer', 'check_in', borrowed(unrelated, order([unrelatedId], rooms.elementary)));
+  const eldest = scanHousehold.participants.find(entry => entry.name === 'Avery Checkout').id;
+  const youngest = scanHousehold.participants.find(entry => entry.name === 'Robin Checkout').id;
+
+  await mark('Family scan checkout', 'The printed family tag carried one QR. A simulated tablet camera decode submitted it immediately, checked out both participants across two rooms, and listed each name and classroom. A duplicate scanner submission made no extra writes.', async () => {
+    await desk.getByLabel(stationSearchLabel).fill(tagEmail);
+    await desk.getByRole('button', { name: 'Search', exact: true }).click();
+    const card = desk.locator(`article[data-household-id="${scanHousehold.household_id}"]`);
+    for (const [name, room] of [['Avery Checkout', rooms.elementary], ['Robin Checkout', rooms.preK]]) {
+      await card.getByRole('checkbox', { name, exact: true }).check();
+      await card.getByLabel(`Room for ${name}`, { exact: true }).selectOption(room);
+    }
+    const submitted = desk.waitForResponse(response => response.url().endsWith('/rest/v1/rpc/classroom_checkin_staff') &&
+      response.request().postDataJSON()?.p_action === 'check_in');
+    await card.getByRole('button', { name: 'Check in selected participants', exact: true }).click();
+    const receipt = await (await submitted).json();
+    assert.equal(receipt?.participants.length, 2);
+    await pdf(desk, async surface => {
+      const tag = surface.locator('.classroom-family-label');
+      await tag.getByText('Avery Checkout · Elementary', { exact: true }).waitFor();
+      await tag.getByText('Robin Checkout · Pre-K', { exact: true }).waitFor();
+      assert.equal(await tag.locator('.classroom-print-qr').count(), 1);
+    }, { file: 'family-checkout-tag.pdf' });
+
+    await checkout.getByRole('button', { name: 'Scan with camera', exact: true }).click();
+    await desk.evaluate(value => { window.classroomTestScan = value; }, receipt.scan_token);
+    await checkout.getByText('2 participants checked out.', { exact: true }).waitFor();
+    const entries = resultList.getByRole('listitem');
+    assert.equal(await entries.count(), 2);
+    await entries.filter({ hasText: 'Avery Checkout' }).getByText('Elementary', { exact: true }).waitFor();
+    await entries.filter({ hasText: 'Robin Checkout' }).getByText('Pre-K', { exact: true }).waitFor();
+    assert.equal(await credential.inputValue(), '');
+    for (const name of ['Avery Checkout', 'Robin Checkout']) {
+      await roster(desk, name).locator('[data-state=checked_out]').waitFor();
+    }
+    const readBack = async () => (await dbFixture.db.query(`
+      select a.participant_id,a.status,a.checked_out_at,a.checked_out_by,
+        (select count(*)::int from private.classroom_audit j where (j.organization_id,j.attendance_id)=(a.organization_id,a.id)
+          and j.event_type='checked_out' and j.station_id=$4) as checkout_audits
+      from private.classroom_attendance a where a.organization_id=$1 and a.receipt_id in ($2,$3) order by a.participant_id
+    `, [organization, receipt.id, third.id, stations.desk])).rows;
+    const records = await readBack();
+    const familyRows = records.filter(row => row.participant_id !== unrelatedId);
+    assert.equal(familyRows.length, 2);
+    assert(familyRows.every(row => row.status === 'checked_out' && row.checkout_audits === 1 && row.checked_out_by === users.volunteer.id));
+    assert.equal(String(familyRows[0].checked_out_at), String(familyRows[1].checked_out_at));
+    assert.equal(records.find(row => row.participant_id === unrelatedId).status, 'checked_in');
+    await credential.fill(receipt.security_code.toLowerCase());
+    await credential.press('Enter');
+    await checkout.getByText('This family has already checked out.', { exact: true }).waitFor();
+    assert.deepEqual(await readBack(), records);
+  });
+
+  await mark('Family scan checkout boundaries', 'Wrong credentials, a different station or session, and a missing staff grant were refused. A revoked pickup permission left the entire family checked in and added no checkout audit.', async () => {
+    const receipt = await staff('volunteer', 'check_in', borrowed(scanHousehold, [
+      ...order([eldest], rooms.elementary), ...order([youngest], rooms.preK),
+    ]));
+    await assert.rejects(() => call(randomUUID()), { code: '42501' });
+    await assert.rejects(() => staff('volunteer', 'checkout_family', at(stations.classroom, session.id, { credential: receipt.scan_token })), { code: '42501' });
+    await assert.rejects(() => staff('volunteer', 'checkout_family', at(stations.desk, sessions.service, { credential: receipt.scan_token })), { code: '42501' });
+    await assert.rejects(() => staff('ordinary', 'checkout_family', { ...station, credential: receipt.scan_token }), { code: '42501' });
+    await dbFixture.db.query(`insert into private.classroom_pickup_people (organization_id,participant_id,person_id,status,updated_by)
+      values($1,$2,$3,'not_authorized',$4)`, [organization, youngest, scanHousehold.checkin_contact_id, users.administrator.id]);
+    try {
+      await credential.fill(receipt.scan_token);
+      await credential.press('Enter');
+      await checkout.getByText(/Family checkout stopped.*pickup authorization/).waitFor();
+      const attendance = (await dbFixture.db.query(`select status,checked_out_at from private.classroom_attendance
+        where organization_id=$1 and receipt_id=$2`, [organization, receipt.id])).rows;
+      assert.deepEqual(attendance, Array.from({ length: 2 }, () => ({ status: 'checked_in', checked_out_at: null })));
+      assert.equal((await dbFixture.db.query(`select count(*)::int as total from private.classroom_audit j
+        join private.classroom_attendance a on (a.organization_id,a.id)=(j.organization_id,j.attendance_id)
+        where a.organization_id=$1 and a.receipt_id=$2 and j.event_type='checked_out'`, [organization, receipt.id])).rows[0].total, 0);
+    } finally {
+      await dbFixture.db.query(`delete from private.classroom_pickup_people where (organization_id,participant_id,person_id)=($1,$2,$3)`,
+        [organization, youngest, scanHousehold.checkin_contact_id]);
+    }
+    assert.equal((await call(receipt.scan_token)).released_count, 2);
+    assert.equal((await call(third.scan_token)).released_count, 1);
+  });
+}
+
 async function verifyRoomAssignments() {
   const assignment = { room_id: rooms.support, household_id: household, participant_id: people.assigned };
   const supportSelection = at(stations.support, sessions.addendum, family(order([people.assigned], rooms.support)));
@@ -708,7 +863,7 @@ async function verifyRoomAssignments() {
     .find(session => session.id === sessions.addendum).rooms.find(room => room.id === rooms.support)
     .eligible_people_by_household[household] || [];
   const loadSearch = async (page, query) => {
-    await page.getByLabel('Name or phone').fill(query);
+    await page.getByLabel(stationSearchLabel).fill(query);
     await page.getByRole('button', { name: 'Search', exact: true }).click();
     return page.locator(`article[data-household-id="${household}"]`);
   };
@@ -837,7 +992,7 @@ async function verifyApprovedClassroomArtwork() {
 
     const desk = await open('volunteer');
     await launch(desk, selectedStation(station.id, session.id));
-    await desk.getByLabel('Name or phone').fill('Synthetic Artwork Household');
+    await desk.getByLabel(stationSearchLabel).fill('Synthetic Artwork Household');
     await desk.getByRole('button', { name: 'Search', exact: true }).click();
     const card = desk.locator(`article[data-household-id="${artworkHousehold.household_id}"]`);
     for (const entry of roomCases) {
@@ -1047,10 +1202,8 @@ async function verifyAllergyRound() {
   receipt ??= (await parent('context')).receipts.find(item => item.session_id === session.id) ||
     await parent('precheck', parentOrder(session.id, [people.allergyA, people.allergyB], rooms.elementary, 'arrival'));
 
-  await mark('Allergy 1', 'The check-in desk’s Review arrival and Print labels flow rendered the normal two participant labels and security receipt in Chromium. A had a 0.36 in solid red dot at fixed 0.12 in top/left, with food dye and oranges printed. B and the receipt had no allergy marker or text.', async () => {
+  await mark('Allergy 1', 'The check-in desk’s arrival QR automatically opened the browser print dialog with two participant labels and the security receipt. A had a 0.36 in solid red dot at fixed 0.12 in top/left, with food dye and oranges printed. B and the receipt had no allergy marker or text.', async () => {
     await desk.getByLabel('Arrival security code or QR scan', { exact: true }).fill(receipt.scan_token);
-    await desk.getByRole('button', { name: 'Review arrival', exact: true }).click();
-    await desk.getByRole('button', { name: 'Print labels', exact: true }).first().click();
     try {
       await pdf(desk, async surface => {
         const labels = surface.locator('.classroom-participant-label');
@@ -1267,6 +1420,7 @@ try {
   await verifyLinkedEvent();
   await verifyImport();
   await verifyAllergyRound();
+  await verifyFamilyCheckout();
   await mark('regressions', 'Synthetic Connection Card submit, Watch reader, sermon booklet navigation and public outreach pages ran on this build.', regressions);
   block(23, 'Real named staff grants and sign-in are separate from this synthetic test. Synthetic station, parent and import access exercised.');
   block(25, 'The application project migration status is separate from the clean disposable replay. This test never contacts remote Supabase.');

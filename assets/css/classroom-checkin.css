@@ -3,6 +3,11 @@
 .classroom-staff #classroom-workspace { display: grid; gap: 1rem; }
 .classroom-staff .classroom-panel { margin: 0; min-width: 0; }
 .classroom-staff .classroom-controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: 1rem; align-items: end; }
+.classroom-staff .classroom-household-search { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: .75rem; align-items: end; }
+.classroom-staff .classroom-new-family { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--staff-line); }
+.classroom-staff .classroom-family-checkout-results { padding: 0; margin: .85rem 0 0; list-style: none; }
+.classroom-staff .classroom-family-checkout-results li { display: flex; flex-wrap: wrap; gap: .25rem .75rem; align-items: baseline; padding: .45rem 0; }
+.classroom-staff .classroom-family-checkout-results li > span { color: var(--staff-muted); }
 .classroom-staff .classroom-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin-top: .85rem; }
 .classroom-staff .classroom-inline { display: flex; align-items: center; gap: .6rem; }
 .classroom-staff .classroom-inline input[type=checkbox] { flex: none; width: 1.2rem; min-height: 1.2rem; margin: 0; accent-color: var(--staff-gold); }
@@ -29,6 +34,8 @@
 .classroom-print-dot { display: inline-block; vertical-align: middle; margin-inline-end: .14in; color: #b00020; font-weight: 900; line-height: 1; }
 
 @media (max-width: 480px) {
+  .classroom-staff .classroom-household-search { grid-template-columns: 1fr 1fr; }
+  .classroom-staff .classroom-household-search > label { grid-column: 1/-1; }
   .classroom-staff .classroom-participant { grid-template-columns: 1fr; }
   .classroom-staff .classroom-actions > button { flex: 1 1 9rem; }
 }

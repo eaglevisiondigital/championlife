@@ -25,9 +25,6 @@
     prechecked: 'Pre-checked · Expected', checked_in: 'Checked in · Present',
     checked_out: 'Checked out', no_show: 'No-show'
   };
-  const printChoices = {
-    arrival: 'Print labels when I arrive', immediate: 'Print labels now for pickup'
-  };
   const pendingCheckIns = new Set();
   const earthRadiusMiles = 3958.7613;
   const organizationFromUrl = new URLSearchParams(location.search).get('organization');
@@ -198,21 +195,15 @@
     const targetSession = sessions.find(session => session.id === (preferredSession || previous?.session));
     if (targetSession) sessionSelect.value = targetSession.id;
     const participantList = element('div', null, 'classroom-family-participant-list');
-    const printSelect = element('select');
-    printSelect.name = 'print_mode';
     const submit = element('button', 'Pre-check in');
     submit.type = 'submit';
     const feedback = element('p');
     feedback.setAttribute('role', 'status');
-    form.append(label('Session', sessionSelect), participantList, label('Label printing', printSelect), submit, feedback);
+    form.append(label('Session', sessionSelect), participantList, submit, feedback);
 
     function renderOptions(preserved) {
       const selected = sessions.find(session => session.id === sessionSelect.value);
       participantList.replaceChildren();
-      printSelect.replaceChildren();
-      const modes = selected.print_mode === 'parent_choice' ? Object.keys(printChoices) : [selected.print_mode];
-      for (const mode of modes) printSelect.append(option(mode, printChoices[mode]));
-      if (modes.includes(preserved?.printMode)) printSelect.value = preserved.printMode;
       let eligible = 0;
       for (const participant of household.participants) {
         const container = element('div', null, 'family-member');
@@ -254,7 +245,7 @@
       const request = generation;
       const checkIn = rpc('precheck', {
         household_id: household.id, session_id: sessionSelect.value,
-        participants: selection, print_mode: printSelect.value
+        participants: selection
       });
       pendingCheckIns.add(checkIn);
       try {
@@ -287,8 +278,8 @@
     }
     detail.append(participantList, element('p', dateTime.format(new Date(receipt.created_at))));
     if (receipt.state === 'prechecked') {
-      const printStatus = receipt.print_mode === 'arrival' ? 'Show this code when you arrive to print and pick up your labels.' :
-        receipt.printed_at ? 'Your labels are waiting at the station.' : 'Your labels are queued at the station.';
+      const printStatus = receipt.print_mode === 'arrival' ? 'Show this security tag at the arrival station to print your labels.' :
+        receipt.printed_at ? 'Your labels are waiting at the station.' : 'Your labels are queued to print automatically at the station.';
       detail.append(element('p', printStatus));
     }
     panel.append(detail);
@@ -312,7 +303,7 @@
     for (const form of households.querySelectorAll('[data-household-id]')) {
       const fields = new FormData(form);
       saved.set(form.dataset.householdId, {
-        session: fields.get('session'), printMode: fields.get('print_mode'),
+        session: fields.get('session'),
         rooms: new Map([...fields].filter(([name]) => name.startsWith('room-')).map(([name, value]) => [name.slice(5), value]))
       });
     }

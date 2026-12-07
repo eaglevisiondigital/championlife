@@ -233,7 +233,7 @@ export async function createClassroomPreviewFixture() {
   try {
     await init(db);
     await db.exec(await source('supabase/bootstrap/automatic-rls.sql'));
-    assert.equal(classroomCheckinMigrationOrder.length, 6, 'Every classroom migration is registered');
+    assert.equal(classroomCheckinMigrationOrder.length, 9, 'Every classroom migration is registered');
     for (const file of nmiMigrationOrder) {
       try {
         await db.exec(await migration(file));
