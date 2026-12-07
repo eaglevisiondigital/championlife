@@ -1,0 +1,89 @@
+name: Outreach city hosted preview proof
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/outreach-city-hosted-preview.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  city-browser-preview:
+    if: >-
+      github.repository == 'eaglevisiondigital/championlife' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.number == 206 &&
+      github.head_ref == 'codex/gp-city-access-bessemer'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    concurrency:
+      group: outreach-city-hosted-preview-206
+      cancel-in-progress: true
+    env:
+      OUTREACH_PREVIEW_URL: https://deploy-preview-206--championlifechurch.netlify.app
+      OUTREACH_BROWSER_EXECUTABLE: /usr/bin/google-chrome
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts --prefix tools/backend-tests
+      - name: Verify preview assets match this pull request head
+        env:
+          CONTEXT: deploy-preview
+          HEAD: codex/gp-city-access-bessemer
+        shell: bash
+        run: |
+          node tools/site-build/build.mjs
+          files=(
+            outreach-login.html
+            staff-outreach-registration.html
+            staff-outreach-team-travel.html
+            staff-outreach-volunteers.html
+            assets/css/outreach-login.css
+            assets/css/outreach-campaigns.css
+            assets/css/outreach-registration.css
+            assets/css/outreach-team-travel.css
+            assets/css/staff-portal.css
+            assets/css/dream-track.css
+            assets/js/supabase-config.js
+            assets/js/champion-life-auth.js
+            assets/js/outreach-staff-session.js
+            assets/js/outreach-staff-common.js
+            assets/js/outreach-registration-form.js
+            assets/js/outreach-registration-staff.js
+            assets/js/outreach-prechecklist-navigation.js
+            assets/js/outreach-city-switcher.js
+            assets/js/outreach-team-travel.js
+            assets/js/staff-outreach-volunteers.js
+          )
+          response=$(mktemp)
+          trap 'rm -f -- "$response"' EXIT
+          for attempt in {1..30}; do
+            mismatch=''
+            for file in "${files[@]}"; do
+              if curl --fail --silent --show-error --proto '=https' --max-time 12 \
+                --output "$response" "$OUTREACH_PREVIEW_URL/$file" && cmp -s -- "$response" "dist/$file"; then
+                continue
+              fi
+              mismatch=$file
+              break
+            done
+            if [[ -z "$mismatch" ]]; then
+              printf 'Verified %s hosted assets match the build of %s.\n' "${#files[@]}" "$(git rev-parse HEAD)" | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            printf 'Waiting for matching preview (%s/30). First mismatch: %s\n' "$attempt" "$mismatch"
+            sleep 8
+          done
+          exit 1
+      - name: Exercise sign-in, scoped city switching and partner locks
+        shell: bash
+        run: |
+          report=$(mktemp)
+          trap 'rm -f -- "$report"' EXIT
+          npm run test:outreach-city:browser --prefix tools/backend-tests | tee "$report"
+          sed -n '/^PASS /p; /^Static assets:/p' "$report" >> "$GITHUB_STEP_SUMMARY"

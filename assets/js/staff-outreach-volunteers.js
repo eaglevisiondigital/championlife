@@ -41,7 +41,9 @@
    if(selectedCampaign!==null&&!campaigns.some(item=>item.id===selectedCampaign)){
     status.textContent='The requested volunteer campaign is unavailable for your access.';return;
    }
-   await selectCampaign(selectedCampaign??(campaigns.length===1?campaigns[0].id:''));
+   const defaultCampaign=selectedCampaign===null&&campaigns.length===1?campaigns[0].id:null;
+   if(defaultCampaign)window.dispatchEvent(new CustomEvent('outreach-campaign-resolved',{detail:defaultCampaign}));
+   await selectCampaign(selectedCampaign??defaultCampaign??'');
   }catch(e){showError(e,g)}
  }
  auth?.client.auth.onAuthStateChange((_event,session)=>{if(session?.user?.id!==user?.id){generation++;root.replaceChildren();setTimeout(boot,0)}});window.addEventListener('pagehide',()=>{generation++;root.replaceChildren()});window.addEventListener('pageshow',event=>{if(event.persisted){root.replaceChildren();location.reload()}});boot();

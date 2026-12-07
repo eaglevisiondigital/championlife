@@ -17,7 +17,7 @@
   const activeModule = moduleFor(location.pathname);
   if (!activeModule) return;
 
-  const activeCampaign = new URLSearchParams(location.search).get('campaign')?.toLowerCase();
+  const activeCampaign = () => new URLSearchParams(location.search).get('campaign')?.toLowerCase();
   const campaignUrl = (module, id) => `/${sections[module]}.html?${new URLSearchParams({ campaign: id })}`;
   const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
   const container = document.createElement('div');
@@ -52,7 +52,8 @@
     if (!Array.isArray(data?.campaigns)) return;
     const options = data.campaigns.filter(row => uuid.test(row?.id) &&
       typeof row.name === 'string' && Array.isArray(row.modules) && sectionFor(row));
-    const current = options.find(row => row.id === activeCampaign && row.modules.includes(activeModule));
+    const requested = activeCampaign();
+    const current = options.find(row => row.id === requested && row.modules.includes(activeModule));
     if (current) {
       for (const link of document.querySelectorAll('.campaign-sidebar nav a[href]')) {
         const url = new URL(link.href);
@@ -88,7 +89,7 @@
       label.append(picker);
       container.append(label);
     } else {
-      const row = current || (!activeCampaign && options.length === 1 ? options[0] : null);
+      const row = current || (!requested && options.length === 1 ? options[0] : null);
       if (!row) return;
       container.textContent = `Outreach city: ${cityName(row)}`;
     }
@@ -120,6 +121,13 @@
     }
   });
   document.getElementById('staff-logout')?.addEventListener('click', stop, { capture: true });
+  window.addEventListener('outreach-campaign-resolved', ({ detail }) => {
+    if (stopped || activeCampaign() || typeof detail !== 'string' || !uuid.test(detail)) return;
+    const url = new URL(location.href);
+    url.searchParams.set('campaign', detail);
+    window.history.replaceState(window.history.state, '', url);
+    refresh();
+  });
   window.addEventListener('focus', refresh);
   window.addEventListener('pagehide', stop);
   refresh();

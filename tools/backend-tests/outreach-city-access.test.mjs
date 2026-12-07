@@ -49,6 +49,7 @@ try {
   );
   const minden = await value("select id as value from public.outreach_campaigns where code='minden_la_2026'");
   const futureMinden = await makeCampaign('minden_la_future', 'minden', 'LA');
+  const futureHuntsville = await makeCampaign('huntsville_al_future', 'Huntsville', 'AL');
   const bessemer = await makeCampaign('bessemer_al_2026', 'Bessemer', 'AL');
   const releaseFixture = await makeCampaign('synthetic_acceptance', 'Test only', 'AL', { release_fixture: true });
   const makeAuthUser = async alias => {
@@ -89,9 +90,12 @@ try {
   );
 
   await signIn(kelsea);
+  await db.exec('begin read only');
   const staffScope = await scope(null);
+  await db.exec('commit');
   assert.equal(staffScope.can_switch, true);
   assert.deepEqual(new Set(staffScope.campaigns.map(c => c.id)), new Set([huntsville, minden]));
+  assert.equal(staffScope.campaigns.some(c => c.modules.includes('volunteers')), false);
   assert.equal((await registration('context', huntsville)).name, staffScope.campaigns.find(c => c.id === huntsville).name);
   assert.equal((await registration('context', minden)).name, staffScope.campaigns.find(c => c.id === minden).name);
   await denied(() => scope(bessemer));
@@ -134,6 +138,61 @@ try {
   console.log('PASS organization-wide administration retains direct fixture and new-city access');
 
   await reset();
+  await grant(kelsea, releaseFixture, 'outreach_coordinator', [...registrationCapabilities, 'team.view']);
+  await query(
+    'update public.organization_staff_directory set active=false where user_id=$1 and organization_id=$2',
+    [kelsea, champion]
+  );
+  await signIn(kelsea);
+  assert.deepEqual(await scope(null), { campaigns: [], can_switch: false });
+  for (const city of [huntsville, minden]) {
+    await denied(() => registration('context', city));
+    await denied(() => team('context', city));
+  }
+  assert.equal((await registration('context', releaseFixture)).name, 'synthetic_acceptance');
+  assert.equal((await team('context', releaseFixture)).name, 'synthetic_acceptance');
+
+  // Removing the remaining SOWGO affiliation also exercises the role-specific
+  // local Team path, which cannot use the former staff affiliation.
+  await reset();
+  await query(
+    "update public.outreach_campaign_assignments set role_key='local_leader' where user_id=$1 and campaign_id=$2",
+    [kelsea, huntsville]
+  );
+  await query(
+    'update public.organization_staff_directory set active=false where user_id=$1 and organization_id=$2',
+    [kelsea, sowgo]
+  );
+  await signIn(kelsea);
+  await denied(() => registration('context', huntsville));
+  await denied(() => team('context', huntsville));
+
+  await reset();
+  await query(
+    'update public.organization_staff_directory set active=true where user_id=$1 and organization_id=$2',
+    [kelsea, sowgo]
+  );
+  await query(
+    `insert into public.outreach_campaign_admins(organization_id,user_id,capability,reason)
+     values($1,$2,'manage','Synthetic independent organization administrator')`,
+    [sowgo, kelsea]
+  );
+  await query(
+    `insert into public.organization_staff_permissions(organization_id,user_id,permission)
+     values($1,$2,'staff.manage')`,
+    [sowgo, kelsea]
+  );
+  await signIn(kelsea);
+  const independentScope = await scope(null);
+  assert.equal(independentScope.can_switch, false);
+  for (const city of [huntsville, minden]) {
+    assert.ok(independentScope.campaigns.some(c => c.id === city));
+    assert.ok(await registration('context', city));
+    assert.ok(await team('context', city));
+  }
+  console.log('PASS lost Champion Life affiliation denies both ambiguous explicit cities and retains independent access');
+
+  await reset();
   await assert.rejects(() => grant(partner, huntsville, 'outreach_coordinator'), { code: '23514' });
   await grant(partner, futureMinden, 'outreach_coordinator');
   await signIn(partner);
@@ -150,6 +209,12 @@ try {
     () => query('update public.outreach_campaign_assignments set expires_at=null where user_id=$1 and campaign_id=$2', [partner, huntsville]),
     { code: '23514' }
   );
+  await grant(robert, futureHuntsville, 'local_leader');
+  await signIn(robert);
+  const sameCityScope = await scope(null);
+  assert.equal(sameCityScope.can_switch, false);
+  assert.deepEqual(new Set(sameCityScope.campaigns.map(c => c.id)), new Set([huntsville, futureHuntsville]));
+  await reset();
   await query('update public.outreach_campaign_assignments set active=false where user_id=$1', [robert]);
   await signIn(robert);
   assert.deepEqual((await scope(null)).campaigns, []);
