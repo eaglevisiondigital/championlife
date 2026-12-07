@@ -2,7 +2,7 @@
 // calls, deliveries, browser traces, location trails or real accounts are used.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { readFile, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -112,6 +112,53 @@ function browserSdk(user, project, initialSession) {
   };
 }
 
+const htmlBooleans = new Set(['allowfullscreen', 'async', 'autofocus', 'autoplay', 'checked', 'controls', 'default', 'defer',
+  'disabled', 'formnovalidate', 'hidden', 'inert', 'ismap', 'loop', 'multiple', 'muted', 'nomodule', 'novalidate',
+  'open', 'playsinline', 'readonly', 'required', 'reversed', 'selected']);
+
+function htmlFingerprint(html, filename) {
+  const base = new URL(`https://preview-content.invalid/${filename}`);
+  const dom = new JSDOM(html.toString(), { url: base.href });
+  const digest = createHash('sha256');
+  function hash(node) {
+    digest.update(JSON.stringify([node.nodeType, node.namespaceURI, node.nodeName, node.nodeValue,
+      node.publicId, node.systemId]));
+    if (node.attributes) {
+      for (const attribute of Array.from(node.attributes).sort((a, b) => a.name.localeCompare(b.name))) {
+        let value = attribute.value;
+        if (node.namespaceURI === 'http://www.w3.org/1999/xhtml' && htmlBooleans.has(attribute.name)) value = '';
+        if (['href', 'src', 'action'].includes(attribute.name) && value) {
+          const target = new URL(value, base);
+          if (target.origin === base.origin) {
+            // Netlify Pretty URLs rewrite links, preserving the route and query.
+            const path = target.pathname.replace(/\/index\.html$/, '/').replace(/\.html$/, '').replace(/\/$/, '');
+            value = (path || '/') + target.search + target.hash;
+          }
+        }
+        digest.update(JSON.stringify([attribute.name, attribute.namespaceURI, value]));
+      }
+    }
+    for (const child of node.childNodes) hash(child);
+    if (node.content?.nodeType === 11) hash(node.content);
+    digest.update('\0');
+  }
+  try {
+    hash(dom.window.document);
+    return digest.digest('hex');
+  } finally {
+    dom.window.close();
+  }
+}
+
+function assertServedAsset(actual, expected, file, description) {
+  if (actual.equals(expected)) return;
+  if (file.endsWith('.html')) {
+    assert.equal(htmlFingerprint(actual, file), htmlFingerprint(expected, file), description);
+  } else {
+    assert.equal(createHash('sha256').update(actual).digest('hex'), createHash('sha256').update(expected).digest('hex'), description);
+  }
+}
+
 async function verifyHostedAssets(origin) {
   for (const filename of [
     'classroom-check-in.html', 'staff-classroom-check-in.html', 'family-hub.html',
@@ -126,7 +173,7 @@ async function verifyHostedAssets(origin) {
     const url = new URL('/' + filename, origin);
     const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(12000) });
     assert.equal(response.status, 200, `Immutable preview serves ${filename}`);
-    assert.deepEqual(Buffer.from(await response.arrayBuffer()), await readFile(resolve(dist, filename)),
+    assertServedAsset(Buffer.from(await response.arrayBuffer()), await readFile(resolve(dist, filename)), filename,
       `Preview asset ${filename} matches this candidate`);
   }
   const path = '/staff-finish-signup.html';
@@ -1117,7 +1164,7 @@ async function verifyAllergyRound() {
     await assert.rejects(() => dbFixture.rpc(null, 'classroom_checkin_staff', rosterRequest, 'anon'), { code: '42501' });
   });
 
-  await mark('Allergy 5', 'B had no profile allergy row before or after pre-check, printing, label pickup and matched-code checkout. The exact served Watch, sermon notes and Connection Card entry pages and assets matched the base revision byte for byte.', async () => {
+  await mark('Allergy 5', 'B had no profile allergy row before or after pre-check, printing, label pickup and matched-code checkout. Watch, sermon notes and Connection Card source files matched the base byte for byte. Served assets matched too, allowing Netlify’s equivalent HTML link and attribute formatting.', async () => {
     await noProfile();
     await roster(squad, nameB).locator('[data-state=checked_in]').waitFor();
     await settleCheckout(squad, session.id, nameB, people.parent, receipt.security_code);
@@ -1128,11 +1175,13 @@ async function verifyAllergyRound() {
       'assets/js/connection-card.js', 'assets/css/connection-card.css',
     ];
     for (const file of files) {
+      const baseline = execFileSync('git', ['show', `${base}:${file}`], {
+        cwd: fileURLToPath(new URL('../../', import.meta.url)), maxBuffer: 20 * 1024 * 1024,
+      });
+      assert((await readFile(resolve(dist, file))).equals(baseline), `${file} source matches the base commit byte for byte`);
       const response = await fetch(new URL('/' + file, origin), { signal: AbortSignal.timeout(12000) });
       assert.equal(response.status, 200, `Preview serves ${file}`);
-      assert.deepEqual(Buffer.from(await response.arrayBuffer()), execFileSync('git', ['show', `${base}:${file}`], {
-        cwd: fileURLToPath(new URL('../../', import.meta.url)), maxBuffer: 20 * 1024 * 1024,
-      }), `${file} matches the base commit`);
+      assertServedAsset(Buffer.from(await response.arrayBuffer()), baseline, file, `${file} matches the base commit`);
     }
   });
 }
