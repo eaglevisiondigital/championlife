@@ -9,6 +9,7 @@
   const params = new URLSearchParams(location.search);
   const campaign = params.get('campaign');
   const submission = params.get('submission');
+  const setup = params.get('setup') === '1';
   const pageSize = 50;
   const requestedOffset = Number(params.get('offset'));
   const offset = Number.isInteger(requestedOffset) && requestedOffset > 0 && requestedOffset % pageSize === 0 && requestedOffset <= 2147483547 ? requestedOffset : 0;
@@ -109,11 +110,79 @@
 
   function showSignIn() {
     const next = encodeURIComponent(location.pathname + location.search);
-    root.replaceChildren(el('p', 'Sign in to review campaign submissions.'), link('Sign In', `/outreach-login.html?next=${next}`));
+    root.replaceChildren(el('p', setup ? 'Sign in to configure this campaign’s Pre-Checklist.' : 'Sign in to review campaign submissions.'), link('Sign In', `/outreach-login.html?next=${next}`));
   }
 
   function showDenied() {
     root.replaceChildren(el('p', 'This campaign or submission is unavailable to this account.', {role:'alert'}), link('Choose Campaign', route));
+  }
+
+  function setupField(form, label, type, fieldName, value, maxLength) {
+    const field = el('input', null, {name:fieldName,type,required:'',maxlength:String(maxLength),autocomplete:'off'});
+    field.value = value ?? '';
+    const wrapper = el('label', label);
+    wrapper.append(field);
+    form.append(wrapper);
+    return field;
+  }
+
+  function setupRequest(action, payload = {}) {
+    return auth.client.rpc('outreach_prechecklist_setup', {p_action:action,p_campaign:campaign,p_payload:payload});
+  }
+
+  function showSetup({name,slug,instance}, current, saved = false) {
+    const section = panel(`Configure Pre-Checklist for ${name}`);
+    const actions = el('div', null, {class:'prechecklist-actions'});
+    actions.append(link('Registration & Check-In', `/staff-outreach-registration.html?${new URLSearchParams({campaign})}`));
+    if (instance) actions.append(link('View Submissions', path(campaign)));
+    if (instance?.enabled && slug) actions.append(link('Open Public Form', template.publicPath(slug)));
+    section.append(actions);
+
+    const form = el('form', null, {class:'campaign-form'});
+    const host = setupField(form, 'Host Church Name', 'text', 'host_church_name', instance?.host_church_name, 160);
+    const coordinator = setupField(form, 'Coordinator Name', 'text', 'coordinator_name', instance?.coordinator_name, 160);
+    const email = setupField(form, 'Coordinator Email', 'email', 'coordinator_email', instance?.coordinator_email, 254);
+    const enabled = el('input', null, {name:'enabled',type:'checkbox'});
+    enabled.disabled = !slug;
+    enabled.checked = Boolean(slug && instance?.enabled);
+    const enableLabel = el('label', null, {class:'prechecklist-enable'});
+    enableLabel.append(enabled, el('span', 'Enable Public Form'));
+    if (!slug) form.append(el('p', 'Set a public campaign slug before enabling this form.'));
+    const status = el('p', saved ? 'Pre-Checklist configuration saved.' : '', {role:'status',tabindex:'-1'});
+    const submit = el('button', 'Save Pre-Checklist', {class:'campaign-gold',type:'submit'});
+    form.append(enableLabel, submit, status);
+    section.append(form);
+    if (saved) status.focus();
+
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      if (submit.disabled || !form.reportValidity()) return;
+      submit.disabled = true;
+      status.textContent = 'Saving configuration…';
+      try {
+        const response = await setupRequest('save', {
+          revision:instance?.revision ?? 0,
+          enabled:enabled.checked,
+          host_church_name:host.value.trim(),
+          coordinator_name:coordinator.value.trim(),
+          coordinator_email:email.value.trim()
+        });
+        if (!current() || !form.isConnected) return;
+        if (response.status === 401) return showSignIn();
+        if (response.status === 403 || response.error?.code === '42501') return showDenied();
+        if (response.error?.code === '40001') {
+          status.textContent = 'Configuration changed. Reload the page to review the current settings before trying again.';
+          return;
+        }
+        if (response.error || !response.data?.instance) throw Error('Configuration unavailable');
+        root.replaceChildren();
+        showSetup(response.data, current, true);
+      } catch {
+        if (current() && form.isConnected) status.textContent = 'Unable to save configuration. Check the campaign details and try again.';
+      } finally {
+        if (current() && form.isConnected) submit.disabled = false;
+      }
+    });
   }
 
   async function load() {
@@ -126,7 +195,18 @@
       const user = await auth.getUser();
       if (!current()) return;
       if (!user || user.is_anonymous) return showSignIn();
-      if ((campaign !== null && !uuid.test(campaign)) || (submission !== null && (!campaign || !uuid.test(submission)))) return showDenied();
+      if ((campaign !== null && !uuid.test(campaign)) || (submission !== null && (!campaign || !uuid.test(submission))) || (setup && (!campaign || submission))) return showDenied();
+
+      if (setup) {
+        const {data, error, status} = await setupRequest('get');
+        if (!current()) return;
+        if (status === 401) return showSignIn();
+        if (status === 403 || error?.code === '42501') return showDenied();
+        if (error || !data) throw Error('Configuration unavailable');
+        root.replaceChildren();
+        showSetup(data, current);
+        return;
+      }
 
       const args = campaign ? {p_action:'list', p_campaign:campaign, p_offset:offset} : {p_action:'campaigns'};
       if (submission) Object.assign(args, {p_action:'detail', p_submission:submission});
@@ -144,6 +224,8 @@
     }
   }
 
-  window.addEventListener('focus', load);
+  window.addEventListener('focus', () => {
+    if (!setup || !root.querySelector('form')) void load();
+  });
   load();
 })();

@@ -1,5 +1,5 @@
 // Public text only. No account, note, completion, HTML or cross-origin provider authority.
-export function mountBible(root){
+export function mountBible(root,{signal}={}){
  const by=id=>root.querySelector('#'+id),book=by('bible-book'),chapter=by('bible-chapter'),status=by('bible-status'),passage=by('bible-passage'),previous=by('bible-previous'),next=by('bible-next');
  let index=null,current=null,generation=0,active=true,controller=new AbortController();const cache=new Map();
  // The fixed same-origin asset path may require the host's session; never add app tokens or follow redirects.
@@ -16,5 +16,7 @@ export function mountBible(root){
  by('bible-form').onsubmit=e=>{e.preventDefault();void read();};book.onchange=()=>{chapter.value='1';updateBounds();};
  for(const [button,step]of [[previous,-1],[next,1]])button.onclick=()=>{if(!current)return;book.value=current.id;chapter.value=String(current.n+step);void read();};
  void(async()=>{try{index=await json('index.json',controller.signal);if(!active)return;if(index.id!=='engwebp'||!Array.isArray(index.books)||index.books.length!==66||new Set(index.books.map(b=>b.id)).size!==66||index.books.some(b=>!/^\w{3}$/.test(b.id)||typeof b.name!=='string'||b.name.length>50||!Number.isInteger(b.chapters)||b.chapters<1||b.chapters>150))throw Error();for(const b of index.books){const o=document.createElement('option');o.value=b.id;o.textContent=b.name;book.append(o);}book.value='JOH';book.disabled=false;by('bible-read').disabled=false;await read();}catch{if(active)status.textContent='Scripture reader unavailable. Please try again when connected.';}})();
- window.addEventListener('pagehide',()=>{active=false;generation++;controller.abort();cache.clear();});
+ function dispose(){active=false;generation++;controller.abort();cache.clear();}
+ if(signal)signal.addEventListener('abort',dispose,{once:true});
+ else window.addEventListener('pagehide',dispose,{once:true});
 }

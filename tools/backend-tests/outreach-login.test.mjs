@@ -6,6 +6,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import {JSDOM} from 'jsdom';
 import {root,context,preservedHashes,verifyGenerated} from '../outreach-login/generate.mjs';
+import {charterPublicFiles,withoutOutreachPrechecklistFiles,withoutPartnerPlatformFiles,withoutGuestFlowFiles,withoutGuestIntakeFiles,withoutMindenFollowUpPage,withoutDecember6SermonBooklet} from './people-round-1-public-files.mjs';
 const read=p=>readFile(path.join(root,p),'utf8');let n=0;
 const ok=(v,m)=>{assert.ok(v,m);n++;console.log('PASS '+m)},tick=()=>new Promise(r=>setImmediate(r));
 await verifyGenerated();ok(true,'inline Auth has only reviewed contexts and one implicit-callback type-policy delta; equivalent baseline suite stays intact');
@@ -38,7 +39,8 @@ for(const[page,script,container]of[['outreach-team.html','assets/js/outreach-tea
  const h=new JSDOM(await read(page),{url:'https://outreach.local.test/'+page+'?campaign='+campaign,runScripts:'outside-only'});
  try{let calls=0;h.window.ChampionLifeAuth={getUser:async()=>null,client:{rpc:async()=>{calls++;throw Error('No signed-out RPC')},auth:{onAuthStateChange:()=>{}}}};h.window.eval(await read(script));await tick();const url=new URL(h.window.document.querySelector(container+' a').href);ok(url.pathname===context.callback&&url.searchParams.get('next')==='/'+page+'?campaign='+campaign,'unpublished '+page+' sign-in link preserves its explicit event destination');ok(calls===0,'signed-out '+page+' link requires no backend access')}finally{h.window.close()}
 }
-const manifest=JSON.parse(await read('tools/site-build/public-files.json'));
+const currentManifest=withoutDecember6SermonBooklet(withoutMindenFollowUpPage(withoutGuestIntakeFiles(withoutGuestFlowFiles(JSON.parse(await read('tools/site-build/public-files.json'))))));
+const manifest=withoutPartnerPlatformFiles(withoutOutreachPrechecklistFiles(charterPublicFiles(currentManifest)));
 {
  const html=await read('staff-outreach-team-travel.html'),h=new JSDOM(html,{url:'https://outreach.local.test/staff-outreach-team-travel.html?campaign='+campaign,runScripts:'outside-only'}),w=h.window,redirects=[];
  try{
@@ -53,23 +55,14 @@ const manifest=JSON.parse(await read('tools/site-build/public-files.json'));
 }
 const approvedP1=['outreach-login.html','assets/css/outreach-login.css','assets/js/outreach-staff-session.js','outreach-team.html','assets/css/outreach-team-portal.css','assets/js/outreach-team-portal.js','staff-outreach-team-travel.html','assets/css/outreach-team-travel.css','assets/js/outreach-team-travel.js'];
 const approvedCoordinator=['staff-outreach-access.html','assets/js/staff-outreach-access.js','assets/css/staff-outreach-access.css'];
-const approvedPrechecklist=[
- 'outreach-prechecklist.html','staff-outreach-prechecklist.html',
- 'assets/css/outreach-prechecklist-public.css','assets/css/outreach-prechecklist-staff.css',
- 'assets/js/outreach-prechecklist-navigation.js',
- 'assets/js/outreach-prechecklist-public.js','assets/js/outreach-prechecklist-staff.js','assets/js/outreach-prechecklist-template.js'
-];
-const mainManifest=manifest.filter(file=>!approvedPrechecklist.includes(file));
-ok(manifest.length===515+approvedPrechecklist.length,'515 approved public files plus the explicit Outreach Pre-Checklist files');
-ok(mainManifest.length===515,'514 approved public files plus the exact December 2 booklet contains 515 entries');
+ok(manifest.length===512,'reviewed public files after Christmas Dinner registration removal');
 ok(manifest.at(-1)==='booklets/rich-refreshed-blessed-part-three/index.html','only the December 2 booklet is appended after reviewed public entries');
-const priorManifest=mainManifest.slice(0,-1);
-// Canonical JSON of the 511-entry c50 production manifest preserves every prior path and its order.
-ok(createHash('sha256').update(JSON.stringify(priorManifest.slice(0,-approvedCoordinator.length))).digest('hex')==='597d38432276ea625eed57854c094a0a0d4c891f2ca26c9266c050f2987a4a3e','all 511 prior public entries remain unchanged');
+const priorManifest=manifest.slice(0,-1);
+// Canonical JSON of the c50 production manifest with the Christmas Dinner registration page and assets removed.
+ok(createHash('sha256').update(JSON.stringify(priorManifest.slice(0,-approvedCoordinator.length))).digest('hex')==='1ba7ee8559041d3cc16d2baa1424a7c5b014d4a06693db1fe72c133aa2d82e38','all 508 remaining production entries retain their order');
 ok(new Set(manifest).size===manifest.length,'no duplicate public manifest entries');
 ok(manifest.filter(file=>file.startsWith('worship/')).length===75,'exactly 75 reviewed Watch-only public assets are present');
 ok(JSON.stringify(priorManifest.slice(-(approvedP1.length+approvedCoordinator.length)))===JSON.stringify([...approvedP1,...approvedCoordinator]),'the nine reviewed P1 files and three reviewed coordinator setup files retain their fixed order');
 for(const file of approvedP1)ok(manifest.filter(v=>v===file).length===1,'exactly one reviewed P1 public entry: '+file);
 for(const file of approvedCoordinator)ok(manifest.filter(v=>v===file).length===1,'exactly one reviewed coordinator setup entry: '+file);
-for(const file of approvedPrechecklist)ok(manifest.filter(v=>v===file).length===1,'exactly one Pre-Checklist entry: '+file);
 console.log(n+' Outreach login preservation/branding/context checks passed (synthetic Auth only)');

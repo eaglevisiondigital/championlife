@@ -20,6 +20,9 @@ const submit = (slug, key, answers) => rpc(
 const delivery = (action, id, lease = null, data = {}) => rpc(
   'select public.outreach_prechecklist_delivery($1,$2,$3,$4) value', [action, id, lease, data],
 );
+const setup = (campaign, action, payload = {}) => rpc(
+  'select public.outreach_prechecklist_setup($1,$2,$3) value', [campaign, action, payload],
+);
 
 async function as(role, user = '') {
   await db.exec('reset role');
@@ -87,6 +90,14 @@ try {
   const otherTenant = await single('select id from public.organizations where id<>$1 order by slug limit 1', [minden.organization_id]);
   const sameTenantCampaign = await createInstance(minden.organization_id, 'synthetic-in-tenant', 'Synthetic In-Tenant Church');
   const otherTenantCampaign = await createInstance(otherTenant.id, 'synthetic-other-tenant', 'Synthetic Other-Tenant Church');
+  const configurable = await single(`
+    insert into public.outreach_campaigns(organization_id,code,name,public_slug,city,state_province,country,timezone,status)
+    values($1,'synthetic_setup','Synthetic Setup','synthetic-setup','Synthetic City','LA','US','America/Chicago','preparing') returning id
+  `, [minden.organization_id]);
+  const administrator = randomUUID();
+  await query("insert into auth.users(id,email,email_confirmed_at) values($1,'checklist-admin@example.test',now())", [administrator]);
+  await query("insert into public.organization_staff_directory(organization_id,user_id,display_name) values($1,$2,'Synthetic administrator')", [minden.organization_id, administrator]);
+  await query("insert into public.organization_staff_permissions(organization_id,user_id,permission) values($1,$2,'staff.manage'),($1,$2,'registrations.view')", [minden.organization_id, administrator]);
   const coordinator = randomUUID();
   await query("insert into auth.users(id,email,email_confirmed_at) values($1,'minden-coordinator@example.test',now())", [coordinator]);
   await query("insert into public.organization_staff_directory(organization_id,user_id,display_name) values($1,$2,'Synthetic Minden coordinator')", [minden.organization_id, coordinator]);
@@ -94,6 +105,32 @@ try {
     insert into public.outreach_campaign_assignments(campaign_id,user_id,role_key,capabilities,reason)
     values($1,$2,'outreach_coordinator',array['view','registration.view'],'Synthetic Minden campaign scope')
   `, [minden.id, coordinator]);
+
+  const instanceDetails = {
+    revision: 0, enabled: false, host_church_name: 'Synthetic Setup Church',
+    coordinator_name: 'Synthetic Campaign Coordinator', coordinator_email: 'reviewed@example.test',
+  };
+  await as('authenticated', coordinator);
+  await assert.rejects(() => setup(minden.id, 'get'), {code:'42501'});
+  await assert.rejects(() => setup(configurable.id, 'save', instanceDetails), {code:'42501'});
+  await as('authenticated', administrator);
+  await assert.rejects(() => setup(otherTenantCampaign.id, 'get'), {code:'42501'});
+  assert.equal((await setup(configurable.id, 'get')).instance, null);
+  const configured = await setup(configurable.id, 'save', instanceDetails);
+  assert.equal(configured.instance.revision, 1);
+  assert.equal(configured.instance.enabled, false);
+  await as('anon');
+  assert.equal(await config('synthetic-setup'), null);
+  await assert.rejects(() => setup(configurable.id, 'get'), {code:'42501'});
+  await as('authenticated', administrator);
+  await assert.rejects(() => setup(configurable.id, 'save', {...instanceDetails, enabled:true}), {code:'40001'});
+  assert.equal((await setup(configurable.id, 'save', {...instanceDetails, revision:1, enabled:true})).instance.revision, 2);
+  await as('anon');
+  assert.equal((await config('synthetic-setup')).coordinator_email, instanceDetails.coordinator_email);
+  await as('postgres');
+  const setupAudit = await single("select count(*)::int n from public.outreach_campaign_audit where campaign_id=$1 and actor_user_id=$2 and kind='prechecklist.instance.saved'", [configurable.id, administrator]);
+  assert.equal(setupAudit.n, 2);
+  console.log('PASS scoped administrator creates, enables, and audits only its campaign instance with revision protection');
 
   const requestKey = randomUUID();
   await as('anon');

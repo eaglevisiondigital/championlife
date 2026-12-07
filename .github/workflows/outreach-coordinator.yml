@@ -6,11 +6,19 @@ on:
       - '.github/workflows/outreach-coordinator.yml'
       - 'supabase/release/outreach-staff-access-v1-forward-candidate.sql'
       - 'supabase/release/outreach-volunteer-coordinator-*'
+      - 'supabase/release/outreach-volunteer-campaign-scope-forward-candidate.sql'
       - 'supabase/release/outreach-prechecklist-*'
       - 'supabase/functions/outreach-volunteer-coordinator-worker/**'
       - 'supabase/functions/outreach-prechecklist-submit/**'
       - 'staff-outreach-access.html'
+      - 'staff-outreach-volunteers.html'
+      - 'staff-outreach-prechecklist.html'
+      - 'outreach-prechecklist.html'
       - 'assets/js/staff-outreach-access.js'
+      - 'assets/js/staff-outreach-volunteers.js'
+      - 'assets/js/outreach-team-travel.js'
+      - 'assets/js/outreach-prechecklist-*'
+      - 'assets/css/outreach-prechecklist-*'
       - 'assets/js/outreach-people.js'
       - 'assets/css/staff-outreach-access.css'
       - 'tools/backend-tests/outreach-*'
@@ -48,6 +56,7 @@ jobs:
       - name: Pre-checklist submission and campaign access
         run: |
           node tools/backend-tests/outreach-prechecklist-gateway.test.mjs
+          node tools/backend-tests/outreach-prechecklist-setup.dom.mjs
           TEST_POSTGRES_BIN="$(pg_config --bindir)" TEST_NATIVE_PG=1 node tools/backend-tests/outreach-prechecklist.test.mjs
       - name: Existing intake and public artifact boundaries
         run: |

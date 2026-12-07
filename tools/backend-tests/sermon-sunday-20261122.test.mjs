@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import vm from 'node:vm';
+import {charterPublicFiles,withoutOutreachPrechecklistFiles,withoutPartnerPlatformFiles,withoutGuestFlowFiles,withoutGuestIntakeFiles,withoutMindenFollowUpPage,withoutDecember6SermonBooklet} from './people-round-1-public-files.mjs';
 const read=p=>readFileSync(new URL('../../'+p,import.meta.url),'utf8');
 const source=readFileSync(new URL('../../booklets/light-be-part-two/index.html',import.meta.url));
 const text=source.toString('utf8');
@@ -22,30 +23,24 @@ const scripts=[...text.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)];
 assert.equal(scripts.length,1);new vm.Script(scripts[0][1],{filename:'light-be-part-two-original.js'});
 assert(text.includes('data:image/png;base64,')&&text.includes('data:image/webp;base64,'),'Original image assets remain embedded');
 assert(text.includes('Light Be — Part Two'));
-const manifest=JSON.parse(read('tools/site-build/public-files.json'));
+const currentManifest=withoutDecember6SermonBooklet(withoutMindenFollowUpPage(withoutGuestIntakeFiles(withoutGuestFlowFiles(JSON.parse(read('tools/site-build/public-files.json'))))));
+const manifest=withoutPartnerPlatformFiles(withoutOutreachPrechecklistFiles(charterPublicFiles(currentManifest)));
 assert.equal(manifest.filter(v=>v===target.replace(/^\//,'')).length,1,'Sunday booklet appears once in the explicit public manifest');
 const coordinator=['staff-outreach-access.html','assets/js/staff-outreach-access.js','assets/css/staff-outreach-access.css'];
-const prechecklist=[
- 'outreach-prechecklist.html','staff-outreach-prechecklist.html',
- 'assets/css/outreach-prechecklist-public.css','assets/css/outreach-prechecklist-staff.css',
- 'assets/js/outreach-prechecklist-navigation.js',
- 'assets/js/outreach-prechecklist-public.js','assets/js/outreach-prechecklist-staff.js','assets/js/outreach-prechecklist-template.js'
-];
-const mainManifest=manifest.filter(file=>!prechecklist.includes(file));
-assert.equal(manifest.length,515+prechecklist.length,'515 reviewed public files plus the explicit Outreach Pre-Checklist files');
-assert.equal(mainManifest.length,515,'514 reviewed public files plus the exact December 2 booklet');
+assert.equal(manifest.length,512,'Reviewed public files after Christmas Dinner registration removal');
 assert.equal(manifest.at(-1),currentTarget.slice(1),'Only the new December 2 booklet is appended');
-const priorManifest=mainManifest.slice(0,-1);
-// Canonical JSON of the 511-entry c50 production manifest preserves every prior path and its order.
-assert.equal(createHash('sha256').update(JSON.stringify(priorManifest.slice(0,-coordinator.length))).digest('hex'),'597d38432276ea625eed57854c094a0a0d4c891f2ca26c9266c050f2987a4a3e','All 511 prior public entries remain unchanged');
+const priorManifest=manifest.slice(0,-1);
+// Canonical JSON of the c50 production manifest with the Christmas Dinner registration page and assets removed.
+assert.equal(createHash('sha256').update(JSON.stringify(priorManifest.slice(0,-coordinator.length))).digest('hex'),'1ba7ee8559041d3cc16d2baa1424a7c5b014d4a06693db1fe72c133aa2d82e38','All 508 remaining production entries retain their order');
 assert.equal(new Set(manifest).size,manifest.length,'No duplicate public manifest entries');
 const p1=['outreach-login.html','assets/css/outreach-login.css','assets/js/outreach-staff-session.js','outreach-team.html','assets/css/outreach-team-portal.css','assets/js/outreach-team-portal.js','staff-outreach-team-travel.html','assets/css/outreach-team-travel.css','assets/js/outreach-team-travel.js'];
 assert.deepEqual(priorManifest.slice(-(p1.length+coordinator.length)),[...p1,...coordinator],'Existing protected P1 and reviewed coordinator setup entries retain their exact order');
 for(const file of coordinator)assert.equal(manifest.filter(v=>v===file).length,1,'Exactly one reviewed coordinator setup entry: '+file);
-for(const file of prechecklist)assert.equal(manifest.filter(v=>v===file).length,1,'Exactly one Pre-Checklist entry: '+file);
 const notes=read('sermon-notes.html');
-assert(notes.includes('src="'+currentTarget+'"')&&notes.includes('href="'+currentTarget+'"')&&!notes.includes('https://www.inrevival.com/sermon'),'Current notes embed and direct link use the December 2 booklet');
-assert(notes.includes('December 2, 2026')&&notes.includes('Wednesday Worship'),'Current notes identify the correct date and service');
+const december6Target='/booklets/light-be-part-three/';
+assert(notes.includes('src="'+december6Target+'"')&&notes.includes('href="'+december6Target+'"')&&!notes.includes('https://www.inrevival.com/sermon'),'Current notes embed and direct link use the December 6 booklet');
+assert(notes.includes('December 6, 2026')&&notes.includes('Sunday Worship'),'Current notes identify the correct date and service');
+assert(notes.includes('href="'+currentTarget.replace('index.html','')+'"')&&!notes.includes('src="'+currentTarget+'"'),'December 2 booklet remains linked in the archive');
 assert(notes.includes('href="'+target+'"')&&!notes.includes('src="'+target+'"'),'November 22 booklet remains linked in the archive');
 for(const prior of ['wednesday-2026-11-18-service-notes/','light-be-part-one/'])assert(notes.includes(prior),'Archive unchanged '+prior);
 const bridge=read('worship/public-bridge.mjs');

@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Connection Card | Champion Life Church</title>
+  <meta name="description" content="Check in as a guest at Champion Life Church.">
+  <link rel="stylesheet" href="assets/css/styles.css">
+  <link rel="stylesheet" href="assets/css/guest-flow-public.css">
+</head>
+<body>
+<header class="site-header"><div class="container nav"><a class="brand" href="index.html"><img src="assets/images/logo-gold.webp" alt="Champion Life Church"></a><button class="menu-btn" aria-label="Open menu">☰</button><nav class="nav-links"><a href="index.html">Home</a><a href="about.html">About</a><a href="watch.html">Watch</a><a href="ministries.html">Ministries</a><a href="outreach.html">Outreach</a><a href="events.html">Events</a><a href="next-steps.html">Next Steps</a><a href="give.html">Give</a></nav></div></header>
+  <main>
+    <section class="page-hero">
+      <div class="container">
+        <h1>Connection Card</h1>
+        <p class="lead">Thanks for visiting Champion Life. Let us know you’re here. If you’ve visited before, use the same email address and phone number.</p>
+      </div>
+    </section>
+    <section class="section light">
+      <div class="container">
+        <div class="form-shell baptism-page-form-shell">
+          <form method="post" data-guest-flow="visit">
+            <fieldset class="baptism-form-grid guest-flow-fields" data-guest-fields aria-label="Guest contact details">
+              <div hidden><label>Leave this field blank <input name="bot_field" tabindex="-1" autocomplete="off"></label></div>
+              <label><span>First Name *</span><input type="text" name="first_name" autocomplete="given-name" maxlength="100" required></label>
+              <label><span>Last Name *</span><input type="text" name="last_name" autocomplete="family-name" maxlength="100" required></label>
+              <label><span>Email *</span><input type="email" name="email" autocomplete="email" maxlength="254" required></label>
+              <label><span>Phone Number *</span><input type="tel" name="phone" autocomplete="tel" maxlength="40" required></label>
+              <label class="full-width guest-flow-opt-in">
+                <input type="checkbox" name="communications_consent">
+                <span>Text me about my visit and Dream Track. Message and data rates may apply.</span>
+              </label>
+            </fieldset>
+            <div class="guest-flow-challenge" data-guest-challenge></div>
+            <p data-guest-security role="status"></p>
+            <button class="btn gold baptism-submit" type="submit" disabled>Submit Connection Card</button>
+            <p data-guest-status role="status"></p>
+            <noscript><p>Enable JavaScript to submit your Connection Card.</p></noscript>
+          </form>
+        </div>
+      </div>
+    </section>
+  </main>
+<footer class="footer"><div class="container footer-container"><div class="footer-grid"><div class="footer-brand-panel"><img class="footer-vision-image" src="assets/images/footer-raise-reign-reach.webp" alt="Champion Life Church — Raise, Reign, Reach"></div><div class="footer-column"><h4>Explore</h4><a href="about.html">About</a><a href="watch.html">Watch</a><a href="ministries.html">Ministries</a><a href="outreach.html">Outreach</a></div><div class="footer-column"><h4>Connect</h4><a href="plan-your-visit.html">Plan Your Visit</a><a href="next-steps.html">Next Steps</a><a href="prayer.html">Prayer</a><a href="contact.html">Contact</a></div><div class="footer-column footer-contact"><h4>Champion Life Church</h4><address>650 Denton Blvd NW<br>Fort Walton Beach, FL 32547</address><a class="footer-phone" href="tel:+18507785322">(850) 778-5322</a><div class="footer-social"><a href="https://www.facebook.com/ChampionLifeFWB" target="_blank" rel="noopener">Facebook</a><a href="https://www.instagram.com/_championlife_/" target="_blank" rel="noopener">Instagram</a><a href="https://www.youtube.com/@ChampionLifeFWB" target="_blank" rel="noopener">YouTube</a></div></div></div><div class="subfooter"><span>© 2026 Champion Life Church</span><span class="subfooter-separator">•</span><span>Legal name: Living Faith</span><nav class="footer-legal" aria-label="Legal"><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a></nav></div></div></footer>
+  <script src="assets/js/site.js"></script>
+  <script src="assets/js/supabase-config.js"></script>
+  <script src="assets/js/guest-flow-config.js"></script>
+  <script src="assets/js/guest-flow-public.js"></script>
+</body>
+</html>

@@ -8,7 +8,8 @@ create table private.outreach_prechecklist_instances (
   coordinator_name text not null check (length(btrim(coordinator_name)) between 1 and 160),
   coordinator_email text not null check (
     length(coordinator_email) <= 254 and coordinator_email ~ '^[^[:space:]@,;<>]+@[^[:space:]@,;<>]+\.[^[:space:]@,;<>]+$'
-  )
+  ),
+  revision integer not null default 1 check (revision > 0)
 );
 
 create table private.outreach_prechecklist_submissions (
@@ -123,6 +124,10 @@ language sql security definer set search_path = '' as $$
             and a.capabilities @> array['view', 'registration.view']
         )
         or private.has_staff_permission(c.organization_id, 'registrations.view')
+        or (
+          private.outreach_coordinator_now(c.organization_id, auth.uid())
+          and private.outreach_team_permission_now(c.organization_id, 'outreach.view')
+        )
         or (
           private.staff_assignment_active(c.organization_id, auth.uid())
           and exists (
@@ -428,6 +433,70 @@ language sql security invoker set search_path = '' as $$
   select private.outreach_prechecklist_workspace(p_action, p_campaign, p_submission, p_offset)
 $$;
 
+create function private.outreach_prechecklist_setup(p_campaign uuid, p_action text, p_payload jsonb default '{}')
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare
+  c public.outreach_campaigns;
+  instance private.outreach_prechecklist_instances;
+begin
+  if p_action is null or p_action not in ('get','save') or jsonb_typeof(p_payload) is distinct from 'object' then
+    raise exception 'Invalid Pre-Checklist setup request' using errcode = '22023';
+  end if;
+
+  -- Setup can change the destination of confidential responses.
+  -- Require organization staff administration, independent of review rights.
+  select x.* into c from public.outreach_campaigns x where x.id = p_campaign;
+  if c.id is null or not private.outreach_prechecklist_can(c.id)
+    or not private.outreach_team_permission_now(c.organization_id, 'staff.manage') then
+    raise exception 'Pre-Checklist setup access denied' using errcode = '42501';
+  end if;
+
+  if p_action = 'save' then
+    perform 1 from public.outreach_campaigns x where x.id = p_campaign for update;
+    select x.* into strict c from public.outreach_campaigns x where x.id = p_campaign;
+    if not private.outreach_prechecklist_can(c.id)
+      or not private.outreach_team_permission_now(c.organization_id, 'staff.manage') then
+      raise exception 'Pre-Checklist setup access revoked' using errcode = '42501';
+    end if;
+  end if;
+
+  select i.* into instance from private.outreach_prechecklist_instances i where i.campaign_id = c.id;
+  if p_action = 'save' then
+    if (p_payload->>'revision')::integer is distinct from coalesce(instance.revision, 0) then
+      raise exception 'Pre-Checklist setup changed' using errcode = '40001';
+    end if;
+    if jsonb_typeof(p_payload->'enabled') is distinct from 'boolean'
+      or jsonb_typeof(p_payload->'host_church_name') is distinct from 'string'
+      or jsonb_typeof(p_payload->'coordinator_name') is distinct from 'string'
+      or jsonb_typeof(p_payload->'coordinator_email') is distinct from 'string'
+      or exists (select 1 from jsonb_object_keys(p_payload) k
+        where k not in ('revision','enabled','host_church_name','coordinator_name','coordinator_email')) then
+      raise exception 'Invalid Pre-Checklist instance details' using errcode = '22023';
+    end if;
+    if (p_payload->>'enabled')::boolean and
+      (c.public_slug is null or c.status in ('draft','completed','closed','cancelled')) then
+      raise exception 'Publish the campaign details before enabling its Pre-Checklist' using errcode = '22023';
+    end if;
+    insert into private.outreach_prechecklist_instances(campaign_id, enabled, host_church_name, coordinator_name, coordinator_email)
+    values(c.id, (p_payload->>'enabled')::boolean, btrim(p_payload->>'host_church_name'),
+      btrim(p_payload->>'coordinator_name'), lower(btrim(p_payload->>'coordinator_email')))
+    on conflict (campaign_id) do update set enabled = excluded.enabled,
+      host_church_name = excluded.host_church_name, coordinator_name = excluded.coordinator_name,
+      coordinator_email = excluded.coordinator_email, revision = outreach_prechecklist_instances.revision + 1
+    returning * into instance;
+    perform private.outreach_audit(c.id, c.organization_id, 'prechecklist.instance.saved', c.id,
+      jsonb_build_object('revision', instance.revision, 'enabled', instance.enabled));
+  end if;
+  return jsonb_build_object('name', c.name, 'slug', c.public_slug, 'instance',
+    case when instance.campaign_id is not null then to_jsonb(instance) end);
+end
+$$;
+
+create function public.outreach_prechecklist_setup(p_campaign uuid, p_action text, p_payload jsonb default '{}')
+returns jsonb language sql security invoker set search_path = '' as $$
+  select private.outreach_prechecklist_setup(p_campaign, p_action, p_payload)
+$$;
+
 revoke all on function private.outreach_prechecklist_campaign(public.outreach_campaigns, private.outreach_prechecklist_instances),
   public.outreach_prechecklist_config(text),
   private.outreach_prechecklist_can(uuid),
@@ -437,7 +506,9 @@ revoke all on function private.outreach_prechecklist_campaign(public.outreach_ca
   private.outreach_prechecklist_delivery(text, uuid, uuid, jsonb),
   public.outreach_prechecklist_delivery(text, uuid, uuid, jsonb),
   private.outreach_prechecklist_workspace(text, uuid, uuid, integer),
-  public.outreach_prechecklist_workspace(text, uuid, uuid, integer)
+  public.outreach_prechecklist_workspace(text, uuid, uuid, integer),
+  private.outreach_prechecklist_setup(uuid, text, jsonb),
+  public.outreach_prechecklist_setup(uuid, text, jsonb)
   from public, anon, authenticated, service_role;
 grant execute on function public.outreach_prechecklist_config(text) to anon, authenticated;
 grant execute on function private.outreach_prechecklist_submit(text, uuid, jsonb, text),
@@ -445,7 +516,9 @@ grant execute on function private.outreach_prechecklist_submit(text, uuid, jsonb
   private.outreach_prechecklist_delivery(text, uuid, uuid, jsonb),
   public.outreach_prechecklist_delivery(text, uuid, uuid, jsonb) to service_role;
 grant execute on function private.outreach_prechecklist_workspace(text, uuid, uuid, integer),
-  public.outreach_prechecklist_workspace(text, uuid, uuid, integer) to authenticated;
+  public.outreach_prechecklist_workspace(text, uuid, uuid, integer),
+  private.outreach_prechecklist_setup(uuid, text, jsonb),
+  public.outreach_prechecklist_setup(uuid, text, jsonb) to authenticated;
 
 do $$
 declare

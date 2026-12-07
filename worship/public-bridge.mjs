@@ -48,3 +48,18 @@ export function bookletFor(kind,selection){
  if(!['sunday-worship','wednesday-worship'].includes(kind))return null;
  return selection ? archiveBooklets.find(b=>b.id===selection)||null : archiveBooklets.find(b=>b.kind===kind)||null;
 }
+
+export const publicWatchConfig=Object.freeze({
+  ...publicConfig,
+  legacyYouTubeDiscovery: true,
+  facebookVideo: 'https://www.facebook.com/ChampionLifeFWB/videos/1689594815838186/',
+  waitingImage: '/assets/images/hero-roddy-approved.webp',
+  waitingAlt: 'Pastor Roddy teaching',
+  sermonNotesUrl: '/sermon-notes.html',
+  notesLabel: 'PASTOR RODDY’S SERVICE NOTES',
+  notesFooter: 'Champion Life · Gather. Grow. Go.',
+  shareName: 'Champion Life',
+  supportLinks: [['/prayer.html','Prayer Resources'],['/my-discipleship.html','Continue Growing'],['/give.html','Give']],
+  accountName: 'My Champion Life',
+  booklets: archiveBooklets,
+});
