@@ -995,6 +995,7 @@ async function verifyAllergyRound() {
     from private.classroom_participant_profiles where organization_id=$1 and person_id=$2`,
   [organization, people.allergyB])).rows[0].count, 0, 'Child B has no participant allergy profile');
   let receipt;
+  let receiptC;
 
   await mark('Allergy 4', 'The parent saw the stale and never-filled prompts, continued into check-in with both outstanding, then used Confirm to stamp a new timestamp displayed in the allergy section. Edit opened the profile and the confirmed allergies and emergency note were preserved.', async () => {
     const form = viewer.locator(`form[data-household-id="${household}"]`);
@@ -1071,7 +1072,7 @@ async function verifyAllergyRound() {
   });
 
   await mark('Allergy 2', 'The desk roster grouped checked-in A, with both allergies and the emergency note, and C, with Own treats, into Elementary and Pre-K. B was absent. The Own treats filter selected C. One print action generated a desk copy and two separate classroom copies.', async () => {
-    await staff('volunteer', 'check_in', at(stations.desk, session.id, {
+    receiptC = await staff('volunteer', 'check_in', at(stations.desk, session.id, {
       household_id: otherHousehold, checkin_contact_id: people.eventGuardian,
       participants: order([people.allergyC], rooms.preK),
     }));
@@ -1120,7 +1121,7 @@ async function verifyAllergyRound() {
     }, { file: 'allergy-roster.pdf', pageCount: 3 });
   });
 
-  await mark('Allergy full classroom roster', 'The Elementary station printed the full attendance roster with A and B, a red dot and inline allergies beside A’s name, no mark for B, and no Pre-K participant.', async () => {
+  await mark('Allergy classroom room isolation', 'The Elementary station printed A and B, with a red dot and inline allergies only for A. C was checked into Pre-K and stayed outside the Elementary printout.', async () => {
     await squad.getByRole('button', { name: 'Print classroom roster', exact: true }).click();
     await pdf(squad, async surface => {
       const full = surface.locator('.classroom-print-full-roster');
@@ -1131,23 +1132,29 @@ async function verifyAllergyRound() {
       assert.match(await rowA.locator('.classroom-print-inline-allergies').innerText(), /food dye, oranges/);
       assert.equal(await rowB.locator('.classroom-print-dot, .classroom-print-inline-allergies').count(), 0);
       assert.doesNotMatch(await full.innerText(), /Synthetic Child C/);
-    }, { file: 'full-roster.pdf', pageCount: 1 });
+    }, { pageCount: 1 });
   });
 
-  await mark('Allergy 3', 'Through signed-in Family Hub, the synthetic parent could edit their own A allergy information. They had no visibility into C, no right to write C, and no staff roster. Signed-out browser and direct database role requests were refused.', async () => {
+  await mark('Allergy 3', 'Through signed-in Family Hub, the synthetic parent edited A’s structured allergy list, emergency note and Own treats flag. They had no visibility into C, no right to write C, and no staff roster. Signed-out browser and direct database role requests were refused.', async () => {
     const hub = viewer;
     await launch(hub, '/family-hub.html?organization=synthetic-classroom-preview');
     const editor = hub.locator(`[data-allergy-profile-id="${people.allergyA}"]`);
     await editor.getByText('Edit allergy information', { exact: true }).click();
-    assert.equal(await editor.getByLabel('Allergies, one per line', { exact: true }).inputValue(), 'food dye\noranges');
+    const allergyList = editor.getByLabel('Allergies, one per line', { exact: true });
+    assert.equal(await allergyList.inputValue(), 'food dye\noranges');
+    await allergyList.fill('food dye\noranges\nkiwi');
     await editor.getByLabel('Emergency note', { exact: true }).fill('Synthetic Family Hub updated emergency note');
+    await editor.getByRole('checkbox', { name: 'Brings their own treats from home' }).check();
     const [saved] = await Promise.all([
       hub.waitForResponse(response => response.url().endsWith('/rest/v1/rpc/classroom_checkin_family') &&
         response.request().postDataJSON()?.p_action === 'update_profile'),
       editor.getByRole('button', { name: 'Save allergy information', exact: true }).click(),
     ]);
     assert(saved.ok());
-    assert.equal((await readProfile(people.allergyA)).emergency_note, 'Synthetic Family Hub updated emergency note');
+    const edited = await readProfile(people.allergyA);
+    assert.deepEqual(edited.allergies, ['food dye', 'oranges', 'kiwi']);
+    assert.equal(edited.emergency_note, 'Synthetic Family Hub updated emergency note');
+    assert.equal(edited.own_treats, true);
     assert.equal(await hub.locator(`[data-allergy-profile-id="${people.allergyC}"]`).count(), 0);
     assert.equal(await readProfile(people.allergyC), undefined);
     await assert.rejects(() => parent('update_profile', { household_id: otherHousehold, person_id: people.allergyC,
@@ -1183,6 +1190,51 @@ async function verifyAllergyRound() {
       assert.equal(response.status, 200, `Preview serves ${file}`);
       assertServedAsset(Buffer.from(await response.arrayBuffer()), baseline, file, `${file} matches the base commit`);
     }
+  });
+
+  await mark('Allergy full classroom roster', 'One synthetic classroom held A, B and C concurrently. Its one-page full roster printed a red dot beside each of A and C, with their allergy text inline. B appeared without a marker or allergy text.', async () => {
+    for (const [prior, person, roomStation, contact] of [
+      [receipt, people.allergyA, stations.classroom, people.parent],
+      [receiptC, people.allergyC, stations.preK, people.eventGuardian],
+    ]) {
+      const attendance = prior.participants.find(entry => entry.participant_id === person);
+      await staff('volunteer', 'checkout', at(roomStation, session.id, {
+        attendance_id: attendance.id, pickup_person_id: contact, credential: prior.security_code,
+      }));
+    }
+    const sharedRoom = await staff('administrator', 'save_room', {
+      campus_id: campuses.main, name: 'Synthetic shared classroom',
+    });
+    const classroom = await staff('administrator', 'save_station', {
+      campus_id: campuses.main, room_id: sharedRoom.id, name: 'Synthetic shared classroom station', mode: 'classroom',
+    });
+    const sharedSession = await staff('administrator', 'save_session', {
+      campus_id: campuses.main, name: 'Synthetic full-roster proof service', print_mode: 'arrival',
+      starts_at: new Date(Date.now() - 60_000).toISOString(), ends_at: new Date(Date.now() + 3_600_000).toISOString(),
+    });
+    await staff('volunteer', 'check_in', at(stations.desk, sharedSession.id, family(order([people.allergyA, people.allergyB], sharedRoom.id))));
+    await staff('volunteer', 'check_in', at(stations.desk, sharedSession.id, {
+      household_id: otherHousehold, checkin_contact_id: people.eventGuardian,
+      participants: order([people.allergyC], sharedRoom.id),
+    }));
+    await launch(squad, selectedStation(classroom.id, sharedSession.id));
+    await squad.getByRole('button', { name: 'Print classroom roster', exact: true }).click();
+    await pdf(squad, async surface => {
+      const rows = surface.locator('.classroom-print-full-roster tbody tr');
+      assert.equal(await rows.count(), 3);
+      for (const [name, allergy] of [[nameA, /food dye, oranges/], [nameB, null], [nameC, /peanuts/]]) {
+        const cell = rows.filter({ hasText: name }).locator('.classroom-print-roster-name');
+        await cell.waitFor();
+        const dot = cell.locator('.classroom-print-dot');
+        const inline = cell.locator('.classroom-print-inline-allergies');
+        assert.equal(await dot.count(), allergy ? 1 : 0);
+        assert.equal(await inline.count(), allergy ? 1 : 0);
+        if (allergy) {
+          assert.equal(await dot.evaluate(node => getComputedStyle(node).color), 'rgb(176, 0, 32)');
+          assert.match(await inline.innerText(), allergy);
+        }
+      }
+    }, { file: 'full-roster.pdf', pageCount: 1 });
   });
 }
 
