@@ -32,6 +32,11 @@ const reviewed = [
     title: 'Rich, Refreshed, Blessed — Part Three',
     sha256: 'af3c9111f5d50f6afb294e7c73b1e2e889269b2b0f5149df9b56cab4cd2dd875',
   },
+  {
+    slug: 'light-be-part-three', serviceDate: '2026-12-06', serviceType: 'sunday',
+    title: 'Light Be — Part Three',
+    sha256: 'dbfbe3953cdc13ba0a22cb020f3dc50df04bf8eb25dab6376524767b7bcb7f44',
+  },
 ];
 
 export function readCurrentBooklet(page) {

@@ -1,9 +1,9 @@
 // Disposable read overlays exercise fail-closed guards without changing source files.
 import assert from 'node:assert/strict';
-import {diskInventory,verifyIntegrationInventory,compositionPins,outreachPageHashes,outreachSQLHashes,outreachCoordinatorCandidateBlobs,serviceNotesCandidateBlobs,basicsWorksheetCandidateBlobs,sowgoAdvanceCandidateBlobs,peopleRound1Base,peopleRound1CandidateBlobs,selectIntegrationMigrationOrder,tenantPreviewBase,tenantPreviewCandidateBlobs,partnerPlatformBase,partnerPlatformCandidateBlobs,guestFlowBase,guestFlowCandidateBlobs} from './nmi-integration-inventory.mjs';
-import {nmiOrder,nmiMigrationOrder as migrationOrder,currentMainOrder,peopleRound1Order,tenantMigrationOrder,partnerPlatformMigrationOrder,guestFlowMigrationOrder} from './migration-order.mjs';
+import {diskInventory,verifyIntegrationInventory,compositionPins,outreachPageHashes,outreachSQLHashes,outreachCoordinatorCandidateBlobs,serviceNotesCandidateBlobs,basicsWorksheetCandidateBlobs,sowgoAdvanceCandidateBlobs,peopleRound1Base,peopleRound1CandidateBlobs,selectIntegrationMigrationOrder,tenantPreviewBase,tenantPreviewCandidateBlobs,partnerPlatformBase,partnerPlatformCandidateBlobs,guestFlowBase,guestFlowCandidateBlobs,guestIntakeBase,guestIntakeCandidateBlobs} from './nmi-integration-inventory.mjs';
+import {nmiOrder,nmiMigrationOrder as migrationOrder,currentMainOrder,peopleRound1Order,tenantMigrationOrder,partnerPlatformMigrationOrder,guestFlowMigrationOrder,guestIntakeMigrationOrder} from './migration-order.mjs';
 const root=new URL('../../',import.meta.url),source=diskInventory(root);
-const base={...source,nmiOrder,migrationOrder,currentMainOrder,peopleRound1Order,tenantMigrationOrder,partnerPlatformMigrationOrder,guestFlowMigrationOrder};
+const base={...source,nmiOrder,migrationOrder,currentMainOrder,peopleRound1Order,tenantMigrationOrder,partnerPlatformMigrationOrder,guestFlowMigrationOrder,guestIntakeMigrationOrder};
 export const integrationInventory=verifyIntegrationInventory(base);
 assert.deepEqual(selectIntegrationMigrationOrder(base),migrationOrder);
 let checks=2;
@@ -37,13 +37,22 @@ if(currentMainOrder.length){
  for(const path of Object.keys(serviceNotesCandidateBlobs)){
   reject({[path]:'changed candidate file'},new RegExp('Service notes candidate file: '+path));
   reject({},new RegExp('Protected production file: '+path),{
-   readRevision:(revision,name)=>revision.startsWith('c50b2ea')&&name===path?Buffer.from('changed historical file'):source.readRevision(revision,name)
+   readRevision:(revision,name)=>!revision.startsWith('f48bdc0')&&!revision.startsWith('dd58556')&&name===path?Buffer.from('changed historical file'):source.readRevision(revision,name)
   });
   reject({},new RegExp('December 2 service notes baseline file: '+path),{
-   readRevision:(revision,name)=>revision.startsWith('f48bdc0')&&name===path?Buffer.from('changed historical file'):source.readRevision(revision,name)
+   readRevision:(revision,name)=>revision.startsWith('f48bdc0')&&name===path?Buffer.from('changed December 2 file'):source.readRevision(revision,name)
   });
  }
- console.log('PASS historical, December 2 and intake service notes pins');
+ reject({},/December 6 service notes baseline file: sermon-notes.html/,{
+  readRevision:(revision,name)=>revision.startsWith('dd58556')&&name==='sermon-notes.html'?Buffer.from('changed December 6 file'):source.readRevision(revision,name)
+ });
+ console.log('PASS historical, December 2, December 6 and intake service notes pins');
+ const watchLiveDetector='netlify/functions/youtube-live.js';
+ reject({[watchLiveDetector]:'changed candidate file'},/Watch live detector candidate file/);
+ reject({},/Protected production file: netlify\/functions\/youtube-live\.js/,{
+  readRevision:(revision,name)=>name===watchLiveDetector?Buffer.from('changed historical file'):source.readRevision(revision,name)
+ });
+ console.log('PASS historical Watch live detector pin and exact candidate pin');
  for(const path of Object.keys(basicsWorksheetCandidateBlobs)){
   if(Object.hasOwn(partnerPlatformCandidateBlobs,path)){
    reject({},new RegExp('Basics worksheet candidate file: '+path),{
@@ -85,8 +94,22 @@ reject({},/Outreach coordinator candidate file: assets\/js\/outreach-people.js/,
 for(const file of tenantMigrationOrder)reject({},/Exact physical SQL inventory/,{files:()=>source.files().filter(x=>x!==file)});
 for(const file of partnerPlatformMigrationOrder)reject({},/Exact physical SQL inventory/,{files:()=>source.files().filter(x=>x!==file)});
 for(const file of guestFlowMigrationOrder)reject({},/Exact physical SQL inventory/,{files:()=>source.files().filter(x=>x!==file)});
+for(const path of Object.keys(guestIntakeCandidateBlobs)){
+ reject({[path]:'changed guest intake link'},new RegExp('Guest intake candidate file: '+path));
+ if(!Object.hasOwn(guestFlowCandidateBlobs,path))reject({},new RegExp('Protected production file: '+path),{
+  readRevision:(revision,name)=>revision===guestIntakeBase&&name===path?Buffer.from('changed pre-guest intake file'):source.readRevision(revision,name)
+ });
+}
+for(const file of guestIntakeMigrationOrder)reject({},/Exact physical SQL inventory/,{files:()=>source.files().filter(x=>x!==file)});
 for(const path of Object.keys(guestFlowCandidateBlobs)){
- reject({[path]:'changed guest flow file'},new RegExp('Guest flow candidate file: '+path));
+ const label=new RegExp('Guest flow candidate file: '+path);
+ if(Object.hasOwn(guestIntakeCandidateBlobs,path)){
+  reject({},label,{
+   readRevision:(revision,name)=>revision===guestIntakeBase&&name===path?Buffer.from('changed pre-guest intake file'):source.readRevision(revision,name)
+  });
+ }else{
+  reject({[path]:'changed guest flow file'},label);
+ }
  const historicalLabel=Object.hasOwn(tenantPreviewCandidateBlobs,path)?'Tenant preview candidate file: ':'Protected production file: ';
  reject({},new RegExp(historicalLabel+path),{
   readRevision:(revision,name)=>revision===guestFlowBase&&name===path?Buffer.from('changed pre-guest flow file'):source.readRevision(revision,name)
