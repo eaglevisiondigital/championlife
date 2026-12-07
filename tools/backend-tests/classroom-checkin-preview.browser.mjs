@@ -115,6 +115,13 @@ function browserSdk(user, project, initialSession) {
 const htmlBooleans = new Set(['allowfullscreen', 'async', 'autofocus', 'autoplay', 'checked', 'controls', 'default', 'defer',
   'disabled', 'formnovalidate', 'hidden', 'inert', 'ismap', 'loop', 'multiple', 'muted', 'nomodule', 'novalidate',
   'open', 'playsinline', 'readonly', 'required', 'reversed', 'selected']);
+const aliasOrigin = alias ? new URL(alias).origin : null;
+const netlifyPreviewFooter = alias ? new RegExp([
+  String.raw`(</html>\r?\n)<div data-netlify-deploy-id="${new URL(hosted).hostname.split('--')[0]}"`,
+  String.raw` data-netlify-site-id="2b2af9ba-7001-4e96-9aef-44f012cc4397" data-vcs="github" style="position:fixed">\r?\n`,
+  String.raw`  <!-- This div is automatically inserted by Netlify for all Deploy Preview URLs\. -->\r?\n`,
+  String.raw`  <script async src="/\.netlify/scripts/cdp"></script>\r?\n</div>\s*$`,
+].join('')) : null;
 
 function htmlFingerprint(html, filename) {
   const base = new URL(`https://preview-content.invalid/${filename}`);
@@ -150,10 +157,13 @@ function htmlFingerprint(html, filename) {
   }
 }
 
-function assertServedAsset(actual, expected, file, description) {
+function assertServedAsset(actual, expected, file, description, servingOrigin) {
   if (actual.equals(expected)) return;
   if (file.endsWith('.html')) {
-    assert.equal(htmlFingerprint(actual, file), htmlFingerprint(expected, file), description);
+    // The stable Netlify alias appends its feedback toolbar after the document.
+    const appHtml = netlifyPreviewFooter && servingOrigin === aliasOrigin
+      ? actual.toString().replace(netlifyPreviewFooter, '$1') : actual;
+    assert.equal(htmlFingerprint(appHtml, file), htmlFingerprint(expected, file), description);
   } else {
     assert.equal(createHash('sha256').update(actual).digest('hex'), createHash('sha256').update(expected).digest('hex'), description);
   }
@@ -174,7 +184,7 @@ async function verifyHostedAssets(origin) {
     const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(12000) });
     assert.equal(response.status, 200, `Immutable preview serves ${filename}`);
     assertServedAsset(Buffer.from(await response.arrayBuffer()), await readFile(resolve(dist, filename)), filename,
-      `Preview asset ${filename} matches this candidate`);
+      `Preview asset ${filename} from ${origin} matches this candidate`, origin);
   }
   const path = '/staff-finish-signup.html';
   const response = await fetch(new URL(path, origin), { redirect: 'error', signal: AbortSignal.timeout(12000) });
@@ -1188,7 +1198,7 @@ async function verifyAllergyRound() {
       assert((await readFile(resolve(dist, file))).equals(baseline), `${file} source matches the base commit byte for byte`);
       const response = await fetch(new URL('/' + file, origin), { signal: AbortSignal.timeout(12000) });
       assert.equal(response.status, 200, `Preview serves ${file}`);
-      assertServedAsset(Buffer.from(await response.arrayBuffer()), baseline, file, `${file} matches the base commit`);
+      assertServedAsset(Buffer.from(await response.arrayBuffer()), baseline, file, `${file} matches the base commit`, origin);
     }
   });
 
