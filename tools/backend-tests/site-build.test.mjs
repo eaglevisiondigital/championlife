@@ -115,6 +115,15 @@ for (const file of await inventory(path.join(root, 'dist'))) {
   }
 }
 
+await buildSite({ root, env: { CONTEXT: 'deploy-preview', HEAD: 'codex/gp-kids-checkin-full-build-20261206' } });
+assert.deepEqual(await inventory(path.join(root, 'dist')), [
+  ...manifest, '_headers', 'robots.txt', 'staff-finish-signup.html', 'assets/js/staff-finish-signup.js',
+].sort());
+const checkInPreview = await readFile(path.join(root, 'dist/staff-classroom-check-in.html'), 'utf8');
+assert.match(checkInPreview, /id="classroom-sign-in"[^>]+href="staff-finish-signup\.html"/);
+const passwordHeaders = await readFile(path.join(root, 'dist/_headers'), 'utf8');
+assert.match(passwordHeaders, /\/staff-finish-signup\.html\n  Cache-Control: no-store\n  Referrer-Policy: no-referrer\n/);
+
 // Hostile/unlisted files stay out, invalid manifests and symlinks cannot escape the root.
 const fixture = await mkdtemp(path.join(os.tmpdir(), 'champion-site-build-'));
 try {

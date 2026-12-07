@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex,nofollow">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self'; connect-src https://eoaewbocjejdiljemoht.supabase.co; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Staff Account · Classroom Check-In</title>
+  <script src="assets/js/staff-finish-signup.js"></script>
+  <link rel="stylesheet" href="assets/css/outreach-campaigns.css">
+  <link rel="stylesheet" href="assets/css/staff-portal.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script defer src="assets/js/supabase-config.js"></script>
+</head>
+<body class="staff-portal">
+  <main class="staff-main">
+    <section class="campaign-panel" aria-labelledby="staff-finish-heading">
+      <h1 id="staff-finish-heading">Classroom Check-In staff account</h1>
+      <p id="staff-finish-status" role="status" aria-atomic="true">Checking preview access…</p>
+      <p id="staff-finish-account" hidden></p>
+      <form id="staff-finish-password-form" class="campaign-form" method="post" hidden>
+        <label for="staff-finish-password">New password
+          <input id="staff-finish-password" type="password" autocomplete="new-password" required>
+        </label>
+        <label for="staff-finish-confirm">Confirm password
+          <input id="staff-finish-confirm" type="password" autocomplete="new-password" required>
+        </label>
+        <button class="campaign-gold" type="submit">Save password and sign in</button>
+      </form>
+      <form id="staff-finish-signin-form" class="campaign-form" method="post" hidden>
+        <label for="staff-finish-email">Email address
+          <input id="staff-finish-email" type="email" autocomplete="username" spellcheck="false" autocapitalize="none" maxlength="254" required>
+        </label>
+        <label for="staff-finish-signin-password">Password
+          <input id="staff-finish-signin-password" type="password" autocomplete="current-password" required>
+        </label>
+        <button class="campaign-gold" type="submit">Sign in</button>
+      </form>
+      <a id="staff-finish-retry" class="campaign-button" href="/staff-finish-signup.html" hidden>Return to staff sign-in</a>
+    </section>
+  </main>
+</body>
+</html>

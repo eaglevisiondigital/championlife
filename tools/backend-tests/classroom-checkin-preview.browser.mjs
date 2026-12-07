@@ -111,6 +111,7 @@ async function verifyHostedAssets(origin) {
     'assets/js/classroom-checkin-staff.js', 'assets/js/classroom-checkin-family.js',
     'assets/js/classroom-checkin-import.js', 'assets/js/classroom-checkin-print.js', 'assets/js/classroom-checkin-qr.js',
     roomConfigurationPath, 'assets/js/vendor/qrcode-generator.js',
+    'staff-finish-signup.html', 'assets/js/staff-finish-signup.js',
     ...Object.values(logoAssets).map(path => path.slice(1)),
   ]) {
     const url = new URL('/' + filename, origin);

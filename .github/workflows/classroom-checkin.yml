@@ -5,8 +5,10 @@ on:
     paths:
       - '.github/workflows/classroom-checkin.yml'
       - 'staff-classroom-*.html'
+      - 'staff-finish-signup.html'
       - 'classroom-check-in.html'
       - 'assets/js/*classroom-checkin*'
+      - 'assets/js/staff-finish-signup.js'
       - 'assets/css/*classroom-checkin*'
       - 'supabase/migrations/*classroom*.sql'
       - 'supabase/functions/classroom-*/**'
@@ -36,8 +38,10 @@ jobs:
       - name: Build and verify migrations using disposable synthetic data
         env:
           CONTEXT: deploy-preview
+          HEAD: ${{ github.head_ref }}
         run: |
           node tools/site-build/build.mjs
+          node tools/backend-tests/classroom-staff-password.test.mjs
           node tools/backend-tests/classroom-checkin-family.test.mjs
           node tools/backend-tests/classroom-checkin-participant.test.mjs
           node tools/backend-tests/classroom-planning-center-import.test.mjs
