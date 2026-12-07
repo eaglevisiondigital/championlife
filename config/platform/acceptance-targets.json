@@ -2,9 +2,11 @@
   "denied": [
     "exdocjbmylgxssanymjk",
     "bkbmjisprwmkptywtmih",
-    "niyovbgoalulzkhbvebt"
+    "niyovbgoalulzkhbvebt",
+    "lyyunfsiiihivmelnvlt"
   ],
   "branches": {
+    "codex/gp-preview-hosted-20261204": null,
     "codex/shared-platform-gate0": null,
     "codex/nmi-giving-friday-cutover": null,
     "codex/unified-outreach-production-v1": null
