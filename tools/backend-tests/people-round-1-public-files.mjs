@@ -71,6 +71,14 @@ export function withoutGuestFlowFiles(manifest) {
   return manifest.filter(file => !guestFlowFiles.includes(file));
 }
 
+const outreachCityFiles = ['assets/js/outreach-city-switcher.js'];
+
+export function withoutOutreachCityFiles(manifest) {
+  const additions = manifest.filter(file => outreachCityFiles.includes(file));
+  assert.deepEqual(additions.sort(), outreachCityFiles, 'Each city access entry appears once');
+  return manifest.filter(file => !outreachCityFiles.includes(file));
+}
+
 export function withoutMindenFollowUpPage(manifest) {
   const page = 'minden/index.html';
   assert.equal(manifest.filter(file => file === page).length, 1, 'The Minden follow-up page appears once');

@@ -3,6 +3,7 @@
  const registrationPage = 'staff-outreach-registration.html';
  const loginPage = 'outreach-login.html?next='+encodeURIComponent(location.pathname+location.search);
  const campaignLink = (page, id) => page+'?campaign='+encodeURIComponent(id);
+ let decisionOffset = 0;
  const available = g => g === generation && root.isConnected;
  const stateLabel=value=>String(value??'').replace(/[_.]/g,' ').replace(/\b[a-z]/g,c=>c.toUpperCase());
  const can=cap=>context?.capabilities?.includes(cap),button=(text,fn,gold=false)=>{const b=el('button',text,{type:'button',class:gold?'campaign-gold':''});b.onclick=async()=>{if(!b.isConnected)return;b.disabled=true;try{await fn()}catch(e){report(e)}finally{b.disabled=false}};return b};
@@ -18,6 +19,7 @@
   selected = null;
   view = 'list';
   search = '';
+  decisionOffset = 0;
   root.replaceChildren();
  }
  function deny(status) {
@@ -34,12 +36,15 @@
   if (!signedOut && campaign) panel.append(el('a','Choose a Campaign',{class:'campaign-button',href:registrationPage}));
   root.append(panel);
  }
- async function rpc(action,p={},target=campaign) {
+ function rpc(action,p={},target=campaign) {
+  return request('outreach_registration_workspace',{p_action:action,p_campaign:target,p_payload:p});
+ }
+ async function request(name,params,{allowMissing=false}={}) {
   const g = generation;
   if (!auth?.client) throw Error('Workspace unavailable.');
   let response;
   try {
-   response = await auth.client.rpc('outreach_registration_workspace',{p_action:action,p_campaign:target,p_payload:p});
+   response = await auth.client.rpc(name,params);
   } catch (error) {
    if (!available(g)) throw Object.assign(Error('Workspace changed'),{stale:true});
    throw error;
@@ -47,16 +52,29 @@
   if (!available(g)) throw Object.assign(Error('Workspace changed'),{stale:true});
   const {data,error,status} = response;
   if (error) {
+   if (allowMissing && (error.code === 'PGRST202' || error.code === '42883')) return null;
    const code = status || error.status;
    if (error.code === '42501' || code === 401 || code === 403) {
     throw Object.assign(Error('Access denied'),{denied:true,status:code===401?401:403});
    }
-   throw Error(error.message || 'Unable to save. Reload and retry.');
+   throw Object.assign(Error(error.message || 'Unable to save. Reload and retry.'),{code:error.code});
   }
   return data;
  }
+ async function registrationCampaigns() {
+  let scope;
+  try {
+   scope = await request('outreach_city_scope',{});
+  } catch (error) {
+   // A site and its database can be deployed independently.
+   if (['PGRST202','42883'].includes(error.code)) return rpc('campaigns',{},null);
+   throw error;
+  }
+  if (!Array.isArray(scope?.campaigns)) throw Error('Campaign access could not be loaded. Reload and retry.');
+  return scope.campaigns.filter(row => row.modules?.includes('registration'));
+ }
  function panel(title){const p=el('section',null,{class:'campaign-panel'});p.append(el('h2',title));root.append(p);return p}
- function header(g) {
+ function header(g, decisionRoster = false) {
   root.replaceChildren();
   const heading = el('div',null,{class:'campaign-heading'});
   const title = el('div');
@@ -66,13 +84,51 @@
    el('a','Choose a Campaign',{class:'campaign-button',href:registrationPage}),
    button('Registrations',showList)
   );
-  if (can('registration.manage')) actions.append(button('Add Walk-Up',walkup,true));
-  if (can('registration.export')) actions.append(button('Export CSV',exportCSV),button('Print Backup Roster',printRoster));
-  if (context.admin) actions.append(button('Configuration',setup));
+  if (!decisionRoster) {
+   if (can('registration.manage')) actions.append(button('Add Walk-Up',walkup,true));
+   if (can('registration.export')) actions.append(button('Export CSV',exportCSV),button('Print Backup Roster',printRoster));
+   if (context.admin) actions.append(button('Configuration',setup));
+  }
   if (context.can_manage_access) actions.append(button('Access',access));
   heading.append(title,actions);
   root.append(heading);
   void addCampaignLinks(actions,g);
+ }
+ function showDecisionRegistrations(p, data) {
+  p.append(el('p',`${data.count} ${data.count === 1 ? 'registration' : 'registrations'}`));
+  const filter = el('form',null,{class:'campaign-filter'});
+  const input = forms.field(filter,'Name, Email or Phone','search',search,false);
+  filter.append(el('button','Search',{type:'submit',class:'campaign-gold'}));
+  filter.onsubmit = event => {
+   event.preventDefault();
+   search = input.value;
+   decisionOffset = 0;
+   void showList();
+  };
+  p.append(filter);
+  for (const registration of data.registrations) {
+   const row = el('article',null,{class:'registration-member'});
+   const date = new Date(registration.registered_at).toLocaleDateString('en-US',{timeZone:'America/Chicago'});
+   row.append(
+    el('h3',`${registration.first_name} ${registration.last_name}`),
+    el('p',`${stateLabel(registration.decision)} · ${date}`),
+    el('p',[registration.email,registration.phone].filter(Boolean).join(' · ')),
+    el('p',registration.consent?'Follow-up consent recorded':'Follow-up consent unavailable')
+   );
+   if (registration.prayer_request) {
+    const prayer = el('details');
+    prayer.append(el('summary','Prayer Request'),el('p',registration.prayer_request));
+    row.append(prayer);
+   }
+   p.append(row);
+  }
+  if (!data.registrations.length) p.append(el('p','No decision registrations match this search.'));
+  const move = offset => {
+   decisionOffset = offset;
+   return showList();
+  };
+  if (data.offset > 0) p.append(button('Previous',()=>move(Math.max(0,data.offset-data.page_size))));
+  if (data.offset+data.page_size < data.count) p.append(button('Next',()=>move(data.offset+data.page_size)));
  }
  async function addCampaignLinks(actions,g) {
   let result;
@@ -90,8 +146,20 @@
    actions.append(el('a','Volunteer Applications',{class:'campaign-button',href:campaignLink('staff-outreach-volunteers.html',campaign)}));
   }
  }
- async function refresh(action,fn){const g=++generation;root.replaceChildren(el('p','Loading registration workspace…',{role:'status'}));try{context=await rpc('context');if(!available(g))return;header(g);await fn(g)}catch(e){if(!available(g))return;root.replaceChildren();report(e)}}
- async function showList(){view='list';selected=null;await refresh('list',async g=>{const data=await rpc('list',{search});if(g!==generation)return;const summary=el('section',null,{class:'registration-summary','aria-label':'Campaign Attendance Totals'});summary.append(el('h2','Campaign Totals'),el('p','All active campaign registrations. These totals stay fixed when you search.'));
+ async function refresh(action,fn){const g=++generation;root.replaceChildren(el('p','Loading registration workspace…',{role:'status'}));try{context=await rpc('context');if(!available(g))return;if(action!=='list'||context.config!==null)header(g);await fn(g)}catch(e){if(!available(g))return;root.replaceChildren();report(e)}}
+ async function showList(){view='list';selected=null;await refresh('list',async g=>{
+  if (context.config === null) {
+   const roster = await request('outreach_decision_registration_roster',{
+    p_campaign:campaign,p_search:search,p_offset:decisionOffset
+   },{allowMissing:true});
+   if (!available(g)) return;
+   header(g,Boolean(roster));
+   if (roster) {
+    showDecisionRegistrations(panel('Decision Registrations'),roster);
+    return;
+   }
+  }
+  const data=await rpc('list',{search});if(g!==generation)return;const summary=el('section',null,{class:'registration-summary','aria-label':'Campaign Attendance Totals'});summary.append(el('h2','Campaign Totals'),el('p','All active campaign registrations. These totals stay fixed when you search.'));
  const cards=(items,kind)=>{const row=el('div',null,{class:kind});for(const[key,label]of items){const card=el('div',null,{class:'campaign-stat','data-metric':key});card.append(el('span',label),el('strong',String(data.summary[key]??0)));row.append(card);}return row;};
  summary.append(cards([['households','Registrations'],['adults','Adults'],['minors','Kids'],['attendees','Total Attending']],'registration-summary-cards'));
  const checked=el('details',null,{class:'registration-checkin-summary'});checked.append(el('summary','Event-Day Check-In Totals (Separate)'),cards([['checked_in_adults','Checked In Adults'],['checked_in_minors','Checked In Kids'],['checked_in','Total Checked In']],'registration-checkin-cards'));summary.append(checked);root.append(summary);
@@ -121,7 +189,7 @@
    user = current;
    if (!user || user.is_anonymous) { deny(401); return; }
    if (campaign === null) {
-    const rows = await rpc('campaigns',{},null);
+    const rows = await registrationCampaigns();
     if (!available(g)) return;
     root.replaceChildren(el('h1','Choose an Outreach Campaign'));
     if (rows.length === 0) {
