@@ -52,12 +52,17 @@ After catalog provisioning, a database operator inserts each draft into `private
 
 For each study, insert a corresponding `organization_id`, `book_id`, and `user_id` into `private.partner_book_reviewers` for each existing tagged reviewer. Keep manuscript payloads, review grants, and account credentials out of Git and static build artifacts.
 
+Stage an owner-approved study by copying its exact approved text and workbooks to the tenant's `private.partner_books.approved_content` in the disposable database and recording `approved_at`. Remove the draft approval fields and use `format: "manuscript"` to retain the reader's heading and line-break formatting. Set `study_only` for approval limited to the study. The shelf uses its own lookup and continues to show its pending state until it has separate approval.
+
+When the approved snapshot preserves the reviewed chapter IDs and page order, copy review-mode positions and workbook answers to the approved channel without overwriting existing approved state. Retire the old reviewer grants for that snapshot. Existing review links still open the approved chapter for admitted partners.
+
 ## Verify
 
 ```sh
 npm ci --ignore-scripts --prefix tools/backend-tests
 npm run test:tenant-2 --prefix tools/backend-tests
 npm run test:tenant-preview:browser --prefix tools/backend-tests
+node tools/backend-tests/partner-value-adds.test.mjs
 ```
 
 The database test provisions both sites, claims their invitations, and checks each ordered pair among Remnant Nation, LOCKLIEL, and Champion Life. It checks People, household, tag, settings, giving, and canonical course boundaries, including attempts to write foreign records. The Chromium test uses tenant-specific synthetic broadcasts, sermon notes, and giving presets to check the website in both directions within one browser session. It also verifies the Bible and tenant-specific learner state. Set `TEST_CHROMIUM_EXECUTABLE` to an installed Chromium binary if the browser is unavailable to Playwright.

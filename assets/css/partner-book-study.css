@@ -86,7 +86,7 @@
   margin-block: .75rem 0;
 }
 
-.study-reader-draft p { white-space: pre-line; }
+.study-reader-manuscript p { white-space: pre-line; }
 
 .study-reader-footer {
   display: flex;

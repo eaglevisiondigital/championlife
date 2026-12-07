@@ -42,11 +42,12 @@ async function openBook(root, { client, organization, userId, signal, entry, rea
     if (error || signal.aborted) throw new Error('Partner content unavailable');
     return data;
   };
-  const draft = !readerOnly && shareRef !== studyShare
+  const approved = await rpc(readerOnly ? 'partner_shelf_book' : 'partner_book', { p_book: entry.id });
+  const draft = !approved && !readerOnly && shareRef !== studyShare
     ? await rpc('partner_book_review', { p_book: entry.id })
     : null;
   const review = draft?.review === true;
-  if (shareRef === reviewShare && !review) {
+  if (shareRef === reviewShare && !approved && !review) {
     loadMessage.replaceWith(element('p', 'This review chapter is unavailable.'));
     return;
   }
@@ -57,7 +58,7 @@ async function openBook(root, { client, organization, userId, signal, entry, rea
     p_study: entry.id, p_chapter: chapter, p_actor: userId, p_action: action
   });
 
-  const content = review ? draft : await rpc('partner_book', { p_book: entry.id });
+  const content = review ? draft : approved;
   const chapters = Array.isArray(content?.chapters) ? content.chapters : [];
   const study = chapters.length
     ? { ...entry, ...content, approval: content.approval }
@@ -78,7 +79,7 @@ async function openBook(root, { client, organization, userId, signal, entry, rea
     const cleanUrl = new URL(location.href);
     cleanUrl.searchParams.delete('ref');
     history.replaceState(history.state, '', cleanUrl);
-    void share(chapterId, 'opened').catch(() => {});
+    if (shareRef === (review ? reviewShare : studyShare)) void share(chapterId, 'opened').catch(() => {});
   }
 }
 

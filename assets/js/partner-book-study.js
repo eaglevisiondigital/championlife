@@ -28,7 +28,7 @@ function approvalNotice(approval) {
   return approval;
 }
 
-function renderDraftBlock(text) {
+function renderManuscriptBlock(text) {
   if (text === '---') return element('hr');
   const heading = /^(#{1,6}) (.+)$/.exec(text);
   const tag = heading ? (heading[1].length > 2 ? 'h5' : 'h4') : 'p';
@@ -136,6 +136,7 @@ export function mountPartnerBookStudy(root, {
 }) {
   if (signal?.aborted) return;
   const { title, chapters } = study;
+  const manuscript = review || study.format === 'manuscript';
   const heading = element('h2', title);
   root.append(heading);
   if (study.description) root.append(element('p', study.description, { class: 'study-description' }));
@@ -169,7 +170,7 @@ export function mountPartnerBookStudy(root, {
     select.append(element('option', chapter.title, { value: String(index) }));
   }
   const body = element('div', '', {
-    class: review ? 'study-reader-page study-reader-draft' : 'study-reader-page', tabindex: '0', 'data-study-page': ''
+    class: manuscript ? 'study-reader-page study-reader-manuscript' : 'study-reader-page', tabindex: '0', 'data-study-page': ''
   });
   const footer = element('footer', '', { class: 'study-reader-footer' });
   const previous = element('button', 'Previous', { type: 'button', 'data-study-previous': '' });
@@ -188,7 +189,7 @@ export function mountPartnerBookStudy(root, {
     body.replaceChildren(element('h3', chapter.title));
     const approval = approvalNotice(current?.approval ?? chapter.approval ?? study.approval);
     if (approval) body.append(element('p', approval, { class: 'study-approval' }));
-    for (const paragraph of current?.paragraphs ?? []) body.append(review ? renderDraftBlock(paragraph) : element('p', paragraph));
+    for (const paragraph of current?.paragraphs ?? []) body.append(manuscript ? renderManuscriptBlock(paragraph) : element('p', paragraph));
     if (!approval && !current?.paragraphs?.length) body.append(element('p', 'This chapter is currently unavailable.'));
     body.scrollTop = 0;
     pageNumber.textContent = chapter.pages.length ? `Page ${page + 1} of ${chapter.pages.length}` : '';

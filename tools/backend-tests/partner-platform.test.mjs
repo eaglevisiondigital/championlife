@@ -78,6 +78,7 @@ const catalog = organization => value('select public.partner_course_catalog($1) 
 const lesson = (organization, course, actor, number = 1, submission = null) =>
   value('select public.partner_grip_lesson($1, $2, $3, $4, $5) as value', [organization, course, number, actor, submission]);
 const book = (organization, id) => value('select public.partner_book($1, $2) as value', [organization, id]);
+const shelfBook = (organization, id) => value('select public.partner_shelf_book($1, $2) as value', [organization, id]);
 const study = (organization, id, actor, chapter = null, submission = null) =>
   value('select public.partner_study_state($1, $2, $3, $4, $5) as value', [organization, id, chapter, actor, submission]);
 const share = (organization, id, chapter, actor, action) =>
@@ -182,6 +183,10 @@ try {
   };
   await query(`update private.partner_books set approved_content = $3, approved_at = now()
     where organization_id = $1 and book_id = any($2::text[])`, [second.id, [bookId, shelfId], fixtureBook]);
+  await query(`update private.partner_books set study_only = true, approved_content = $3
+    where organization_id = $1 and book_id = $2`, [second.id, bookId, { ...fixtureBook, format: 'manuscript' }]);
+  await query(`update private.partner_books set approved_content = $3
+    where organization_id = $1 and book_id = $2`, [second.id, shelfId, { ...fixtureBook, format: 'unknown' }]);
   const secondLearner = await createUser('second-learner');
   await createParticipant(second, admin, 'Second Learner', secondLearner);
   await query("insert into public.profiles(user_id, first_name) values ($1, 'Unrelated legacy profile')", [secondPartner]);
@@ -198,10 +203,16 @@ try {
   await denied(() => lesson(second.id, grip, secondPartner));
 
   const reviewedBook = await book(second.id, bookId);
+  assert.equal(reviewedBook.format, 'manuscript');
   assert.equal(reviewedBook.chapters[0].pages[0].paragraphs[0], 'Fictional paragraph');
   assert.deepEqual(reviewedBook.chapters[2].pages, [{ approval: 'pending', paragraphs: [] }]);
   assert.equal(reviewedBook.chapters[2].workbook, null);
   assert.equal((await book(second.id, shelfId)).chapters[0].workbook, null);
+  assert.equal(await shelfBook(second.id, bookId), null);
+  const approvedShelfBook = await shelfBook(second.id, shelfId);
+  assert.deepEqual(approvedShelfBook, await book(second.id, shelfId));
+  assert.equal(Object.hasOwn(approvedShelfBook, 'format'), false);
+  assert.equal(await shelfBook(second.id, pendingId), null);
   assert.equal(await book(second.id, pendingId), null);
   await denied(() => study(second.id, pendingId, secondPartner));
   await denied(() => study(second.id, shelfId, secondPartner, 'first'));
@@ -223,10 +234,13 @@ try {
   assert.equal(await share(second.id, bookId, 'first', secondPartner, 'opened'), true);
 
   await as('authenticated', secondLearner);
+  assert.equal((await book(second.id, bookId)).format, 'manuscript');
+  assert.equal(await shelfBook(second.id, bookId), null);
   assert.deepEqual(await study(second.id, bookId, secondLearner, 'first'), { position: null, answers: {}, notes: '' });
   assert.deepEqual(await lesson(second.id, secondGrip.id, secondLearner), { answers: [], progress: null, profile: null });
   await as('authenticated', firstPartner);
   assert.equal(await book(second.id, bookId), null);
+  assert.equal(await shelfBook(second.id, shelfId), null);
   assert.deepEqual(await catalog(second.id), []);
   assert.equal(await value('select id::text as value from public.courses where id = $1', [secondGrip.id]), undefined);
   await denied(() => study(second.id, bookId, firstPartner, 'first'));
@@ -334,6 +348,7 @@ try {
   await denied(context);
   await denied(() => catalog(first.id));
   await denied(() => lesson(first.id, grip, firstPartner));
+  await denied(() => shelfBook(second.id, shelfId));
   await denied(() => reviewBook(second.id, bookId));
   await denied(() => reviewStudy(second.id, bookId, secondLearner));
   await denied(() => reviewShare(second.id, bookId, 'first', secondLearner, 'opened'));

@@ -12,7 +12,7 @@ const configPath = '/assets/js/supabase-config.js';
 const backendPrefix = '/_preview_supabase';
 const contextRpc = '/rest/v1/rpc/partner_platform_context';
 const partnerRpcs = new Set([
-  'partner_platform_context', 'partner_course_catalog', 'partner_grip_lesson', 'partner_book',
+  'partner_platform_context', 'partner_course_catalog', 'partner_grip_lesson', 'partner_book', 'partner_shelf_book',
   'partner_study_state', 'partner_study_share', 'partner_value_add', 'partner_book_review',
   'partner_study_review_state', 'partner_study_review_share',
 ].map(name => `/rest/v1/rpc/${name}`));
