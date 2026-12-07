@@ -36,3 +36,9 @@ test('receipt requires final states, independent processor evidence, and a match
   assert.throws(() => formatGpGivingReceipt({ ...checkout, chargedMinor: 1500 }));
   assert.throws(() => formatGpGivingReceipt({ ...checkout, chargedMinor: 0, legs: [kids] }));
 });
+
+test('a reversed line retains its recorded transaction evidence on the receipt', () => {
+  const receipt = formatGpGivingReceipt({ ...checkout, chargedMinor: 1050, legs: [online, { ...youth, state: 'refunded' }] });
+  assert.match(receipt.text, /Youth · \$3\.75 · Refunded · Statement descriptor CHAMPION LIFE YOUTH · Transaction ID gp_tx_fixture-youth/);
+  assert.match(receipt.text, /Total charged \$10\.50/);
+});

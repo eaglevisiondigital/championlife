@@ -24,8 +24,8 @@ export function formatGpGivingReceipt(checkout) {
       throw new Error('Receipt line is missing a finalized amount and status');
     }
     const line = `${receiptValue(fundName)} · ${money.format(amountMinor / 100)} · ${statuses[state]}`;
-    if (!chargedStates.has(state)) return line;
-    chargedMinor += amountMinor;
+    if (state === 'failed') return line;
+    if (chargedStates.has(state)) chargedMinor += amountMinor;
     return `${line} · Statement descriptor ${receiptValue(statementDescriptor)} · Transaction ID ${receiptValue(transactionReference)}`;
   });
   if (chargedMinor === 0 || chargedMinor !== checkout.chargedMinor) {
