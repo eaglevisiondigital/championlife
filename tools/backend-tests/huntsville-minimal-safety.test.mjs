@@ -41,8 +41,9 @@ try{
  ok((await q('select count(*) n from outreach_waiver_versions')).rows[0].n===0,'no invented legal publisher or automatic activation');
  ok((await q('select (select count(*) from outreach_campaign_admins)+(select count(*) from outreach_campaign_assignments) n')).rows[0].n===0,'no user grants');
  await rejected(draft,'manual duplicate draft refuses overwrite');assert.deepEqual(await oldData(),dataBefore);ok(true,'every baseline table/data row preserved including existing outreach and giving');
- // Preserve the original production Netlify contract; allow only exact reviewed Watch-only header additions.
- const approvedWatchNetlifyExtension="\n[[headers]]\n  for = \"/watch.html\"\n  [headers.values]\n    Cache-Control = \"no-store\"\n    Content-Security-Policy = \"default-src 'none'; script-src 'self' https://www.youtube.com 'sha256-2B7IcJY8go43Gz1AwXRH3ZlkE0Wgin7RwSF4ib81JIk='; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-src 'self' about: https://www.youtube.com https://www.facebook.com https://champion-life-sermon-booklets.netlify.app; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'\"\n\n[[headers]]\n  for = \"/watch\"\n  [headers.values]\n    Cache-Control = \"no-store\"\n    Content-Security-Policy = \"default-src 'none'; script-src 'self' https://www.youtube.com 'sha256-2B7IcJY8go43Gz1AwXRH3ZlkE0Wgin7RwSF4ib81JIk='; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-src 'self' about: https://www.youtube.com https://www.facebook.com https://champion-life-sermon-booklets.netlify.app; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'\"\n\n[[headers]]\n  for = \"/worship/*\"\n  [headers.values]\n    Cache-Control = \"no-cache\"\n";
+ // Preserve the original production Netlify contract; allow only exact reviewed Watch and sermon booklet header changes.
+ const approvedWatchNetlifyExtension="\n[[headers]]\n  for = \"/watch.html\"\n  [headers.values]\n    Cache-Control = \"no-store\"\n    Content-Security-Policy = \"default-src 'none'; script-src 'self' https://www.youtube.com 'sha256-2B7IcJY8go43Gz1AwXRH3ZlkE0Wgin7RwSF4ib81JIk='; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-src 'self' about: https://www.youtube.com https://www.facebook.com; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'\"\n\n[[headers]]\n  for = \"/watch\"\n  [headers.values]\n    Cache-Control = \"no-store\"\n    Content-Security-Policy = \"default-src 'none'; script-src 'self' https://www.youtube.com 'sha256-2B7IcJY8go43Gz1AwXRH3ZlkE0Wgin7RwSF4ib81JIk='; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-src 'self' about: https://www.youtube.com https://www.facebook.com; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'\"\n\n[[headers]]\n  for = \"/worship/*\"\n  [headers.values]\n    Cache-Control = \"no-cache\"\n";
+ const approvedBookletNetlifyExtension="\n[[headers]]\n  for = \"/booklets/*\"\n  [headers.values]\n    Content-Security-Policy = \"sandbox allow-scripts allow-modals; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.googleapis.com; img-src data: blob: https://championlifefwb.com/assets/images/mobile-hero-crown-logo.png; font-src data: https://fonts.gstatic.com; frame-src about:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'\"\n    Referrer-Policy = \"no-referrer\"\n";
  for(const f of ['index.html','prayer.html','stlucia/index.html','assets/js/supabase-config.js','netlify.toml']){
   const {execFileSync}=await import('node:child_process');
   const before=execFileSync('git',['show',productionMain+':'+f],{encoding:'utf8'});
@@ -56,8 +57,8 @@ try{
    if(intakeHash)assert.equal(hash(actual),intakeHash);
    ok(true,'historic production source and reviewed guest flow revision preserved '+f);
   }else{
-   assert.equal(actual,f==='netlify.toml'?before+approvedWatchNetlifyExtension:before);
-   ok(true,'production source preserved '+f+(f==='netlify.toml'?' plus exact Watch-only headers':''));
+   assert.equal(actual,f==='netlify.toml'?before+approvedWatchNetlifyExtension+approvedBookletNetlifyExtension:before);
+   ok(true,'production source preserved '+f+(f==='netlify.toml'?' plus exact Watch and booklet headers':''));
   }
  }
  // Limit Bessemer changes to the reviewed reader links and relationship-only registration.

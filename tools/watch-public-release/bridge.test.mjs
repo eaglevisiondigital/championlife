@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {publicConfig,publicSchedule,serviceKind,inFallbackWindow,discoveryReceipt,bookletFor} from '../../worship/public-bridge.mjs';
+import {publicConfig,publicSchedule,serviceKind,inFallbackWindow,discoveryReceipt,bookletFor,loadBookletCatalog} from '../../worship/public-bridge.mjs';
+import {catalog} from './sermon-catalog.fixture.mjs';
 const at=s=>Date.parse(s);
 test('production worship remains Central, with current gathering after its start',()=>{
  assert.equal(publicConfig.organization,null);assert.equal(publicConfig.personalNotes,false);
@@ -15,16 +16,34 @@ test('channel fallback is confined to original production service windows',()=>{
  for(const value of ['2026-11-22T16:30:00Z','2026-11-22T19:00:00Z','2026-11-19T00:30:00Z','2026-11-19T03:00:00Z'])assert.equal(inFallbackWindow(at(value)),true,value);
  for(const value of ['2026-11-22T16:29:00Z','2026-11-22T19:01:00Z','2026-11-19T00:29:00Z','2026-11-19T03:01:00Z','2026-11-21T16:30:00Z'])assert.equal(inFallbackWindow(at(value)),false,value);
 });
-test('prayer cannot inherit Sunday or manually selected worship booklet',()=>{
+test('public catalog supplies same-origin current and archive booklets without credentials',async()=>{
+ const result=await loadBookletCatalog(async(url,options)=>{
+  assert.equal(url,'/api/sermon-notes/catalog');
+  assert.equal(options.cache,'no-store');
+  assert.equal(options.credentials,'omit');
+  assert.equal(options.redirect,'error');
+  return Response.json(catalog);
+ });
+ assert.deepEqual(result.current,{...catalog.current,current:true});
+ assert.deepEqual(result.archive,catalog.archive.map(entry=>({...entry,current:false})));
+ await assert.rejects(loadBookletCatalog(async()=>new Response(null,{status:503})),/unavailable/);
+ for(const href of ['javascript:alert(1)','//external.invalid/booklet','/booklets/another-booklet/']){
+  await assert.rejects(loadBookletCatalog(async()=>Response.json({...catalog,current:{...catalog.current,href}})),/Invalid sermon booklet/);
+ }
+});
+test('worship selects the latest booklet of each kind and prayer never inherits a booklet',async()=>{
+ const result=await loadBookletCatalog(async()=>Response.json(catalog));
+ const booklets=[result.current,...result.archive];
  const prayer=serviceKind(at('2026-11-22T13:00:00Z'));
- assert.equal(prayer,'sunday-prayer');assert.equal(bookletFor(prayer,'sunday-worship'),null);
- assert.equal(bookletFor(serviceKind(at('2026-11-24T12:30:00Z')),'wednesday-worship'),null);
- assert.equal(bookletFor(serviceKind(at('2026-11-22T16:30:00Z'),'?gathering=prayer'),'sunday-worship'),null);
- assert.equal(bookletFor('sunday-worship').date,'2026-11-22');assert.equal(bookletFor('sunday-worship').title,'Light Be — Part Two');assert.equal(bookletFor('wednesday-worship').date,'2026-12-02');
- assert.equal(bookletFor('wednesday-worship').title,'Rich, Refreshed, Blessed — Part Three');assert.equal(bookletFor('wednesday-worship').current,true);
- assert.equal(bookletFor('sunday-worship','sunday-2026-11-15').date,'2026-11-15');
- assert.equal(bookletFor('sunday-worship','wednesday-2026-11-18').date,'2026-11-18');
- assert.equal(bookletFor('sunday-worship','invalid'),null);
+ assert.equal(prayer,'sunday-prayer');assert.equal(bookletFor(prayer,'light-be-part-two',booklets),null);
+ assert.equal(bookletFor(serviceKind(at('2026-11-24T12:30:00Z')),result.current.slug,booklets),null);
+ assert.equal(bookletFor(serviceKind(at('2026-11-22T16:30:00Z'),'?gathering=prayer'),null,booklets),null);
+ assert.equal(bookletFor('sunday-worship',null,booklets),result.archive[0]);
+ assert.equal(bookletFor('wednesday-worship',null,booklets),result.current);
+ assert.equal(bookletFor('sunday-worship',result.archive[1].slug,booklets),result.archive[1]);
+ assert.equal(bookletFor('sunday-worship',result.archive[2].slug,booklets),result.archive[2]);
+ assert.equal(bookletFor('sunday-worship','invalid',booklets),null);
+ assert.equal(bookletFor('sunday-worship',null,[result.current]),null);
 });
 test('bounded existing discovery data never becomes arbitrary embed authority',()=>{
  const r=discoveryReceipt({live:true,videoId:'abcdefghijk'},123);

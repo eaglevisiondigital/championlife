@@ -37,10 +37,16 @@ if(currentMainOrder.length){
  for(const path of Object.keys(serviceNotesCandidateBlobs)){
   reject({[path]:'changed candidate file'},new RegExp('Service notes candidate file: '+path));
   reject({},new RegExp('Protected production file: '+path),{
-   readRevision:(revision,name)=>name===path?Buffer.from('changed historical file'):source.readRevision(revision,name)
+   readRevision:(revision,name)=>!revision.startsWith('f48bdc0')&&!revision.startsWith('dd58556')&&name===path?Buffer.from('changed historical file'):source.readRevision(revision,name)
+  });
+  reject({},new RegExp('December 2 service notes baseline file: '+path),{
+   readRevision:(revision,name)=>revision.startsWith('f48bdc0')&&name===path?Buffer.from('changed December 2 file'):source.readRevision(revision,name)
   });
  }
- console.log('PASS historical service notes pin and exact December 2 candidate pin');
+ reject({},/December 6 service notes baseline file: sermon-notes.html/,{
+  readRevision:(revision,name)=>revision.startsWith('dd58556')&&name==='sermon-notes.html'?Buffer.from('changed December 6 file'):source.readRevision(revision,name)
+ });
+ console.log('PASS historical, December 2, December 6 and intake service notes pins');
  const watchLiveDetector='netlify/functions/youtube-live.js';
  reject({[watchLiveDetector]:'changed candidate file'},/Watch live detector candidate file/);
  reject({},/Protected production file: netlify\/functions\/youtube-live\.js/,{

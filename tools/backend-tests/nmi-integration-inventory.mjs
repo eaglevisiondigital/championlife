@@ -63,11 +63,18 @@ export const guestIntakeCandidateBlobs=Object.freeze({
  'plan-your-visit.html':'7f98f075dda1914a2c83ea7493c470c7f9e772b1',
  'tap/index.html':'f50bfea3c5cc7b20df9f1978ec8c7efbebe8dab3'
 });
-// Exact owner-requested December 2 notes rollover; historical production pins remain immutable.
-export const serviceNotesCandidateBlobs=Object.freeze({
+// Keep the two reviewed rollovers below the sermon intake candidate.
+const december2NotesRevision='f48bdc0b0c37410646e6aceb16efa159c20c1da3';
+const december2NotesBlobs=Object.freeze({
+ 'netlify.toml':'c298ec64fc19ec3cc589ac1339dcfd1340c17e82',
  'sermon-notes.html':'9ea4bc86bb247371f28f5bb23b26bab675fe8319'
 });
-const december6ServiceNotesBlob='6d867a6d6c4fbb999e3efc7b806830e6529a5a84';
+const december6NotesRevision='dd58556aa8858e8d14cc6e3f033b6a60726edbc9';
+const december6NotesBlob='6d867a6d6c4fbb999e3efc7b806830e6529a5a84';
+export const serviceNotesCandidateBlobs=Object.freeze({
+ 'netlify.toml':'af7171563a4f0b182a58a6537ad3135876f1894c',
+ 'sermon-notes.html':'ce5c89d987fc9fc549ab50b5b593f8b0aedb9916'
+});
 // The Watch live detector candidate keeps its historical production pin.
 const watchLiveDetector='netlify/functions/youtube-live.js';
 const watchLiveDetectorCandidateBlob='eed9f11c2cf11dcfc24c38afea57d16f661ccc80';
@@ -175,9 +182,9 @@ export function verifyIntegrationInventory({read,readRevision,files,nmiOrder,mig
   : beforeTenantPreview(name);
  if(currentMain){
   readOutreachCoordinatorCandidate(beforeRound1,{round1:false});
-  for(const [name,hash]of Object.entries(serviceNotesCandidateBlobs)){
-   assert([hash,december6ServiceNotesBlob].includes(blob(beforeGuestFlow(name))),'Service notes candidate file: '+name);
-  }
+  for(const [name,hash]of Object.entries(december2NotesBlobs))assert.equal(blob(readRevision(december2NotesRevision,name)),hash,'December 2 service notes baseline file: '+name);
+  assert.equal(blob(readRevision(december6NotesRevision,'sermon-notes.html')),december6NotesBlob,'December 6 service notes baseline file: sermon-notes.html');
+  for(const [name,hash]of Object.entries(serviceNotesCandidateBlobs))assert.equal(blob(read(name)),hash,'Service notes candidate file: '+name);
   assert.equal(blob(read(watchLiveDetector)),watchLiveDetectorCandidateBlob,'Watch live detector candidate file: '+watchLiveDetector);
   for(const [name,hash]of Object.entries(basicsWorksheetCandidateBlobs))assert.equal(blob(beforePartnerPlatform(name)),hash,'Basics worksheet candidate file: '+name);
   if(!combined)for(const [name,hash]of Object.entries(sowgoAdvanceCandidateBlobs)){
