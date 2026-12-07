@@ -149,7 +149,7 @@ begin
       'sessions', (
         select coalesce(jsonb_agg(jsonb_build_object(
           'id', s.id, 'name', s.name, 'starts_at', s.starts_at, 'ends_at', s.ends_at, 'print_mode', s.print_mode,
-          'campus', jsonb_build_object('id', c.id, 'name', c.name, 'latitude', c.latitude,
+          'campus', jsonb_build_object('id', c.id, 'name', c.name, 'time_zone', c.time_zone, 'latitude', c.latitude,
                                       'longitude', c.longitude, 'radius_miles', c.radius_miles),
           'rooms', (
             select coalesce(jsonb_agg(jsonb_build_object(
@@ -159,7 +159,8 @@ begin
                   select h.household_id, jsonb_agg(member.person_id order by member.person_id) as people
                   from private.classroom_family_households(actor, tenant) h
                   cross join lateral private.classroom_family_participants(h.organization_id, h.household_id, h.checkin_contact_id, h.can_edit) member
-                  where private.classroom_eligible(tenant, r.id, member.person_id, (s.starts_at at time zone 'UTC')::date, h.household_id)
+                  where private.classroom_eligible(tenant, r.id, member.person_id,
+                    private.classroom_campus_local_date(tenant,s.campus_id,s.starts_at), h.household_id)
                   group by h.household_id
                 ) allowed
               )

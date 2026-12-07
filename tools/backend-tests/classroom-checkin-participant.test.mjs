@@ -8,6 +8,8 @@ const { db, rpc } = fixture;
 const station = { station_id: stations.desk, session_id: sessions.service };
 const call = (profile, p_action, p_payload = {}) =>
   rpc(profile, 'classroom_checkin_staff', { p_organization: organization, p_action, p_payload });
+const family = (p_action, p_payload = {}) =>
+  rpc('parent', 'classroom_checkin_family', { p_organization: organization, p_action, p_payload });
 const savedRoom = payload => call('administrator', 'save_room', { campus_id: campuses.main, ...payload });
 const find = async (query, householdId) => (await call('volunteer', 'search', { ...station, query }))
   .find(record => record.household_id === householdId);
@@ -16,6 +18,58 @@ const dateYearsAgo = years => {
   date.setUTCFullYear(date.getUTCFullYear() - years);
   return date.toISOString().slice(0, 10);
 };
+
+async function verifyCampusBirthdayBoundary() {
+  const name = 'Synthetic Time Zone Campus';
+  await assert.rejects(call('administrator', 'save_campus', { name, time_zone: 'Invalid/TimeZone' }),
+    { code: '22023', message: /valid campus time zone/i });
+  const campus = await call('administrator', 'save_campus', { name });
+  assert.equal(campus.time_zone, 'UTC');
+  const room = await call('administrator', 'save_room', {
+    campus_id: campus.id, name: 'Synthetic Exact Birthday Minimum', min_age: 37, min_age_months: 444,
+  });
+  const localStation = await call('administrator', 'save_station', { campus_id: campus.id, name: 'Synthetic Desk', mode: 'volunteer' });
+  const instant = new Date();
+  const starts = new Date(instant);
+  starts.setUTCHours(0, 0, 0, 0);
+  if (starts.getUTCMonth() === 1 && starts.getUTCDate() === 29) starts.setUTCDate(28);
+  const birth = new Date(starts);
+  birth.setUTCFullYear(birth.getUTCFullYear() - 37);
+  await db.query(`update private.member_intake_person_details set birth_date=$3
+    where (organization_id,person_id)=($1,$2)`, [organization, people.parent, birth.toISOString().slice(0, 10)]);
+  const session = await call('administrator', 'save_session', {
+    campus_id: campus.id, name: 'Synthetic Birthday Eve', starts_at: starts.toISOString(),
+    ends_at: new Date(instant.valueOf() + 60 * 60_000).toISOString(), print_mode: 'arrival',
+  });
+  const location = { station_id: localStation.id, session_id: session.id };
+  const peopleAtStation = async () => (await call('volunteer', 'search', { ...location, query: 'Avery Migration' }))
+    .find(group => group.household_id === household).participants.find(person => person.id === people.parent);
+  const familyEligibility = async () => (await family('context')).sessions.find(item => item.id === session.id)
+    .rooms.find(item => item.id === room.id).eligible_people_by_household[household] ?? [];
+  const selection = { household_id: household, participants: [{ participant_id: people.parent, room_id: room.id }] };
+  assert.ok((await peopleAtStation()).eligible_room_ids.includes(room.id));
+  assert.ok((await familyEligibility()).includes(people.parent));
+  const pending = await family('precheck', { ...selection, session_id: session.id, print_mode: 'arrival' });
+
+  await call('administrator', 'save_campus', { id: campus.id, name, time_zone: 'America/Chicago' });
+  assert.equal((await call('administrator', 'save_campus', { id: campus.id, name })).time_zone, 'America/Chicago');
+  const birthdayEve = await peopleAtStation();
+  assert.equal(birthdayEve.age, 36);
+  assert.ok(!birthdayEve.eligible_room_ids.includes(room.id));
+  assert.ok(!(await familyEligibility()).includes(people.parent));
+  await assert.rejects(call('volunteer', 'check_in', { ...location, ...selection, checkin_contact_id: people.parent }),
+    { code: '23514', message: /eligibility rules/i });
+  await assert.rejects(family('precheck', { ...selection, session_id: session.id, print_mode: 'arrival' }),
+    { code: '23514', message: /eligibility rules/i });
+  const arrival = { ...location, receipt_id: pending.id, credential: pending.security_code };
+  await assert.rejects(call('volunteer', 'arrival_complete', arrival), { code: '23514', message: /eligibility rules/i });
+
+  await call('administrator', 'save_campus', { id: campus.id, name, time_zone: 'UTC' });
+  const checkedIn = await call('volunteer', 'arrival_complete', arrival);
+  await call('volunteer', 'checkout', { ...location, attendance_id: checkedIn.participants[0].id,
+    pickup_person_id: people.parent, credential: pending.security_code });
+  console.log('PASS campus-local birthday eve in staff display, family options, check-in, pre-check-in, and arrival');
+}
 
 try {
   const adultRoom = await savedRoom({ name: 'Synthetic Adult Age Band', min_age: 30, max_age: 55,
@@ -90,6 +144,7 @@ try {
     participants: [{ participant_id: participants.get('Jules Household').id, room_id: allAges.id }] });
   assert.equal(dependentCheckin.state, 'checked_in');
   console.log('PASS tenant bands beyond childhood, adult/event/assignment check-in, custody and code enforcement, adult-only intake and neutral household participation');
+  await verifyCampusBirthdayBoundary();
 } finally {
   await fixture.close();
 }

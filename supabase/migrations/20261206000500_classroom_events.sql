@@ -234,7 +234,7 @@ returns jsonb language sql stable set search_path = '' as $$
     ),'participants',(
       select coalesce(jsonb_agg(jsonb_build_object('id',c.id,'name',concat_ws(' ',c.first_name,c.last_name),
         'relationship',m.relationship,
-        'age',coalesce(extract(year from age(coalesce((s.starts_at at time zone 'UTC')::date,current_date),d.birth_date))::integer,d.age),
+        'age',coalesce(extract(year from age(coalesce(campus.local_date,current_date),d.birth_date))::integer,d.age),
         'grade',d.grade,'allergies',coalesce(k.allergies,'{}'::text[]),'emergency_note',k.emergency_note,
         'medical_notes',k.medical_notes,'own_treats',coalesce(k.own_treats,false),'allergy_confirmed_at',k.allergy_confirmed_at,
         'registered',exists(select 1 from private.classroom_session_registered_participants e where
@@ -242,7 +242,7 @@ returns jsonb language sql stable set search_path = '' as $$
         'pickup_people',private.classroom_pickup_list(p_org,h.id,c.id),
         'eligible_room_ids',coalesce((select jsonb_agg(r.id order by r.name,r.id) from private.classroom_rooms r
           where (r.organization_id,r.campus_id)=(p_org,s.campus_id)
-            and private.classroom_eligible(p_org,r.id,c.id,(s.starts_at at time zone 'UTC')::date,h.id)),'[]')
+            and private.classroom_eligible(p_org,r.id,c.id,campus.local_date,h.id)),'[]')
       ) order by c.last_name,c.first_name,c.id),'[]')
       from public.household_members m join public.organization_people c
         on (c.organization_id,c.id)=(m.organization_id,m.person_id)
@@ -252,6 +252,7 @@ returns jsonb language sql stable set search_path = '' as $$
     ))
   from public.households h
   left join private.classroom_sessions s on (s.organization_id,s.id)=(p_org,p_session)
+  cross join lateral (select private.classroom_campus_local_date(p_org,s.campus_id,s.starts_at) as local_date) campus
   left join lateral (
     select p.* from public.household_members m join public.organization_people p
       on (p.organization_id,p.id)=(m.organization_id,m.person_id)

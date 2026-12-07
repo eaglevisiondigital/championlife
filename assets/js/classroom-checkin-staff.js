@@ -1262,6 +1262,9 @@
 
     configurationForm(container, 'Campus', 'campus', config.campuses, {
       name: ['Campus name', nameField()],
+      time_zone: ['Time zone', input('text', {
+        required: true, maxlength: '64', placeholder: 'America/Chicago', spellcheck: 'false', autocapitalize: 'none'
+      }), 'UTC'],
       latitude: ['Latitude', input('number', { min: '-90', max: '90', step: 'any' })],
       longitude: ['Longitude', input('number', { min: '-180', max: '180', step: 'any' })],
       radius_miles: ['Geofence radius in miles', input('number', { min: '.001', max: '10', step: 'any', required: true }), .5]

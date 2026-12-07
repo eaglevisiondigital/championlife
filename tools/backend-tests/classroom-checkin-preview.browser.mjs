@@ -752,10 +752,18 @@ async function verifyImport() {
 }
 
 async function verifyTenantClassrooms() {
-  await mark('Tenant classroom configuration and all-age eligibility', 'A tenant administrator created age- and grade-based rooms from scratch. A volunteer checked in an adult and a teen in their eligible rooms, and the server refused cross-band and other-tenant access.', async () => {
+  await mark('Tenant classroom configuration and all-age eligibility', 'A tenant administrator configured a campus time zone and created age- and grade-based rooms from scratch. A volunteer checked in an adult and a teen in their eligible rooms, and the server refused cross-band and other-tenant access.', async () => {
     const campus = campuses.main;
     const page = await open('administrator');
     await launch(page, path(staffPage, { organization }));
+    const campusSettings = page.locator('details').filter({ has: page.getByText('Campus settings', { exact: true }) });
+    await campusSettings.getByText('Campus settings', { exact: true }).click();
+    await campusSettings.getByLabel('Saved campus', { exact: true }).selectOption(campus);
+    await campusSettings.getByLabel('Time zone', { exact: true }).fill('America/Chicago');
+    await campusSettings.getByRole('button', { name: 'Save campus', exact: true }).click();
+    await page.getByText('Campus saved.', { exact: true }).waitFor();
+    const configuredCampus = (await staff('administrator', 'bootstrap', {})).campuses.find(entry => entry.id === campus);
+    assert.equal(configuredCampus.time_zone, 'America/Chicago');
     const settings = page.locator('details').filter({ has: page.getByText('Room settings', { exact: true }) });
     for (const [name, fields] of [
       ['Synthetic Adult Room', { 'Minimum age in years': '30', 'Maximum age in years': '55' }],

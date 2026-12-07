@@ -50,16 +50,28 @@ create table private.classroom_staff_grants (
   primary key (organization_id,user_id)
 );
 
+create function private.classroom_known_time_zone(p_name text) returns boolean
+language sql stable set search_path = '' as $$
+  select exists(select 1 from pg_catalog.pg_timezone_names z where z.name=p_name)
+$$;
+
 create table private.classroom_campuses (
   organization_id uuid not null references public.organizations(id),
   id uuid not null default gen_random_uuid(),
   name text not null check (length(btrim(name)) between 1 and 100),
+  time_zone text not null default 'UTC' check (private.classroom_known_time_zone(time_zone)),
   latitude numeric check (latitude between -90 and 90),
   longitude numeric check (longitude between -180 and 180),
   radius_miles numeric not null default 0.5 check (radius_miles > 0 and radius_miles <= 10),
   primary key (organization_id,id),
   check ((latitude is null) = (longitude is null))
 );
+
+create function private.classroom_campus_local_date(p_org uuid,p_campus uuid,p_at timestamptz) returns date
+language sql stable set search_path = '' as $$
+  select (p_at at time zone c.time_zone)::date from private.classroom_campuses c
+  where (c.organization_id,c.id)=(p_org,p_campus)
+$$;
 
 create table private.classroom_rooms (
   organization_id uuid not null,
@@ -456,7 +468,8 @@ begin
     then raise exception 'This contact is not authorized to check in the selected participant' using errcode='42501'; end if;
     if not exists(select 1 from private.classroom_rooms r where (r.organization_id,r.campus_id,r.id)=(p_org,s.campus_id,selection.room_id))
       or (station.room_id is not null and station.room_id is distinct from selection.room_id)
-      or not private.classroom_eligible(p_org,selection.room_id,selection.participant_id,(s.starts_at at time zone 'UTC')::date,p_household)
+      or not private.classroom_eligible(p_org,selection.room_id,selection.participant_id,
+        private.classroom_campus_local_date(p_org,s.campus_id,s.starts_at),p_household)
     then raise exception 'This participant does not meet the selected room eligibility rules' using errcode='23514'; end if;
     if not p_precheck then perform private.classroom_require_clearance(p_org,selection.room_id); end if;
     if exists(select 1 from private.classroom_attendance a where (a.organization_id,a.participant_id)=(p_org,selection.participant_id)
@@ -513,7 +526,7 @@ returns jsonb language sql stable set search_path = '' as $$
     ),'participants',(
       select coalesce(jsonb_agg(jsonb_build_object('id',c.id,'name',concat_ws(' ',c.first_name,c.last_name),
         'relationship',m.relationship,
-        'age',coalesce(extract(year from age(coalesce((s.starts_at at time zone 'UTC')::date,current_date),d.birth_date))::integer,d.age),
+        'age',coalesce(extract(year from age(coalesce(campus.local_date,current_date),d.birth_date))::integer,d.age),
         'grade',d.grade,'allergies',coalesce(k.allergies,'{}'::text[]),'emergency_note',k.emergency_note,
         'medical_notes',k.medical_notes,'own_treats',coalesce(k.own_treats,false),'allergy_confirmed_at',k.allergy_confirmed_at,
         'registered',exists(select 1 from private.classroom_event_registrations e where
@@ -521,7 +534,7 @@ returns jsonb language sql stable set search_path = '' as $$
         'pickup_people',private.classroom_pickup_list(p_org,h.id,c.id),
         'eligible_room_ids',coalesce((select jsonb_agg(r.id order by r.name,r.id) from private.classroom_rooms r
           where (r.organization_id,r.campus_id)=(p_org,s.campus_id)
-            and private.classroom_eligible(p_org,r.id,c.id,(s.starts_at at time zone 'UTC')::date,h.id)),'[]')
+            and private.classroom_eligible(p_org,r.id,c.id,campus.local_date,h.id)),'[]')
       ) order by c.last_name,c.first_name,c.id),'[]')
       from public.household_members m join public.organization_people c
         on (c.organization_id,c.id)=(m.organization_id,m.person_id)
@@ -531,6 +544,7 @@ returns jsonb language sql stable set search_path = '' as $$
     ))
   from public.households h
   left join private.classroom_sessions s on (s.organization_id,s.id)=(p_org,p_session)
+  cross join lateral (select private.classroom_campus_local_date(p_org,s.campus_id,s.starts_at) as local_date) campus
   left join lateral (
     select p.* from public.household_members m join public.organization_people p
       on (p.organization_id,p.id)=(m.organization_id,m.person_id)
@@ -759,7 +773,7 @@ begin
   perform 1 from public.households where (organization_id,id)=(p_org,batch.household_id) for update;
   if private.classroom_staff_role(p_org,auth.uid()) is null then
     raise exception 'The Classroom Check-In grant is no longer active' using errcode='42501'; end if;
-  for child_record in select a.participant_id,a.room_id,s.starts_at from private.classroom_attendance a
+  for child_record in select a.participant_id,a.room_id,s.campus_id,s.starts_at from private.classroom_attendance a
     join private.classroom_sessions s on (s.organization_id,s.id)=(a.organization_id,a.session_id)
     where (a.organization_id,a.receipt_id)=(p_org,batch.id) and a.status='prechecked' order by a.participant_id
   loop
@@ -772,7 +786,7 @@ begin
       or not private.classroom_checkin_contact_allowed(p_org,batch.household_id,child_record.participant_id,batch.dropoff_person_id) then
       raise exception 'The contact is no longer authorized for this participant' using errcode='42501'; end if;
     if not private.classroom_eligible(p_org,child_record.room_id,child_record.participant_id,
-      (child_record.starts_at at time zone 'UTC')::date,batch.household_id)
+      private.classroom_campus_local_date(p_org,child_record.campus_id,child_record.starts_at),batch.household_id)
     then raise exception 'This participant no longer meets the selected room eligibility rules' using errcode='23514'; end if;
   end loop;
   event_time := clock_timestamp();
@@ -826,15 +840,20 @@ language plpgsql set search_path = '' as $$
 declare
   key uuid := coalesce(nullif(p_payload->>'id','')::uuid,gen_random_uuid());
   campus uuid := nullif(p_payload->>'campus_id','')::uuid;
+  chosen_time_zone text;
   result jsonb;
 begin
   case p_action
   when 'save_campus' then
-    insert into private.classroom_campuses as c (organization_id,id,name,latitude,longitude,radius_miles)
-    values(p_org,key,btrim(p_payload->>'name'),nullif(p_payload->>'latitude','')::numeric,
+    chosen_time_zone := nullif(btrim(p_payload->>'time_zone'),'');
+    if chosen_time_zone is not null and not private.classroom_known_time_zone(chosen_time_zone) then
+      raise exception 'Choose a valid campus time zone' using errcode='22023'; end if;
+    insert into private.classroom_campuses as c (organization_id,id,name,time_zone,latitude,longitude,radius_miles)
+    values(p_org,key,btrim(p_payload->>'name'),coalesce(chosen_time_zone,'UTC'),nullif(p_payload->>'latitude','')::numeric,
       nullif(p_payload->>'longitude','')::numeric,coalesce(nullif(p_payload->>'radius_miles','')::numeric,0.5))
     on conflict (organization_id,id) do update set name=excluded.name,latitude=excluded.latitude,
-      longitude=excluded.longitude,radius_miles=excluded.radius_miles returning to_jsonb(c) into result;
+      longitude=excluded.longitude,radius_miles=excluded.radius_miles,time_zone=coalesce(chosen_time_zone,c.time_zone)
+      returning to_jsonb(c) into result;
   when 'save_room' then
     insert into private.classroom_rooms as r (organization_id,id,campus_id,name,assignment_only,min_age,max_age,
       min_age_months,max_age_months,min_grade,max_grade,label_logo,requires_background_check,active)
@@ -1042,6 +1061,7 @@ create function public.classroom_checkin_set_access(p_organization uuid,p_user u
 language sql security invoker set search_path = '' as $$ select private.classroom_checkin_set_access(p_organization,p_user,p_role) $$;
 
 revoke all on function private.classroom_staff_role(uuid,uuid),private.classroom_station_session(uuid,uuid,uuid),
+  private.classroom_known_time_zone(text),private.classroom_campus_local_date(uuid,uuid,timestamptz),
   private.classroom_grade(text),private.classroom_eligible(uuid,uuid,uuid,date,uuid),private.classroom_pickup_status(uuid,uuid,uuid,uuid),
   private.classroom_pickup_list(uuid,uuid,uuid),private.classroom_attendance_view(uuid,uuid),private.classroom_receipt_view(uuid,uuid,boolean),
   private.classroom_expire(uuid,uuid),private.classroom_require_clearance(uuid,uuid),
