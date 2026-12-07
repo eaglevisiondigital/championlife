@@ -1,0 +1,5 @@
+{
+  "canonicalOrigin": "https://championlifefwb.com",
+  "signInPath": "/account/{tenant}/sign-in",
+  "homePath": "/account/{tenant}/home"
+}
