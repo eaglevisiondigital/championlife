@@ -17,6 +17,14 @@ Set `GP_TENANT_AUTH_URL` to the pinned HTTPS project URL and `GP_TENANT_LOGIN_OR
 
 When Auth accepts an invitation but the separate brand update fails, record the reported `gp_invite_brand` using Auth Admin on the same Auth user. Correcting that field requires no email. If the HTTP result is ambiguous, inspect the project's Auth logs before attempting a resend.
 
+## Unified account Home
+
+For an existing Phase B database, reapply `supabase/release/tenant-dashboard-access-forward-candidate.sql` before deploying the Home. It preserves the Phase A dashboard RPC response format and extends the Home RPC with the account's allowed workspace links, active group memberships, and serving information. For a new isolated project, apply the tenant identity, dashboard access, and account Home candidates in that order.
+
+Use reviewed tenant-local Person bindings and module grants for ministry access. Maintain approved Groups rosters in `private.tenant_groups` and `private.tenant_group_memberships` through the tenant's database operator. Access ends when either the group or membership is deactivated. Connection Card interests remain intake data.
+
+The Home uses the shared tenant session for dashboard switching and linked workspaces. Champion Kids and Serve Teams have in-Home summaries. Their standalone workspace pages ship in their respective release stacks. Personal GiveHub remains a separate sign-in.
+
 ## Replacing older invitations
 
 1. Verify the intended tenant, recipient, reviewed Person binding, and current grants. Confirm the project that issued the previous link without sharing or editing the link token.

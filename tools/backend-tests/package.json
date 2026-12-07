@@ -8,6 +8,7 @@
     "playwright": "1.62.1"
   },
   "scripts": {
+    "test:tenant-login:phase-c": "node --test tenant-account-home.dom.mjs && node tenant-dashboard-access.test.mjs",
     "test:tenant-login:phase-b": "node tenant-account-routing.test.mjs && node tenant-account-sign-in.dom.mjs && node tenant-account-finish.dom.mjs && node --test tenant-auth-invite.test.mjs invite-setup-confirmation-worker.test.mjs && node invite-setup-confirmation.test.mjs",
     "test:tenant-login:phase-b:mail-preview": "node tenant-auth-email.preview.mjs",
     "test:tenant-login:phase-a": "node tenant-identity.test.mjs && node tenant-dashboard-access.test.mjs",

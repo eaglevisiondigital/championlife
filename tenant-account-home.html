@@ -3,21 +3,32 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="robots" content="noindex">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
   <title>Home | Champion Life</title>
   <link rel="stylesheet" href="/assets/css/tenant-account-sign-in.css">
+  <link rel="stylesheet" href="/assets/css/tenant-account-home.css">
   <script src="/assets/js/tenant-account-routing.js"></script>
 </head>
-<body>
-  <main class="account-sign-in" aria-labelledby="account-home-title">
-    <header class="sign-in-header">
-      <img src="/assets/images/logo-gold.png" alt="Champion Life">
-      <h1 id="account-home-title">Home</h1>
-    </header>
-    <div class="sign-in-body">
-      <p id="account-home-status" role="status">Checking your account…</p>
-      <button id="account-sign-out" class="sign-in-secondary" type="button" hidden>Sign out</button>
+<body class="account-home-page">
+  <header class="account-home-header">
+    <div class="account-home-width">
+      <img id="account-home-logo" src="/assets/images/logo-gold.png" alt="Champion Life">
+      <button id="account-sign-out" type="button" hidden>Sign out</button>
     </div>
+  </header>
+  <main class="account-home-width account-home" aria-labelledby="account-home-title">
+    <h1 id="account-home-title">Home</h1>
+    <p id="account-home-status" role="status">Checking your account…</p>
+    <button id="account-home-retry" type="button" hidden>Try again</button>
+    <div class="account-home-layout">
+      <nav id="account-view-switcher" aria-label="Dashboard views" hidden></nav>
+      <section id="account-dashboard" aria-labelledby="account-dashboard-title" hidden>
+        <h2 id="account-dashboard-title" aria-live="polite"></h2>
+        <div id="account-dashboard-content"></div>
+      </section>
+    </div>
+    <noscript>Enable JavaScript to check your account access.</noscript>
   </main>
   <script src="/assets/js/supabase-config.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>

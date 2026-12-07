@@ -42,6 +42,8 @@ try {
   if (serveTeamsFoundation) await db.exec(readFileSync(serveTeamsFoundation, 'utf8'));
   await db.exec(read('supabase/release/tenant-identity-forward-candidate.sql'));
   await db.exec(read('supabase/release/tenant-dashboard-access-forward-candidate.sql'));
+  await db.exec(read('supabase/release/tenant-account-home-forward-candidate.sql'));
+  await db.exec(read('supabase/release/tenant-dashboard-access-forward-candidate.sql'));
 
   const organization = await scalar("select id as value from public.organizations where slug = 'champion-life'");
   const foreign = await scalar("select id as value from public.organizations where slug = 'sowgo'");
@@ -95,6 +97,11 @@ try {
   }
 
   const access = (tenant = organization) => scalar('select public.tenant_dashboard_access($1) as value', [tenant]);
+  const home = (slug = 'champion-life') => scalar('select public.tenant_account_home_access($1) as value', [slug]);
+  const group = (name, tenant = organization) => scalar(`insert into private.tenant_groups (organization_id, name)
+    values ($1, $2) returning id as value`, [tenant, name]);
+  const enroll = (actor, groupId, tenant = organization) => query(`insert into private.tenant_group_memberships
+    (organization_id, group_id, person_id) values ($1, $2, $3)`, [tenant, groupId, actor.id]);
   async function proof(actor, want) {
     await as(actor.user);
     assert.deepEqual(await access(), want);
@@ -106,33 +113,52 @@ try {
   ];
   const allDashboardIds = [
     ...(classroomFoundation ? ['kids'] : []), 'church', 'serve-teams', 'family-hub',
-    'connect-follow-up', 'my-account',
+    'connect-follow-up', 'groups', 'my-account',
   ];
+  const approvedGroup = await group('Fixture Ministry Group');
   for (const number of [1, 2, 3, 4]) {
     const full = await person(`full-access-${number}`);
     await makeStaff(full, [...staffPerms, 'finance.reports.read']);
     await household(full, true);
     await classroom(full, 'admin');
+    await enroll(full, approvedGroup);
     await query(`insert into private.giving_donor_account_links
       (organization_id, person_id, user_id, active, verification_reference)
       values ($1, $2, $3, true, 'Fixture donor verification')`, [organization, full.id, full.user]);
     await proof(full, expected(allDashboardIds, { personal: true, household: true, staff: true }));
+    const homeAccess = await home();
+    assert.deepEqual(homeAccess.dashboard_ids, allDashboardIds);
+    assert.equal(homeAccess.organization_id, organization);
+    assert.deepEqual(homeAccess.groups, ['Fixture Ministry Group']);
+    assert.equal(homeAccess.features.finance_overview, true);
+    assert.equal(homeAccess.features.follow_up, true);
+    if (classroomFoundation) assert.equal(homeAccess.features.classroom_role, 'admin');
     await denied(() => access(foreign));
+    await denied(() => home('sowgo'));
   }
 
   const financeExcluded = await person('full-ministry-no-finance');
   await makeStaff(financeExcluded, staffPerms);
   await household(financeExcluded, false);
   await classroom(financeExcluded, 'admin');
+  await enroll(financeExcluded, approvedGroup);
   await proof(financeExcluded, expected(allDashboardIds));
+  assert.equal((await home()).features.finance_overview, false);
 
   const kidsOnly = await person('kids-station-only');
   await makeStaff(kidsOnly, ['checkin.view']);
   await classroom(kidsOnly, 'station');
-  await proof(kidsOnly, expected(classroomFoundation ? ['kids', 'my-account'] : ['my-account']));
+  if (classroomFoundation) {
+    await proof(kidsOnly, expected(['kids', 'my-account']));
+    assert.equal((await home()).features.classroom_role, 'station');
+  } else {
+    await as(kidsOnly.user);
+    await denied(home);
+  }
   await as(null, 'owner');
   await classroom(kidsOnly, 'revoke');
-  await proof(kidsOnly, expected(['my-account']));
+  await as(kidsOnly.user);
+  await denied(home);
 
   const partnerOnly = await person('partner-only', { direct: false });
   await as(admin);
@@ -148,6 +174,12 @@ try {
   await query('insert into public.organization_person_tags (organization_id, person_id, tag_id) values ($1, $2, $3)',
     [organization, partnerOnly.id, partnerTag]);
   await proof(partnerOnly, expected(['connect-follow-up'], noFinance, 'connect-follow-up'));
+  const partnerHome = await home();
+  assert.deepEqual(partnerHome.groups, []);
+  assert.deepEqual(partnerHome.serving_teams, []);
+  assert.equal(partnerHome.features.sowgo_partner, true);
+  assert.equal(partnerHome.features.follow_up, false);
+  assert.equal(partnerHome.features.outreach, false);
   await as(admin);
   await query('update public.organization_person_tags set active = false where person_id = $1 and tag_id = $2',
     [partnerOnly.id, partnerTag]);
@@ -164,10 +196,34 @@ try {
   await as(admin);
   await query('insert into public.organization_person_tags (organization_id, person_id, tag_id) values ($1, $2, $3)',
     [organization, guest.id, interestTag]);
-  await proof(guest, expected(['my-account']));
+  await as(guest.user);
+  await denied(home);
+  await denied(access);
   await denied(() => access(foreign));
   await denied(() => access(null));
   await denied(() => query('select private.tenant_dashboard_person($1, $2)', [organization, member.user]));
+
+  const groupMember = await person('approved-group-member');
+  const inactiveGroup = await group('Fixture Inactive Group');
+  const unrelatedGroup = await group('Fixture Unrelated Group');
+  const foreignGroup = await group('Fixture Foreign Group', foreign);
+  await enroll(groupMember, approvedGroup);
+  await enroll(groupMember, inactiveGroup);
+  await enroll(member, unrelatedGroup);
+  await query('update private.tenant_groups set active = false where id = $1', [inactiveGroup]);
+  await assert.rejects(enroll(groupMember, foreignGroup), { code: '23503' });
+  await assert.rejects(enroll(groupMember, foreignGroup, foreign), { code: '23503' });
+  await proof(groupMember, expected(['groups', 'my-account']));
+  assert.deepEqual((await home()).groups, ['Fixture Ministry Group']);
+  await denied(() => query('select * from private.tenant_group_memberships'));
+  await denied(() => enroll(guest, approvedGroup));
+  await denied(() => home('sowgo'));
+  await as(null, 'owner');
+  await query('update private.tenant_group_memberships set active = false where group_id = $1 and person_id = $2',
+    [approvedGroup, groupMember.id]);
+  await as(groupMember.user);
+  await denied(home);
+
   if (serveTeamsFoundation) {
     await as(null, 'owner');
     const team = await scalar(`insert into private.serve_teams (organization_id, name)
@@ -177,9 +233,11 @@ try {
     await query(`insert into private.serve_memberships (organization_id, team_id, position_id, person_id)
       values ($1, $2, $3, $4)`, [organization, team, position, guest.id]);
     await proof(guest, expected(['serve-teams', 'my-account']));
+    assert.deepEqual((await home()).serving_teams, ['Fixture Serve Team']);
     await as(null, 'owner');
     await query('update private.serve_memberships set active = false where position_id = $1', [position]);
-    await proof(guest, expected(['my-account']));
+    await as(guest.user);
+    await denied(home);
   }
 
   const campaignStaff = await person('outreach-campaign-checkin');
@@ -191,9 +249,12 @@ try {
     values ($1, $2, 'local_leader', array['view','registration.view','checkin.manage'], 'Fixture outreach check-in')`,
   [campaign, campaignStaff.user]);
   await proof(campaignStaff, expected(['connect-follow-up', 'my-account']));
+  assert.equal((await home()).features.outreach_registration, true);
+  assert.equal((await home()).features.sowgo_partner, false);
   await as(null, 'owner');
   await query('update public.outreach_campaign_assignments set active = false where campaign_id = $1', [campaign]);
-  await proof(campaignStaff, expected(['my-account']));
+  await as(campaignStaff.user);
+  await denied(home);
 
   const unlinked = await person('unlinked', { link: false });
   const unverified = await person('unverified', { verified: false });
@@ -210,7 +271,8 @@ try {
   await as(null, 'service_role');
   await denied(access);
 
-  console.log('PASS four full-access profiles, finance-excluded staff, partner-only landing, member, guest, campaign, and tenant boundaries.');
+  console.log('PASS four full-access profiles, finance exclusion, partner-only landing, campaign access, and tenant boundaries.');
+  console.log('PASS Groups membership, revocation, roster isolation, and denial for interest-only and no-grant accounts.');
   console.log(classroomFoundation ? 'PASS Kids grant pins Kids first and revocation removes it.' :
     'PASS Kids stays closed without the reviewed Classroom grant schema.');
   if (serveTeamsFoundation) console.log('PASS Serve Teams membership and revocation.');

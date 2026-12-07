@@ -1,47 +1,256 @@
 (() => {
+  'use strict';
+
   const routes = window.ChampionLifeTenantAccount;
   const auth = window.ChampionLifeAuth;
+  const api = auth?.client?.auth;
+  const config = window.CHAMPION_LIFE_SUPABASE;
   const status = document.getElementById('account-home-status');
+  const retry = document.getElementById('account-home-retry');
   const signOut = document.getElementById('account-sign-out');
+  const logo = document.getElementById('account-home-logo');
+  const switcher = document.getElementById('account-view-switcher');
+  const dashboard = document.getElementById('account-dashboard');
+  const title = document.getElementById('account-dashboard-title');
+  const content = document.getElementById('account-dashboard-content');
+  const labels = {
+    kids: 'Kids',
+    church: 'Church',
+    'serve-teams': 'Serve Teams',
+    'family-hub': 'Family Hub',
+    'connect-follow-up': 'Connect & Follow-Up',
+    groups: 'Groups',
+    'my-account': 'My Account',
+  };
+  const orgId = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
+  let revision = 0;
+  let activeUser;
+  let access;
+  let signingOut = false;
+  let partnerOnly = false;
+
+  function node(tag, text) {
+    const element = document.createElement(tag);
+    if (text) element.textContent = text;
+    return element;
+  }
+
+  function showStatus(message, canRetry = false) {
+    status.textContent = message;
+    status.hidden = !message;
+    retry.hidden = !canRetry;
+  }
+
+  function setBrand(sowgo) {
+    partnerOnly = sowgo;
+    document.body.dataset.accountBrand = sowgo ? 'sowgo' : 'champion-life';
+    logo.src = sowgo ? '/assets/images/sowgo-logo.png' : '/assets/images/logo-gold.png';
+    logo.alt = sowgo ? 'SowGo' : 'Champion Life';
+  }
+
+  function closeDashboard() {
+    revision++;
+    access = null;
+    switcher.hidden = true;
+    switcher.replaceChildren();
+    dashboard.hidden = true;
+    delete dashboard.dataset.dashboard;
+    title.textContent = '';
+    content.replaceChildren();
+  }
+
+  function addLinks(entries) {
+    if (!entries.length) return;
+    const list = node('ul');
+    list.className = 'account-dashboard-links';
+    for (const [label, href, finance] of entries) {
+      const item = node('li');
+      const link = node('a', label);
+      link.href = href;
+      if (finance) link.dataset.finance = finance;
+      item.append(link);
+      list.append(item);
+    }
+    content.append(list);
+  }
+
+  function addList(value) {
+    const items = Array.isArray(value) ? value.filter(item => typeof item === 'string' && item.trim()) : [];
+    if (!items.length) return false;
+    const list = node('ul');
+    list.className = 'account-dashboard-list';
+    for (const item of items) list.append(node('li', item));
+    content.append(list);
+    return true;
+  }
+
+  function renderDashboard(id) {
+    const { email, data } = access;
+    const features = data.features || {};
+    const finance = data.finance || {};
+    dashboard.dataset.dashboard = id;
+    title.textContent = partnerOnly ? 'SowGo Outreach' : labels[id];
+    content.replaceChildren();
+
+    if (id === 'kids') {
+      const role = { admin: 'Classroom administrator', station: 'Check-in station volunteer' }[features.classroom_role];
+      content.append(node('p', role || 'Your account has access to Champion Kids.'));
+      addLinks([['Champion Kids information', '/kids.html']]);
+    } else if (id === 'church') {
+      addLinks([
+        ['My Discipleship', '/my-discipleship.html'],
+        ['Watch Live', '/watch.html'],
+      ]);
+    } else if (id === 'serve-teams') {
+      if (!addList(data.serving_teams)) content.append(node('p', 'No personal team assignments to display.'));
+    } else if (id === 'family-hub') {
+      addLinks([['Open Family Hub', '/family-hub.html']]);
+    } else if (id === 'connect-follow-up') {
+      const links = [];
+      if (features.follow_up === true) links.push(['People & Follow-Up', '/staff-people.html']);
+      if (features.guest_team === true) links.push(['Guest Follow-Up', '/staff-guests.html']);
+      if (features.outreach_registration === true) links.push(['SowGo Registration & Check-In', '/staff-outreach-registration.html']);
+      if (features.outreach_volunteers === true) links.push(['SowGo Volunteer Applications', '/staff-outreach-volunteers.html']);
+      if (features.outreach_finance === true) links.push(['SowGo Financial Review', '/staff-outreach-partners.html', 'outreach']);
+      if (features.sowgo_partner === true) links.push([
+        'Open SowGo Partner Platform',
+        '/partner-platform.html?' + new URLSearchParams({ organization: data.organization_id }),
+      ]);
+      if (links.length) addLinks(links);
+      else content.append(node('p', 'Your account has access to this dashboard.'));
+    } else if (id === 'groups') {
+      if (!addList(data.groups)) content.append(node('p', 'No active groups to display.'));
+    } else if (id === 'my-account') {
+      content.append(node('p', email));
+      const links = [];
+      if (finance.personal === true) links.push(['Open GiveHub (separate sign-in)', '/giving-dashboard.html', 'personal']);
+      if (finance.household === true) links.push(['Household giving', '/family-hub.html', 'household']);
+      if (finance.staff === true && features.finance_overview === true) {
+        links.push(['Giving Overview', '/staff-giving-overview.html', 'staff']);
+      }
+      addLinks(links);
+    }
+    for (const button of switcher.children) {
+      if (button.dataset.dashboard === id) button.setAttribute('aria-current', 'true');
+      else button.removeAttribute('aria-current');
+    }
+    dashboard.hidden = false;
+  }
+
+  function dashboardPath(id) {
+    return id === access.initial ? routes.homePath : routes.homePath + '?' + new URLSearchParams({ view: id });
+  }
+
+  function restoreDashboard() {
+    if (!access) return;
+    const requested = new URLSearchParams(location.search).getAll('view');
+    const id = requested.length === 1 && access.ids.includes(requested[0]) ? requested[0] : access.initial;
+    const path = dashboardPath(id);
+    if (location.pathname + location.search + location.hash !== path) history.replaceState(null, '', path);
+    renderDashboard(id);
+  }
+
+  function openDashboard(data, ids, email) {
+    const initial = ids.includes(data.initial_dashboard_id) ? data.initial_dashboard_id : ids[0];
+    access = { data, ids, initial, email };
+    setBrand(initial === 'connect-follow-up' && ids.length === 1 && data.initial_dashboard_id === initial);
+    for (const id of ids) {
+      const button = node('button', labels[id]);
+      button.type = 'button';
+      button.dataset.dashboard = id;
+      button.setAttribute('aria-controls', dashboard.id);
+      button.addEventListener('click', () => {
+        if (!access?.ids.includes(id)) return;
+        const path = dashboardPath(id);
+        if (location.pathname + location.search !== path) history.pushState(null, '', path);
+        renderDashboard(id);
+      });
+      switcher.append(button);
+    }
+    showStatus('');
+    switcher.hidden = false;
+    restoreDashboard();
+  }
+
+  function goToSignIn() {
+    const query = partnerOnly ? '?brand=sowgo' : '';
+    location.replace(routes.signInPath + query);
+  }
 
   async function showHome() {
-    if (!auth) throw new Error();
-    const session = await auth.getSession();
-    if (!session?.access_token) return location.replace(routes.signInPath);
-    const verification = await auth.client.auth.getUser(session.access_token);
-    if (verification.error || verification.data?.user?.id !== session.user?.id ||
-        verification.data.user.is_anonymous) {
-      await auth.client.auth.signOut({ scope: 'local' });
-      return location.replace(routes.signInPath);
+    closeDashboard();
+    setBrand(false);
+    signOut.hidden = true;
+    const request = revision;
+    showStatus('Checking your account…');
+    try {
+      if (!api) throw new Error('Account configuration unavailable');
+      const session = await auth.getSession();
+      if (request !== revision) return;
+      if (!session?.access_token || !session.user?.id) return goToSignIn();
+      activeUser = session.user.id;
+      const { data: verification, error: verificationError } = await api.getUser(session.access_token);
+      if (request !== revision) return;
+      const user = verification?.user;
+      if (verificationError && verificationError.status !== 401 && verificationError.status !== 403) throw verificationError;
+      if (user?.id !== activeUser || !user.email_confirmed_at || user.is_anonymous === true) {
+        await api.signOut({ scope: 'local' });
+        if (request === revision) goToSignIn();
+        return;
+      }
+      signOut.hidden = false;
+      // The separate loopback tenant-provisioning fixture uses its existing staff entry.
+      if (config?.tenantPreview) return location.replace('/staff-people.html');
+
+      const slug = config?.tenantAccountSlug || 'champion-life';
+      const { data, error } = await auth.client.rpc('tenant_account_home_access', { p_slug: slug });
+      if (request !== revision) return;
+      const current = await auth.getSession();
+      if (request !== revision || current?.user?.id !== user.id) return;
+      if (error && error.code !== '42501') throw error;
+      const ids = Array.isArray(data?.dashboard_ids) ? Object.keys(labels).filter(id => data.dashboard_ids.includes(id)) : [];
+      if (error || ids.length === 0) {
+        showStatus('This account does not have any dashboard access.');
+        return;
+      }
+      if (!orgId.test(data.organization_id || '')) throw new Error('Missing tenant context');
+      openDashboard(data, ids, user.email);
+    } catch {
+      if (request === revision) showStatus('Account access could not be checked. Please try again.', true);
     }
-    signOut.hidden = false;
-    if (window.CHAMPION_LIFE_SUPABASE?.tenantPreview) {
-      return location.replace('/staff-people.html');
-    }
-    const slug = window.CHAMPION_LIFE_SUPABASE?.tenantAccountSlug || 'champion-life';
-    const result = await auth.client.rpc('tenant_account_home_access', { p_slug: slug });
-    if (result.error || !result.data?.dashboard_ids?.length) {
-      status.textContent = 'This account does not have access to Champion Life.';
-      return;
-    }
-    const { initial_dashboard_id: initial, organization_id: organization } = result.data;
-    if (initial === 'connect-follow-up' && /^[\da-f-]{36}$/i.test(organization)) {
-      return location.replace('/partner-platform.html?' + new URLSearchParams({ organization }));
-    }
-    status.textContent = 'You’re signed in to Champion Life.';
   }
 
   signOut.addEventListener('click', async () => {
+    if (signingOut) return;
+    signingOut = true;
     signOut.disabled = true;
+    closeDashboard();
+    showStatus('Signing out…');
     try {
-      const { error } = await auth.client.auth.signOut({ scope: 'local' });
+      const { error } = await api.signOut({ scope: 'local' });
       if (error) throw error;
-      location.replace(routes.signInPath);
+      goToSignIn();
     } catch {
-      status.textContent = 'Could not sign out. Please try again.';
+      showStatus('Could not sign out. Please try again.');
       signOut.disabled = false;
+      signingOut = false;
     }
   });
-
-  showHome().catch(() => { status.textContent = 'Account access could not be checked. Please try again.'; });
+  retry.addEventListener('click', showHome);
+  window.addEventListener('popstate', restoreDashboard);
+  window.addEventListener('pagehide', closeDashboard);
+  window.addEventListener('pageshow', event => { if (event.persisted) void showHome(); });
+  api?.onAuthStateChange((event, session) => {
+    if (signingOut) return;
+    if (event === 'SIGNED_OUT') {
+      closeDashboard();
+      signOut.hidden = true;
+      goToSignIn();
+    } else if ((event === 'SIGNED_IN' && activeUser && session?.user?.id !== activeUser) || event === 'USER_UPDATED') {
+      closeDashboard();
+      signOut.hidden = true;
+      setTimeout(showHome, 0);
+    }
+  });
+  void showHome();
 })();
