@@ -46,4 +46,4 @@ node tools/backend-tests/outreach-prechecklist-gateway.test.mjs
 node tools/backend-tests/outreach-prechecklist.test.mjs
 ```
 
-The local Chromium rehearsal used a disposable PostgreSQL 17 database, a campaign-scoped staff identity, and simulated GoTrue, Turnstile, and Resend responses. A fictional response saved successfully, appeared in the coordinator's list and detail view, and was blocked from another tenant's coordinator. The local inbox adapter received one matching notification request.
+The local Chromium rehearsal used a disposable PostgreSQL 17 database, a campaign-scoped staff identity, and simulated GoTrue, Turnstile, and Resend responses. A fictional response saved successfully, appeared in the coordinator's list and detail view, and was blocked from another tenant's coordinator. The local inbox adapter received one matching notification request. [Desktop form at 1440px](outreach-prechecklist-proof/minden-prechecklist-local-desktop.png) · [Mobile form at 390px](outreach-prechecklist-proof/minden-prechecklist-local-390px.png)

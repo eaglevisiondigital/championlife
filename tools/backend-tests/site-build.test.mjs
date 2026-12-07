@@ -121,6 +121,28 @@ try {
     assert.equal(result.backend, 'blocked', 'unregistered preview branches never inherit old shared targets');
     assert(!(await readFile(path.join(fixture, 'dist', configPath), 'utf8')).includes(production.url));
   }
+  const prechecklistBranch = 'codex/outreach-prechecklist-20261202';
+  const prechecklistRef = 'lyyunfsiiihivmelnvlt';
+  const targetsPath = path.join(fixture, 'config/platform/acceptance-targets.json');
+  const targets = JSON.parse(await readFile(targetsPath, 'utf8'));
+  targets.branches[prechecklistBranch] = prechecklistRef;
+  await writeFile(targetsPath, JSON.stringify(targets));
+  const prechecklistPreview = { CONTEXT: 'deploy-preview', REVIEW_ID: '183', HEAD: prechecklistBranch, BRANCH: 'main' };
+  assert.equal((await buildSite({ root: fixture, env: prechecklistPreview })).backend, 'isolated-preview');
+  const preview = await readFile(path.join(fixture, 'dist', configPath), 'utf8');
+  assert(preview.includes('https://' + prechecklistRef + '.supabase.co'));
+  assert(!preview.includes(production.url));
+  assert(!preview.includes(production.publishableKey));
+  for (const env of [{ ...prechecklistPreview, REVIEW_ID: '184' },
+    { ...prechecklistPreview, HEAD: 'another-branch', BRANCH: prechecklistBranch },
+    { ...prechecklistPreview, CONTEXT: 'branch-deploy' }]) {
+    assert.equal((await buildSite({ root: fixture, env })).backend, 'blocked');
+  }
+  await buildSite({ root: fixture, env: { ...prechecklistPreview, CONTEXT: 'production' } });
+  assert.equal(await readFile(path.join(fixture, 'dist', configPath), 'utf8'), source);
+  targets.denied.push(prechecklistRef);
+  await writeFile(targetsPath, JSON.stringify(targets));
+  assert.equal((await buildSite({ root: fixture, env: prechecklistPreview })).backend, 'blocked');
   await assert.rejects(buildSite({ root: fixture, env: { NETLIFY: 'true' } }), /context/);
   await assert.rejects(buildSite({ root: fixture, env: { CONTEXT: 'typo' } }), /context/);
   for (const file of ['../outside.js', 'docs/private.html', 'assets/.env', 'assets/debug.js.map']) {
