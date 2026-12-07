@@ -27,10 +27,10 @@ const authenticated = { access_token: callbackAccess, refresh_token: callbackRef
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const clone = value => JSON.parse(JSON.stringify(value));
 
-async function harness({ suffix = '', site = origin, backend = project, existing = false, rejectVerification = false,
+async function harness({ suffix = '', pagePath = route, site = origin, backend = project, existing = false, rejectVerification = false,
   failLookup = false, missingVerifySession = false, replacedImplicitToken = false, rejectPassword = false,
   rejectSignIn = false, mismatchedRefreshUser = false } = {}) {
-  let pageUrl = new URL(route + suffix, site);
+  let pageUrl = new URL(pagePath + suffix, site);
   const dom = new JSDOM(html, { url: pageUrl.href });
   const calls = { sdk: [], verify: [], callbackSession: [], refresh: [], persist: [], getUser: [], update: [], login: [], buckets: [],
     replacements: [], navigations: [], outgoing: [], order: [], logs: [] };
@@ -201,6 +201,18 @@ for (const options of [
     if (options.suffix?.includes('access_token=') && options.suffix.includes(tokenWith({ exp: epoch - 1 }))) {
       assert.deepEqual(h.calls.callbackSession, [], 'An expired implicit credential is rejected before an Auth session request');
     }
+    assertPrivate(h);
+  } finally { h.close(); }
+}
+
+{
+  const pagePath = '/staff-finish-signup';
+  const h = await harness({ pagePath, suffix: query('recovery') });
+  try {
+    assert.deepEqual(h.calls.replacements, [origin + pagePath]);
+    assert.equal(hidden(h.byId('password-form')), false);
+    await h.submit('password-form', passwordValues);
+    assert.deepEqual(h.calls.navigations, [origin + station]);
     assertPrivate(h);
   } finally { h.close(); }
 }

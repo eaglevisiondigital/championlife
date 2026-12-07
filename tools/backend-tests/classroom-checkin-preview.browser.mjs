@@ -8,6 +8,7 @@ import { createServer } from 'node:http';
 import { extname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
+import { JSDOM } from 'jsdom';
 import { chromium } from 'playwright';
 import { handleGuestIntake } from '../../supabase/functions/_shared/guest-intake.mjs';
 import {
@@ -111,7 +112,7 @@ async function verifyHostedAssets(origin) {
     'assets/js/classroom-checkin-staff.js', 'assets/js/classroom-checkin-family.js',
     'assets/js/classroom-checkin-import.js', 'assets/js/classroom-checkin-print.js', 'assets/js/classroom-checkin-qr.js',
     roomConfigurationPath, 'assets/js/vendor/qrcode-generator.js',
-    'staff-finish-signup.html', 'assets/js/staff-finish-signup.js',
+    'assets/js/staff-finish-signup.js',
     ...Object.values(logoAssets).map(path => path.slice(1)),
   ]) {
     const url = new URL('/' + filename, origin);
@@ -119,6 +120,24 @@ async function verifyHostedAssets(origin) {
     assert.equal(response.status, 200, `Immutable preview serves ${filename}`);
     assert.deepEqual(Buffer.from(await response.arrayBuffer()), await readFile(resolve(dist, filename)),
       `Preview asset ${filename} matches this candidate`);
+  }
+  const path = '/staff-finish-signup.html';
+  const response = await fetch(new URL(path, origin), { redirect: 'error', signal: AbortSignal.timeout(12000) });
+  assert.equal(response.status, 200, 'Immutable preview serves the staff password page');
+  const local = new JSDOM(await readFile(resolve(dist, path.slice(1)), 'utf8'));
+  const deployed = new JSDOM(await response.text());
+  try {
+    for (const selector of [
+      '#staff-finish-password-form', '#staff-finish-signin-form', 'meta[name="referrer"]',
+      'meta[http-equiv="Content-Security-Policy"]', 'script[src="assets/js/staff-finish-signup.js"]',
+    ]) {
+      assert.ok(local.window.document.querySelector(selector), `Candidate password page contains ${selector}`);
+      assert.equal(deployed.window.document.querySelector(selector)?.outerHTML,
+        local.window.document.querySelector(selector).outerHTML, `Deployed password page matches ${selector}`);
+    }
+  } finally {
+    local.window.close();
+    deployed.window.close();
   }
 }
 

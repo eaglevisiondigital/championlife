@@ -3,7 +3,7 @@
 
   const previewOrigin = 'https://deploy-preview-218--championlifechurch.netlify.app';
   const backend = 'https://eoaewbocjejdiljemoht.supabase.co';
-  const pagePath = '/staff-finish-signup.html';
+  const pagePaths = new Set(['/staff-finish-signup.html', '/staff-finish-signup']);
   const classroomPath = '/staff-classroom-check-in.html';
   const linkTypes = new Set(['signup', 'recovery']);
   const implicitFields = new Set(['access_token', 'refresh_token', 'type', 'expires_in', 'expires_at', 'token_type']);
@@ -78,7 +78,7 @@
     let callbackAuth;
     let active = true;
 
-    if (location.origin !== previewOrigin || location.pathname !== pagePath || configuration?.url !== backend ||
+    if (location.origin !== previewOrigin || !pagePaths.has(location.pathname) || configuration?.url !== backend ||
         !/^sb_publishable_[A-Za-z0-9_-]+$/.test(configuration?.publishableKey || '') || typeof createClient !== 'function') {
       callback = null;
       status.textContent = 'Staff account setup is unavailable at this address.';
