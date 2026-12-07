@@ -1,4 +1,5 @@
-import { readGpGivingRehearsal } from '../_shared/giving/gp-giving-rehearsal.mjs';
+import { readGpGivingRuntime } from '../_shared/giving/gp-giving-sandbox-runtime.mjs';
 import { createGpGivingEnrollmentHandler } from './gateway.mjs';
 
-Deno.serve(createGpGivingEnrollmentHandler(readGpGivingRehearsal((key: string) => Deno.env.get(key) || '')));
+const { config, processor } = readGpGivingRuntime((key: string) => Deno.env.get(key) || '');
+Deno.serve(createGpGivingEnrollmentHandler(config, { processor }));

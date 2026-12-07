@@ -1,0 +1,10 @@
+# GP Giving item 2 sandbox handoff
+
+Paul, please confirm the following for Champion Life’s isolated NMI sandbox. This is for the GP Giving draft acceptance run.
+
+1. Provide the isolated test merchant and account references, hosted card component and public tokenization key, and confirm the format for secure entry of the sandbox Payments and Query credentials by their custodian.
+2. Confirm each sandbox `processor_id` and actual sandbox MID for Online (`8494014`), Youth (`8494076`), Kids (`8494077`), and SowGo Outreach (`8494089`), or identify the sandbox equivalent of each reference and confirm the MID-level duplicate checks allow the split sales.
+3. Confirm the sandbox credential scopes for hosted-token `$0.00` validation with `customer_vault=add_customer`, Vault reuse across the four processor routes, routed sale, refund, void, and authoritative Query, and provide the approved hosted test fixtures including the `$0.75` Kids-only decline that leaves validation and the other sales successful.
+4. Subscribe the isolated sandbox gateway to sales, transaction-reference-bearing declines, refunds, and fixture voids at `https://rypmibgtfdynbxcrdtvc.supabase.co/functions/v1/nmi-giving-webhook?organization=4e248565-53a4-4d16-a63a-bbbb88369100&gateway=4e248565-53a4-4d16-a63a-bbbb88369101`, confirm the selectable event names, arrange secure entry of the sandbox signing secret, and send one signed test-mode event with event ID, type, merchant ID, processor ID, transaction ID, and `Webhook-Signature` (`t=<nonce>,s=<HMAC-SHA256 hex>` over `<nonce>.<raw JSON>`).
+5. Identify the authoritative field and Query response or processor report that shows the exact bank-statement descriptor for each transaction and route, including a sample with its transaction ID.
+6. Identify the authoritative sandbox settlement report or export for all four routes and its availability window, including processor/MID, batch, posted sale and refund IDs, UTC posting times, gross, fees, net, and deposit reference.

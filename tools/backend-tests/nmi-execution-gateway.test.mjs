@@ -1,8 +1,8 @@
-import assert from 'node:assert/strict';import {randomUUID as uid,createHmac} from 'node:crypto';
+import assert from 'node:assert/strict';import {randomUUID as uid,createHash,createHmac} from 'node:crypto';
 import {createGivingHandler} from '../../supabase/functions/nmi-giving/gateway.mjs';
-import {createGivingWebhook} from '../../supabase/functions/nmi-giving-webhook/gateway.mjs';
+import {createGivingWebhook,NMI_GIVING_WEBHOOK_ACCEPTANCE_PIN} from '../../supabase/functions/nmi-giving-webhook/gateway.mjs';
 import {database,seed,f,form} from './nmi-execution-fixture.mjs';
-const db=await database();const project='https://cccccccccccccccccccc.supabase.co',origin='https://deploy-preview-999--championlifechurch.netlify.app',key='SYNTHETIC_NMI_SECRET_NOT_REAL';
+const db=await database();const project='https://rypmibgtfdynbxcrdtvc.supabase.co',origin='https://deploy-preview-999--championlifechurch.netlify.app',key='SYNTHETIC_NMI_SECRET_NOT_REAL';
 const config={project,enabled:true,acceptance_pin:{project,name:'champion-life-nmi-giving-acceptance',origins:[origin]},origins:[origin],serviceKey:'SYNTHETIC_SERVICE_KEY',publicKey:'sb_publishable_SYNTHETIC',turnstileSecret:'SYNTHETIC_CHALLENGE',pepper:'SYNTHETIC_HASH_PEPPER_WITH_32_CHARS'};
 let mode='success',sales=0,lookups=0,completeFailure=false,queries=[];const transactions=new Map();
 const xml=row=>'<nm_response><transaction><transaction_id>'+row.id+'</transaction_id><processor_id>synthetic-main</processor_id><currency>USD</currency><order_id>'+row.order+'</order_id><condition>complete</condition><action><amount>25.00</amount><action_type>sale</action_type><success>1</success></action><cc_number>xxxx1111</cc_number></transaction></nm_response>';
@@ -38,12 +38,39 @@ try{
  assert.equal((await(await call({...p,request_key:uid()})).json()).status,'pending');assert.equal(sales,before);
  await db.exec('reset role');const original=(await db.query('select id from private.nmi_giving_attempts where session_id=$1',[s.session_id])).rows[0].id;
  mode='success';const recoveryHandler=createGivingHandler({...config,enabled:false,recoveryEnabled:true},fetcher,()=>key);result=await(await call({action:'execute',organization_id:f.org,session_id:s.session_id,leg_id:s.legs[0].id,operation:'transaction',parent_attempt_id:original,request_key:uid()},true,recoveryHandler)).json();assert.equal(result.status,'success');assert.equal(sales,before);assert(queries.some(q=>q.order_id===original));
- // Verified signed webhook creates lookup only, never another sale or direct posting.
- const webhook=createGivingWebhook(config,fetcher,()=>key),event={event_id:'synthetic-http-event',event_type:'transaction.sale.success',event_body:{features:{is_test_mode:true},merchant:{id:'synthetic-merchant'},transaction_id:[...transactions.keys()][0],processor_id:'synthetic-main'}};
- const body=JSON.stringify(event),nonce='synthetic-nonce',signature='t='+nonce+',s='+createHmac('sha256',key).update(nonce+'.'+body).digest('hex');
- const request=()=>new Request(project+'/functions/v1/nmi-giving-webhook?organization='+f.org+'&gateway='+f.nmi,{method:'POST',headers:{'Webhook-Signature':signature},body});
- assert.equal((await webhook(request())).status,200);assert.equal((await webhook(request())).status,200);assert.equal(sales,before);
- const bad=new Request(project+'/functions/v1/nmi-giving-webhook?organization='+f.org+'&gateway='+f.nmi,{method:'POST',headers:{'Webhook-Signature':signature},body:body+' '});assert.equal((await webhook(bad)).status,409);
+ // A verified event records only safe fields in the acceptance schema and never creates a sale.
+ const webhookConfig={...config,acceptance_pin:NMI_GIVING_WEBHOOK_ACCEPTANCE_PIN};
+ const webhook=createGivingWebhook(webhookConfig,fetcher,name=>{
+  assert.equal(name,'PAYMENTS_'+f.nmi.replaceAll('-','').toUpperCase()+'_SANDBOX_WEBHOOK_V1');
+  return key;
+ });
+ const event={event_id:'synthetic-http-event',event_type:'transaction.sale.success',event_body:{features:{is_test_mode:true},merchant:{id:'synthetic-merchant'},transaction_id:[...transactions.keys()][0],processor_id:'synthetic-main',memo:'Synthetic café'}};
+ const body=JSON.stringify(event),nonce='synthetic-nonce';
+ const sign=text=>'t='+nonce+',s='+createHmac('sha256',key).update(nonce+'.'+text).digest('hex');
+ const request=(text=body,signature=sign(text))=>new Request(project+'/functions/v1/nmi-giving-webhook?organization='+f.org+'&gateway='+f.nmi,{method:'POST',headers:{'Webhook-Signature':signature},body:text});
+ const recorded=async()=>{
+  await db.exec('reset role');
+  return (await db.query('select event_id, provider_reference, kind, digest from private.nmi_giving_events where gateway_id=$1',[f.nmi])).rows;
+ };
+ assert.equal((await recorded()).length,0);
+ const misdirected=createGivingWebhook({...webhookConfig,project:'https://exdocjbmylgxssanymjk.supabase.co'},async()=>assert.fail('Wrong project reached storage'),()=>assert.fail('Wrong project read a secret'));
+ assert.equal((await misdirected(request())).status,503);
+ assert.equal((await webhook(request(body+' ',sign(body)))).status,409);
+ assert.equal((await recorded()).length,0);
+
+ response=await webhook(request());
+ assert.equal(response.status,200);
+ assert.deepEqual(await response.json(),{accepted:true,duplicate:false});
+ const rows=await recorded();
+ assert.deepEqual(rows,[{event_id:event.event_id,provider_reference:event.event_body.transaction_id,kind:'transaction',digest:createHash('sha256').update(body).digest('hex')}]);
+ const afterLookup=lookups;
+ response=await webhook(request());
+ assert.deepEqual(await response.json(),{accepted:true,duplicate:true});
+ assert.equal((await webhook(request(body+' '))).status,409);
+ assert.deepEqual(await recorded(),rows);
+ assert.equal(lookups,afterLookup);
+ assert.equal(sales,before);
+ console.log('PASS locally signed synthetic webhook record: 0 → 1; event='+rows[0].event_id+'; transaction='+rows[0].provider_reference+'; SHA-256='+rows[0].digest+'; exact replay stable and tampering rejected');
  await db.exec('reset role');const stored=JSON.stringify((await db.query('select to_jsonb(a) v from private.nmi_giving_attempts a')).rows);assert(!stored.includes('hosted-token'));assert(!stored.includes(key));
  console.log('PASS dedicated gateway + real synthetic SQL pipeline: anonymous sale/authoritative query/ledger/held receipt, replay, decline, timeout/order lookup recovery, verified webhook/replay/tamper, fixed sandbox host, zero provider network calls');
 }catch(e){console.error('GATEWAY FAILURE',e.message);process.exitCode=1}finally{await db.close()}

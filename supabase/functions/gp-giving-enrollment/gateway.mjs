@@ -1,5 +1,7 @@
 import { gpUuid } from '../_shared/giving/gp-giving-rehearsal.mjs';
 import { createFakeGpGivingProcessor, isGpGivingCardToken } from '../_shared/payments/gp-giving-processor.mjs';
+import { gpSandboxRequestAllowed } from '../_shared/giving/gp-giving-sandbox-config.mjs';
+import { isNmiSandboxPaymentToken } from '../_shared/payments/gp-giving-nmi-sandbox.mjs';
 
 const SETUP_TOKEN = /^[0-9a-f]{64}$/;
 const ALLOWED_FIELDS = new Set(['organizationId', 'cardToken', 'requestKey', 'setupToken']);
@@ -28,7 +30,9 @@ async function setupDigest(token) {
   return Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
-export function createGpGivingEnrollmentHandler(config, { fetcher = fetch, processor = createFakeGpGivingProcessor() } = {}) {
+/** @param {{fetcher?: typeof fetch, processor?: Pick<import('../_shared/payments/gp-giving-processor.mjs').GpGivingProcessor, 'enrollVault'>}} [dependencies] */
+export function createGpGivingEnrollmentHandler(config, dependencies = {}) {
+  const { fetcher = fetch, processor = createFakeGpGivingProcessor() } = dependencies;
   return async function handleEnrollment(request) {
     const headers = new Headers({ 'Content-Type': 'application/json', 'Cache-Control': 'no-store', Vary: 'Origin' });
     const reply = (status, body) => new Response(JSON.stringify(body), { status, headers });
@@ -38,10 +42,11 @@ export function createGpGivingEnrollmentHandler(config, { fetcher = fetch, proce
       return reply(503, { status: 'held' });
     }
     headers.set('Access-Control-Allow-Origin', origin);
-    headers.set('Access-Control-Allow-Headers', 'authorization, apikey, content-type');
+    headers.set('Access-Control-Allow-Headers', 'authorization, apikey, content-type, x-gp-candidate-sha');
     headers.set('Access-Control-Allow-Methods', 'POST, OPTIONS');
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers });
     if (request.method !== 'POST') return reply(405, { status: 'invalid_method' });
+    if (!gpSandboxRequestAllowed(config, request)) return reply(403, { status: 'unavailable' });
 
     let input;
     try {
@@ -50,7 +55,8 @@ export function createGpGivingEnrollmentHandler(config, { fetcher = fetch, proce
           Object.keys(input).some((key) => !ALLOWED_FIELDS.has(key)) ||
           typeof input.organizationId !== 'string' || !gpUuid.test(input.organizationId) ||
           typeof input.requestKey !== 'string' || !gpUuid.test(input.requestKey) ||
-          !isGpGivingCardToken(input.cardToken) ||
+          !(config.sandbox ? isNmiSandboxPaymentToken : isGpGivingCardToken)(input.cardToken) ||
+          (config.sandbox && Object.hasOwn(input, 'setupToken')) ||
           (Object.hasOwn(input, 'setupToken') && (typeof input.setupToken !== 'string' || !SETUP_TOKEN.test(input.setupToken)))) {
         throw new Error('Unsupported input.');
       }
@@ -70,11 +76,13 @@ export function createGpGivingEnrollmentHandler(config, { fetcher = fetch, proce
         if (!/^Bearer [A-Za-z0-9_.-]{20,4096}$/.test(authorization)) return reply(401, { status: 'identity_required' });
         const authResponse = await fetcher(config.project + '/auth/v1/user', {
           headers: { apikey: config.publicKey, Authorization: authorization },
+          redirect: 'error',
           signal: AbortSignal.timeout(5000),
         });
         if (!authResponse.ok) return reply(401, { status: 'identity_required' });
         const user = await authResponse.json();
-        if (!gpUuid.test(user.id || '') || !user.email_confirmed_at || user.is_anonymous) {
+        if (!gpUuid.test(user.id || '') || !user.email_confirmed_at || user.is_anonymous ||
+            (config.sandbox && !config.testActorIds.has(user.id))) {
           return reply(401, { status: 'identity_required' });
         }
         authority = { actor_id: user.id };
@@ -82,6 +90,7 @@ export function createGpGivingEnrollmentHandler(config, { fetcher = fetch, proce
 
       const rpc = (action, payload) => fetcher(config.project + '/rest/v1/rpc/gp_giving_enrollment_service', {
         method: 'POST',
+        redirect: 'error',
         headers: {
           apikey: config.serviceKey,
           Authorization: 'Bearer ' + config.serviceKey,
@@ -107,9 +116,11 @@ export function createGpGivingEnrollmentHandler(config, { fetcher = fetch, proce
 
       const completed = { person_id: plan.person_id };
       if (plan.needs_preauthorization) {
+        const operationKey = [config.organizationId, plan.person_id];
+        if (!config.sandbox) operationKey.push(input.requestKey.toLowerCase());
         const result = await processor.enrollVault({
           cardToken: input.cardToken,
-          idempotencyKey: [config.organizationId, plan.person_id, input.requestKey.toLowerCase()].join(':'),
+          idempotencyKey: operationKey.join(':'),
         });
         if (result.preauthorizationAmountCents !== 0) throw new Error('Invalid preauthorization amount.');
         if (result.state === 'failed') return reply(422, { status: 'declined' });

@@ -4,9 +4,9 @@
   "designations": {
     "merch-bookstore": {
       "label": "Merch / Bookstore",
-      "destination": "merch-bookstore",
-      "mid": null,
-      "midStatus": "pending_boarding",
+      "destination": "sowgo-outreach",
+      "mid": "8494089",
+      "midStatus": "launch_route_selected",
       "paymentsEnabled": false,
       "fallbackDestination": null
     }

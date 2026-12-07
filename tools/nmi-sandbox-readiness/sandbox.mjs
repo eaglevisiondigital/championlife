@@ -313,8 +313,8 @@ export function validateApproval(gate) {
 
 export async function runSandbox(gate, driver = sandboxDriver) {
   validateApproval(gate);
-  if (!driver) {
-    throw Error('BLOCKED: provider-confirmed GP NMI sandbox driver, settlement lookup and signed-event matching are not wired.');
+  if (!driver || driver.available === false) {
+    throw Error('BLOCKED: reviewed hosted sandbox checkout, authoritative settlement and signed delivery evidence sources are required.');
   }
   try {
     // The driver validates the sandbox account and the deployed candidate before mutation.

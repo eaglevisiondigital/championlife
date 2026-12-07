@@ -1,4 +1,7 @@
-import { readJson, runSandbox, verifyEvidence } from './sandbox.mjs';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { createSandboxDriver } from './sandbox-driver.mjs';
+import { readJson, runSandbox, validateApproval, verifyEvidence } from './sandbox.mjs';
 
 function table(title, rows) {
   console.log(`# ${title}\n\n| Case | Expected | Actual | Result |\n| --- | --- | --- | --- |`);
@@ -7,7 +10,23 @@ function table(title, rows) {
   }
 }
 
-const [mode, file] = process.argv.slice(2);
+async function approvedRun(approvalFile, sourceFile) {
+  const approval = await readJson(approvalFile);
+  validateApproval(approval);
+  if (!sourceFile || sourceFile.startsWith('-') || !sourceFile.endsWith('.mjs')) {
+    throw Error('Supply the exact reviewed local sandbox evidence-source module (.mjs).');
+  }
+  let module;
+  try {
+    module = await import(pathToFileURL(resolve(sourceFile)).href);
+  } catch {
+    throw Error('Could not open the reviewed sandbox evidence-source module.');
+  }
+  const driver = createSandboxDriver(module.sandboxSources);
+  return runSandbox(approval, driver);
+}
+
+const [mode, file, sourceFile] = process.argv.slice(2);
 try {
   if (mode === 'plan') {
     const { emptyRun } = await import('./sandbox-fixture.mjs');
@@ -21,9 +40,9 @@ try {
     } else if (mode === 'verify') {
       evidence = await readJson(file);
     } else if (mode === 'run') {
-      evidence = await runSandbox(await readJson(file));
+      evidence = await approvedRun(file, sourceFile);
     } else {
-      throw Error('Usage: node check.mjs plan|fixture|fixture-evidence|fixture-settlement|verify <evidence.json>|run <approval.json>');
+      throw Error('Usage: node check.mjs plan|fixture|fixture-evidence|fixture-settlement|verify <evidence.json>|run <approval.json> <reviewed-sources.mjs>');
     }
 
     const rows = verifyEvidence(evidence);

@@ -15,14 +15,14 @@ import { minor } from './providers.mjs';
  * @property {(input: {vaultReference: string, mid: string, amountCents: number, idempotencyKey: string}) => Promise<{
  *   transactionReference: string|null, state: 'submitted'|'failed', statementDescriptor?: string, failureCode?: string
  * }>} charge
- * @property {(input: {transactionReference: string, mid: string, amountCents: number, idempotencyKey: string}) => Promise<{
+ * @property {(input: {transactionReference: string, mid: string, amountCents: number, idempotencyKey: string, saleAmountCents?: number}) => Promise<{
  *   transactionReference: string, refundReference: string, state: 'refunded'
  * }>} refund
- * @property {(input: {transactionReference: string, mid: string, idempotencyKey: string}) => Promise<{
+ * @property {(input: {transactionReference: string, mid: string, idempotencyKey: string, saleAmountCents?: number}) => Promise<{
  *   transactionReference: string, voidReference: string, state: 'voided'
  * }>} void
  * @property {(input: {transactionReference: string, mid: string}) => Promise<{
- *   transactionReference: string, state: 'submitted'|'settled'|'refunded'|'voided', statementDescriptor: string
+ *   transactionReference: string, state: 'submitted'|'settled'|'failed'|'refunded'|'voided', statementDescriptor?: string, amountMinor?: string
  * }>} status
  */
 
@@ -42,9 +42,9 @@ export function isGpGivingCardToken(value) {
   return ['gp-test-card:approved', 'gp-test-card:declined', 'gp-test-card:retryable'].includes(value);
 }
 
-function requireFields(input, fields) {
+function requireFields(input, fields, optional = []) {
   if (!input || typeof input !== 'object' || Array.isArray(input) ||
-      Object.keys(input).length !== fields.length ||
+      Object.keys(input).some(key => !fields.includes(key) && !optional.includes(key)) ||
       !fields.every((field) => Object.hasOwn(input, field))) {
     fail('invalid_input', 'Invalid giving processor request.');
   }
@@ -167,7 +167,7 @@ export function createFakeGpGivingProcessor({ chargeScenario = 'approved' } = {}
     },
 
     async refund(input) {
-      requireFields(input, ['transactionReference', 'mid', 'amountCents', 'idempotencyKey']);
+      requireFields(input, ['transactionReference', 'mid', 'amountCents', 'idempotencyKey'], ['saleAmountCents']);
       const { transactionReference, mid, amountCents, idempotencyKey } = input;
       requireKey(idempotencyKey);
       requireAmount(amountCents);
@@ -187,7 +187,7 @@ export function createFakeGpGivingProcessor({ chargeScenario = 'approved' } = {}
     },
 
     async void(input) {
-      requireFields(input, ['transactionReference', 'mid', 'idempotencyKey']);
+      requireFields(input, ['transactionReference', 'mid', 'idempotencyKey'], ['saleAmountCents']);
       const { transactionReference, mid, idempotencyKey } = input;
       requireKey(idempotencyKey);
       await verifyTransactionRoute(transactionReference, mid);

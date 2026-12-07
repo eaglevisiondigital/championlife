@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createFixtureEvidence, emptyRun, fixtureSettlementEvidence } from './sandbox-fixture.mjs';
 import { reconcile, renderReport } from './reconcile.mjs';
+import { createSandboxDriver } from './sandbox-driver.mjs';
 import { runSandbox, verifyEvidence } from './sandbox.mjs';
 
 const evidence = await createFixtureEvidence();
@@ -156,6 +157,39 @@ test('invalid gate never reaches the driver and a valid gate cannot substitute t
   await assert.rejects(runSandbox({ ...approval, nmi_origin: 'https://secure.nmi.com' }, driver), /dedicated NMI sandbox/);
   await assert.rejects(runSandbox({ ...approval, dedicated_sandbox_reviewed: false }, driver), /dedicated NMI sandbox/);
   await assert.rejects(runSandbox(approval), /BLOCKED/);
+});
+
+test('reviewed operator driver verifies the account, hosted test merchant, deploy SHA and all routes first', async () => {
+  const target = {
+    project: 'https://rypmibgtfdynbxcrdtvc.supabase.co', mode: approval.mode,
+    nmi_origin: approval.nmi_origin, candidate_sha: approval.candidate_sha,
+    sandbox_account_reference: approval.sandbox_account_reference, routes: approval.routes,
+    merchant_reference: 'approved-test-merchant',
+    hosted_component: { test_mode: true, merchant_reference: 'approved-test-merchant' },
+    synthetic_decline_scenario_reference: approval.synthetic_decline_scenario_reference,
+  };
+  const input = { caseId: 'single', designations: [], intentReference: `${approval.run_reference}:single` };
+  let called = 0;
+  const driver = createSandboxDriver({ readTarget: async () => target,
+    checkout: async () => { called++; }, refund: async () => {}, collectWebhooks: async () => {} });
+  await assert.rejects(driver.checkout(input), /outside the verified run/);
+  await driver.verifyTarget(approval);
+  await driver.checkout(input);
+  await assert.rejects(driver.checkout({ ...input, intentReference: `${approval.run_reference}:multi` }), /outside the verified run/);
+  assert.equal(called, 1);
+  for (const overrides of [
+    { project: 'https://exdocjbmylgxssanymjk.supabase.co' },
+    { candidate_sha: 'b'.repeat(40) },
+    { hosted_component: { test_mode: false, merchant_reference: 'approved-test-merchant' } },
+    { hosted_component: { test_mode: true, merchant_reference: 'different-merchant' } },
+    { routes: approval.routes.map(route => ({ ...route, processor_id: 'unreviewed-processor' })) },
+  ]) {
+    const other = createSandboxDriver({ readTarget: async () => ({ ...target, ...overrides }),
+      checkout: async () => { assert.fail('unverified target reached checkout'); },
+      refund: async () => {}, collectWebhooks: async () => {} });
+    await assert.rejects(other.verifyTarget(approval), /differ from approval/);
+    await assert.rejects(other.checkout(input), /outside the verified run/);
+  }
 });
 
 test('post-gate driver uses a stable run intent and halts after the first mismatched sale', async () => {

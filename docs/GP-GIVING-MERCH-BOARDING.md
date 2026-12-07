@@ -1,22 +1,22 @@
-# Merch and Bookstore boarding worksheet
+# Merch and Bookstore launch routing worksheet
 
-The draft designation `merch-bookstore` requires a dedicated merchant destination and its own settlement MID. The draft configuration has a null MID, keeps payments disabled and defines no fallback. Outreach uses its own destination. Events is a deferred placeholder. [Draft designation configuration](../config/platform/champion-life-giving-designations.json)
+Per David’s December 7, 2026 decision at 12:24 p.m. CST, Merch / Bookstore launches on the SowGo Outreach MID `8494089`. The draft configuration maps `merch-bookstore` directly to `sowgo-outreach` and keeps payments disabled. Events is a deferred placeholder. [Draft designation configuration](../config/platform/champion-life-giving-designations.json)
 
-## Merchant application
+## Merchant and settlement review
 
-| Field | Draft entry or approval needed |
+| Field | Launch review |
 | --- | --- |
-| Business name | Champion Life Church. The public site identifies the legal name as Living Faith. David confirms the legal entity, DBA, tax ID and application signer in the private boarding form. |
-| Public contact | 650 Denton Blvd NW, Fort Walton Beach, FL 32547, and +1 850-778-5322. David confirms the merchant, support and statement contact details for the application. |
-| Business activity | Proposed bookstore and church merchandise sales. David provides the goods mix, fulfillment, refund policy, expected volumes, average ticket and maximum ticket. |
-| Statement descriptor | Proposed `CHAMPION LIFE BOOKSTORE`, 23 characters including spaces. Confirm NMI and acquiring bank approval. |
-| MCC | Pending acquiring classification. Consider `5942` (Book Stores) only if it matches the primary sales activity. Submit the goods mix to obtain the approved MCC. |
-| Fee schedule | Pending David's signed Champion Life pricing ruling or the matching signed merchant pricing schedule. Confirm the percentage, per-transaction, monthly, one-time, incidental and passthrough terms before boarding. |
-| Deposit destination | David and Finance confirm the dedicated settlement bank account through the approved private banking workflow. |
-| Processor and MID | Pending NMI boarding and independent readback. Record the approved processor identifier and distinct settlement MID in the private route configuration. |
+| Business name | Champion Life Church. The public site identifies the legal name as Living Faith. David confirms the legal entity and DBA that apply to retail sales through SowGo Outreach. |
+| Public contact | 650 Denton Blvd NW, Fort Walton Beach, FL 32547, and +1 850-778-5322. David confirms the merchant, support and statement contact details for launch. |
+| Business activity | Bookstore and church merchandise sales. David provides the goods mix, fulfillment, refund policy, expected volumes, average ticket and maximum ticket. |
+| Statement descriptor | Use the exact statement descriptor reported for the transaction by the authoritative processor source. |
+| MCC | Confirm the acquiring classification applicable to retail sales through the SowGo Outreach MID. |
+| Fee schedule | Confirm the signed pricing that applies to retail sales through the SowGo Outreach MID, including percentage, per-transaction, monthly, one-time, incidental and passthrough terms. |
+| Deposit destination | David and Finance confirm the SowGo Outreach settlement bank account through the approved private banking workflow. |
+| Processor and MID | Verify the SowGo Outreach processor identifier independently against MID `8494089` and record the result in the private route configuration. |
 
 ## Route review
 
-Finance and engineering verify the four existing designations against the owner's routing inventory. Main Church uses Online, Youth uses Youth, Children's uses Kids, and SowGo uses Outreach. Each destination needs its own verified processor-to-MID binding and settlement account. The historical route worksheet does not authorize current account mappings or routing changes. [Historical NMI route worksheet](NMI-CUTOVER-ACCEPTANCE-CONFIG.toml)
+Finance and engineering verify the four processor routes against the owner’s routing inventory. Main Church uses Online, Youth uses Youth, Children’s uses Kids, and SowGo and Merch / Bookstore use Outreach. Verify the processor-to-MID binding and settlement account for each route against current evidence. [Historical NMI route worksheet](NMI-CUTOVER-ACCEPTANCE-CONFIG.toml)
 
-After boarding, finance configures the dedicated `merch-bookstore` destination and confirms settlement independently before any release approval. Merch is retail and stays separate from tax-eligible contributions. This worksheet makes no hosted change.
+Finance confirms SowGo Outreach settlement independently before release approval. Keep Merch / Bookstore classified as retail and distinguish its ledger and receipt entries from tax-eligible contributions when reconciling the shared settlement destination.

@@ -34,9 +34,10 @@ export function createGpGivingLedger({ store, processor }) {
         throw error;
       }
     } else if (operation === 'refund') {
-      result = await processor.refund({ transactionReference, mid, amountCents, idempotencyKey });
+      const { amountCents: saleAmountCents } = await store.getLeg(identity);
+      result = await processor.refund({ transactionReference, mid, amountCents, idempotencyKey, saleAmountCents });
     } else {
-      result = await processor.void({ transactionReference, mid, idempotencyKey });
+      result = await processor.void({ transactionReference, mid, idempotencyKey, saleAmountCents: amountCents });
     }
 
     await store.finish({
@@ -52,8 +53,11 @@ export function createGpGivingLedger({ store, processor }) {
   }
 
   async function observeLeg(identity, leg) {
-    const { transactionReference, mid } = leg;
-    const result = await processor.status({ transactionReference, mid });
+    const { transactionReference, mid, amountCents } = leg;
+    const { amountMinor, ...result } = await processor.status({ transactionReference, mid });
+    if (amountMinor !== undefined && amountMinor !== String(amountCents)) {
+      throw new GpGivingProcessorError('amount_mismatch', 'The provider sale amount differs from the frozen MID total.');
+    }
     await store.observe({ ...identity, ...result });
   }
 

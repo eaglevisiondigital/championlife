@@ -14,8 +14,10 @@ export async function mountGpGivingCheckout(win) {
   const element = id => doc.getElementById('gp-checkout-' + id);
   const message = element('message');
   const config = win.CHAMPION_GP_GIVING;
-  if (!config || !win.supabase?.createClient) {
-    message.textContent = 'Rehearsal is unavailable.';
+  const sandbox = config?.sandbox === true;
+  if (!config || !win.supabase?.createClient ||
+      (sandbox && (config.project !== 'https://rypmibgtfdynbxcrdtvc.supabase.co' || config.origin !== win.location.origin))) {
+    message.textContent = sandbox ? 'Sandbox giving is held.' : 'Rehearsal is unavailable.';
     return;
   }
   const auth = win.supabase.createClient(config.project, config.publishableKey);
@@ -25,6 +27,10 @@ export async function mountGpGivingCheckout(win) {
   const submit = element('submit');
   const settle = element('settle');
   const lines = element('lines');
+  if (sandbox) {
+    submit.textContent = 'Submit sandbox gift';
+    settle.textContent = 'Check sandbox settlement';
+  }
   const quick = quickGivingSelection(win.location.search);
   if (quick) {
     const query = new URLSearchParams({ source: quick.source, stream: quick.stream, fund: quick.fund });
@@ -36,27 +42,33 @@ export async function mountGpGivingCheckout(win) {
   let session;
   let draft;
   let checkout;
+  let dispatchStarted = false;
   let inFlight = false;
   const scope = quick ? [quick.source, quick.stream, quick.fund, quick.amountCents].join(':') : 'web';
-  const cacheKey = () => ['gp-giving-rehearsal', config.organizationId, session.user.id, scope].join(':');
+  const cacheKey = () => [sandbox ? 'gp-giving-sandbox' : 'gp-giving-rehearsal',
+    config.organizationId, session.user.id, scope].join(':');
 
   async function call(data) {
     const liveSession = (await auth.auth.getSession()).data.session;
     if (!liveSession || session.user.id !== liveSession.user.id) throw new Error('Sign in again to continue.');
+    const headers = { 'Content-Type': 'application/json', apikey: config.publishableKey,
+      Authorization: 'Bearer ' + liveSession.access_token };
+    if (sandbox) headers['X-GP-Candidate-Sha'] = config.candidateSha;
     const response = await win.fetch(config.project + '/functions/v1/gp-giving-checkout', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', apikey: config.publishableKey, Authorization: 'Bearer ' + liveSession.access_token },
+      headers,
       body: JSON.stringify(data)
     });
     const result = await response.json();
     if (result.error === 'enrollment_required') throw new Error('Set up a rehearsal card before checking out.');
     if (response.status === 403) throw new Error('Giving rehearsal is unavailable for this account.');
-    if (!response.ok) throw new Error('The rehearsal request could not be confirmed. You can retry it.');
+    if (!response.ok) throw new Error(sandbox ? 'The sandbox request could not be confirmed. Reconcile the current gift before another submission.' :
+      'The rehearsal request could not be confirmed. You can retry it.');
     return result;
   }
 
   function cache() {
-    win.sessionStorage.setItem(cacheKey(), JSON.stringify({ draft, checkout }));
+    win.sessionStorage.setItem(cacheKey(), JSON.stringify({ draft, checkout, dispatchStarted }));
   }
 
   function addLine(fundId, amountCents, lockFund = false) {
@@ -100,8 +112,10 @@ export async function mountGpGivingCheckout(win) {
     });
     element('leg-list').replaceChildren(...list);
     element('total').textContent = 'Total ' + formatMoney(checkout.totalMinor, checkout.currency);
-    submit.hidden = !checkout.legs.some(leg => leg.state === 'pending');
-    settle.hidden = !submit.hidden || !checkout.legs.some(leg => leg.state === 'submitted');
+    const pending = checkout.legs.some(leg => leg.state === 'pending');
+    submit.hidden = !pending || (sandbox && dispatchStarted);
+    settle.hidden = sandbox ? !dispatchStarted : !submit.hidden || !checkout.legs.some(leg => leg.state === 'submitted');
+    if (sandbox) element('new').disabled = dispatchStarted && pending;
   }
 
   function run(button, action) {
@@ -149,6 +163,7 @@ export async function mountGpGivingCheckout(win) {
     }
     draft = saved?.draft;
     checkout = saved?.checkout;
+    dispatchStarted = saved?.dispatchStarted === true;
     if (checkout) {
       renderReview();
       checkout = await call({ action: 'status', checkoutId: checkout.id });
@@ -191,22 +206,29 @@ export async function mountGpGivingCheckout(win) {
     message.textContent = 'Review each designation before submitting.';
   }));
   for (const [button, action, confirmation] of [
-    [submit, 'submit', 'Fake submissions recorded.'],
-    [settle, 'settle', 'Fake settlement recorded.']
+    [submit, 'submit', sandbox ? 'Sandbox submission recorded. Check settlement before collecting evidence.' : 'Fake submissions recorded.'],
+    [settle, 'settle', sandbox ? 'Sandbox settlement status refreshed.' : 'Fake settlement recorded.']
   ]) {
     button.addEventListener('click', run(button, async () => {
+      if (sandbox && action === 'submit') {
+        dispatchStarted = true;
+        cache();
+        renderReview();
+      }
       checkout = await call({ action, checkoutId: checkout.id });
       cache();
       renderReview();
       message.textContent = action === 'submit' && checkout.legs.some(leg => leg.state === 'pending')
-        ? 'Some designations are still pending. Retry submission shortly.'
+        ? sandbox ? 'Some designations require reconciliation before another submission.' :
+          'Some designations are still pending. Retry submission shortly.'
         : confirmation;
     }));
   }
   element('new').addEventListener('click', () => {
-    if (inFlight) return;
+    if (inFlight || (sandbox && dispatchStarted && checkout?.legs.some(leg => leg.state === 'pending'))) return;
     draft = undefined;
     checkout = undefined;
+    dispatchStarted = false;
     cache();
     lines.replaceChildren();
     addLine(selectedFund?.id, quick?.amountCents, Boolean(selectedFund));

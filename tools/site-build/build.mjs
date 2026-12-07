@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import vm from 'node:vm';
 import { gpLoopbackOrigin, gpUuid } from '../../supabase/functions/_shared/giving/gp-giving-rehearsal.mjs';
+import { GP_GIVING_SANDBOX, gpSandboxCandidateSha, gpSandboxPreviewOrigin } from '../../supabase/functions/_shared/giving/gp-giving-sandbox-config.mjs';
 
 const repository = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 // Explicit reviewed Watch modules and public-domain Scripture; no general JSON/module publication.
@@ -144,6 +145,25 @@ export function gpRehearsalConfiguration(env, production) {
   return { project, publishableKey, organizationId };
 }
 
+export function gpSandboxPreviewConfiguration(env, production) {
+  if (env.CONTEXT !== 'deploy-preview' || (env.HEAD || env.BRANCH) !== GP_GIVING_SANDBOX.branch ||
+      env.GP_GIVING_SANDBOX_PREVIEW_ENABLED !== 'true') return null;
+  const origin = env.DEPLOY_PRIME_URL || '';
+  const candidateSha = env.COMMIT_REF || '';
+  const publishableKey = env.GP_GIVING_SANDBOX_PUBLISHABLE_KEY || '';
+  const tokenizationKey = env.GP_GIVING_SANDBOX_PUBLIC_TOKENIZATION_KEY || '';
+  const merchantReference = env.GP_GIVING_SANDBOX_MERCHANT_REFERENCE || '';
+  if (!gpSandboxPreviewOrigin(origin) || !gpSandboxCandidateSha(candidateSha) ||
+      candidateSha !== env.GP_GIVING_SANDBOX_APPROVED_CANDIDATE_SHA ||
+      !/^sb_publishable_[A-Za-z0-9_-]+$/.test(publishableKey) || publishableKey === production.publishableKey ||
+      !/^[A-Za-z0-9]{6}(?:-[A-Za-z0-9]{6}){3}$/.test(tokenizationKey) ||
+      !/^[A-Za-z0-9_-]{1,120}$/.test(merchantReference)) {
+    throw new Error('Reviewed GP Giving sandbox preview configuration is incomplete.');
+  }
+  return { sandbox: true, project: GP_GIVING_SANDBOX.project, organizationId: GP_GIVING_SANDBOX.organizationId,
+    origin, candidateSha, publishableKey, tokenizationKey, merchantReference };
+}
+
 function tenantPreviewConfiguration(env, production) {
   const url = env.TENANT_PREVIEW_SUPABASE_URL || '';
   const publishableKey = env.TENANT_PREVIEW_SUPABASE_PUBLISHABLE_KEY || '';
@@ -225,12 +245,14 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
   const files = tenantPreview ? await readTenantPreviewAssets(root) :
     JSON.parse(await readFile(path.join(root, 'tools/site-build/public-files.json'), 'utf8'));
   const previewWatchAssets = tenantPreview ? (await import('./tenant-watch.mjs')).tenantWatchAssets : [];
-  if (gpRehearsalRequested(env)) {
+  const branch = env.HEAD || env.BRANCH;
+  const gpCandidate = context === 'deploy-preview' && branch === GP_GIVING_SANDBOX.branch;
+  if (gpRehearsalRequested(env) || gpCandidate) {
     const rehearsalFiles = JSON.parse(await readFile(path.join(root, 'tools/site-build/gp-giving-rehearsal-files.json'), 'utf8'));
     if (!Array.isArray(rehearsalFiles)) throw new Error('Invalid GP Giving rehearsal file manifest.');
     files.push(...rehearsalFiles);
   }
-  const branch = env.HEAD || env.BRANCH;
+  if (gpCandidate) files.push('assets/js/nmi-component.js');
   if (isolated && branch === 'codex/r2-3-multi-fund-checkout-20261129') {
     const candidateFiles = JSON.parse(await readFile(path.join(root, 'tools/site-build/nmi-preview-files.json'), 'utf8'));
     if (!Array.isArray(candidateFiles)) throw new Error('Invalid NMI preview file manifest.');
@@ -257,6 +279,7 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
   const sandbox = { window: {} };
   vm.runInNewContext(sourceConfig, sandbox, { timeout: 1000 });
   const gpRehearsal = gpRehearsalConfiguration(env, sandbox.window.CHAMPION_LIFE_SUPABASE);
+  const gpSandbox = gpSandboxPreviewConfiguration(env, sandbox.window.CHAMPION_LIFE_SUPABASE);
   let config = isolated ? previewConfiguration(env, sandbox.window.CHAMPION_LIFE_SUPABASE) : null;
   if (tenantPreview) config = tenantPreviewConfiguration(env, sandbox.window.CHAMPION_LIFE_SUPABASE);
   // Candidate pins must be reviewed separately; no shared/prod fallback.
@@ -280,7 +303,8 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
     else if(file==='assets/js/staff-workspace.js')await writeFile(destination,(await readFile(path.join(root,file),'utf8')).replace('/* GATE0_ROUTES */ []',JSON.stringify(files.filter(p=>/^staff-[a-z0-9-]+\.html$/.test(p)))));
     else if (previewLogin && file === 'discipleship-login.html') await writeFile(destination, previewLogin);
     else if(nmi&&file==='assets/js/nmi-config.js')await writeFile(destination,'// Isolated sandbox public key only; never a REST credential.\nwindow.CHAMPION_NMI_SANDBOX = '+JSON.stringify(nmi)+';\n');
-    else if(gpRehearsal&&file===gpConfigPath)await writeFile(destination,'window.CHAMPION_GP_GIVING = '+JSON.stringify(gpRehearsal)+';\n');
+    else if((gpRehearsal||gpSandbox)&&file===gpConfigPath)await writeFile(destination,'window.CHAMPION_GP_GIVING = '+JSON.stringify(gpRehearsal||gpSandbox)+';\n');
+    else if(gpCandidate&&file===gpConfigPath)await writeFile(destination,'window.CHAMPION_GP_GIVING = { sandbox: true };\n');
     else if(gpRehearsal&&file===configPath)await writeFile(destination,previewScript({url:gpRehearsal.project,publishableKey:gpRehearsal.publishableKey}));
     else if ((isolated || tenantPreview) && file === configPath) await writeFile(destination, previewScript(config));
     else if (file === guestFlowConfigPath && env.GUEST_FLOW_PUBLIC_SITE_KEY && (!isolated || config)) {
@@ -302,9 +326,19 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
     await writeFile(path.join(output, '_headers'), '/*\n  X-Robots-Tag: noindex, nofollow\n/assets/js/supabase-config.js\n  Cache-Control: no-store\n');
     if(nmi)await writeFile(path.join(output,'_headers'),"/*\n  X-Robots-Tag: noindex, nofollow\n/assets/js/supabase-config.js\n  Cache-Control: no-store\n/assets/js/nmi-config.js\n  Cache-Control: no-store\n/checkout.html\n  Content-Security-Policy: default-src 'self'; script-src 'self' https://cdn.jsdelivr.net https://secure.networkmerchants.com; frame-src https://secure.nmi.com; connect-src 'self' https://bkbmjisprwmkptywtmih.supabase.co https://secure.nmi.com https://secure.networkmerchants.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'\n/checkout\n  Content-Security-Policy: default-src 'self'; script-src 'self' https://cdn.jsdelivr.net https://secure.networkmerchants.com; frame-src https://secure.nmi.com; connect-src 'self' https://bkbmjisprwmkptywtmih.supabase.co https://secure.nmi.com https://secure.networkmerchants.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'\n");
     if(giving){const csp="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net https://secure.networkmerchants.com https://challenges.cloudflare.com; frame-src https://secure.nmi.com https://challenges.cloudflare.com; connect-src 'self' "+giving.project+" https://secure.nmi.com https://secure.networkmerchants.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";const prior=await readFile(path.join(output,'_headers'),'utf8');await writeFile(path.join(output,'_headers'),prior+'\n/assets/js/nmi-giving-config.js\n  Cache-Control: no-store\n/nmi-giving.html\n  Content-Security-Policy: '+csp+'\n/nmi-giving\n  Content-Security-Policy: '+csp+'\n');}
+    if (gpCandidate) {
+      const headersPath = path.join(output, '_headers');
+      const prior = await readFile(headersPath, 'utf8');
+      const csp = "default-src 'self'; script-src 'self' https://cdn.jsdelivr.net https://secure.networkmerchants.com; " +
+        `frame-src https://secure.nmi.com; connect-src 'self' ${GP_GIVING_SANDBOX.project} https://secure.nmi.com https://secure.networkmerchants.com; ` +
+        "style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
+      const paths = ['/gp-giving-checkout', '/gp-giving-checkout.html', '/gp-giving-enrollment', '/gp-giving-enrollment.html'];
+      await writeFile(headersPath, prior + '\n/assets/js/gp-giving-config.js\n  Cache-Control: no-store\n' +
+        paths.map(route => `${route}\n  Content-Security-Policy: ${csp}\n`).join(''));
+    }
     await writeFile(path.join(output, 'robots.txt'), 'User-agent: *\nDisallow: /\n');
   }
-  const backend = gpRehearsal ? 'local-gp-rehearsal' : tenantPreview ? 'local-tenant-preview' : isolated ? (config ? 'isolated-preview' : 'blocked') : 'unchanged-production-default';
+  const backend = gpSandbox ? 'gp-sandbox-preview' : gpRehearsal ? 'local-gp-rehearsal' : tenantPreview ? 'local-tenant-preview' : isolated ? (config ? 'isolated-preview' : 'blocked') : 'unchanged-production-default';
   return { files: files.length + (tenantPages?.size ?? 0), context: context || 'local', backend, output };
 }
 

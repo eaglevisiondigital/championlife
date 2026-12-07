@@ -50,6 +50,11 @@ const prepare = async (ledger, key, changes) => {
   return { pending, session: { ...identity, checkoutId: pending.id } };
 };
 const roles = ['anon', 'authenticated', 'service_role'];
+const makeOrderReference = (digit) => `GP${digit.repeat(60)}`;
+const claimNmiIntent = async (connection, org, gateway, key, reference, operation = 'enroll', processor = null) => (
+  (await connection.query(`select public.gp_giving_claim_nmi_sandbox_intent(
+    $1, $2, $3, $4, $5, $6) as claimed`, [org, gateway, operation, key, reference, processor])).rows[0].claimed
+);
 
 before(async () => {
   await load('fixtures/supabase-test-bootstrap.sql');
@@ -164,19 +169,70 @@ test('another tenant, another giver and wrong household cannot use a checkout', 
 });
 
 test('direct client calls and raw table access are denied', async () => {
+  const { rows } = await db.query(`select to_regprocedure(
+    'public.gp_giving_claim_nmi_sandbox_intent(uuid,uuid,text,text,text)') as old_public_claim`);
+  assert.equal(rows[0].old_public_claim, null);
   try {
     for (const role of roles) {
       await db.exec('reset role');
       await db.exec('set role ' + role);
-      for (const table of ['gp_giving_checkouts', 'gp_giving_legs', 'gp_giving_submissions']) {
+      for (const table of ['gp_giving_checkouts', 'gp_giving_legs', 'gp_giving_submissions', 'gp_giving_nmi_sandbox_intents']) {
         await assert.rejects(db.query('select * from private.' + table), { code: '42501' });
       }
-      if (role === 'service_role') assert.ok((await store.listFunds(f.org)).length);
-      else await assert.rejects(store.listFunds(f.org), { code: '42501' });
+      const claim = () => claimNmiIntent(db, f.org, f.nmi, 'no-account', makeOrderReference('0'));
+      if (role === 'service_role') {
+        assert.ok((await store.listFunds(f.org)).length);
+        assert.equal(await claim(), false);
+        await assert.rejects(db.query(`select private.gp_giving_claim_nmi_sandbox_intent(
+          $1, $2, 'enroll', 'no-account', $3)`, [f.org, f.nmi, makeOrderReference('0')]), { code: '42501' });
+      } else {
+        await assert.rejects(store.listFunds(f.org), { code: '42501' });
+        await assert.rejects(claim(), { code: '42501' });
+      }
     }
   } finally {
     await db.exec('reset role');
   }
+});
+
+test('NMI sandbox handoff requires a verified account and accepts each intent only once', async () => {
+  const gateway = crypto.randomUUID();
+  await db.query(`insert into public.giving_gateway_accounts (id, organization_id, provider, label)
+    values ($1, $2, 'nmi', 'Synthetic Intent Test')`, [gateway, f.org]);
+  await db.query(`insert into private.payments_nmi_accounts (organization_id, gateway_id)
+    values ($1, $2)`, [f.org, gateway]);
+  const reference = makeOrderReference('1');
+  const claim = (connection = db, key = 'handoff', order = reference) => (
+    claimNmiIntent(connection, f.org, gateway, key, order)
+  );
+  assert.equal(await claim(), false);
+  await db.query('update private.payments_nmi_accounts set enabled = true where gateway_id = $1', [gateway]);
+  assert.equal(await claim(), false);
+  await db.query('update private.payments_nmi_accounts set last_verified_at = now() where gateway_id = $1', [gateway]);
+  await db.query("update public.giving_gateway_accounts set environment = 'live' where id = $1", [gateway]);
+  assert.equal(await claim(), false);
+  await db.query("update public.giving_gateway_accounts set environment = 'sandbox' where id = $1", [gateway]);
+  assert.equal(await claimNmiIntent(db, f.other, gateway, 'handoff', reference), false);
+  assert.equal(await claimNmiIntent(db, f.org, gateway, 'handoff', reference, 'enroll', 'wrong-processor'), false);
+  for (const operation of ['charge', 'refund', 'void']) {
+    assert.equal(await claimNmiIntent(db, f.org, gateway, 'handoff', reference, operation, 'unfrozen-processor'), false);
+  }
+  assert.equal(await claim(db, '4111111111111111'), false);
+  assert.equal(await claim(db, 'handoff', 'invalid-order'), false);
+
+  const connections = db.connect ? await Promise.all([db.connect(), db.connect()]) : [db, db];
+  try {
+    await Promise.all([...new Set(connections)].map(connection => connection.query('set role service_role')));
+    const claims = await Promise.all(connections.map(connection => claim(connection)));
+    assert.equal(claims.filter(claimed => claimed).length, 1);
+    assert.equal(await claim(connections[0], 'handoff', makeOrderReference('2')), false);
+    assert.equal(await claim(connections[1], 'another-intent'), false);
+  } finally {
+    await Promise.all([...new Set(connections)].map(connection => connection.query('reset role')));
+  }
+  const { rows } = await db.query(`select order_reference, octet_length(operation_digest) as digest_bytes
+    from private.gp_giving_nmi_sandbox_intents where gateway_id = $1`, [gateway]);
+  assert.deepEqual(rows, [{ order_reference: reference, digest_bytes: 32 }]);
 });
 
 test('concurrent submissions charge each distinct MID once with one vault', async () => {
