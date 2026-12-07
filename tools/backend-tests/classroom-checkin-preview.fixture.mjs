@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { PGlite } from '@electric-sql/pglite';
 import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto';
-import { baselineOrder, kidsCheckinMigrationOrder, nmiMigrationOrder } from './migration-order.mjs';
+import { baselineOrder, classroomCheckinMigrationOrder, nmiMigrationOrder } from './migration-order.mjs';
 
 const source = path => readFile(new URL(`../../${path}`, import.meta.url), 'utf8');
 const migration = file => source(`supabase/migrations/${file}`);
@@ -10,20 +10,20 @@ const dbOptions = { extensions: { pgcrypto } };
 const id = n => `76000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const allowedRpcs = new Set([
   'family_hub', 'guest_team_context', 'partner_platform_context', 'staff_workspace_context', 'shared_platform_context',
-  'kids_contact_parent', 'kids_parent_notices', 'kids_planning_center_import',
-  'guest_intake_prefill', 'record_guest_intake',
+  'classroom_contact_household', 'classroom_account_notices', 'classroom_planning_center_import',
+  'guest_intake_prefill', 'record_guest_intake', 'platform_events',
 ]);
 
 export const organization = id(1);
 export const otherOrganization = id(2);
 export const users = {
-  administrator: { id: id(10), email: 'kids-preview-admin@example.test' },
-  volunteer: { id: id(11), email: 'kids-preview-volunteer@example.test' },
-  uncleared: { id: id(12), email: 'kids-preview-uncleared@example.test' },
-  parent: { id: id(13), email: 'kids-preview-parent@example.test' },
-  ordinary: { id: id(14), email: 'kids-preview-ordinary@example.test' },
-  migration: { id: id(15), email: 'kids-preview-migration@example.test' },
-  foreignAdmin: { id: id(16), email: 'kids-preview-foreign-admin@example.test' },
+  administrator: { id: id(10), email: 'classroom-preview-admin@example.test' },
+  volunteer: { id: id(11), email: 'classroom-preview-volunteer@example.test' },
+  uncleared: { id: id(12), email: 'classroom-preview-uncleared@example.test' },
+  parent: { id: id(13), email: 'classroom-preview-parent@example.test' },
+  ordinary: { id: id(14), email: 'classroom-preview-ordinary@example.test' },
+  migration: { id: id(15), email: 'classroom-preview-migration@example.test' },
+  foreignAdmin: { id: id(16), email: 'classroom-preview-foreign-admin@example.test' },
 };
 export const household = id(20);
 export const otherHousehold = id(21);
@@ -31,7 +31,7 @@ const importHousehold = id(22);
 export const people = {
   parent: id(30), volunteer: id(31), uncleared: id(32), administrator: id(33), migration: id(34),
   child: id(35), sibling: id(36), young: id(37), trusted: id(38), denied: id(39), eventChild: id(40), eventGuardian: id(41),
-  importGuardian: id(42), importChild: id(43), assigned: id(44), logoBuddy: id(45),
+  importGuardian: id(42), importChild: id(43), assigned: id(44), logoBuddy: id(45), youth: id(46),
 };
 export const campuses = { main: id(50), second: id(51), foreign: id(52) };
 export const rooms = { elementary: id(60), preK: id(61), second: id(62), support: id(63), foreign: id(64) };
@@ -64,8 +64,8 @@ export async function verifyPreviewMigrationPrerequisite() {
 async function seedPeople(db) {
   await db.query(`
     insert into public.organizations(id,slug,name,kind) values
-      ($1,'synthetic-kids-preview','Synthetic Kids Church','church'),
-      ($2,'synthetic-kids-other','Synthetic Other Church','church')
+      ($1,'synthetic-classroom-preview','Synthetic Kids Church','church'),
+      ($2,'synthetic-classroom-other','Synthetic Other Church','church')
   `, [organization, otherOrganization]);
   for (const { id: userId, email } of Object.values(users)) {
     await db.query('insert into auth.users(id,email,email_confirmed_at) values ($1,$2,now())', [userId, email]);
@@ -93,9 +93,10 @@ async function seedPeople(db) {
     ['importChild', 'Casey', 'North', null, null],
     ['assigned', 'Rowan', 'Synthetic', null, null],
     ['logoBuddy', 'Ari', 'Synthetic', null, null],
+    ['youth', 'Morgan', 'Teen', null, null],
   ];
   for (const [key, firstName, lastName, email, phone] of entries) {
-    const isChild = ['child', 'sibling', 'young', 'eventChild', 'importChild', 'assigned', 'logoBuddy'].includes(key);
+    const isChild = ['child', 'sibling', 'young', 'eventChild', 'importChild', 'assigned', 'logoBuddy', 'youth'].includes(key);
     await db.query('insert into private.people(id) values ($1)', [people[key]]);
     await db.query(`
       insert into public.organization_people(id,organization_id,human_id,user_id,first_name,last_name,email,phone,is_child)
@@ -119,17 +120,19 @@ async function seedPeople(db) {
       ($1,$2,$5,'child',false,null), ($1,$2,$6,'child',false,null),
       ($1,$7,$8,'child',false,null), ($1,$7,$9,'adult',false,null),
       ($1,$10,$11,'adult',false,null), ($1,$10,$12,'child',false,null),
-      ($1,$2,$13,'child',false,null), ($1,$2,$14,'child',false,null)
+      ($1,$2,$13,'child',false,null), ($1,$2,$14,'child',false,null), ($1,$2,$15,'child',false,null)
   `, [organization, household, people.parent, people.child, people.sibling, people.young, otherHousehold, people.eventChild,
-       people.eventGuardian, importHousehold, people.importGuardian, people.importChild, people.assigned, people.logoBuddy]);
+       people.eventGuardian, importHousehold, people.importGuardian, people.importChild, people.assigned, people.logoBuddy, people.youth]);
   await db.query(`
     insert into private.member_intake_person_details(organization_id,person_id,birth_date,grade)
     values ($1,$2,(current_date - interval '8 years')::date,'3'),
       ($1,$3,(current_date - interval '8 years')::date,'3'),
       ($1,$4,(current_date - interval '4 years')::date,'Pre-K'),
       ($1,$5,(current_date - interval '8 years')::date,'3'), ($1,$6,date '2019-11-05','1'),
-      ($1,$7,(current_date - interval '8 years')::date,'3'), ($1,$8,(current_date - interval '8 years')::date,'3')
-  `, [organization, people.child, people.sibling, people.young, people.eventChild, people.importChild, people.assigned, people.logoBuddy]);
+      ($1,$7,(current_date - interval '8 years')::date,'3'), ($1,$8,(current_date - interval '8 years')::date,'3'),
+      ($1,$9,(current_date - interval '38 years')::date,null), ($1,$10,(current_date - interval '15 years')::date,'9')
+  `, [organization, people.child, people.sibling, people.young, people.eventChild, people.importChild, people.assigned,
+      people.logoBuddy, people.parent, people.youth]);
   await db.exec(`
     alter table public.household_members enable trigger user;
     alter table public.households enable trigger user;
@@ -141,10 +144,14 @@ async function seedPeople(db) {
       values ($1,$2,$3,$4)
     `, [organization, users[profile].id, people[profile], `Synthetic ${profile}`]);
     await db.query(`
-      insert into private.kids_staff_grants(organization_id,user_id,role,granted_by)
+      insert into private.classroom_staff_grants(organization_id,user_id,role,granted_by)
       values ($1,$2,$3,$4)
     `, [organization, users[profile].id, ['administrator', 'migration'].includes(profile) ? 'admin' : 'station', users.administrator.id]);
   }
+  await db.query(`
+    insert into public.organization_staff_permissions (organization_id,user_id,permission)
+    values ($1,$2,'events.manage'), ($1,$2,'registrations.manage')
+  `, [organization, users.administrator.id]);
   await db.query(`
     insert into private.person_serving_background_checks(organization_id,person_id,area,passed,set_by)
     values ($1,$2,'kids',true,$3), ($1,$4,'kids',true,$3)
@@ -154,28 +161,28 @@ async function seedPeople(db) {
     values ($1,$2,'Synthetic Foreign Administrator')
   `, [otherOrganization, users.foreignAdmin.id]);
   await db.query(`
-    insert into private.kids_staff_grants(organization_id,user_id,role,granted_by)
+    insert into private.classroom_staff_grants(organization_id,user_id,role,granted_by)
     values ($1,$2,'admin',$2)
   `, [otherOrganization, users.foreignAdmin.id]);
 }
 
 async function seedCheckIn(db) {
   await db.query(`
-    insert into private.kids_campuses(organization_id,id,name,latitude,longitude)
+    insert into private.classroom_campuses(organization_id,id,name,latitude,longitude)
     values ($1,$2,'Synthetic Main Campus',0,0), ($1,$3,'Synthetic Second Campus',40,40), ($4,$5,'Synthetic Foreign Campus',null,null)
   `, [organization, campuses.main, campuses.second, otherOrganization, campuses.foreign]);
   await db.query(`
-    insert into private.kids_rooms
+    insert into private.classroom_rooms
       (organization_id,id,campus_id,name,min_age,max_age,min_grade,max_grade,requires_background_check)
     values ($1,$2,$3,'Elementary',7,10,2,4,true),
       ($1,$4,$3,'Pre-K',3,5,-1,-1,false), ($1,$5,$6,'Second campus room',null,null,null,null,false)
   `, [organization, rooms.elementary, campuses.main, rooms.preK, rooms.second, campuses.second]);
   await db.query(`
-    insert into private.kids_rooms(organization_id,id,campus_id,name,assignment_only)
+    insert into private.classroom_rooms(organization_id,id,campus_id,name,assignment_only)
     values ($1,$2,$3,'Synthetic Support Class',true), ($4,$5,$6,'Synthetic Foreign Support Class',true)
   `, [organization, rooms.support, campuses.main, otherOrganization, rooms.foreign, campuses.foreign]);
   await db.query(`
-    insert into private.kids_stations(organization_id,id,campus_id,room_id,name,mode)
+    insert into private.classroom_stations(organization_id,id,campus_id,room_id,name,mode)
     values ($1,$2,$3,null,'Welcome Desk','volunteer'), ($1,$4,$3,$5,'Elementary Classroom','classroom'),
       ($1,$6,$3,$7,'Pre-K Classroom','classroom'), ($1,$8,$9,null,'Second Campus Desk','volunteer'),
       ($1,$10,$3,$11,'Synthetic Support Class Station','classroom')
@@ -191,31 +198,31 @@ async function seedCheckIn(db) {
     ['addendum', 'Synthetic Classroom Assignment Service', campuses.main, 35, 'arrival', null],
   ]) {
     await db.query(`
-      insert into private.kids_sessions(organization_id,id,campus_id,name,starts_at,ends_at,print_mode,event_key)
+      insert into private.classroom_sessions(organization_id,id,campus_id,name,starts_at,ends_at,print_mode,event_key)
       values ($1,$2,$3,$4,now()+make_interval(mins=>$5::int),now()+interval '3 hours',$6,$7)
     `, [organization, sessions[key], campus, title, starts, mode, event]);
   }
   await db.query(`
-    insert into private.kids_child_profiles
+    insert into private.classroom_participant_profiles
       (organization_id,person_id,allergies,emergency_note,medical_notes,own_treats,allergy_confirmed_at)
     values ($1,$2,array['Peanut'],'Emergency synthetic note','Synthetic medical note',true,now()-interval '7 months')
   `, [organization, people.child]);
   await db.query(`
-    insert into private.kids_pickup_people(organization_id,child_id,person_id,status,updated_by)
+    insert into private.classroom_pickup_people(organization_id,participant_id,person_id,status,updated_by)
     values ($1,$2,$3,'trusted',$5), ($1,$2,$4,'not_authorized',$5)
   `, [organization, people.child, people.trusted, people.denied, users.administrator.id]);
   await db.query(`
-    insert into private.kids_event_registrations(organization_id,session_id,household_id,child_id)
+    insert into private.classroom_event_registrations(organization_id,session_id,household_id,participant_id)
     values ($1,$2,$3,$4)
   `, [organization, sessions.event, otherHousehold, people.eventChild]);
 }
 
-export async function createKidsPreviewFixture() {
+export async function createClassroomPreviewFixture() {
   const db = new PGlite(dbOptions);
   try {
     await init(db);
     await db.exec(await source('supabase/bootstrap/automatic-rls.sql'));
-    assert.equal(kidsCheckinMigrationOrder.length, 4, 'Every Kids migration is registered');
+    assert.equal(classroomCheckinMigrationOrder.length, 5, 'Every classroom migration is registered');
     for (const file of nmiMigrationOrder) {
       try {
         await db.exec(await migration(file));
@@ -228,7 +235,7 @@ export async function createKidsPreviewFixture() {
     const functions = (await db.query(`
       select proname, proargnames, proargtypes::regtype[] as argtypes
       from pg_proc where pronamespace = 'public'::regnamespace and prokind = 'f'
-    `)).rows.filter(row => allowedRpcs.has(row.proname) || /^kids_checkin_/.test(row.proname));
+    `)).rows.filter(row => allowedRpcs.has(row.proname) || /^classroom_checkin_/.test(row.proname));
     async function rpc(profile, name, payload = {}, role = 'authenticated') {
       assert(['anon', 'authenticated', 'service_role'].includes(role));
       const args = Object.keys(payload);

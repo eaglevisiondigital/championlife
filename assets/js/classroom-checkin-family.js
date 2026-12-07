@@ -3,21 +3,21 @@
 
   const auth = window.ChampionLifeAuth;
   const byId = id => document.getElementById(id);
-  const status = byId('kids-parent-status');
-  const signIn = byId('kids-parent-sign-in');
-  const signOut = byId('kids-parent-sign-out');
-  const refreshButton = byId('kids-parent-refresh');
-  const tenantLabel = byId('kids-parent-organization-label');
-  const tenantSelect = byId('kids-parent-organization');
-  const locationPanel = byId('kids-parent-location');
-  const locationButton = byId('kids-parent-enable-location');
-  const locationStatus = byId('kids-parent-location-status');
-  const nearby = byId('kids-parent-nearby');
-  const households = byId('kids-parent-households');
-  const receipts = byId('kids-parent-receipts');
-  const receiptList = byId('kids-parent-receipt-list');
-  const notices = byId('kids-parent-notices');
-  const noticeList = byId('kids-parent-notice-list');
+  const status = byId('classroom-family-status');
+  const signIn = byId('classroom-family-sign-in');
+  const signOut = byId('classroom-family-sign-out');
+  const refreshButton = byId('classroom-family-refresh');
+  const tenantLabel = byId('classroom-family-organization-label');
+  const tenantSelect = byId('classroom-family-organization');
+  const locationPanel = byId('classroom-family-location');
+  const locationButton = byId('classroom-family-enable-location');
+  const locationStatus = byId('classroom-family-location-status');
+  const nearby = byId('classroom-family-nearby');
+  const households = byId('classroom-family-households');
+  const receipts = byId('classroom-family-receipts');
+  const receiptList = byId('classroom-family-receipt-list');
+  const notices = byId('classroom-family-notices');
+  const noticeList = byId('classroom-family-notice-list');
   const dateTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
   const statuses = {
     prechecked: 'Pre-checked · Expected', checked_in: 'Checked in · Present',
@@ -64,7 +64,7 @@
   }
 
   async function rpc(action, payload = {}, organization = tenant) {
-    const { data, error } = await auth.client.rpc('kids_checkin_parent', {
+    const { data, error } = await auth.client.rpc('classroom_checkin_family', {
       p_action: action, p_payload: payload, p_organization: organization
     });
     if (error) throw error;
@@ -92,19 +92,19 @@
     userId = null;
     locationEnabled = false;
     clearPrivateContent();
-    status.textContent = 'Sign in with your verified parent account to check in your children.';
-    const next = '/kids-check-in.html' + (tenant ? '?' + new URLSearchParams({ organization: tenant }) : '');
+    status.textContent = 'Sign in with your verified account to start check-in.';
+    const next = '/classroom-check-in.html' + (tenant ? '?' + new URLSearchParams({ organization: tenant }) : '');
     signIn.href = '/discipleship-login.html?' + new URLSearchParams({ next });
     signIn.hidden = false;
     signOut.hidden = true;
     refreshButton.hidden = true;
   }
 
-  function profileEditor(household, child) {
-    const details = element('details', null, 'kids-parent-profile');
-    details.append(element('summary', `Edit profile · ${child.first_name} ${child.last_name}`));
-    const form = element('form', null, 'kids-parent-editor');
-    form.dataset.profileChildId = child.id;
+  function profileEditor(household, participant) {
+    const details = element('details', null, 'classroom-family-profile');
+    details.append(element('summary', `Edit profile · ${participant.first_name} ${participant.last_name}`));
+    const form = element('form', null, 'classroom-family-editor');
+    form.dataset.participantProfileId = participant.id;
     const addInput = (title, name, type, value, maxLength, required = false) => {
       const field = element('input');
       field.name = name;
@@ -128,20 +128,20 @@
       field.name = name;
       field.type = 'checkbox';
       field.checked = checked;
-      const wrapper = element('label', null, 'kids-parent-checkbox');
+      const wrapper = element('label', null, 'classroom-family-checkbox');
       wrapper.append(field, document.createTextNode(title));
       form.append(wrapper);
     };
-    addInput('First name', 'first_name', 'text', child.first_name, 100, true);
-    addInput('Last name', 'last_name', 'text', child.last_name, 100, true);
-    addInput('Date of birth', 'birth_date', 'date', child.birth_date);
-    addInput('Grade', 'grade', 'text', child.grade, 40);
-    addNotes('Allergies, one per line', 'allergies', child.allergies.join('\n'), 2029);
-    addNotes('Parent emergency note', 'emergency_note', child.emergency_note, 2000);
-    addNotes('Medical notes', 'medical_notes', child.medical_notes, 2000);
-    addCheck('Brings their own treats from home', 'own_treats', child.own_treats);
-    form.append(element('p', child.allergy_confirmed_at ?
-      `Allergies last confirmed ${dateTime.format(new Date(child.allergy_confirmed_at))}.` : 'Allergies have not yet been confirmed.'));
+    addInput('First name', 'first_name', 'text', participant.first_name, 100, true);
+    addInput('Last name', 'last_name', 'text', participant.last_name, 100, true);
+    addInput('Date of birth', 'birth_date', 'date', participant.birth_date);
+    addInput('Grade', 'grade', 'text', participant.grade, 40);
+    addNotes('Allergies, one per line', 'allergies', participant.allergies.join('\n'), 2029);
+    addNotes('Emergency note', 'emergency_note', participant.emergency_note, 2000);
+    addNotes('Medical notes', 'medical_notes', participant.medical_notes, 2000);
+    addCheck('Brings their own treats from home', 'own_treats', participant.own_treats);
+    form.append(element('p', participant.allergy_confirmed_at ?
+      `Allergies last confirmed ${dateTime.format(new Date(participant.allergy_confirmed_at))}.` : 'Allergies have not yet been confirmed.'));
     addCheck('I confirm the allergy information is current', 'confirm_allergies', false);
     const save = element('button', 'Save profile');
     save.type = 'submit';
@@ -153,8 +153,8 @@
       const fields = new FormData(form);
       const payload = Object.fromEntries(fields);
       payload.household_id = household.id;
-      payload.child_id = child.id;
-      payload.version = child.version;
+      payload.person_id = participant.id;
+      payload.version = participant.version;
       payload.allergies = fields.get('allergies').split(/\r?\n/).map(value => value.trim()).filter(Boolean);
       payload.own_treats = fields.has('own_treats');
       payload.confirm_allergies = fields.has('confirm_allergies');
@@ -164,8 +164,8 @@
       try {
         await rpc('update_profile', payload);
         if (request !== generation) return;
-        await load({ message: `${child.first_name}’s profile was saved.` });
-        document.getElementById(`kids-parent-room-${household.id}-${child.id}`)?.focus();
+        await load({ message: `${participant.first_name}’s profile was saved.` });
+        document.getElementById(`classroom-family-room-${household.id}-${participant.id}`)?.focus();
       } catch (error) {
         if (request === generation) feedback.textContent = statusMessage(error, 'The profile could not be saved.');
       } finally {
@@ -177,7 +177,7 @@
   }
 
   function checkinForm(household, sessions, previous, preferredSession) {
-    const form = element('form', null, 'kids-parent-checkin');
+    const form = element('form', null, 'classroom-family-checkin');
     form.dataset.householdId = household.id;
     const sessionSelect = element('select');
     sessionSelect.name = 'session';
@@ -187,43 +187,45 @@
     }
     const targetSession = sessions.find(session => session.id === (preferredSession || previous?.session));
     if (targetSession) sessionSelect.value = targetSession.id;
-    const children = element('div', null, 'kids-parent-child-list');
+    const participantList = element('div', null, 'classroom-family-participant-list');
     const printSelect = element('select');
     printSelect.name = 'print_mode';
     const submit = element('button', 'Pre-check in');
     submit.type = 'submit';
     const feedback = element('p');
     feedback.setAttribute('role', 'status');
-    form.append(label('Session', sessionSelect), children, label('Label printing', printSelect), submit, feedback);
+    form.append(label('Session', sessionSelect), participantList, label('Label printing', printSelect), submit, feedback);
 
     function renderOptions(preserved) {
       const selected = sessions.find(session => session.id === sessionSelect.value);
-      children.replaceChildren();
+      participantList.replaceChildren();
       printSelect.replaceChildren();
       const modes = selected.print_mode === 'parent_choice' ? Object.keys(printChoices) : [selected.print_mode];
       for (const mode of modes) printSelect.append(option(mode, printChoices[mode]));
       if (modes.includes(preserved?.printMode)) printSelect.value = preserved.printMode;
       let eligible = 0;
-      for (const child of household.children) {
+      for (const participant of household.participants) {
         const container = element('div', null, 'family-member');
-        container.dataset.childId = child.id;
+        container.dataset.participantId = participant.id;
         const rooms = element('select');
-        rooms.id = `kids-parent-room-${household.id}-${child.id}`;
-        rooms.name = `room-${child.id}`;
+        rooms.id = `classroom-family-room-${household.id}-${participant.id}`;
+        rooms.name = `room-${participant.id}`;
         const availableRooms = selected.rooms.filter(room => {
-          const eligibleChildren = room.eligible_children_by_household?.[household.id];
-          return Array.isArray(eligibleChildren) && eligibleChildren.includes(child.id);
+          const eligiblePeople = room.eligible_people_by_household?.[household.id];
+          return Array.isArray(eligiblePeople) && eligiblePeople.includes(participant.id);
         });
-        rooms.append(option('', availableRooms.length ? 'Skip this child' : 'No eligible rooms'));
+        rooms.append(option('', availableRooms.length ? 'Skip this person' : 'No eligible rooms'));
         for (const room of availableRooms) rooms.append(option(room.id, room.name));
-        if (availableRooms.some(room => room.id === preserved?.rooms.get(child.id))) rooms.value = preserved.rooms.get(child.id);
+        if (availableRooms.some(room => room.id === preserved?.rooms.get(participant.id))) rooms.value = preserved.rooms.get(participant.id);
         if (availableRooms.length) eligible++;
         rooms.disabled = availableRooms.length === 0;
-        container.append(label(`${child.first_name} ${child.last_name}`, rooms));
-        if (child.allergy_review_due) {
-          container.append(element('p', 'Please review and confirm this child’s allergies. You can still check in.', 'family-warning'));
+        container.append(label(`${participant.first_name} ${participant.last_name}`, rooms));
+        if (participant.allergy_review_due) {
+          const prompt = participant.can_edit ? 'Please review and confirm the allergy information.' :
+            'Please ask the household manager to confirm the allergy information.';
+          container.append(element('p', `${prompt} You can still check in.`, 'family-warning'));
         }
-        children.append(container);
+        participantList.append(container);
       }
       submit.disabled = eligible === 0;
     }
@@ -233,28 +235,28 @@
     form.addEventListener('submit', async event => {
       event.preventDefault();
       const fields = new FormData(form);
-      const selection = household.children.flatMap(child => {
-        const room = fields.get(`room-${child.id}`);
-        return room ? [{ child_id: child.id, room_id: room }] : [];
+      const selection = household.participants.flatMap(participant => {
+        const room = fields.get(`room-${participant.id}`);
+        return room ? [{ participant_id: participant.id, room_id: room }] : [];
       });
       if (!selection.length) {
-        feedback.textContent = 'Choose a room for each child you want to check in.';
+        feedback.textContent = 'Choose a room for each person you want to check in.';
         return;
       }
       submit.disabled = true;
-      feedback.textContent = 'Checking in your children…';
+      feedback.textContent = 'Submitting pre-check-in…';
       const request = generation;
       try {
         const receipt = await rpc('precheck', {
           household_id: household.id, session_id: sessionSelect.value,
-          children: selection, print_mode: printSelect.value
+          participants: selection, print_mode: printSelect.value
         });
         if (request !== generation) return;
         state.receipts.unshift(receipt);
         renderReceipts(state.receipts);
-        for (const { child_id } of selection) form.elements.namedItem(`room-${child_id}`).value = '';
+        for (const { participant_id } of selection) form.elements.namedItem(`room-${participant_id}`).value = '';
         feedback.textContent = 'Pre-check-in is complete. Show your receipt when you arrive.';
-        document.getElementById(`kids-parent-receipt-${receipt.id}`)?.focus();
+        document.getElementById(`classroom-family-receipt-${receipt.id}`)?.focus();
       } catch (error) {
         if (request === generation) feedback.textContent = statusMessage(error, 'Pre-check-in could not be completed.');
       } finally {
@@ -265,16 +267,16 @@
   }
 
   function receiptCard(receipt) {
-    const panel = element('article', null, 'family-member kids-parent-receipt');
-    panel.id = `kids-parent-receipt-${receipt.id}`;
+    const panel = element('article', null, 'family-member classroom-family-receipt');
+    panel.id = `classroom-family-receipt-${receipt.id}`;
     panel.tabIndex = -1;
     const detail = element('div');
     detail.append(element('h3', receipt.session_name || 'Check-in receipt'));
-    const children = element('ul');
-    for (const child of receipt.children) {
-      children.append(element('li', `${child.name} · ${child.room_name} · ${statuses[child.status]}`));
+    const participantList = element('ul');
+    for (const participant of receipt.participants) {
+      participantList.append(element('li', `${participant.name} · ${participant.room_name} · ${statuses[participant.status]}`));
     }
-    detail.append(children, element('p', dateTime.format(new Date(receipt.created_at))));
+    detail.append(participantList, element('p', dateTime.format(new Date(receipt.created_at))));
     if (receipt.state === 'prechecked') {
       const printStatus = receipt.print_mode === 'arrival' ? 'Show this code when you arrive to print and pick up your labels.' :
         receipt.printed_at ? 'Your labels are waiting at the station.' : 'Your labels are queued at the station.';
@@ -284,7 +286,7 @@
     const credential = element('div');
     credential.append(element('p', 'Security code'), element('code', receipt.security_code));
     if (receipt.state === 'prechecked' || receipt.state === 'checked_in') {
-      const qr = window.KidsCheckinQr?.image(receipt.scan_token);
+      const qr = window.ClassroomCheckinQr?.image(receipt.scan_token);
       if (qr) credential.append(qr);
     }
     panel.append(credential);
@@ -321,14 +323,15 @@
       panel.append(element('h2', household.name));
       if (data.sessions.length) panel.append(checkinForm(household, data.sessions, saved.get(household.id), preferredSession));
       else panel.append(element('p', 'There are no check-in sessions open right now.'));
-      if (household.can_edit) {
+      const editableParticipants = household.participants.filter(participant => participant.can_edit);
+      if (editableParticipants.length) {
         const profiles = element('div');
-        profiles.append(element('h3', 'Child profiles'));
-        for (const child of household.children) {
-          if (!data.sessions.length && child.allergy_review_due) {
-            profiles.append(element('p', `Please review and confirm ${child.first_name}’s allergies.`, 'family-warning'));
+        profiles.append(element('h3', 'Profiles'));
+        for (const participant of editableParticipants) {
+          if (!data.sessions.length && participant.allergy_review_due) {
+            profiles.append(element('p', `Please review and confirm ${participant.first_name}’s allergies.`, 'family-warning'));
           }
-          profiles.append(profileEditor(household, child));
+          profiles.append(profileEditor(household, participant));
         }
         panel.append(profiles);
       }
@@ -339,7 +342,7 @@
 
   async function loadNotices(request, organization) {
     try {
-      const { data, error } = await auth.client.rpc('kids_parent_notices', { p_organization: organization });
+      const { data, error } = await auth.client.rpc('classroom_account_notices', { p_organization: organization });
       if (request !== generation || signingOut) return;
       if (error || !Array.isArray(data)) throw error || new Error('Messages unavailable');
       notices.hidden = data.length === 0;
@@ -351,7 +354,7 @@
     } catch {
       if (request === generation) {
         notices.hidden = false;
-        noticeList.replaceChildren(element('p', 'Classroom messages are temporarily unavailable.'));
+        noticeList.replaceChildren(element('p', 'Check-in messages are temporarily unavailable.'));
       }
     }
   }
@@ -385,14 +388,14 @@
       state = data;
       render(data, saved, preferredSession);
       status.textContent = message || (data.organization ? '' : data.organizations.length ?
-        'Choose your organization to continue.' : 'Your account needs a verified link to an active household with children.');
+        'Choose your organization to continue.' : 'Your account needs a verified link to an active household.');
       if (data.organization) {
         void loadNotices(request, data.organization.id);
         if (!preferredSession) void enablePreviouslyGrantedLocation(request);
       }
     } catch (error) {
       if (request === generation) {
-        status.textContent = statusMessage(error, 'Kids Check-In is temporarily unavailable.');
+        status.textContent = statusMessage(error, 'Classroom Check-In is temporarily unavailable.');
         if (tenant && error?.code === '42501') {
           tenant = null;
           history.replaceState(null, '', location.pathname);

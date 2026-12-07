@@ -45,8 +45,8 @@ for (const cfg of [null, previewConfiguration(valid, production),previewConfigur
 // Existing production files remain byte-identical. New shell receives only the reviewed route inventory.
 const manifest = JSON.parse(await readFile(path.join(root, 'tools/site-build/public-files.json')));
 const peopleRoutes = ['family-hub.html', 'member-intake.html', 'staff-member-intake.html', 'staff-serving.html'];
-const kidsRoutes = ['kids-check-in.html', 'staff-kids-check-in.html', 'staff-kids-import.html'];
-for (const file of [...peopleRoutes, ...kidsRoutes]) {
+const classroomRoutes = ['classroom-check-in.html', 'staff-classroom-check-in.html', 'staff-classroom-import.html'];
+for (const file of [...peopleRoutes, ...classroomRoutes]) {
   assert(manifest.includes(file), file);
   const page = new JSDOM(await readFile(path.join(root, file), 'utf8'), { url: 'https://example.test/' + file });
   assert.match(page.window.document.querySelector('meta[name="robots"]')?.content ?? '', /noindex/);
@@ -61,15 +61,12 @@ for (const file of peopleRoutes.slice(0, 2)) assert(discipleship.window.document
 discipleship.window.close();
 
 const roomConfiguration = { window: {} };
-vm.runInNewContext(await readFile(path.join(root, 'assets/js/kids-checkin-room-configuration.js'), 'utf8'), roomConfiguration);
-const championRooms = roomConfiguration.window.KidsCheckinRoomConfiguration['champion-life'];
-const logoByRoom = Object.fromEntries(championRooms.rooms.map(room => [room.name, room.label_logo]));
-assert.deepEqual(logoByRoom, {
-  Nursery: 'lion', Toddlers: 'lion', 'Early Elementary': 'lion', 'Upper Elementary': 'crown', 'Level Up': 'crown'
-});
-assert.equal(championRooms.rooms.find(room => room.name === 'Level Up').assignment_only, true);
-for (const image of Object.values(championRooms.labelLogos)) {
-  assert(manifest.includes(image.slice(1)), `Unpublished classroom logo ${image}`);
+vm.runInNewContext(await readFile(path.join(root, 'assets/js/classroom-checkin-room-configuration.js'), 'utf8'), roomConfiguration);
+for (const tenantArtwork of Object.values(roomConfiguration.window.ClassroomCheckinTenantArtwork)) {
+  assert.equal(Object.hasOwn(tenantArtwork, 'rooms'), false, 'Room configuration belongs to the tenant database');
+  for (const image of Object.values(tenantArtwork.labelLogos)) {
+    assert(manifest.includes(image.slice(1)), `Unpublished classroom logo ${image}`);
+  }
 }
 // Released main pages must survive the development branch's explicit publish allowlist.
 const retiredChristmasDinnerFiles = ['christmas-dinner-2026.html', 'assets/css/christmas-dinner-2026.css', 'assets/js/christmas-dinner-2026.js'];
@@ -135,7 +132,7 @@ try {
     assert(!(await readFile(path.join(fixture, 'dist', configPath), 'utf8')).includes(production.url));
   }
   const ref = 'aaaaaaaaaaaaaaaaaaaa';
-  const branch = 'codex/kids-test';
+  const branch = 'codex/classroom-test';
   const pin = 'sb_publishable_dedicated_test';
   await writeFile(path.join(fixture,'config/platform/acceptance-targets.json'), JSON.stringify({
     denied: ['exdocjbmylgxssanymjk'], branches: { [branch]: ref }, publicPreviewKeys: { [ref]: pin }

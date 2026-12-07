@@ -19,6 +19,8 @@ const aliases = {
   email: ['email', 'email address'],
   phone: ['phone', 'phone number', 'mobile phone']
 };
+const adultRelationships = new Set(['adult', 'primary contact', 'head', 'head of household', 'spouse', 'parent', 'guardian']);
+const childRelationships = new Set(['child', 'son', 'daughter']);
 
 function csvRows(source) {
   const text = source.replace(/^\uFEFF/, '');
@@ -86,12 +88,14 @@ export function planningCenterHouseholds(source) {
   if (rows.length > 1500) throw new Error('Upload at most 1,500 records per file.');
 
   const fields = new Map();
+  let childColumns = false;
   for (const [index, name] of header.entries()) {
     const normalized = name.toLowerCase().replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
     const key = Object.keys(aliases).find(candidate => aliases[candidate].includes(normalized));
     if (!key) continue;
     if (fields.has(key)) throw new Error(`The CSV has more than one column for ${aliases[key][0]}.`);
     fields.set(key, index);
+    if (['child_id', 'first_name', 'last_name'].includes(key) && normalized.startsWith('child ')) childColumns = true;
   }
 
   for (const key of ['household_id', 'child_id', 'first_name', 'last_name']) {
@@ -116,8 +120,17 @@ export function planningCenterHouseholds(source) {
 
     const relation = get('relationship').toLowerCase();
     const childFlag = parseBoolean(get('child'), 'child', record);
-    const isAdult = childFlag === false || (childFlag === undefined &&
-      ['adult', 'primary contact', 'head', 'head of household', 'spouse', 'parent', 'guardian'].includes(relation));
+    let relationshipChild;
+    if (childRelationships.has(relation)) relationshipChild = true;
+    if (adultRelationships.has(relation)) relationshipChild = false;
+    if (childFlag !== undefined && relationshipChild !== undefined && childFlag !== relationshipChild) {
+      throw new Error(`Record ${record} has conflicting Child and Household Relationship values.`);
+    }
+    const isChild = childFlag ?? relationshipChild ?? (childColumns ? true : undefined);
+    if (isChild === undefined) {
+      throw new Error(`Record ${record} needs a Child value or a recognized Household Relationship.`);
+    }
+    const isAdult = !isChild;
     const adult = isAdult ? {
       first_name: get('first_name'), last_name: get('last_name'), email: get('email'), phone: get('phone')
     } : {
@@ -180,14 +193,14 @@ function mountImporter(workspace) {
   const apply = document.getElementById('planning-center-apply');
   const signIn = document.getElementById('planning-center-sign-in');
   const requestedOrg = new URLSearchParams(location.search).get('org');
-  const path = '/staff-kids-import.html';
+  const path = '/staff-classroom-import.html';
   const next = requestedOrg ? `${path}?org=${encodeURIComponent(requestedOrg)}` : path;
   let pending;
   let revision = 0;
   let actor;
 
   async function rpc(p_org, p_rows, p_confirmation = null) {
-    const { data, error } = await auth.client.rpc('kids_planning_center_import', { p_org, p_rows, p_confirmation });
+    const { data, error } = await auth.client.rpc('classroom_planning_center_import', { p_org, p_rows, p_confirmation });
     if (error) throw error;
     return data;
   }
@@ -228,7 +241,7 @@ function mountImporter(workspace) {
   function safeError(error) {
     if (!error?.code) return error?.message || 'This request could not be completed.';
     if (['22023', '23505', '40001'].includes(error.code)) return error.message;
-    if (error.code === '42501') return 'Kids administrator access is required.';
+    if (error.code === '42501') return 'Classroom administrator access is required.';
     return 'The import is temporarily unavailable. Run a new dry run and try again.';
   }
 
@@ -292,7 +305,7 @@ function mountImporter(workspace) {
       if (!user) {
         signIn.href = '/discipleship-login.html?next=' + encodeURIComponent(next);
         signIn.hidden = false;
-        status.textContent = 'Sign in with your Kids Check-In administrator account.';
+        status.textContent = 'Sign in with your Check-In administrator account.';
         return;
       }
       actor = user.id;
@@ -309,7 +322,7 @@ function mountImporter(workspace) {
       const data = await rpc(null, null);
       if (operation !== revision) return;
       if (!data.organizations.length) {
-        status.textContent = 'Kids administrator access is required.';
+        status.textContent = 'Classroom administrator access is required.';
         return;
       }
       for (const item of data.organizations) {

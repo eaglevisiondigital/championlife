@@ -6,9 +6,9 @@ import { localPostgres } from './local-postgres.mjs';
 import { nmiMigrationOrder } from './migration-order.mjs';
 
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
-const parserSource = read('../../assets/js/kids-checkin-import.js');
+const parserSource = read('../../assets/js/classroom-checkin-import.js');
 const { planningCenterHouseholds } = await import('data:text/javascript;base64,' + Buffer.from(parserSource).toString('base64'));
-const file = read('fixtures/kids-planning-center-synthetic.csv');
+const file = read('fixtures/classroom-planning-center-synthetic.csv');
 const records = planningCenterHouseholds(file);
 assert.equal(records.length, 3);
 assert.equal(records.flatMap(home => home.children).length, 5);
@@ -22,6 +22,13 @@ const peopleExport = [
 ].join('\r\n');
 assert.equal(planningCenterHouseholds(peopleExport)[0].children[0].birth_date, '2019-07-01');
 assert.equal(planningCenterHouseholds(peopleExport)[0].children[0].medical_notes, 'Line one\nLine two');
+assert.throws(() => planningCenterHouseholds(peopleExport.replace('Child,Yes', 'Child,No')), /conflicting Child/);
+assert.throws(() => planningCenterHouseholds(peopleExport.replace('Child,Yes', ',')), /needs a Child value/);
+const olderParticipant = planningCenterHouseholds([
+  'Household ID,Household Name,Person ID,First Name,Last Name,Relationship,Child,Email,Birthday,Grade',
+  'pc-learning,Synthetic Learning Household,pc-learning-adult,Sample,Guardian,Head of Household,No,guardian-learning@example.test,,',
+  'pc-learning,Synthetic Learning Household,pc-learning-participant,Sample,Participant,Child,Yes,,7/1/1987,17'
+].join('\n'));
 
 const db = process.env.TEST_NATIVE_PG === '1' ? await localPostgres() : new PGlite();
 const query = (statement, args) => db.query(statement, args);
@@ -43,7 +50,7 @@ try {
   const volunteer = randomUUID();
   const provisioner = randomUUID();
   const importCsv = (tenant, rows, key = null) => value(
-    'select public.kids_planning_center_import($1, $2::jsonb, $3) as value', [tenant, rows === null ? null : JSON.stringify(rows), key]
+    'select public.classroom_planning_center_import($1, $2::jsonb, $3) as value', [tenant, rows === null ? null : JSON.stringify(rows), key]
   );
   for (const [actor, role] of [[admin, 'admin'], [volunteer, 'station'], [provisioner, 'access-provisioner']]) {
     await query("insert into auth.users (id,email,email_confirmed_at) values ($1,$2,now())", [actor, role + '@example.test']);
@@ -51,7 +58,7 @@ try {
   }
   await query("insert into public.organization_staff_permissions (organization_id,user_id,permission) values ($1,$2,'staff.manage')", [org, provisioner]);
   const setAccess = (actor, role) => value(
-    'select public.kids_checkin_set_access($1,$2,$3) as value', [org, actor, role]
+    'select public.classroom_checkin_set_access($1,$2,$3) as value', [org, actor, role]
   );
 
   await become(provisioner);
@@ -72,7 +79,7 @@ try {
   const child = await value("insert into public.organization_people (organization_id,first_name,last_name,is_child) values ($1,'Casey','North',true) returning id as value", [org]);
   await query("insert into public.household_members (organization_id,household_id,person_id,relationship,is_family_manager) values ($1,$2,$3,'adult',true),($1,$2,$4,'child',false)", [org, home, adult, child]);
   await query("insert into private.member_intake_person_details (organization_id,person_id,birth_date,grade) values ($1,$2,'2019-11-05','1')", [org, child]);
-  await query("insert into private.kids_child_profiles (organization_id,person_id,medical_notes,allergy_confirmed_at) values ($1,$2,'Existing note',now())", [org, child]);
+  await query("insert into private.classroom_participant_profiles (organization_id,person_id,medical_notes,allergy_confirmed_at) values ($1,$2,'Existing note',now())", [org, child]);
   await query("delete from private.member_intake_write_context where backend_id=pg_backend_pid()", []);
   await db.exec('commit');
 
@@ -96,8 +103,8 @@ try {
   assert.deepEqual(planned.changes[0].fields, ['grade', 'allergies (merged)', 'medical notes (appended)', 'emergency note (appended)', 'own treats']);
   await assert.rejects(importCsv(org, records, 'stale-key'), { code: '40001' });
   await db.exec('reset role');
-  assert.equal(await value('select count(*)::integer as value from private.kids_planning_households'), 0);
-  assert.equal(await value('select medical_notes as value from private.kids_child_profiles where person_id = $1', [child]), 'Existing note');
+  assert.equal(await value('select count(*)::integer as value from private.classroom_planning_households'), 0);
+  assert.equal(await value('select medical_notes as value from private.classroom_participant_profiles where person_id = $1', [child]), 'Existing note');
 
   await become(admin);
   assert.equal((await importCsv(org, records, planned.confirmation)).children_created, 4);
@@ -107,15 +114,28 @@ try {
   assert.deepEqual(again.changes, []);
   await importCsv(org, records, again.confirmation);
   await db.exec('reset role');
-  const profile = (await query('select * from private.kids_child_profiles where person_id = $1', [child])).rows[0];
+  const profile = (await query('select * from private.classroom_participant_profiles where person_id = $1', [child])).rows[0];
   assert.deepEqual(profile.allergies, ['Peanuts']);
   assert.equal(profile.medical_notes, 'Existing note\n\nUse care, call guardian.');
   assert.equal(profile.emergency_note, 'Use the child’s prescribed action plan.');
   assert.equal(profile.own_treats, true);
   assert.equal(profile.allergy_confirmed_at, null);
-  assert.equal(await value('select count(*)::integer as value from private.kids_planning_households'), 3);
-  assert.equal(await value('select count(*)::integer as value from private.kids_planning_children'), 5);
+  assert.equal(await value('select count(*)::integer as value from private.classroom_planning_households'), 3);
+  assert.equal(await value('select count(*)::integer as value from private.classroom_planning_children'), 5);
   assert.equal(await value("select count(*)::integer as value from public.household_members m join public.organization_people p on (p.organization_id,p.id)=(m.organization_id,m.person_id) where m.organization_id=$1 and m.relationship='child' and p.is_child", [org]), 5);
+
+  await become(admin);
+  const olderPlan = await importCsv(org, olderParticipant);
+  assert.equal(olderPlan.children_created, 1);
+  await importCsv(org, olderParticipant, olderPlan.confirmation);
+  await db.exec('reset role');
+  const imported = await value(`select jsonb_build_object('birth_date', d.birth_date, 'grade', d.grade,
+      'relationship', m.relationship, 'is_child', p.is_child) as value
+    from public.organization_people p
+    join public.household_members m on (m.organization_id,m.person_id) = (p.organization_id,p.id)
+    join private.member_intake_person_details d on (d.organization_id,d.person_id) = (p.organization_id,p.id)
+    where p.organization_id = $1 and p.last_name = 'Participant'`, [org]);
+  assert.deepEqual(imported, { birth_date: '1987-07-01', grade: '17', relationship: 'child', is_child: true });
   console.log('PASS synthetic Planning Center CSV dry run, atomic import, restricted access, field preservation and duplicate-free retry');
 } finally {
   await db.close();

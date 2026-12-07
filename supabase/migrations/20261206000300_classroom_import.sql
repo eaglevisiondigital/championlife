@@ -1,5 +1,6 @@
 -- Planning Center source IDs identify records only within one organization.
-create table private.kids_planning_households (
+-- The child classification comes from the source household relationship, not age or grade.
+create table private.classroom_planning_households (
   organization_id uuid not null,
   external_id text not null check (length(external_id) between 1 and 100),
   household_id uuid not null,
@@ -7,7 +8,7 @@ create table private.kids_planning_households (
   unique (organization_id, household_id),
   foreign key (organization_id, household_id) references public.households(organization_id, id)
 );
-create table private.kids_planning_children (
+create table private.classroom_planning_children (
   organization_id uuid not null,
   external_id text not null check (length(external_id) between 1 and 100),
   person_id uuid not null,
@@ -15,22 +16,22 @@ create table private.kids_planning_children (
   unique (organization_id, person_id),
   foreign key (organization_id, person_id) references public.organization_people(organization_id, id)
 );
-create table private.kids_planning_import_reviews (
+create table private.classroom_planning_import_reviews (
   id uuid primary key default gen_random_uuid(),
   organization_id uuid not null references public.organizations(id),
   actor_user_id uuid not null references auth.users(id) on delete cascade,
   plan_hash bytea not null,
   expires_at timestamptz not null default (clock_timestamp() + interval '30 minutes')
 );
-create index kids_planning_import_reviews_by_actor
-  on private.kids_planning_import_reviews (organization_id, actor_user_id, expires_at);
-alter table private.kids_planning_import_reviews enable row level security;
-alter table private.kids_planning_households enable row level security;
-alter table private.kids_planning_children enable row level security;
-revoke all on private.kids_planning_households, private.kids_planning_children, private.kids_planning_import_reviews
+create index classroom_planning_import_reviews_by_actor
+  on private.classroom_planning_import_reviews (organization_id, actor_user_id, expires_at);
+alter table private.classroom_planning_import_reviews enable row level security;
+alter table private.classroom_planning_households enable row level security;
+alter table private.classroom_planning_children enable row level security;
+revoke all on private.classroom_planning_households, private.classroom_planning_children, private.classroom_planning_import_reviews
   from public, anon, authenticated, service_role;
 
-create function private.kids_import_note(existing text, incoming text) returns text
+create function private.classroom_import_note(existing text, incoming text) returns text
 language sql immutable set search_path = '' as $$
   select case
     when incoming is null or strpos(coalesce(existing, ''), incoming) > 0 then existing
@@ -38,7 +39,7 @@ language sql immutable set search_path = '' as $$
   end
 $$;
 
-create function private.kids_import_child_plan(p_org uuid, p_home uuid, p_row jsonb) returns jsonb
+create function private.classroom_import_child_plan(p_org uuid, p_home uuid, p_row jsonb) returns jsonb
 language plpgsql set search_path = '' as $$
 <<child_plan>>
 declare
@@ -55,7 +56,7 @@ declare
   supplied_allergies text[];
   current_person public.organization_people;
   current_details private.member_intake_person_details;
-  current_profile private.kids_child_profiles;
+  current_profile private.classroom_participant_profiles;
   child_id uuid;
   matches uuid[];
   changes text[] := '{}';
@@ -84,7 +85,7 @@ begin
     group by lower(btrim(value))
   ) source;
 
-  select link.person_id into child_id from private.kids_planning_children link
+  select link.person_id into child_id from private.classroom_planning_children link
   where link.organization_id = p_org and link.external_id = child_plan.external_id;
   if child_id is not null then
     if not exists (
@@ -110,7 +111,7 @@ begin
       end if;
     end if;
     child_id := matches[1];
-    if exists (select 1 from private.kids_planning_children l
+    if exists (select 1 from private.classroom_planning_children l
       where l.organization_id = p_org and l.person_id = child_id and l.external_id <> child_plan.external_id)
     then raise exception 'A child is linked to a different Planning Center ID.' using errcode = '23505'; end if;
   end if;
@@ -118,8 +119,8 @@ begin
   if child_id is not null then
     select * into current_person from public.organization_people where organization_id = p_org and id = child_id for update;
     select * into current_details from private.member_intake_person_details where organization_id = p_org and person_id = child_id for update;
-    select * into current_profile from private.kids_child_profiles where organization_id = p_org and person_id = child_id for update;
-    if not exists (select 1 from private.kids_planning_children l where l.organization_id = p_org
+    select * into current_profile from private.classroom_participant_profiles where organization_id = p_org and person_id = child_id for update;
+    if not exists (select 1 from private.classroom_planning_children l where l.organization_id = p_org
       and l.external_id = child_plan.external_id)
       and birth_date is not null and current_details.birth_date is not null and birth_date <> current_details.birth_date
     then raise exception 'A child name matches a different date of birth. Review the household before importing.' using errcode = '23505'; end if;
@@ -131,8 +132,8 @@ begin
     from unnest(coalesce(current_profile.allergies, '{}') || coalesce(supplied_allergies, '{}')) with ordinality as entry(value, position)
     group by lower(btrim(value))
   ) combined;
-  medical := private.kids_import_note(current_profile.medical_notes, medical);
-  emergency := private.kids_import_note(current_profile.emergency_note, emergency);
+  medical := private.classroom_import_note(current_profile.medical_notes, medical);
+  emergency := private.classroom_import_note(current_profile.emergency_note, emergency);
   treats := coalesce((p_row->>'own_treats')::boolean, current_profile.own_treats, false);
   birth_date := coalesce(birth_date, current_details.birth_date);
   grade_value := coalesce(grade_value, current_details.grade);
@@ -164,7 +165,7 @@ begin
 end
 $$;
 
-create function private.kids_import_household_plan(p_org uuid, p_row jsonb) returns jsonb
+create function private.classroom_import_household_plan(p_org uuid, p_row jsonb) returns jsonb
 language plpgsql set search_path = '' as $$
 <<household_plan>>
 declare
@@ -207,7 +208,7 @@ begin
     adult_home := private.member_intake_household_of(p_org, adult_id);
   end if;
 
-  select l.household_id into mapped_home from private.kids_planning_households l
+  select l.household_id into mapped_home from private.classroom_planning_households l
   where l.organization_id = p_org and l.external_id = household_plan.external_id;
   if mapped_home is not null and adult_home is distinct from mapped_home then
     raise exception 'A mapped household has a different primary adult. Review the household before importing.'
@@ -219,21 +220,21 @@ begin
     join public.household_members m on (m.organization_id, m.household_id) = (h.organization_id, h.id)
     where (h.organization_id, h.id) = (p_org, home) and h.status = 'active'
       and m.person_id = adult_id and m.relationship = 'adult' and m.active for update of h, m;
-    if not found or exists (select 1 from private.kids_planning_households l
+    if not found or exists (select 1 from private.classroom_planning_households l
       where l.organization_id = p_org and l.household_id = home and l.external_id <> household_plan.external_id)
     then raise exception 'A matching household is unavailable or linked to a different Planning Center ID.' using errcode = '23505'; end if;
   end if;
 
   children := '[]'::jsonb;
   for child in select value from jsonb_array_elements(p_row->'children') loop
-    children := children || jsonb_build_array(private.kids_import_child_plan(p_org, home, child));
+    children := children || jsonb_build_array(private.classroom_import_child_plan(p_org, home, child));
   end loop;
   return jsonb_build_object('external_id', external_id, 'name', household_name, 'household_id', home,
     'adult_id', adult_id, 'adult', adult, 'revision', household_revision, 'children', children);
 end
 $$;
 
-create function private.kids_apply_import_plan(p_org uuid, p_plan jsonb) returns void
+create function private.classroom_apply_import_plan(p_org uuid, p_plan jsonb) returns void
 language plpgsql set search_path = '' as $$
 declare
   household jsonb;
@@ -256,7 +257,7 @@ begin
       insert into public.household_members (organization_id, household_id, person_id, relationship, is_family_manager)
       values (p_org, home, guardian, 'adult', true);
     end if;
-    insert into private.kids_planning_households (organization_id, external_id, household_id)
+    insert into private.classroom_planning_households (organization_id, external_id, household_id)
     values (p_org, household->>'external_id', home) on conflict (organization_id, external_id) do nothing;
 
     for child in select value from jsonb_array_elements(household->'children') loop
@@ -271,7 +272,7 @@ begin
         where (p.organization_id, p.id) = (p_org, child_id)
           and (p.first_name, p.last_name, p.is_child) is distinct from (child->>'first_name', child->>'last_name', true);
       end if;
-      insert into private.kids_planning_children (organization_id, external_id, person_id)
+      insert into private.classroom_planning_children (organization_id, external_id, person_id)
       values (p_org, child->>'external_id', child_id) on conflict (organization_id, external_id) do nothing;
 
       if child->>'birth_date' is not null or child->>'grade' is not null then
@@ -283,9 +284,9 @@ begin
       select array(select jsonb_array_elements_text(child->'allergies')) into child_allergies;
       if cardinality(child_allergies) > 0 or child->>'medical_notes' is not null
         or child->>'emergency_note' is not null or (child->>'own_treats')::boolean
-        or exists (select 1 from private.kids_child_profiles p where (p.organization_id, p.person_id) = (p_org, child_id))
+        or exists (select 1 from private.classroom_participant_profiles p where (p.organization_id, p.person_id) = (p_org, child_id))
       then
-        insert into private.kids_child_profiles as stored (organization_id, person_id, allergies, medical_notes, emergency_note, own_treats)
+        insert into private.classroom_participant_profiles as stored (organization_id, person_id, allergies, medical_notes, emergency_note, own_treats)
         values (p_org, child_id, child_allergies, child->>'medical_notes', child->>'emergency_note', (child->>'own_treats')::boolean)
         on conflict (organization_id, person_id) do update
         set allergies = excluded.allergies, medical_notes = excluded.medical_notes, emergency_note = excluded.emergency_note,
@@ -302,7 +303,7 @@ begin
 end
 $$;
 
-create function public.kids_planning_center_import(p_org uuid, p_rows jsonb, p_confirmation text default null)
+create function public.classroom_planning_center_import(p_org uuid, p_rows jsonb, p_confirmation text default null)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
   plan jsonb := '[]';
@@ -312,14 +313,14 @@ declare
   fingerprint bytea;
   child_count integer;
 begin
-  if auth.uid() is null then raise exception 'Kids administrator access is required.' using errcode = '42501'; end if;
+  if auth.uid() is null then raise exception 'Check-In administrator access is required.' using errcode = '42501'; end if;
   if p_org is null and p_rows is null and p_confirmation is null then
     return jsonb_build_object('organizations', (select coalesce(jsonb_agg(
       jsonb_build_object('id', o.id, 'name', o.name) order by o.name, o.id), '[]')
-      from public.organizations o where private.kids_staff_role(o.id, auth.uid()) = 'admin'));
+      from public.organizations o where private.classroom_staff_role(o.id, auth.uid()) = 'admin'));
   end if;
-  if private.kids_staff_role(p_org, auth.uid()) is distinct from 'admin' then
-    raise exception 'Kids administrator access is required.' using errcode = '42501';
+  if private.classroom_staff_role(p_org, auth.uid()) is distinct from 'admin' then
+    raise exception 'Check-In administrator access is required.' using errcode = '42501';
   end if;
   if jsonb_typeof(p_rows) is distinct from 'array' or pg_column_size(p_rows) > 2500000 then
     raise exception 'Choose a valid household and children export under 2 MB.' using errcode = '22023';
@@ -330,11 +331,11 @@ begin
 
   -- Serialize with normal member intake so concurrent imports can't assign the same contact to two households.
   perform pg_advisory_xact_lock(hashtextextended(p_org::text, 0));
-  if private.kids_staff_role(p_org, auth.uid()) is distinct from 'admin' then
-    raise exception 'Kids administrator access is required.' using errcode = '42501';
+  if private.classroom_staff_role(p_org, auth.uid()) is distinct from 'admin' then
+    raise exception 'Check-In administrator access is required.' using errcode = '42501';
   end if;
   for import_row in select value from jsonb_array_elements(p_rows) loop
-    plan := plan || jsonb_build_array(private.kids_import_household_plan(p_org, import_row));
+    plan := plan || jsonb_build_array(private.classroom_import_household_plan(p_org, import_row));
   end loop;
   select count(*) into child_count
   from jsonb_array_elements(plan) h cross join lateral jsonb_array_elements(h.value->'children') c;
@@ -358,12 +359,12 @@ begin
 
   fingerprint := sha256(convert_to(plan::text, 'UTF8'));
   if p_confirmation is null then
-    delete from private.kids_planning_import_reviews r
+    delete from private.classroom_planning_import_reviews r
     where r.organization_id = p_org and r.actor_user_id = auth.uid() and r.expires_at <= clock_timestamp();
-    insert into private.kids_planning_import_reviews (organization_id, actor_user_id, plan_hash)
+    insert into private.classroom_planning_import_reviews (organization_id, actor_user_id, plan_hash)
     values (p_org, auth.uid(), fingerprint) returning id into review_id;
   else
-    delete from private.kids_planning_import_reviews r
+    delete from private.classroom_planning_import_reviews r
     where r.organization_id = p_org and r.actor_user_id = auth.uid() and r.expires_at > clock_timestamp()
       and r.id::text = p_confirmation and r.plan_hash = fingerprint;
     if not found then
@@ -389,13 +390,13 @@ begin
       'label', concat_ws(' ', row_data->>'first_name', row_data->>'last_name'), 'fields', row_data->'changes')
       order by household_position, position), '[]') from children where jsonb_array_length(row_data->'changes') > 0)
   ) into verdict;
-  if p_confirmation is not null then perform private.kids_apply_import_plan(p_org, plan); end if;
+  if p_confirmation is not null then perform private.classroom_apply_import_plan(p_org, plan); end if;
   return verdict;
 end
 $$;
 
-revoke all on function private.kids_import_note(text, text), private.kids_import_child_plan(uuid, uuid, jsonb),
-  private.kids_import_household_plan(uuid, jsonb), private.kids_apply_import_plan(uuid, jsonb),
-  public.kids_planning_center_import(uuid, jsonb, text) from public, anon, authenticated, service_role;
-grant execute on function public.kids_planning_center_import(uuid, jsonb, text) to authenticated;
+revoke all on function private.classroom_import_note(text, text), private.classroom_import_child_plan(uuid, uuid, jsonb),
+  private.classroom_import_household_plan(uuid, jsonb), private.classroom_apply_import_plan(uuid, jsonb),
+  public.classroom_planning_center_import(uuid, jsonb, text) from public, anon, authenticated, service_role;
+grant execute on function public.classroom_planning_center_import(uuid, jsonb, text) to authenticated;
 notify pgrst, 'reload schema';

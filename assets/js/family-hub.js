@@ -8,7 +8,7 @@
   const signOut = document.getElementById('family-sign-out');
   const refreshButton = document.getElementById('family-refresh');
   const intake = document.getElementById('family-intake');
-  const kidsCheckIn = document.getElementById('family-kids-checkin');
+  const kidsCheckIn = document.getElementById('family-classroom-checkin');
   const dateOnly = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: 'UTC' });
   const dateTime = new Intl.DateTimeFormat(undefined, {
     year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: 'numeric', timeZoneName: 'short'

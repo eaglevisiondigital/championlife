@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
   <meta name="robots" content="noindex, nofollow">
-  <title>Planning Center import | Kids Check-In</title>
+  <title>Planning Center import | Check-In</title>
   <link rel="stylesheet" href="/assets/css/outreach-campaigns.css">
   <link rel="stylesheet" href="/assets/css/staff-portal.css">
   <link rel="stylesheet" href="/assets/css/member-intake.css">
@@ -14,9 +14,9 @@
   <a class="staff-skip" href="#staff-main">Skip to Planning Center import</a>
   <div class="campaign-shell">
     <aside class="campaign-sidebar" aria-label="Staff navigation">
-      <nav aria-label="Kids Check-In">
-        <a href="/staff-kids-check-in.html">Kids Check-In</a>
-        <a href="/staff-kids-import.html" aria-current="page">Planning Center import</a>
+      <nav aria-label="Check-In">
+        <a href="/staff-classroom-check-in.html">Check-In</a>
+        <a href="/staff-classroom-import.html" aria-current="page">Planning Center import</a>
       </nav>
     </aside>
     <div class="staff-body">
@@ -36,6 +36,7 @@
                 <label>Planning Center CSV <input id="planning-center-file" type="file" accept=".csv,text/csv" required></label>
               </div>
               <p>Include household and child IDs, names, and a household adult with an email address or phone number.</p>
+              <p>If the CSV uses general People columns, include each person's Child flag or Household Relationship.</p>
               <p>Optional columns include date of birth, grade, allergies, medical notes, emergency note and own treats. Use a pipe between separate allergies.</p>
               <button id="planning-center-review" type="submit" class="campaign-gold">Run dry run</button>
               <button id="planning-center-apply" type="button" class="campaign-gold" hidden>Confirm import</button>
@@ -50,6 +51,6 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="/assets/js/supabase-config.js"></script>
   <script src="/assets/js/champion-life-auth.js"></script>
-  <script src="/assets/js/kids-checkin-import.js" type="module"></script>
+  <script src="/assets/js/classroom-checkin-import.js" type="module"></script>
 </body>
 </html>

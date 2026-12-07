@@ -9,7 +9,7 @@
   const links = new Set();
   const destinations = [
     ['guest_team_context', 'staff-guests.html', 'Guest Team'],
-    ['kids_checkin_context', 'staff-kids-check-in.html', 'Kids Check-In']
+    ['classroom_checkin_context', 'staff-classroom-check-in.html', 'Classroom Check-In']
   ];
 
   function clear() {

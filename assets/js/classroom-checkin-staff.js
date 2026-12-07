@@ -2,15 +2,15 @@
   'use strict';
 
   const auth = window.ChampionLifeAuth;
-  const printer = window.KidsCheckinPrint;
-  const workspace = document.getElementById('kids-workspace');
-  const account = document.getElementById('kids-account');
-  const accountEmail = document.getElementById('kids-account-email');
-  const signOut = document.getElementById('kids-sign-out');
-  const signIn = document.getElementById('kids-sign-in');
-  const status = document.getElementById('kids-status');
-  const importLink = document.getElementById('kids-import-link');
-  const workspaceName = document.getElementById('kids-workspace-name');
+  const printer = window.ClassroomCheckinPrint;
+  const workspace = document.getElementById('classroom-workspace');
+  const account = document.getElementById('classroom-account');
+  const accountEmail = document.getElementById('classroom-account-email');
+  const signOut = document.getElementById('classroom-sign-out');
+  const signIn = document.getElementById('classroom-sign-in');
+  const status = document.getElementById('classroom-status');
+  const importLink = document.getElementById('classroom-import-link');
+  const workspaceName = document.getElementById('classroom-workspace-name');
   const requested = new URLSearchParams(location.search);
   const time = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
   const roomEligibilityFields = ['min_age', 'max_age', 'min_age_months', 'max_age_months', 'min_grade', 'max_grade'];
@@ -55,7 +55,7 @@
   }
 
   function panel(title, className = '') {
-    const section = el('section', null, { class: `campaign-panel kids-panel ${className}` });
+    const section = el('section', null, { class: `campaign-panel classroom-panel ${className}` });
     if (title) section.append(el('h2', title));
     return section;
   }
@@ -67,13 +67,13 @@
   }
 
   function feedback() {
-    return el('p', null, { class: 'kids-feedback', role: 'status', 'aria-atomic': 'true' });
+    return el('p', null, { class: 'classroom-feedback', role: 'status', 'aria-atomic': 'true' });
   }
 
   function errorMessage(error) {
     if (!error?.code && error instanceof Error) return error.message;
     if (['22023', '23514', '42501', 'P0001', 'P0002'].includes(error?.code)) return error.message;
-    if (error?.code === '23505' && /^(This child|A person already matches)/.test(error.message)) return error.message;
+    if (error?.code === '23505' && /^(This (?:participant|person)|A person already matches)/.test(error.message)) return error.message;
     return 'The request could not be completed. Try again.';
   }
 
@@ -102,17 +102,27 @@
     return submit;
   }
 
-  async function rpc(name, args = {}) {
+  async function rpc(name, args = {}, { stationScoped = true } = {}) {
     const version = state.version;
     const scope = state.scope;
+    const organization = state.organization?.id;
     const result = await auth.client.rpc(name, args);
-    if (version !== state.version || scope !== state.scope) throw new Error('Station selection changed.');
+    if (version !== state.version || organization !== state.organization?.id || (stationScoped && scope !== state.scope)) {
+      throw new Error('Station selection changed.');
+    }
     if (result.error) throw result.error;
     return result.data;
   }
 
   function staff(action, payload = {}) {
-    return rpc('kids_checkin_staff', { p_organization: state.organization.id, p_action: action, p_payload: payload });
+    return rpc('classroom_checkin_staff', { p_organization: state.organization.id, p_action: action, p_payload: payload });
+  }
+
+  function eventSource(key) {
+    if (!key) return '';
+    if (key.startsWith('platform:')) return 'platform';
+    if (key.startsWith('outreach:')) return 'outreach';
+    return 'manual';
   }
 
   function atStation(fields = {}) {
@@ -151,7 +161,7 @@
   function renderShell() {
     const configuration = state.configuration;
     const controls = panel('Station setup');
-    const selectors = el('div', null, { class: 'kids-controls' });
+    const selectors = el('div', null, { class: 'classroom-controls' });
     const organization = select(state.organizations.map(item => [item.id, item.name]), '', { required: true });
     organization.value = state.organization.id;
     organization.addEventListener('change', () => void chooseOrganization(organization.value));
@@ -162,12 +172,12 @@
     }), 'Choose a station');
     stations.value = state.station?.id || '';
     const sessions = select([], 'Choose a session');
-    const operation = el('div', null, { class: 'kids-roster-layout' });
+    const operation = el('div', null, { class: 'classroom-roster-layout' });
     selectors.append(field('Organization', organization), field('Station', stations), field('Session', sessions));
     controls.append(selectors);
     const administrator = configuration.role === 'admin';
     importLink.hidden = !administrator;
-    importLink.href = `staff-kids-import.html?${new URLSearchParams({ org: state.organization.id })}`;
+    importLink.href = `staff-classroom-import.html?${new URLSearchParams({ org: state.organization.id })}`;
     workspace.replaceChildren(controls, operation);
     if (administrator) workspace.append(adminPanel(configuration));
 
@@ -176,8 +186,8 @@
       state.session = configuration.sessions.find(item => item.id === sessions.value && item.campus_id === state.station?.campus_id) || null;
       operation.replaceChildren();
       if (state.session) renderStation(operation);
-      else if (state.station) operation.append(el('p', 'Choose a session for this station.', { class: 'kids-muted' }));
-      else operation.append(el('p', 'Choose a station to begin.', { class: 'kids-muted' }));
+      else if (state.station) operation.append(el('p', 'Choose a session for this station.', { class: 'classroom-muted' }));
+      else operation.append(el('p', 'Choose a station to begin.', { class: 'classroom-muted' }));
     }
 
     function chooseStation(preferred) {
@@ -239,16 +249,16 @@
       if (version !== state.version) return;
       state.user = user?.id || null;
       if (!state.user) {
-        status.textContent = 'Sign in with an account that has Kids Check-In access.';
+        status.textContent = 'Sign in with an account that has Classroom Check-In access.';
         signIn.hidden = false;
         return;
       }
       accountEmail.textContent = user.email || '';
       account.hidden = false;
-      const organizations = await rpc('kids_checkin_context');
+      const organizations = await rpc('classroom_checkin_context');
       state.organizations = organizations;
       if (!organizations.length) {
-        status.textContent = 'This account has no Kids Check-In access.';
+        status.textContent = 'This account has no Classroom Check-In access.';
         return;
       }
       const wanted = requested.get('organization') || requested.get('org');
@@ -259,16 +269,16 @@
     }
   }
 
-  function statusName(child) {
+  function statusName(participant) {
     return {
-      prechecked: child.print_mode === 'immediate' && child.printed_at ? 'Expected · labels waiting' : 'Expected · pre-checked',
+      prechecked: participant.print_mode === 'immediate' && participant.printed_at ? 'Expected · labels waiting' : 'Expected · pre-checked',
       checked_in: 'Present', checked_out: 'Checked out', no_show: 'No-show'
-    }[child.status] || child.status;
+    }[participant.status] || participant.status;
   }
 
   function renderStation(container) {
     const roster = panel(state.station.mode === 'classroom' ? 'Classroom roster' : 'Attendance & security');
-    const reportActions = el('div', null, { class: 'kids-actions' });
+    const reportActions = el('div', null, { class: 'classroom-actions' });
     const reportStatus = feedback();
     const list = el('div', null, { 'aria-label': 'Live roster' });
     const title = `${state.session.name} · ${state.station.name}`;
@@ -328,50 +338,50 @@
 
   function renderRoster(target, rows, refresh, openArrival) {
     if (!rows.length) {
-      target.replaceChildren(el('p', 'No children on the roster yet.', { class: 'kids-muted' }));
+      target.replaceChildren(el('p', 'No participants on the roster yet.', { class: 'classroom-muted' }));
       return;
     }
     const oldRooms = new Map([...target.querySelectorAll('[data-room-id]')].map(section => [section.dataset.roomId, section]));
     const cards = new Map([...target.querySelectorAll('[data-attendance-id]')].map(card => [card.dataset.attendanceId, card]));
     const liveRooms = new Set();
-    for (const child of rows) {
-      let section = oldRooms.get(child.room_id);
+    for (const participant of rows) {
+      let section = oldRooms.get(participant.room_id);
       if (!section) {
-        section = el('section', null, { class: 'kids-roster-room', 'data-room-id': child.room_id });
-        section.append(el('h3', child.room_name));
-        oldRooms.set(child.room_id, section);
+        section = el('section', null, { class: 'classroom-roster-room', 'data-room-id': participant.room_id });
+        section.append(el('h3', participant.room_name));
+        oldRooms.set(participant.room_id, section);
         target.append(section);
       }
-      liveRooms.add(child.room_id);
-      const old = cards.get(child.id);
-      const signature = JSON.stringify(child);
+      liveRooms.add(participant.room_id);
+      const old = cards.get(participant.id);
+      const signature = JSON.stringify(participant);
       if (!old || cardContents.get(old) !== signature) {
-        const card = rosterChild(child, refresh, openArrival);
+        const card = rosterParticipant(participant, refresh, openArrival);
         cardContents.set(card, signature);
         if (old?.parentElement === section) old.replaceWith(card);
         else section.append(card);
       }
-      cards.delete(child.id);
+      cards.delete(participant.id);
     }
     for (const card of cards.values()) card.remove();
     for (const [id, section] of oldRooms) if (!liveRooms.has(id)) section.remove();
     target.querySelector(':scope > p')?.remove();
   }
 
-  function rosterChild(child, refresh, openArrival) {
-    const card = el('article', null, { class: 'kids-card', 'data-attendance-id': child.id });
-    const header = el('div', null, { class: 'kids-row-heading' });
-    header.append(el('h4', child.name), el('span', statusName(child), { class: 'kids-status-chip', 'data-state': child.status }));
-    card.append(header, printer.safetyDetails(child));
-    const arrived = printer.formatAction(child.checked_in_at, child.checked_in_by_name || child.checked_in_by);
-    const released = printer.formatAction(child.checked_out_at, child.checked_out_by_name || child.checked_out_by);
-    if (arrived) card.append(el('p', `Checked in: ${arrived}`, { class: 'kids-muted' }));
-    if (released) card.append(el('p', `Checked out: ${released}`, { class: 'kids-muted' }));
-    if (child.status === 'checked_in') {
-      card.append(checkoutForm(child, refresh));
-      if (state.station.mode === 'classroom') card.append(contactControl(child));
+  function rosterParticipant(participant, refresh, openArrival) {
+    const card = el('article', null, { class: 'classroom-card', 'data-attendance-id': participant.id });
+    const header = el('div', null, { class: 'classroom-row-heading' });
+    header.append(el('h4', participant.name), el('span', statusName(participant), { class: 'classroom-status-chip', 'data-state': participant.status }));
+    card.append(header, printer.safetyDetails(participant));
+    const arrived = printer.formatAction(participant.checked_in_at, participant.checked_in_by_name || participant.checked_in_by);
+    const released = printer.formatAction(participant.checked_out_at, participant.checked_out_by_name || participant.checked_out_by);
+    if (arrived) card.append(el('p', `Checked in: ${arrived}`, { class: 'classroom-muted' }));
+    if (released) card.append(el('p', `Checked out: ${released}`, { class: 'classroom-muted' }));
+    if (participant.status === 'checked_in') {
+      card.append(checkoutForm(participant, refresh));
+      if (state.station.mode === 'classroom') card.append(contactControl(participant));
     }
-    if (child.status === 'prechecked' && openArrival) {
+    if (participant.status === 'prechecked' && openArrival) {
       card.append(button('Open arrival desk', () => openArrival()));
     }
     return card;
@@ -382,49 +392,52 @@
     return `${person.name} · ${label[person.status] || person.status}`;
   }
 
-  function checkoutForm(child, refresh) {
-    const section = details('Verify pickup');
-    const people = child.pickup_people || [];
-    const list = el('ul', null, { 'aria-label': 'Pickup people' });
+  function checkoutForm(participant, refresh) {
+    const section = details('Verify checkout');
+    const people = participant.pickup_people || [];
+    const list = el('ul', null, { 'aria-label': 'Checkout contacts' });
     for (const person of people) list.append(el('li', pickupLabel(person), {
-      class: person.status === 'not_authorized' ? 'kids-alert' : 'kids-muted'
+      class: person.status === 'not_authorized' ? 'classroom-alert' : 'classroom-muted'
     }));
     if (people.length) section.append(list);
     const form = el('form', null, { class: 'campaign-form' });
-    const person = select(people.map(entry => [entry.id, pickupLabel(entry)]), 'Choose the adult collecting this child', { required: true });
+    const person = select(people.map(entry => [entry.id, pickupLabel(entry)]), 'Choose a checkout contact', { required: true });
+    if (participant.relationship === 'adult' && people.some(entry => entry.id === participant.participant_id && entry.status !== 'not_authorized')) {
+      person.value = participant.participant_id;
+    }
     const credential = el('input', null, { type: 'text', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', required: true, maxlength: '128' });
     const message = feedback();
-    form.append(field('Pickup person', person), field('Security code or QR scan', credential));
+    form.append(field('Checkout contact', person), field('Security code or QR scan', credential));
     const scanner = cameraControl(credential);
     if (scanner) form.append(scanner);
-    bind(form, 'Release child', message, async () => {
+    bind(form, 'Complete checkout', message, async () => {
       const value = credential.value.trim();
-      const result = await staff('checkout', atStation({ attendance_id: child.id, pickup_person_id: person.value, credential: value }));
+      const result = await staff('checkout', atStation({ attendance_id: participant.id, pickup_person_id: person.value, credential: value }));
       credential.value = '';
       section.open = false;
-      status.textContent = `${result?.name || child.name} checked out.`;
+      status.textContent = `${result?.name || participant.name} checked out.`;
       await refresh();
     });
     section.append(form);
     return section;
   }
 
-  function contactControl(child) {
-    const actions = el('div', null, { class: 'kids-actions' });
+  function contactControl(participant) {
+    const actions = el('div', null, { class: 'classroom-actions' });
     const message = feedback();
-    const initial = state.contactRequests.get(child.id);
-    const control = button(initial?.text ? 'Contact parent again' : 'Contact parent', () => void run(control, message, async () => {
-      const previous = state.contactRequests.get(child.id);
+    const initial = state.contactRequests.get(participant.id);
+    const control = button(initial?.text ? 'Contact household again' : 'Contact household', () => void run(control, message, async () => {
+      const previous = state.contactRequests.get(participant.id);
       const id = previous?.id && !previous.text ? previous.id : crypto.randomUUID();
-      state.contactRequests.set(child.id, { id });
-      const result = await rpc('kids_contact_parent', {
+      state.contactRequests.set(participant.id, { id });
+      const result = await rpc('classroom_contact_household', {
         p_organization: state.organization.id, p_station: state.station.id,
-        p_session: state.session.id, p_attendance: child.id, p_request: id
+        p_session: state.session.id, p_attendance: participant.id, p_request: id
       });
       const email = { queued: 'Email queued.', accepted: 'Email accepted for delivery.', failed: 'Email delivery failed.', unavailable: 'Email unavailable.' };
       const text = `${result.notice_created ? 'Account notice created.' : 'Account notice unavailable.'} ${email[result.email_status] || ''}`;
-      state.contactRequests.set(child.id, { id, text });
-      control.textContent = 'Contact parent again';
+      state.contactRequests.set(participant.id, { id, text });
+      control.textContent = 'Contact household again';
       message.textContent = text;
     }));
     message.textContent = initial?.text || '';
@@ -434,7 +447,7 @@
 
   function cameraControl(target) {
     if (!window.BarcodeDetector || !navigator.mediaDevices?.getUserMedia) return null;
-    const wrapper = el('div', null, { class: 'kids-scan full' });
+    const wrapper = el('div', null, { class: 'classroom-scan full' });
     const video = el('video', null, { muted: true, playsinline: true, hidden: true });
     const message = feedback();
     let timer;
@@ -481,7 +494,7 @@
             target.dispatchEvent(new Event('input', { bubbles: true }));
             target.focus();
             stop();
-            message.textContent = 'QR code captured. Verify the pickup before submitting.';
+            message.textContent = 'QR code captured. Verify the checkout contact before submitting.';
           } catch {
             stop();
             message.textContent = 'Camera scan failed. Enter the security code or use a handheld scanner.';
@@ -500,13 +513,13 @@
   }
 
   function stationWorkspace(volunteer) {
-    const search = panel('Find a family');
+    const search = panel('Find a household');
     const arrival = panel('Pre-check-in arrivals');
     const queue = panel('Immediate label printing');
     const receipts = panel('Check-in labels');
     receipts.hidden = true;
     const results = el('div', null, { 'aria-label': 'Family search results' });
-    const form = el('form', null, { class: 'kids-controls' });
+    const form = el('form', null, { class: 'classroom-controls' });
     const query = el('input', null, { type: 'search', autocomplete: 'off', maxlength: '100', required: true });
     const searchStatus = feedback();
     const arrivalCredential = el('input', null, { type: 'text', autocomplete: 'off', spellcheck: 'false', required: true, maxlength: '128' });
@@ -528,7 +541,7 @@
       try {
         const households = await staff('search', atStation({ query: value }));
         if (revision !== searchRevision) return;
-        showFamilies(households, value ? 'No matching families.' : 'No children are registered for this session.');
+        showFamilies(households, value ? 'No matching households.' : 'No participants are registered for this session.');
       } finally {
         if (revision === searchRevision) {
           results.inert = false;
@@ -537,10 +550,11 @@
       }
     }
 
-    async function checkIn(household, children) {
-      if (!children.length) throw new Error('Choose at least one child.');
+    async function checkIn(household, participants) {
+      if (!participants.length) throw new Error('Choose at least one participant.');
+      if (!household.checkin_contact_id) throw new Error('Choose an authorized check-in contact.');
       const receipt = await staff('check_in', atStation({
-        household_id: household.household_id, guardian_id: household.guardian_id, children
+        household_id: household.household_id, checkin_contact_id: household.checkin_contact_id, participants
       }));
       showReceipt(receipt);
       await refresh();
@@ -549,11 +563,11 @@
 
     function showFamilies(households, empty) {
       results.replaceChildren();
-      if (!households.length) results.append(el('p', empty, { class: 'kids-muted' }));
+      if (!households.length) results.append(el('p', empty, { class: 'classroom-muted' }));
       const options = {
         checkIn,
         refreshFamilies: household => {
-          if (household && !query.value.trim()) query.value = household.guardian_phone || household.household_name;
+          if (household && !query.value.trim()) query.value = household.checkin_contact_phone || household.household_name;
           return loadSearch(query.value.trim());
         }
       };
@@ -602,20 +616,20 @@
       receipts.hidden = false;
       const heading = el('h2', 'Check-in labels');
       const message = feedback();
-      const actions = el('div', null, { class: 'kids-actions' });
+      const actions = el('div', null, { class: 'classroom-actions' });
       const reprint = button('Print labels', () => void run(reprint, message, () => print(receipt)));
       const done = button('Done with labels', () => {
         receipts.replaceChildren();
         receipts.hidden = true;
       });
       actions.append(reprint, done);
-      receipts.replaceChildren(heading, el('p', receipt.children.map(child => `${child.name} · ${child.room_name}`).join(', ')), actions, message);
+      receipts.replaceChildren(heading, el('p', receipt.participants.map(participant => `${participant.name} · ${participant.room_name}`).join(', ')), actions, message);
     }
 
     function presentArrival(receipt, credential) {
       reviewedArrival = { id: receipt.id, credential };
       const message = feedback();
-      const actions = el('div', null, { class: 'kids-actions' });
+      const actions = el('div', null, { class: 'classroom-actions' });
       const printed = Boolean(receipt.printed_at);
       const confirmation = button('Confirm label pickup', () => void run(confirmation, message, async () => {
         const revision = arrivalRevision;
@@ -623,7 +637,7 @@
         if (revision === arrivalRevision) {
           reviewedArrival = null;
           arrivalCredential.value = '';
-          arrivalResults.replaceChildren(el('p', `${completed.children.map(child => child.name).join(', ')} now present.`));
+          arrivalResults.replaceChildren(el('p', `${completed.participants.map(participant => participant.name).join(', ')} now present.`));
         }
         await refresh();
       }), { disabled: !printed, class: 'campaign-gold' });
@@ -650,7 +664,7 @@
       if (printed) instructions = 'Labels are waiting for pickup. Confirm after the adult collects them.';
       else if (receipt.print_mode === 'immediate') instructions = 'Labels are queued for immediate printing. Confirm the print before pickup.';
       arrivalResults.replaceChildren(
-        el('h3', receipt.children.map(child => child.name).join(', ')), el('p', instructions), actions, message
+        el('h3', receipt.participants.map(participant => participant.name).join(', ')), el('p', instructions), actions, message
       );
     }
 
@@ -661,10 +675,10 @@
       if (signature !== state.queueSignature || !queueList.childElementCount) {
         state.queueSignature = signature;
         queueList.replaceChildren();
-        if (!rows.length) queueList.append(el('p', 'No labels waiting to print.', { class: 'kids-muted' }));
+        if (!rows.length) queueList.append(el('p', 'No labels waiting to print.', { class: 'classroom-muted' }));
         for (const receipt of rows) {
-          const row = el('article', null, { class: 'kids-card', 'data-print-receipt': receipt.id });
-          const actions = el('div', null, { class: 'kids-actions' });
+          const row = el('article', null, { class: 'classroom-card', 'data-print-receipt': receipt.id });
+          const actions = el('div', null, { class: 'classroom-actions' });
           const confirmPrinted = button('Mark labels printed', () => void run(confirmPrinted, queueMessage, async () => {
             await acknowledgePrint(receipt.id);
             queueMessage.textContent = 'Labels are waiting for pickup.';
@@ -674,7 +688,7 @@
             await print(receipt, { queued: true });
             queueMessage.textContent = 'Mark the labels printed after checking the printer.';
           }));
-          row.append(el('h3', receipt.children.map(child => child.name).join(', ')));
+          row.append(el('h3', receipt.participants.map(participant => participant.name).join(', ')));
           actions.append(printButton, confirmPrinted);
           row.append(actions);
           queueList.append(row);
@@ -691,7 +705,7 @@
     bind(form, 'Search', searchStatus, () => loadSearch(query.value.trim()));
     search.append(form);
     if (state.session.event_key) {
-      const registrations = button('Show registered children', () => void run(registrations, searchStatus, () => {
+      const registrations = button('Show registered participants', () => void run(registrations, searchStatus, () => {
         query.value = '';
         return loadSearch('');
       }));
@@ -721,7 +735,7 @@
       if (revision === arrivalRevision) presentArrival(receipt, credential);
     });
     arrival.append(arrivalForm, arrivalResults);
-    queue.append(field('Open the print dialog automatically for incoming labels', automatic, 'kids-inline'), queueMessage, queueList);
+    queue.append(field('Open the print dialog automatically for incoming labels', automatic, 'classroom-inline'), queueMessage, queueList);
     queue.hidden = !['immediate', 'parent_choice'].includes(state.session.print_mode);
     automatic.addEventListener('change', () => void run(null, queueMessage, refreshQueue));
     return {
@@ -741,108 +755,134 @@
     return grade;
   }
 
-  function staleAllergies(child) {
-    if (!child.allergy_confirmed_at) return true;
+  function staleAllergies(participant) {
+    if (!participant.allergy_confirmed_at) return true;
     const sixMonths = new Date();
     const day = sixMonths.getDate();
     sixMonths.setDate(1);
     sixMonths.setMonth(sixMonths.getMonth() - 6);
     const lastDay = new Date(sixMonths.getFullYear(), sixMonths.getMonth() + 1, 0).getDate();
     sixMonths.setDate(Math.min(day, lastDay));
-    return new Date(child.allergy_confirmed_at) < sixMonths;
+    return new Date(participant.allergy_confirmed_at) < sixMonths;
   }
 
-  function roomOptions(child) {
+  function roomOptions(participant) {
     return state.configuration.rooms.filter(room => room.active !== false && room.campus_id === state.station.campus_id &&
         (!state.station.room_id || room.id === state.station.room_id))
       .map(room => {
-        const eligible = child.eligible_room_ids?.includes(room.id);
+        const eligible = participant.eligible_room_ids?.includes(room.id);
         const reason = room.assignment_only ? 'Room assignment required' : 'Ineligible for age or grade';
         return [room.id, eligible ? room.name : `${room.name} · ${reason}`, !eligible];
       });
   }
 
-  function assignToRoom(household, child, rooms, refreshFamilies) {
-    const container = el('div', null, { class: 'kids-actions' });
+  function assignToRoom(household, participant, rooms, refreshFamilies) {
+    const container = el('div', null, { class: 'classroom-actions' });
     const room = select(rooms.map(entry => [entry.id, entry.name]), 'Choose an assignment-only room');
     const message = feedback();
-    const assign = button(`Assign ${child.name} to room`, () => void run(assign, message, async () => {
+    const assign = button(`Assign ${participant.name} to room`, () => void run(assign, message, async () => {
       const chosen = rooms.find(entry => entry.id === room.value);
       if (!chosen) throw new Error('Choose an assignment-only room.');
-      await staff('assign_child_to_room', {
-        room_id: chosen.id, household_id: household.household_id, child_id: child.id
+      await staff('assign_participant_to_room', {
+        room_id: chosen.id, household_id: household.household_id, participant_id: participant.id
       });
       await refreshFamilies(household);
-      status.textContent = `${child.name} assigned to ${chosen.name}.`;
+      status.textContent = `${participant.name} assigned to ${chosen.name}.`;
     }));
-    container.append(field(`Assignment room for ${child.name}`, room), assign, message);
+    container.append(field(`Assignment room for ${participant.name}`, room), assign, message);
     return container;
   }
 
+  function checkInContacts(household, participant) {
+    if (Array.isArray(participant.pickup_people)) {
+      return participant.pickup_people.filter(person => ['trusted', 'household_adult'].includes(person.status))
+        .map(person => [person.id, person.status === 'trusted' ? pickupLabel(person) : person.name]);
+    }
+    if (participant.relationship === 'adult') return [[participant.id, participant.name]];
+    return (household.guardians || [{ id: household.checkin_contact_id, name: household.checkin_contact_name }])
+      .filter(person => person.id).map(person => [person.id, person.name]);
+  }
+
   function familyCard(household, { checkIn, refreshFamilies }) {
-    const card = el('article', null, { class: 'kids-card', 'data-household-id': household.household_id });
-    card.append(el('h3', household.household_name), el('p', [household.guardian_name, household.guardian_phone].filter(Boolean).join(' · ')));
-    const form = el('form', null, { class: 'kids-section' });
+    const card = el('article', null, { class: 'classroom-card', 'data-household-id': household.household_id });
+    card.append(el('h3', household.household_name), el('p', [household.checkin_contact_name, household.checkin_contact_phone].filter(Boolean).join(' · ')));
+    const form = el('form', null, { class: 'classroom-section' });
     const message = feedback();
     const selection = [];
     const assignmentRooms = state.configuration.role === 'admin' ? state.configuration.rooms.filter(room =>
       room.active !== false && room.assignment_only && room.campus_id === state.station.campus_id) : [];
-    const adults = new Map((household.guardians || []).map(person => [person.id, [person.id, person.name]]));
-    if (household.guardian_id && !adults.has(household.guardian_id)) {
-      adults.set(household.guardian_id, [household.guardian_id, household.guardian_name]);
+    const contacts = new Map(household.participants.map(participant => [participant.id, checkInContacts(household, participant)]));
+    const allContacts = new Map([...contacts.values()].flat());
+    const contact = select([], 'Choose a check-in contact', { required: true });
+    const contactStatus = feedback();
+    form.append(field('Check-in contact', contact), contactStatus);
+
+    function refreshContacts() {
+      const selected = selection.filter(item => item.include.checked).map(item => item.participant);
+      const allowed = [...allContacts].filter(([id]) => selected.every(participant =>
+        contacts.get(participant.id).some(([contactId]) => contactId === id)));
+      const previous = contact.value;
+      contact.replaceChildren(el('option', 'Choose a check-in contact', { value: '' }));
+      for (const [id, name] of allowed) contact.append(el('option', name, { value: id }));
+      const self = selected.length === 1 && selected[0].relationship === 'adult' ? selected[0].id : null;
+      contact.value = [previous, self, household.checkin_contact_id].find(id => allowed.some(([option]) => option === id)) ||
+        (allowed.length === 1 ? allowed[0][0] : '');
+      contactStatus.textContent = selected.length > 1 && !allowed.length ?
+        'These participants have no shared authorized contact. Check them in separately.' : '';
     }
-    for (const child of household.children) {
-      for (const person of child.pickup_people || []) {
-        if (person.status === 'trusted' && !adults.has(person.id)) adults.set(person.id, [person.id, pickupLabel(person)]);
-      }
-    }
-    const guardian = select([...adults.values()], 'Choose the adult at drop-off', { required: true });
-    guardian.value = household.guardian_id || '';
-    form.append(field('Drop-off adult', guardian));
-    const selectedHousehold = () => ({ ...household, guardian_id: guardian.value });
-    for (const child of household.children) {
-      const section = el('section', null, { 'data-child-id': child.id });
-      const row = el('div', null, { class: 'kids-child' });
+
+    for (const participant of household.participants) {
+      const section = el('section', null, { 'data-participant-id': participant.id });
+      const row = el('div', null, { class: 'classroom-participant' });
       const include = el('input', null, { type: 'checkbox' });
-      const options = roomOptions(child);
+      const options = roomOptions(participant);
       const available = options.filter(option => !option[2]);
       const room = select(options, 'Choose a room');
       if (available.length === 1) room.value = available[0][0];
       if (!available.length) include.disabled = true;
-      include.addEventListener('change', () => { room.required = include.checked; });
-      const label = field(child.name, include, 'kids-inline');
+      include.addEventListener('change', () => {
+        room.required = include.checked;
+        refreshContacts();
+      });
+      const label = field(participant.name, include, 'classroom-inline');
       label.prepend(include);
-      row.append(label, field(`Room for ${child.name}`, room));
+      row.append(label, field(`Room for ${participant.name}`, room));
       section.append(row);
-      const description = [child.age == null ? '' : `Age ${child.age}`, child.grade == null ? '' : gradeName(child.grade), child.registered ? 'Registered for this event' : ''].filter(Boolean);
-      if (description.length) section.append(el('p', description.join(' · '), { class: 'kids-muted' }));
-      if (!available.length) section.append(el('p', 'No eligible rooms for this child in this session.', { class: 'kids-alert' }));
-      section.append(printer.safetyDetails(child));
-      if (staleAllergies(child)) section.append(el('p', 'Ask the parent to confirm the allergy information.', { class: 'kids-muted' }));
-      if (child.registered && available.length) {
-        const actions = el('div', null, { class: 'kids-actions' });
+      const description = [participant.age == null ? '' : `Age ${participant.age}`, participant.grade == null ? '' : gradeName(participant.grade), participant.registered ? 'Registered for this event' : ''].filter(Boolean);
+      if (description.length) section.append(el('p', description.join(' · '), { class: 'classroom-muted' }));
+      if (!available.length) section.append(el('p', 'No eligible rooms for this participant in this session.', { class: 'classroom-alert' }));
+      section.append(printer.safetyDetails(participant));
+      if (staleAllergies(participant)) section.append(el('p', 'Confirm the allergy information with the participant or household contact.', { class: 'classroom-muted' }));
+      if (participant.registered && available.length) {
+        const actions = el('div', null, { class: 'classroom-actions' });
         for (const [roomId, roomName] of available) {
-          const label = available.length === 1 ? `Check in ${child.name}` : `Check in ${child.name} to ${roomName}`;
-          const quick = button(label, () => void run(quick, message, () => checkIn(selectedHousehold(), [{ child_id: child.id, room_id: roomId }])));
+          const label = available.length === 1 ? `Check in ${participant.name}` : `Check in ${participant.name} to ${roomName}`;
+          const quick = button(label, () => void run(quick, message, () => {
+            const allowed = contacts.get(participant.id);
+            const preferred = [participant.relationship === 'adult' ? participant.id : null, contact.value, household.checkin_contact_id];
+            const guardianId = preferred.find(id => allowed.some(([option]) => option === id)) || allowed[0]?.[0];
+            return checkIn({ ...household, checkin_contact_id: guardianId }, [{ participant_id: participant.id, room_id: roomId }]);
+          }));
           actions.append(quick);
         }
         section.append(actions);
       }
-      if (!child.registered && state.configuration.role === 'admin' && state.session.event_key) {
-        const register = button(`Register ${child.name} for this event`, () => void run(register, message, async () => {
-          await staff('register_child', { session_id: state.session.id, household_id: household.household_id, child_id: child.id });
+      if (!participant.registered && state.configuration.role === 'admin' && eventSource(state.session.event_key) === 'manual') {
+        const register = button(`Register ${participant.name} for this event`, () => void run(register, message, async () => {
+          await staff('register_participant', { session_id: state.session.id, household_id: household.household_id, participant_id: participant.id });
           await refreshFamilies();
         }));
         section.append(register);
       }
-      if (assignmentRooms.length) section.append(assignToRoom(household, child, assignmentRooms, refreshFamilies));
+      if (assignmentRooms.length) section.append(assignToRoom(household, participant, assignmentRooms, refreshFamilies));
       form.append(section);
-      selection.push({ child, include, room });
+      selection.push({ participant, include, room });
     }
-    if (selection.length) bind(form, 'Check in selected children', message, async () => {
-      const children = selection.filter(item => item.include.checked).map(item => ({ child_id: item.child.id, room_id: item.room.value }));
-      if (children.some(child => !child.room_id)) throw new Error('Choose a room for each child checking in.');
-      await checkIn(selectedHousehold(), children);
+    refreshContacts();
+    if (selection.length) bind(form, 'Check in selected participants', message, async () => {
+      const participants = selection.filter(item => item.include.checked).map(item => ({ participant_id: item.participant.id, room_id: item.room.value }));
+      if (participants.some(participant => !participant.room_id)) throw new Error('Choose a room for each participant checking in.');
+      await checkIn({ ...household, checkin_contact_id: contact.value }, participants);
     });
     card.append(form);
     if (state.configuration.role === 'admin') card.append(pickupEditor(household));
@@ -852,9 +892,9 @@
   function trimmed(value) { return String(value || '').trim(); }
 
   function pickupEditor(household) {
-    const section = details('Record an authorized or blocked pickup person');
+    const section = details('Manage authorized and blocked checkout contacts');
     const form = el('form', null, { class: 'campaign-form' });
-    const child = select(household.children.map(item => [item.id, item.name]), 'Choose a child', { required: true });
+    const participant = select(household.participants.map(item => [item.id, item.name]), 'Choose a participant', { required: true });
     const existing = select([], 'Add a new person');
     const first = el('input', null, { maxlength: '100', required: true, autocomplete: 'off' });
     const last = el('input', null, { maxlength: '100', required: true, autocomplete: 'off' });
@@ -873,22 +913,22 @@
 
     function options() {
       existing.replaceChildren(el('option', 'Add a new person', { value: '' }));
-      const selected = household.children.find(item => item.id === child.value);
-      people = selected?.pickup_people || (selected ? [{
-        id: household.guardian_id, name: household.guardian_name, status: 'household_adult'
-      }] : []);
+      const selected = household.participants.find(item => item.id === participant.value);
+      people = (selected?.pickup_people || (selected ? [{
+        id: household.checkin_contact_id, name: household.checkin_contact_name, status: 'household_adult'
+      }] : [])).filter(person => person.id !== selected?.id);
       for (const person of people) existing.append(el('option', pickupLabel(person), { value: person.id }));
       update();
     }
 
-    child.addEventListener('change', options);
+    participant.addEventListener('change', options);
     existing.addEventListener('change', update);
-    form.append(field('Child', child), field('Existing pickup person', existing), field('First name', first),
+    form.append(field('Participant', participant), field('Existing checkout contact', existing), field('First name', first),
       field('Last name', last), field('Phone', phone), field('Pickup status', access));
     bind(form, 'Save pickup status', message, async () => {
-      const choice = household.children.find(item => item.id === child.value);
+      const choice = household.participants.find(item => item.id === participant.value);
       const saved = await staff('save_pickup', atStation({
-        household_id: household.household_id, child_id: child.value, pickup_person_id: existing.value || null,
+        household_id: household.household_id, participant_id: participant.value, pickup_person_id: existing.value || null,
         first_name: trimmed(first.value), last_name: trimmed(last.value), phone: trimmed(phone.value), status: access.value
       }));
       if (Array.isArray(saved)) choice.pickup_people = saved;
@@ -902,38 +942,51 @@
   }
 
   function familyCreation(onFamily) {
-    const section = details('Create a family');
+    const section = details('Create a household');
     const form = el('form', null, { class: 'campaign-form' });
     const household = el('input', null, { maxlength: '150', required: true, autocomplete: 'off' });
     const first = el('input', null, { maxlength: '100', required: true, autocomplete: 'off' });
     const last = el('input', null, { maxlength: '100', required: true, autocomplete: 'off' });
     const phone = el('input', null, { type: 'tel', maxlength: '40', required: true, autocomplete: 'off' });
     const email = el('input', null, { type: 'email', maxlength: '254', autocomplete: 'off' });
+    const contactBirth = input('date');
+    const contactGrade = input('number', { min: '-1' });
+    const contactOnly = input('checkbox');
     const group = el('div', null, { class: 'full' });
     const subject = [];
     const message = feedback();
-    const add = button('Add another child', addChild);
-    form.append(field('Household name', household), field('Guardian first name', first), field('Guardian last name', last),
-      field('Guardian phone', phone), field('Guardian email', email), group, add);
+    const add = button('Add another participant', addParticipant);
+    form.append(field('Household name', household), field('Primary contact first name', first), field('Primary contact last name', last),
+      field('Primary contact phone', phone), field('Primary contact email', email),
+      field('Primary contact date of birth', contactBirth), field('Primary contact grade', contactGrade),
+      field('Only add the primary contact', contactOnly, 'classroom-inline'), group, add);
 
-    function addChild() {
-      const card = el('fieldset', null, { class: 'campaign-form kids-card' });
+    function syncParticipants() {
+      group.hidden = contactOnly.checked;
+      add.hidden = contactOnly.checked;
+      for (const participant of subject) participant.card.disabled = contactOnly.checked;
+    }
+
+    function addParticipant() {
+      const card = el('fieldset', null, { class: 'campaign-form classroom-card' });
       const firstName = el('input', null, { maxlength: '100', required: true, autocomplete: 'off' });
       const lastName = el('input', null, { maxlength: '100', required: true, autocomplete: 'off' });
       const birth = el('input', null, { type: 'date', autocomplete: 'off' });
-      const grade = select(Array.from({ length: 14 }, (_, index) => [index - 1, gradeName(index - 1)]), 'Choose a grade');
+      const grade = input('number', { min: '-1' });
+      const relationship = select([['child', 'Minor'], ['adult', 'Adult'], ['other', 'Other dependent']], 'Choose a relationship', { required: true });
       const allergy = el('textarea', null, { maxlength: '1200' });
       const medical = el('textarea', null, { maxlength: '1200' });
       const emergency = el('textarea', null, { maxlength: '1200' });
       const ownTreats = el('input', null, { type: 'checkbox' });
-      const item = { card, firstName, lastName, birth, grade, allergy, medical, emergency, ownTreats };
-      card.append(el('legend', `Child ${subject.length + 1}`), field('Child first name', firstName), field('Child last name', lastName),
-        field('Date of birth', birth), field('Grade', grade), field('Allergies, one per line', allergy), field('Medical notes', medical),
-        field('Emergency note', emergency), field('Own treats from home', ownTreats, 'kids-inline'));
-      if (subject.length) card.append(button('Remove this child', () => {
+      const item = { card, firstName, lastName, birth, grade, relationship, allergy, medical, emergency, ownTreats };
+      card.append(el('legend', `Participant ${subject.length + 1}`), field('Participant first name', firstName), field('Participant last name', lastName),
+        field('Household relationship', relationship), field('Date of birth', birth), field('Grade', grade),
+        field('Allergies, one per line', allergy), field('Medical notes', medical),
+        field('Emergency note', emergency), field('Own treats from home', ownTreats, 'classroom-inline'));
+      if (subject.length) card.append(button('Remove this participant', () => {
         subject.splice(subject.indexOf(item), 1);
         card.remove();
-        subject.forEach((entry, index) => { entry.card.firstChild.textContent = `Child ${index + 1}`; });
+        subject.forEach((entry, index) => { entry.card.firstChild.textContent = `Participant ${index + 1}`; });
         add.disabled = false;
       }));
       group.append(card);
@@ -941,13 +994,17 @@
       add.disabled = subject.length >= 12;
     }
 
-    addChild();
-    bind(form, 'Save family', message, async () => {
+    contactOnly.addEventListener('change', syncParticipants);
+    addParticipant();
+    bind(form, 'Save household', message, async () => {
       const created = await staff('create_family', atStation({
-        household_name: trimmed(household.value), guardian_first_name: trimmed(first.value), guardian_last_name: trimmed(last.value),
-        guardian_phone: trimmed(phone.value), guardian_email: trimmed(email.value),
-        children: subject.map(entry => ({
+        household_name: trimmed(household.value), checkin_contact_first_name: trimmed(first.value), checkin_contact_last_name: trimmed(last.value),
+        checkin_contact_phone: trimmed(phone.value), checkin_contact_email: trimmed(email.value),
+        checkin_contact_birth_date: contactBirth.value || null, checkin_contact_grade: contactGrade.value === '' ? null : Number(contactGrade.value),
+        include_primary_contact: contactOnly.checked,
+        participants: contactOnly.checked ? [] : subject.map(entry => ({
           first_name: trimmed(entry.firstName.value), last_name: trimmed(entry.lastName.value),
+          relationship: entry.relationship.value,
           birth_date: entry.birth.value || null, grade: entry.grade.value === '' ? null : Number(entry.grade.value),
           allergies: entry.allergy.value.split(/\r?\n/).map(trimmed).filter(Boolean),
           medical_notes: trimmed(entry.medical.value), emergency_note: trimmed(entry.emergency.value), own_treats: entry.ownTreats.checked
@@ -957,9 +1014,10 @@
       form.reset();
       group.replaceChildren();
       subject.length = 0;
-      addChild();
+      addParticipant();
+      syncParticipants();
       section.open = false;
-      status.textContent = 'Family saved. Choose children and rooms to check in.';
+      status.textContent = 'Household saved. Choose participants and rooms to check in.';
     });
     section.append(form);
     return section;
@@ -980,14 +1038,14 @@
     const rooms = config.rooms.filter(room => room.assignment_only && room.active !== false);
     if (!rooms.length) return null;
     const section = details('Room assignments');
-    section.classList.add('kids-setup-section');
+    section.classList.add('classroom-setup-section');
     const form = el('form', null, { class: 'campaign-form' });
     const room = select(rooms.map(entry => {
       const campus = config.campuses.find(item => item.id === entry.campus_id);
       return [entry.id, campus ? `${entry.name} · ${campus.name}` : entry.name];
     }), 'Choose a room', { required: true });
     const message = feedback();
-    const results = el('div', null, { 'aria-label': 'Assigned children' });
+    const results = el('div', null, { 'aria-label': 'Assigned participants' });
     let revision = 0;
 
     async function load(id) {
@@ -995,19 +1053,19 @@
       const assignments = await staff('list_room_assignments', { room_id: id });
       if (version !== revision) return;
       results.replaceChildren();
-      if (!assignments.length) results.append(el('p', 'No children assigned to this room.', { class: 'kids-muted' }));
+      if (!assignments.length) results.append(el('p', 'No participants assigned to this room.', { class: 'classroom-muted' }));
       for (const assignment of assignments) {
-        const row = el('article', null, { class: 'kids-card', 'data-room-assigned-child': assignment.child_id });
-        const remove = button(`Remove assignment for ${assignment.child_name}`, () => void run(remove, message, async () => {
-          await staff('revoke_child_from_room', {
-            room_id: id, household_id: assignment.household_id, child_id: assignment.child_id
+        const row = el('article', null, { class: 'classroom-card', 'data-room-assigned-participant': assignment.participant_id });
+        const remove = button(`Remove assignment for ${assignment.participant_name}`, () => void run(remove, message, async () => {
+          await staff('revoke_participant_from_room', {
+            room_id: id, household_id: assignment.household_id, participant_id: assignment.participant_id
           });
           if (version === revision) {
             await load(id);
-            if (room.value === id) message.textContent = `${assignment.child_name} removed from the room.`;
+            if (room.value === id) message.textContent = `${assignment.participant_name} removed from the room.`;
           }
         }));
-        row.append(el('h3', assignment.child_name), el('p', assignment.household_name), remove);
+        row.append(el('h3', assignment.participant_name), el('p', assignment.household_name), remove);
         results.append(row);
       }
     }
@@ -1023,43 +1081,184 @@
     return section;
   }
 
-  function addRoomPresets(organization, setup, fields, setRoomLogo, syncEligibility) {
-    const catalog = window.KidsCheckinRoomConfiguration;
-    const entries = catalog && Object.hasOwn(catalog, organization) ? catalog[organization]?.rooms : null;
-    if (!Array.isArray(entries)) return;
-    const presets = entries.filter(entry => entry?.enabled === true && typeof entry.name === 'string' && entry.name.trim());
-    if (!presets.length) return;
-    const picker = select(presets.map((entry, index) => [index, entry.name]), 'Choose a preset');
-    setup.form.prepend(field('Room preset', picker));
-    setup.editor.addEventListener('change', () => {
-      picker.value = '';
-      picker.disabled = Boolean(setup.editor.value);
-    });
-    picker.addEventListener('change', () => {
-      const preset = picker.value === '' ? null : presets[Number(picker.value)];
-      const campus = fields.campus_id[1].value;
-      setup.fill();
-      fields.campus_id[1].value = campus;
-      if (!preset) return;
-      for (const [key, [, control]] of Object.entries(fields)) {
-        if (key === 'campus_id' || !Object.hasOwn(preset, key)) continue;
-        if (key === 'label_logo') setRoomLogo(preset[key]);
-        else if (control.type === 'checkbox') control.checked = preset[key] === true;
-        else control.value = preset[key] ?? '';
+  function eventRegistrationPicker(key) {
+    const source = select([], 'No registration list');
+    const manual = input('text', { maxlength: '150' });
+    const sourceField = field('Event registration list', source);
+    const manualField = field('Manual event identifier', manual);
+    const message = feedback();
+    let catalog = [];
+    let loaded = false;
+
+    function render(value, preserveManual = false) {
+      const pendingManual = preserveManual && source.value === 'manual' ? manual.value : null;
+      source.replaceChildren(el('option', 'No registration list', { value: '' }),
+        el('option', 'Manual event identifier', { value: 'manual' }));
+      for (const entry of catalog) {
+        const sourceName = entry.source === 'platform' ? 'Platform' : 'Outreach';
+        const date = entry.starts_at && new Date(entry.starts_at);
+        const when = date && Number.isFinite(date.getTime()) ? ` · ${time.format(date)}` : '';
+        source.append(el('option', `${sourceName} · ${entry.name}${when}`, { value: entry.key }));
       }
-      syncEligibility();
+      const kind = pendingManual != null ? 'manual' : eventSource(value);
+      if (kind && kind !== 'manual' && !catalog.some(entry => entry.key === value)) {
+        source.append(el('option', 'Saved registration list', { value }));
+      }
+      source.value = kind === 'manual' ? 'manual' : value;
+      manual.value = kind === 'manual' ? pendingManual ?? value : '';
+      changeSource();
+    }
+
+    function changeSource() {
+      manualField.hidden = source.value !== 'manual';
+      manual.disabled = manualField.hidden;
+      manual.required = !manualField.hidden;
+      if (source.value === 'manual') updateManual();
+      else key.value = source.value;
+    }
+
+    function updateManual() {
+      const value = trimmed(manual.value);
+      manual.setCustomValidity(['platform', 'outreach'].includes(eventSource(value))
+        ? 'Select the linked registration list above.' : '');
+      if (source.value === 'manual') key.value = value;
+    }
+
+    const refresh = button('Refresh event lists', () => void run(refresh, message, load));
+    async function load() {
+      catalog = await rpc('classroom_checkin_event_catalog', { p_organization: state.organization.id }, { stationScoped: false });
+      loaded = true;
+      render(key.value, true);
+    }
+
+    source.addEventListener('change', changeSource);
+    manual.addEventListener('input', updateManual);
+    render('');
+    return {
+      attach(setup) {
+        const submit = setup.form.querySelector('button[type=submit]');
+        for (const element of [sourceField, manualField, refresh, message]) setup.form.insertBefore(element, submit);
+        setup.disclosure.addEventListener('toggle', () => {
+          if (setup.disclosure.open && !loaded) void run(refresh, message, load);
+        });
+      },
+      refresh: () => run(refresh, message, load),
+      reset: () => render(key.value)
+    };
+  }
+
+  function platformEventTools(picker, zone) {
+    const section = details('Platform event setup');
+    section.classList.add('classroom-setup-section');
+    const message = feedback();
+    const content = el('div', null);
+    section.append(message, content);
+    let loaded = false;
+
+    function events(action, payload = {}) {
+      return rpc('platform_events', { p_organization: state.organization.id, p_action: action, p_payload: payload }, { stationScoped: false });
+    }
+
+    function registrationForm() {
+      const form = el('form', null, { class: 'campaign-form' });
+      const event = select([], 'Choose an event', { required: true });
+      const query = input('search', { minlength: '2', maxlength: '100', required: true });
+      const notice = feedback();
+      const results = el('div', null, { class: 'full', 'aria-label': 'Matching household members' });
+      let revision = 0;
+      function clearResults() { revision++; results.replaceChildren(); }
+
+      async function updateEvents() {
+        const selection = event.value;
+        const rows = await events('list');
+        event.replaceChildren(el('option', 'Choose an event', { value: '' }));
+        for (const entry of rows.filter(item => item.status === 'scheduled')) {
+          event.append(el('option', `${entry.name} · ${time.format(new Date(entry.starts_at))}`, { value: entry.id }));
+        }
+        if ([...event.options].some(option => option.value === selection)) event.value = selection;
+        clearResults();
+      }
+
+      event.addEventListener('change', clearResults);
+      form.append(field('Scheduled platform event', event), field('Find a household member', query));
+      bind(form, 'Find people', notice, async () => {
+        clearResults();
+        const version = revision;
+        const eventId = event.value;
+        const rows = await events('find_people', { query: trimmed(query.value) });
+        if (version !== revision) return;
+        if (!rows.length) results.append(el('p', 'No matching household members.', { class: 'classroom-muted' }));
+        for (const entry of rows) {
+          const person = el('article', null, { class: 'classroom-card', 'data-platform-person-id': entry.person_id });
+          const result = feedback();
+          const register = button(`Register ${entry.person_name}`, () => void run(register, result, async () => {
+            await events('register_person', {
+              event_id: eventId, household_id: entry.household_id, person_id: entry.person_id
+            });
+            register.hidden = true;
+            result.textContent = `${entry.person_name} registered for this event.`;
+          }));
+          person.append(el('h3', entry.person_name), el('p', entry.household_name), register, result);
+          results.append(person);
+        }
+      });
+      form.append(results);
+      return { form, updateEvents };
+    }
+
+    function creationForm(registration) {
+      const form = el('form', null, { class: 'campaign-form' });
+      const name = input('text', { maxlength: '100', required: true });
+      const starts = input('datetime-local', { required: true });
+      const ends = input('datetime-local', { required: true });
+      const notice = feedback();
+      form.append(field('Platform event name', name), field(`Platform event starts (${zone})`, starts),
+        field(`Platform event ends (${zone})`, ends));
+      bind(form, 'Create platform event', notice, async () => {
+        const saved = await events('save_event', {
+          name: trimmed(name.value), starts_at: new Date(starts.value).toISOString(),
+          ends_at: new Date(ends.value).toISOString(), status: 'scheduled'
+        });
+        form.reset();
+        notice.textContent = `${saved.name} created.`;
+        await picker.refresh();
+        if (registration) await registration.updateEvents();
+      });
+      return form;
+    }
+
+    section.addEventListener('toggle', () => {
+      if (!section.open || loaded || message.textContent === 'Working…') return;
+      void run(null, message, async () => {
+        const access = await events('context');
+        loaded = true;
+        try {
+          const registration = access.can_manage_registrations ? registrationForm() : null;
+          if (access.can_manage_events) content.append(creationForm(registration));
+          if (registration) {
+            await registration.updateEvents();
+            content.append(registration.form);
+          }
+          if (!registration && !access.can_manage_events) {
+            message.textContent = 'Event creation and registration require Events permissions.';
+          }
+        } catch (error) {
+          loaded = false;
+          content.replaceChildren();
+          throw error;
+        }
+      });
     });
+    return section;
   }
 
   function adminPanel(config) {
-    const container = panel('Manage Kids Check-In');
+    const container = panel('Manage Classroom Check-In');
     const campuses = config.campuses.map(campus => [campus.id, campus.name]);
     const campusField = () => select(campuses, 'Choose a campus', { required: true });
     const nameField = () => input('text', { required: true, maxlength: '100' });
-    const grades = Array.from({ length: 14 }, (_, index) => [index - 1, gradeName(index - 1)]);
-    const gradeField = () => select(grades, 'Any grade');
-    const ageField = () => input('number', { min: '0', max: '18' });
-    const monthsField = () => input('number', { min: '0', max: '227' });
+    const gradeField = () => input('number', { min: '-1' });
+    const ageField = () => input('number', { min: '0' });
 
     configurationForm(container, 'Campus', 'campus', config.campuses, {
       name: ['Campus name', nameField()],
@@ -1073,11 +1272,11 @@
     const roomFields = {
       name: ['Room name', nameField()], campus_id: ['Campus', campusField()],
       assignment_only: ['Assignment-only room', assignmentOnly, false],
-      min_age: ['Minimum age', ageField()], max_age: ['Maximum age', ageField()],
-      min_age_months: ['Minimum age in months', monthsField()], max_age_months: ['Maximum age in months', monthsField()],
+      min_age: ['Minimum age in years', ageField()], max_age: ['Maximum age in years', ageField()],
+      min_age_months: ['Minimum age in months', ageField()], max_age_months: ['Maximum age in months', ageField()],
       min_grade: ['Minimum grade', gradeField()], max_grade: ['Maximum grade', gradeField()],
       label_logo: ['Monochrome name label logo', logo],
-      requires_background_check: ['Require a cleared Kids background check', input('checkbox'), false],
+      requires_background_check: ['Require a cleared background check', input('checkbox'), false],
       active: ['Active room', input('checkbox'), true]
     };
     function syncEligibility() {
@@ -1093,11 +1292,10 @@
       logo.value = saved || '';
     }
     assignmentOnly.addEventListener('change', syncEligibility);
-    const roomSetup = configurationForm(container, 'Room', 'room', config.rooms, roomFields, entry => {
+    configurationForm(container, 'Room', 'room', config.rooms, roomFields, entry => {
       setRoomLogo(entry?.label_logo);
       syncEligibility();
     });
-    addRoomPresets(state.organization.slug, roomSetup, roomFields, setRoomLogo, syncEligibility);
     const assignments = roomAssignments(config);
     if (assignments) container.append(assignments);
 
@@ -1123,28 +1321,33 @@
     }, entry => refreshRooms(entry?.room_id));
 
     const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-    configurationForm(container, 'Session', 'session', config.sessions, {
+    const eventKey = input('hidden');
+    const picker = eventRegistrationPicker(eventKey);
+    const sessionSetup = configurationForm(container, 'Session', 'session', config.sessions, {
       name: ['Session name', nameField()], campus_id: ['Campus', campusField()],
       starts_at: [`Starts (${zone})`, input('datetime-local', { required: true })],
       ends_at: [`Ends (${zone})`, input('datetime-local', { required: true })],
       opens_minutes_before: ['Pre-check-in opens minutes before start', input('number', { min: '0', max: '1440', required: true }), 60],
       print_mode: ['Label print policy', select([
-        ['parent_choice', 'Parent chooses'], ['arrival', 'Print on arrival'], ['immediate', 'Print on pre-check-in']
+        ['parent_choice', 'Account holder chooses'], ['arrival', 'Print on arrival'], ['immediate', 'Print on pre-check-in']
       ], '', { required: true }), 'parent_choice'],
-      event_key: ['Platform event identifier (optional)', input('text', { maxlength: '150' })]
-    });
+      event_key: ['', eventKey]
+    }, picker.reset);
+    picker.attach(sessionSetup);
+    container.append(platformEventTools(picker, zone));
     return container;
   }
 
   function configurationForm(container, title, kind, entries, fields, afterFill) {
     const disclosure = details(`${title} settings`);
-    disclosure.classList.add('kids-setup-section');
+    disclosure.classList.add('classroom-setup-section');
     const form = el('form', null, { class: 'campaign-form' });
     const editor = select(entries.map(entry => [entry.id, entry.name]), `Add ${title.toLowerCase()}`);
     const message = feedback();
     form.append(field(`Saved ${title.toLowerCase()}`, editor));
     for (const [label, control] of Object.values(fields)) {
-      form.append(field(label, control, control.type === 'checkbox' ? 'kids-inline' : null));
+      if (control.type === 'hidden') form.append(control);
+      else form.append(field(label, control, control.type === 'checkbox' ? 'classroom-inline' : null));
     }
 
     function fill() {
@@ -1174,7 +1377,7 @@
     });
     disclosure.append(form);
     container.append(disclosure);
-    return { form, editor, fill };
+    return { form, disclosure };
   }
 
   let signingOut = false;

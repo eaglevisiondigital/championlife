@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Classroom Check-In · Staff Workspace</title>
+  <link rel="stylesheet" href="assets/css/outreach-campaigns.css">
+  <link rel="stylesheet" href="assets/css/staff-portal.css">
+  <link rel="stylesheet" href="assets/css/classroom-checkin.css">
+</head>
+<body class="staff-portal classroom-staff">
+  <a class="staff-skip" href="#staff-main">Skip to Classroom Check-In</a>
+  <div class="campaign-shell">
+    <aside class="campaign-sidebar" aria-label="Staff navigation">
+      <a id="classroom-workspace-name" class="people-workspace-name" href="staff-people.html">Staff Workspace</a>
+      <nav aria-label="Classroom Check-In">
+        <a href="staff-classroom-check-in.html" aria-current="page">Classroom Check-In</a>
+        <a id="classroom-import-link" href="staff-classroom-import.html" hidden>Planning Center import</a>
+      </nav>
+    </aside>
+    <div class="staff-body">
+      <header class="staff-topbar">
+        <span>Staff Portal</span>
+        <div id="classroom-account" class="staff-session" hidden>
+          <span id="classroom-account-email" class="staff-session-identity"></span>
+          <button id="classroom-sign-out" type="button">Sign out</button>
+        </div>
+      </header>
+      <main id="staff-main" class="staff-main" tabindex="-1">
+        <header class="staff-page-heading"><h1>Classroom Check-In</h1></header>
+        <p id="classroom-status" class="staff-status" role="status" aria-atomic="true">Checking staff access…</p>
+        <a id="classroom-sign-in" class="campaign-button campaign-gold" href="discipleship-login.html?next=%2Fstaff-classroom-check-in.html" hidden>Sign in</a>
+        <div id="classroom-workspace"></div>
+      </main>
+    </div>
+  </div>
+  <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script defer src="assets/js/supabase-config.js"></script>
+  <script defer src="assets/js/champion-life-auth.js"></script>
+  <script defer src="assets/js/vendor/qrcode-generator.js"></script>
+  <script defer src="assets/js/classroom-checkin-qr.js"></script>
+  <script defer src="assets/js/classroom-checkin-room-configuration.js"></script>
+  <script defer src="assets/js/classroom-checkin-print.js"></script>
+  <script defer src="assets/js/classroom-checkin-staff.js"></script>
+</body>
+</html>

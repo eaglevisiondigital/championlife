@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createKidsContactEmailWorker } from '../../supabase/functions/kids-contact-email-worker/worker.mjs';
+import { createClassroomContactEmailWorker } from '../../supabase/functions/classroom-contact-email-worker/worker.mjs';
 
 const config = {
   enabled: true,
@@ -20,8 +20,8 @@ const request = (secret = config.invokeSecret) => new Request('https://worker.ex
   body: JSON.stringify({ email: 'injected@example.test', text: 'untrusted' }),
 });
 const blocked = () => assert.fail('A held or unauthorized call reached an external adapter');
-assert.equal((await createKidsContactEmailWorker({ ...config, enabled: false }, blocked)(request())).status, 503);
-assert.equal((await createKidsContactEmailWorker(config, blocked)(request('b'.repeat(64)))).status, 403);
+assert.equal((await createClassroomContactEmailWorker({ ...config, enabled: false }, blocked)(request())).status, 503);
+assert.equal((await createClassroomContactEmailWorker(config, blocked)(request('b'.repeat(64)))).status, 403);
 
 const claims = [
   { state: 'unavailable' },
@@ -32,7 +32,7 @@ const claims = [
 ];
 const providerKeys = [];
 const records = [];
-const worker = createKidsContactEmailWorker(config, async (url, options) => {
+const worker = createClassroomContactEmailWorker(config, async (url, options) => {
   const data = JSON.parse(options.body);
   if (url === 'https://api.resend.com/emails') {
     assert.deepEqual(data.to, [email]);
@@ -44,8 +44,8 @@ const worker = createKidsContactEmailWorker(config, async (url, options) => {
   }
   assert.equal(options.headers.apikey, config.serviceKey);
   assert.equal(options.headers.Authorization, `Bearer ${config.serviceKey}`);
-  if (url === `${config.databaseOrigin}/rest/v1/rpc/kids_claim_parent_email`) return Response.json(claims.shift());
-  assert.equal(url, `${config.databaseOrigin}/rest/v1/rpc/kids_record_parent_email`);
+  if (url === `${config.databaseOrigin}/rest/v1/rpc/classroom_claim_contact_email`) return Response.json(claims.shift());
+  assert.equal(url, `${config.databaseOrigin}/rest/v1/rpc/classroom_record_contact_email`);
   records.push(data);
   return Response.json(true);
 });
@@ -57,5 +57,5 @@ assert.deepEqual(records, [
   { p_id: id, p_lease: retryLeaseId, p_status: 'accepted', p_provider_id: providerId },
   { p_id: id, p_lease: leaseId, p_status: 'failed', p_provider_id: null },
 ]);
-assert.deepEqual(providerKeys, [`gp-kids-contact/${id}`, `gp-kids-contact/${id}`]);
+assert.deepEqual(providerKeys, [`classroom-contact/${id}`, `classroom-contact/${id}`]);
 console.log('PASS contact email default-off and authorization, database-selected address, reserved address refusal, and stable retry idempotency');

@@ -1,17 +1,17 @@
-name: GP Kids Check-In
+name: Classroom Check-In
 
 on:
   pull_request:
     paths:
-      - '.github/workflows/gp-kids-checkin.yml'
-      - 'staff-kids-*.html'
-      - 'kids-check-in.html'
-      - 'assets/js/*kids-checkin*'
-      - 'assets/css/*kids-checkin*'
-      - 'supabase/migrations/*gp_kids*.sql'
-      - 'supabase/functions/kids-*/**'
-      - 'tools/backend-tests/*kids*'
-      - 'tools/backend-tests/fixtures/*kids*'
+      - '.github/workflows/classroom-checkin.yml'
+      - 'staff-classroom-*.html'
+      - 'classroom-check-in.html'
+      - 'assets/js/*classroom-checkin*'
+      - 'assets/css/*classroom-checkin*'
+      - 'supabase/migrations/*classroom*.sql'
+      - 'supabase/functions/classroom-*/**'
+      - 'tools/backend-tests/*classroom*'
+      - 'tools/backend-tests/fixtures/*classroom*'
       - 'tools/site-build/**'
 
 permissions:
@@ -38,15 +38,17 @@ jobs:
           CONTEXT: deploy-preview
         run: |
           node tools/site-build/build.mjs
-          node tools/backend-tests/kids-checkin-parent.test.mjs
-          node tools/backend-tests/kids-planning-center-import.test.mjs
-          node tools/backend-tests/kids-contact-email-worker.test.mjs
+          node tools/backend-tests/classroom-checkin-family.test.mjs
+          node tools/backend-tests/classroom-checkin-participant.test.mjs
+          node tools/backend-tests/classroom-planning-center-import.test.mjs
+          node tools/backend-tests/classroom-contact-email-worker.test.mjs
+          node tools/backend-tests/classroom-platform-events.test.mjs
       - name: Exercise the local build
         id: local-browser
         continue-on-error: true
         env:
-          KIDS_PROOF_OUTPUT: ${{ runner.temp }}/kids-local.json
-        run: node tools/backend-tests/kids-checkin-preview.browser.mjs
+          CLASSROOM_PROOF_OUTPUT: ${{ runner.temp }}/classroom-local.json
+        run: node tools/backend-tests/classroom-checkin-preview.browser.mjs
       - name: Check the candidate diff
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -81,15 +83,15 @@ jobs:
           exit 1
       - name: Exercise the deployed pages with synthetic accounts and disposable SQL
         env:
-          KIDS_PREVIEW_URL: ${{ steps.preview.outputs.url }}
-          KIDS_PROOF_OUTPUT: ${{ runner.temp }}/kids-hosted.json
-        run: node tools/backend-tests/kids-checkin-preview.browser.mjs
+          CLASSROOM_PREVIEW_URL: ${{ steps.preview.outputs.url }}
+          CLASSROOM_PROOF_OUTPUT: ${{ runner.temp }}/classroom-hosted.json
+        run: node tools/backend-tests/classroom-checkin-preview.browser.mjs
       - name: Save per-item evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: gp-kids-checkin-proof-${{ github.event.pull_request.head.sha }}
-          path: ${{ runner.temp }}/kids-*.json
+          name: classroom-checkin-proof-${{ github.event.pull_request.head.sha }}
+          path: ${{ runner.temp }}/classroom-*.json
       - name: Require the local browser run to pass
         if: always() && steps.local-browser.outcome == 'failure'
         run: exit 1

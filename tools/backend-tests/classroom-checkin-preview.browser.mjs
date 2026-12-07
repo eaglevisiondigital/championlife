@@ -7,40 +7,40 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { extname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { runInNewContext } from 'node:vm';
 import { chromium } from 'playwright';
 import { handleGuestIntake } from '../../supabase/functions/_shared/guest-intake.mjs';
 import {
-  createKidsPreviewFixture, verifyPreviewMigrationPrerequisite,
-  organization, otherOrganization, household, people, users, stations, sessions, rooms,
-} from './kids-checkin-preview.fixture.mjs';
+  createClassroomPreviewFixture, verifyPreviewMigrationPrerequisite,
+  organization, otherOrganization, household, people, users, campuses, stations, sessions, rooms,
+} from './classroom-checkin-preview.fixture.mjs';
 
 const dist = fileURLToPath(new URL('../../dist/', import.meta.url));
-const hosted = process.env.KIDS_PREVIEW_URL;
+const hosted = process.env.CLASSROOM_PREVIEW_URL;
 if (hosted && !/^https:\/\/[a-f0-9]{24}--championlifechurch\.netlify\.app\/?$/.test(hosted)) {
-  throw new Error('KIDS_PREVIEW_URL must be the immutable Netlify candidate permalink.');
+  throw new Error('CLASSROOM_PREVIEW_URL must be the immutable Netlify candidate permalink.');
 }
 const outputs = [];
-const syntheticBackend = 'https://kids-checkin-proof.invalid';
+const syntheticBackend = 'https://classroom-checkin-proof.invalid';
 const otp = '624179';
 const redirectCodes = new Set([301, 302, 303, 307, 308]);
 const contentTypes = {
   '.css': 'text/css', '.html': 'text/html', '.js': 'application/javascript', '.mjs': 'application/javascript',
   '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.webp': 'image/webp',
 };
-const artifact = process.env.KIDS_PROOF_OUTPUT;
+const artifact = process.env.CLASSROOM_PROOF_OUTPUT;
 const geofenceBoundary = 0.5 * 180 / (Math.PI * 3958.7613);
-const staffPage = '/staff-kids-check-in.html';
-const parentPage = '/kids-check-in.html';
-const importPage = '/staff-kids-import.html';
-const logoAssets = {
-  lion: { path: '/assets/images/synthetic-kids-lion.svg', shape: '<circle cx="20" cy="20" r="10"/>' },
-  crown: { path: '/assets/images/synthetic-kids-crown.svg', shape: '<path d="M8 28 20 12 32 28Z"/>' },
-};
+const staffPage = '/staff-classroom-check-in.html';
+const parentPage = '/classroom-check-in.html';
+const importPage = '/staff-classroom-import.html';
+const roomConfigurationPath = 'assets/js/classroom-checkin-room-configuration.js';
+const catalog = { window: {} };
+runInNewContext(await readFile(resolve(dist, roomConfigurationPath), 'utf8'), catalog);
+const championArtwork = catalog.window.ClassroomCheckinTenantArtwork['champion-life'];
+const logoAssets = championArtwork?.labelLogos ?? {};
+const ownerLogosAvailable = Boolean(logoAssets.lion && logoAssets.crown);
 const labelConfiguration = {
-  'synthetic-kids-preview': {
-    labelLogos: Object.fromEntries(Object.entries(logoAssets).map(([key, asset]) => [key, asset.path])),
-    rooms: [],
-  },
+  'synthetic-classroom-preview': { labelLogos: logoAssets },
 };
 
 const server = createServer(async (request, response) => {
@@ -61,7 +61,7 @@ const server = createServer(async (request, response) => {
 const isStatic = path => !/^\/(?:\.|api\/|rest\/|functions\/|auth\/)/i.test(path);
 
 function browserSdk(user, project, initialSession) {
-  const key = 'kids-preview-disposable-session';
+  const key = 'classroom-preview-disposable-session';
   let session = initialSession || JSON.parse(sessionStorage.getItem(key) || 'null');
   const listeners = new Set();
   const event = name => listeners.forEach(callback => callback(name, session));
@@ -107,10 +107,11 @@ function browserSdk(user, project, initialSession) {
 
 async function verifyHostedAssets(origin) {
   for (const filename of [
-    'assets/css/kids-checkin.css', 'assets/css/kids-checkin-parent.css',
-    'assets/js/kids-checkin-staff.js', 'assets/js/kids-checkin-parent.js',
-    'assets/js/kids-checkin-import.js', 'assets/js/kids-checkin-print.js', 'assets/js/kids-checkin-qr.js',
-    'assets/js/kids-checkin-room-configuration.js', 'assets/js/vendor/qrcode-generator.js',
+    'assets/css/classroom-checkin.css', 'assets/css/classroom-checkin-family.css',
+    'assets/js/classroom-checkin-staff.js', 'assets/js/classroom-checkin-family.js',
+    'assets/js/classroom-checkin-import.js', 'assets/js/classroom-checkin-print.js', 'assets/js/classroom-checkin-qr.js',
+    roomConfigurationPath, 'assets/js/vendor/qrcode-generator.js',
+    ...Object.values(logoAssets).map(path => path.slice(1)),
   ]) {
     const url = new URL('/' + filename, origin);
     const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(12000) });
@@ -156,14 +157,9 @@ async function open(profile, { signIn, geolocation } = {}) {
       return route.fulfill({ contentType: 'application/javascript',
         body: `window.CHAMPION_LIFE_SUPABASE = ${JSON.stringify({ url: syntheticBackend, publishableKey: 'sb_publishable_SYNTHETIC_ONLY' })};` });
     }
-    if (target.origin === origin && target.pathname === '/assets/js/kids-checkin-room-configuration.js') {
+    if (target.origin === origin && target.pathname === '/' + roomConfigurationPath) {
       return route.fulfill({ contentType: 'application/javascript',
-        body: `window.KidsCheckinRoomConfiguration = ${JSON.stringify(labelConfiguration)};` });
-    }
-    if (target.origin === origin) {
-      const logo = Object.values(logoAssets).find(asset => asset.path === target.pathname);
-      if (logo) return route.fulfill({ contentType: 'image/svg+xml',
-        body: `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40" fill="black">${logo.shape}</svg>` });
+        body: `window.ClassroomCheckinTenantArtwork = ${JSON.stringify(labelConfiguration)};` });
     }
     if (target.origin === syntheticBackend) {
       if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: {
@@ -241,17 +237,17 @@ const roster = (page, name) => page.locator('article[data-attendance-id]').filte
   has: page.getByRole('heading', { name, exact: true }),
 });
 const selectedStation = (station, session) => path(staffPage, { organization, station, session });
-const staff = (profile, action, payload) => dbFixture.rpc(profile, 'kids_checkin_staff', {
+const staff = (profile, action, payload) => dbFixture.rpc(profile, 'classroom_checkin_staff', {
   p_organization: organization, p_action: action, p_payload: payload,
 });
-const parent = (action, payload = {}) => dbFixture.rpc('parent', 'kids_checkin_parent', {
+const parent = (action, payload = {}) => dbFixture.rpc('parent', 'classroom_checkin_family', {
   p_organization: organization, p_action: action, p_payload: payload,
 });
 const at = (station, session, other = {}) => ({ station_id: station, session_id: session, ...other });
-const order = (childIds, roomId) => childIds.map(child_id => ({ child_id, room_id: roomId }));
-const family = children => ({ household_id: household, guardian_id: people.parent, children });
+const order = (childIds, roomId) => childIds.map(participant_id => ({ participant_id, room_id: roomId }));
+const family = children => ({ household_id: household, checkin_contact_id: people.parent, participants: children });
 const parentOrder = (session, childIds, room, printMode) => ({
-  household_id: household, session_id: session, children: order(childIds, room), print_mode: printMode,
+  household_id: household, session_id: session, participants: order(childIds, room), print_mode: printMode,
 });
 
 async function mark(items, evidence, verify) {
@@ -269,9 +265,9 @@ function block(items, evidence) {
 }
 
 async function pdf(page, verify) {
-  const surface = page.locator('.kids-print-surface');
+  const surface = page.locator('.classroom-print-surface');
   await surface.waitFor({ state: 'attached' });
-  await page.waitForFunction(() => window.kidsPrintCalls > 0 && document.body.classList.contains('kids-printing'));
+  await page.waitForFunction(() => window.kidsPrintCalls > 0 && document.body.classList.contains('classroom-printing'));
   try {
     await page.emulateMedia({ media: 'print' });
     await surface.waitFor({ state: 'visible' });
@@ -287,10 +283,10 @@ async function pdf(page, verify) {
 
 async function settleCheckout(page, session, child, pickup, code) {
   const row = roster(page, child);
-  await row.getByText('Verify pickup', { exact: true }).click();
-  await row.getByLabel('Pickup person').selectOption(pickup);
+  await row.getByText('Verify checkout', { exact: true }).click();
+  await row.getByLabel('Checkout contact', { exact: true }).selectOption(pickup);
   await row.getByLabel('Security code or QR scan').fill(code);
-  await row.getByRole('button', { name: 'Release child', exact: true }).click();
+  await row.getByRole('button', { name: 'Complete checkout', exact: true }).click();
   await row.locator('[data-state=checked_out]').waitFor();
   assert.equal((await staff('volunteer', 'roster', at(stations.classroom, session)))
     .find(item => item.name === child).checked_out_by, users.volunteer.id);
@@ -301,7 +297,7 @@ async function regressions() {
   await launch(page, '/connection-card.html');
   await page.locator('[name="firstName"]').fill('Synthetic');
   await page.locator('[name="lastName"]').fill('Kids Preview Regression');
-  await page.locator('[name="email"]').fill('guest-preview+kids-regression@example.invalid');
+  await page.locator('[name="email"]').fill('guest-preview+classroom-regression@example.invalid');
   await page.locator('[name="localArea"]').selectOption('Yes');
   await page.locator('#connection-card-form button[type="submit"]').click();
   await page.locator('#connection-card-confirmation').waitFor();
@@ -345,10 +341,10 @@ async function verifyStaffAndParents() {
     await card.getByRole('checkbox', { name: 'Sky Migration', exact: true }).check();
     await card.getByLabel('Room for Sage Migration').selectOption(rooms.elementary);
     await card.getByLabel('Room for Sky Migration').selectOption(rooms.elementary);
-    await card.getByRole('button', { name: 'Check in selected children', exact: true }).click();
+    await card.getByRole('button', { name: 'Check in selected participants', exact: true }).click();
     await roster(room, 'Sage Migration').locator('[data-state=checked_in]').waitFor();
     const pass = (await parent('context')).receipts.find(item => item.session_id === sessions.service);
-    assert.equal(pass.children.length, 2);
+    assert.equal(pass.participants.length, 2);
     receipt = pass;
   });
 
@@ -360,16 +356,17 @@ async function verifyStaffAndParents() {
   await mark('1 family creation', 'The volunteer created a guardian and child from the station, and the new household was immediately searchable.', async () => {
     const creation = await open('volunteer');
     await launch(creation, selectedStation(stations.desk, sessions.service));
-    await creation.getByText('Create a family', { exact: true }).click();
+    await creation.getByText('Create a household', { exact: true }).click();
     for (const [label, value] of Object.entries({
-      'Household name': 'Synthetic New Household', 'Guardian first name': 'Ellis', 'Guardian last name': 'New',
-      'Guardian phone': '+12025550150', 'Guardian email': 'kids-preview-new@example.test',
-      'Child first name': 'Kai', 'Child last name': 'New',
+      'Household name': 'Synthetic New Household', 'Primary contact first name': 'Ellis', 'Primary contact last name': 'New',
+      'Primary contact phone': '+12025550150', 'Primary contact email': 'classroom-preview-new@example.test',
+      'Participant first name': 'Kai', 'Participant last name': 'New',
       'Date of birth': new Date(Date.now() - Math.round(8 * 365.25 * 86_400_000)).toISOString().slice(0, 10),
     })) await creation.getByLabel(label, { exact: true }).fill(value);
-    await creation.getByLabel('Grade', { exact: true }).selectOption('3');
-    await creation.getByRole('button', { name: 'Save family', exact: true }).click();
-    await creation.getByText('Family saved. Choose children and rooms to check in.').waitFor();
+    await creation.getByLabel('Household relationship', { exact: true }).selectOption('child');
+    await creation.getByLabel('Grade', { exact: true }).fill('3');
+    await creation.getByRole('button', { name: 'Save household', exact: true }).click();
+    await creation.getByText('Household saved. Choose participants and rooms to check in.').waitFor();
     await creation.getByLabel('Name or phone').fill('12025550150');
     await creation.getByRole('button', { name: 'Search', exact: true }).click();
     await creation.getByText('Kai New', { exact: true }).waitFor();
@@ -384,7 +381,7 @@ async function verifyStaffAndParents() {
     const familyRow = classStation.locator('article[data-household-id]').filter({ hasText: 'Kai New' });
     await familyRow.getByRole('checkbox', { name: 'Kai New', exact: true }).check();
     await familyRow.getByLabel('Room for Kai New').selectOption(rooms.elementary);
-    await familyRow.getByRole('button', { name: 'Check in selected children' }).click();
+    await familyRow.getByRole('button', { name: 'Check in selected participants' }).click();
     await pdf(classStation, async surface => assert.match(await surface.innerText(), /Kai New/));
     await roster(classStation, 'Kai New').locator('[data-state=checked_in]').waitFor();
   });
@@ -401,15 +398,15 @@ async function verifyStaffAndParents() {
   });
   await mark([4, 7, 21], 'The selected browser print surface rendered a PDF with child, room, guardian, phone, emergency and medical notes, allergy text and red dot.', async () => {
     await pdf(desk, async surface => {
-      const label = surface.locator('.kids-child-label').filter({ hasText: 'Sage Migration' });
+      const label = surface.locator('.classroom-participant-label').filter({ hasText: 'Sage Migration' });
       assert.match(await label.innerText(), /Elementary/);
       assert.match(await label.innerText(), /Avery Migration/);
       assert.match(await label.innerText(), /12025550101/);
       assert.match(await label.innerText(), /Peanut/);
       assert.match(await label.innerText(), /Synthetic medical note/);
       assert.match(await label.innerText(), /Emergency synthetic note/);
-      assert.match(await label.locator('.kids-print-dot').evaluate(node => getComputedStyle(node).color), /^rgb\((?:1[4-9]\d|2\d\d), (?:[0-7]?\d), (?:[0-7]?\d)\)$/);
-      assert.equal(await surface.locator('.kids-print-security').innerText(), receipt.security_code);
+      assert.match(await label.locator('.classroom-print-dot').evaluate(node => getComputedStyle(node).color), /^rgb\((?:1[4-9]\d|2\d\d), (?:[0-7]?\d), (?:[0-7]?\d)\)$/);
+      assert.equal(await surface.locator('.classroom-print-security').innerText(), receipt.security_code);
     });
   });
   await mark(22, 'Browser printed both the full and allergy-only classroom rosters with the allergy marker and own-treats information.', async () => {
@@ -418,7 +415,7 @@ async function verifyStaffAndParents() {
       assert.match(await surface.innerText(), /Sage Migration/);
       assert.match(await surface.innerText(), /Sky Migration/);
       assert.match(await surface.innerText(), /Own treats from home/);
-      assert(await surface.locator('.kids-print-dot').count());
+      assert(await surface.locator('.classroom-print-dot').count());
     });
     await room.getByRole('button', { name: 'Print allergy roster', exact: true }).click();
     await pdf(room, async surface => {
@@ -433,64 +430,64 @@ async function verifyStaffAndParents() {
     const card = uncleared.locator(`article[data-household-id="${household}"]`);
     await card.getByRole('checkbox', { name: 'Sage Migration', exact: true }).check();
     await card.getByLabel('Room for Sage Migration').selectOption(rooms.elementary);
-    await card.getByRole('button', { name: 'Check in selected children', exact: true }).click();
-    await card.getByText('This room requires a cleared Kids background check', { exact: true }).waitFor();
+    await card.getByRole('button', { name: 'Check in selected participants', exact: true }).click();
+    await card.getByText('This room requires a cleared background check', { exact: true }).waitFor();
   });
   await mark('10 notice and email queue', 'Classroom contact created the in-platform notice and queued an email.', async () => {
     const child = roster(room, 'Sage Migration');
-    await child.getByRole('button', { name: 'Contact parent', exact: true }).click();
+    await child.getByRole('button', { name: 'Contact household', exact: true }).click();
     await child.getByText('Account notice created. Email queued.').waitFor();
-    const notices = await dbFixture.rpc('parent', 'kids_parent_notices', { p_organization: organization });
-    assert.match(JSON.stringify(notices), /Kids classroom is requesting you/);
+    const notices = await dbFixture.rpc('parent', 'classroom_account_notices', { p_organization: organization });
+    assert.match(JSON.stringify(notices), /The check-in room is requesting you/);
   });
   await mark('10 contact custody', 'A pickup restriction hid the existing notice, stopped a second request, and prevented the queued email from leasing.', async () => {
-    const addRestriction = `insert into private.kids_pickup_people
-      (organization_id, child_id, person_id, status, updated_by) values ($1,$2,$3,'not_authorized',$4)`;
+    const addRestriction = `insert into private.classroom_pickup_people
+      (organization_id, participant_id, person_id, status, updated_by) values ($1,$2,$3,'not_authorized',$4)`;
     const restriction = [organization, people.child, people.parent];
-    const attendance = receipt.children.find(item => item.child_id === people.child);
+    const attendance = receipt.participants.find(item => item.participant_id === people.child);
     await dbFixture.db.query(addRestriction, [...restriction, users.administrator.id]);
     try {
-      assert.deepEqual(await dbFixture.rpc('parent', 'kids_parent_notices', { p_organization: organization }), []);
-      await assert.rejects(() => dbFixture.rpc('volunteer', 'kids_contact_parent', {
+      assert.deepEqual(await dbFixture.rpc('parent', 'classroom_account_notices', { p_organization: organization }), []);
+      await assert.rejects(() => dbFixture.rpc('volunteer', 'classroom_contact_household', {
         p_organization: organization, p_station: stations.classroom, p_session: sessions.service,
         p_attendance: attendance.id, p_request: randomUUID(),
       }), /no verified parent/i);
-      const result = await dbFixture.db.query('select private.kids_claim_parent_email() as result');
+      const result = await dbFixture.db.query('select private.classroom_claim_contact_email() as result');
       assert.equal(result.rows[0].result.state, 'unavailable');
     } finally {
-      await dbFixture.db.query(`delete from private.kids_pickup_people
-        where (organization_id, child_id, person_id) = ($1,$2,$3)`, restriction);
+      await dbFixture.db.query(`delete from private.classroom_pickup_people
+        where (organization_id, participant_id, person_id) = ($1,$2,$3)`, restriction);
     }
   });
   await mark(6, 'Classroom pickup review surfaces both trusted and not-authorized people, and denies release to the latter even with a matching code.', async () => {
     const child = roster(room, 'Sage Migration');
-    await child.getByText('Verify pickup', { exact: true }).click();
-    const peopleList = child.getByRole('list', { name: 'Pickup people' });
+    await child.getByText('Verify checkout', { exact: true }).click();
+    const peopleList = child.getByRole('list', { name: 'Checkout contacts' });
     await peopleList.getByText('Riley Trusted · Trusted pickup').waitFor();
     await peopleList.getByText('Sam Denied · Not authorized').waitFor();
-    await child.getByLabel('Pickup person').selectOption(people.denied);
+    await child.getByLabel('Checkout contact', { exact: true }).selectOption(people.denied);
     await child.getByLabel('Security code or QR scan').fill(receipt.security_code);
-    await child.getByRole('button', { name: 'Release child', exact: true }).click();
-    await child.getByText('Do not release this child. The pickup adult is not authorized', { exact: true }).waitFor();
+    await child.getByRole('button', { name: 'Complete checkout', exact: true }).click();
+    await child.getByText('The checkout contact is not authorized', { exact: true }).waitFor();
     await child.locator('[data-state=checked_in]').waitFor();
-    await child.getByText('Verify pickup', { exact: true }).click();
+    await child.getByText('Verify checkout', { exact: true }).click();
   });
   await mark([5, 8], 'Household children shared one rotating receipt code. Incorrect credentials failed, the matching code and supplied QR token released children, and the roster showed timestamps and actor.', async () => {
     const child = roster(room, 'Sage Migration');
-    const attendance = receipt.children.find(item => item.child_id === people.child);
+    const attendance = receipt.participants.find(item => item.participant_id === people.child);
     const payload = at(stations.classroom, sessions.service, { attendance_id: attendance.id, pickup_person_id: people.trusted });
     const wrong = receipt.security_code === '00000000' ? 'FFFFFFFF' : '00000000';
     await assert.rejects(() => staff('volunteer', 'checkout', { ...payload, credential: wrong }), /match|credential/i);
-    assert.equal(receipt.children.length, 2);
-    const linked = await dbFixture.db.query(`select child_id from private.kids_attendance where organization_id=$1 and receipt_id=$2`, [organization, receipt.id]);
-    assert.deepEqual(linked.rows.map(row => row.child_id).sort(), [people.child, people.sibling].sort());
+    assert.equal(receipt.participants.length, 2);
+    const linked = await dbFixture.db.query(`select participant_id from private.classroom_attendance where organization_id=$1 and receipt_id=$2`, [organization, receipt.id]);
+    assert.deepEqual(linked.rows.map(row => row.participant_id).sort(), [people.child, people.sibling].sort());
     await settleCheckout(room, sessions.service, 'Sage Migration', people.trusted, receipt.security_code);
     await settleCheckout(room, sessions.service, 'Sky Migration', people.parent, receipt.scan_token);
     assert.match(await child.innerText(), /Checked in:.*Synthetic volunteer.*Checked out:.*Synthetic volunteer/s);
     const rotated = await parent('precheck', parentOrder(sessions.arrival, [people.child], rooms.elementary, 'arrival'));
     assert.notEqual(rotated.security_code, receipt.security_code, 'A new check-in issues a new security code');
   });
-  await mark('11 registered child one-tap flow', 'Event-enabled session shows its Kids registration and supports the station’s one-tap check-in.', async () => {
+  await mark('11 registered child one-tap flow', 'Event-enabled session shows its Classroom registration and supports the station’s one-tap check-in.', async () => {
     await launch(desk, selectedStation(stations.desk, sessions.event));
     await desk.getByRole('button', { name: 'Check in Phoenix Event Child', exact: true }).click();
     await roster(desk, 'Phoenix Event Child').locator('[data-state=checked_in]').waitFor();
@@ -498,12 +495,12 @@ async function verifyStaffAndParents() {
   });
 
   await mark(16, 'Chromium simulated a device at the inclusive half-mile boundary. Foreground prompt reached the parent and its RPC sent only the session ID.', async () => {
-    await viewer.locator('#kids-parent-nearby').getByText(/You’re near Synthetic Kids Church|You're near Synthetic Kids Church/i).first().waitFor();
+    await viewer.locator('#classroom-family-nearby').getByText(/You’re near Synthetic Kids Church|You're near Synthetic Kids Church/i).first().waitFor();
     const fields = apiRequests.filter(row => row.action === 'geofence_prompt').map(row => row.keys);
     assert(fields.length);
     for (const keys of fields) assert.deepEqual(keys, ['session_id']);
     const prompt = (await dbFixture.db.query(`
-      select parent_user_id, fired_at from private.kids_geofence_prompts where organization_id=$1
+      select parent_user_id, fired_at from private.classroom_geofence_prompts where organization_id=$1
     `, [organization])).rows[0];
     assert.equal(prompt.parent_user_id, users.parent.id);
     assert(prompt.fired_at);
@@ -511,7 +508,7 @@ async function verifyStaffAndParents() {
     const outside = await open('parent', { geolocation: { latitude: geofenceBoundary + 0.0001, longitude: 0 } });
     await launch(outside, parentRoute);
     await outside.getByText('Nearby prompts are enabled on this page.', { exact: true }).waitFor();
-    assert(!await outside.locator('#kids-parent-nearby').isVisible());
+    assert(!await outside.locator('#classroom-family-nearby').isVisible());
     assert.equal(apiRequests.filter(row => row.action === 'geofence_prompt').length, fields.length);
   });
 
@@ -520,10 +517,10 @@ async function verifyStaffAndParents() {
     await earlyDesk.getByRole('checkbox', { name: 'Open the print dialog automatically for incoming labels' }).check();
     const form = viewer.locator(`form[data-household-id="${household}"]`);
     await form.locator('select[name=session]').selectOption(sessions.immediate);
-    await form.locator(`[data-child-id="${people.sibling}"] select`).selectOption(rooms.elementary);
+    await form.locator(`[data-participant-id="${people.sibling}"] select`).selectOption(rooms.elementary);
     await form.locator('select[name=print_mode]').selectOption('immediate');
     await form.getByRole('button', { name: 'Pre-check in', exact: true }).click();
-    const panel = viewer.locator('#kids-parent-receipts');
+    const panel = viewer.locator('#classroom-family-receipts');
     await panel.getByText('Sky Migration', { exact: false }).first().waitFor();
     await panel.getByRole('img', { name: 'Check-in security QR code' }).first().waitFor();
     assert.match(await panel.locator('code').first().innerText(), /^[0-9A-F]{8}$/);
@@ -560,10 +557,10 @@ async function verifyStaffAndParents() {
   await mark(19, 'A pre-check never releases the child. Moving a synthetic session through its end made the linked no-show visible.', async () => {
     const pass = await parent('precheck', parentOrder(sessions.noShow, [people.young], rooms.preK, 'arrival'));
     await assert.rejects(() => staff('volunteer', 'checkout', at(stations.preK, sessions.noShow, {
-      attendance_id: pass.children[0].id, pickup_person_id: people.parent, credential: pass.security_code,
-    })), /checked in|present|release/i);
+      attendance_id: pass.participants[0].id, pickup_person_id: people.parent, credential: pass.security_code,
+    })), /checked[ -]in|present|release/i);
     await dbFixture.db.query(`
-      update private.kids_sessions set starts_at=now()-interval '2 hours',ends_at=now()-interval '1 hour'
+      update private.classroom_sessions set starts_at=now()-interval '2 hours',ends_at=now()-interval '1 hour'
       where id=$1
     `, [sessions.noShow]);
     await launch(room, selectedStation(stations.preK, sessions.noShow));
@@ -572,31 +569,31 @@ async function verifyStaffAndParents() {
 
   await mark([13, 14, 20], 'Family manager saw the stale allergy note while check-in still worked, saved a revised parent note, and a new confirmation timestamp was read back.', async () => {
     await launch(viewer, parentRoute);
-    const card = viewer.locator(`[data-profile-child-id="${people.child}"]`);
+    const card = viewer.locator(`[data-participant-profile-id="${people.child}"]`);
     await viewer.getByText(/confirm.*allerg|allerg.*confirm/i).first().waitFor();
     await viewer.getByText('Edit profile · Sage Migration', { exact: true }).click();
     await card.getByLabel(/emergency/i).fill('Updated by the synthetic parent');
     await card.locator('[name=confirm_allergies]').check();
-    const saveResult = viewer.waitForResponse(response => response.url().endsWith('/rest/v1/rpc/kids_checkin_parent') &&
+    const saveResult = viewer.waitForResponse(response => response.url().endsWith('/rest/v1/rpc/classroom_checkin_family') &&
       response.request().postDataJSON()?.p_action === 'update_profile');
     await card.getByRole('button', { name: 'Save profile', exact: true }).click();
     assert((await saveResult).ok());
-    const state = (await parent('context')).households.flatMap(item => item.children).find(item => item.id === people.child);
+    const state = (await parent('context')).households.flatMap(item => item.participants).find(item => item.id === people.child);
     assert.equal(state.emergency_note, 'Updated by the synthetic parent');
     assert.equal(state.allergy_review_due, false);
     assert(Date.now() - new Date(state.allergy_confirmed_at) < 60_000);
   });
 
   await mark('tenant isolation', 'A verified volunteer cannot use a foreign organization ID or see another campus’s station sessions.', async () => {
-    await assert.rejects(() => dbFixture.rpc('volunteer', 'kids_checkin_staff', {
+    await assert.rejects(() => dbFixture.rpc('volunteer', 'classroom_checkin_staff', {
       p_organization: otherOrganization, p_action: 'bootstrap', p_payload: {},
     }), { code: '42501' });
-    assert((await dbFixture.rpc('volunteer', 'kids_checkin_context')).every(scope => scope.id === organization));
+    assert((await dbFixture.rpc('volunteer', 'classroom_checkin_context')).every(scope => scope.id === organization));
   });
 }
 
 async function verifyRoomAssignments() {
-  const assignment = { room_id: rooms.support, household_id: household, child_id: people.assigned };
+  const assignment = { room_id: rooms.support, household_id: household, participant_id: people.assigned };
   const supportSelection = at(stations.support, sessions.addendum, family(order([people.assigned], rooms.support)));
   const home = selectedStation(stations.desk, sessions.addendum);
   const admin = await open('administrator', { signIn: home });
@@ -609,12 +606,12 @@ async function verifyRoomAssignments() {
     await launch(parentViewer, path(parentPage, { organization }));
     const form = parentViewer.locator(`form[data-household-id="${household}"]`);
     await form.locator('select[name=session]').selectOption(sessions.addendum);
-    return form.locator(`[data-child-id="${people.assigned}"] option[value="${rooms.support}"]`);
+    return form.locator(`[data-participant-id="${people.assigned}"] option[value="${rooms.support}"]`);
   };
 
   const eligible = async () => (await parent('context')).sessions
     .find(session => session.id === sessions.addendum).rooms.find(room => room.id === rooms.support)
-    .eligible_children_by_household[household] || [];
+    .eligible_people_by_household[household] || [];
   const loadSearch = async (page, query) => {
     await page.getByLabel('Name or phone').fill(query);
     await page.getByRole('button', { name: 'Search', exact: true }).click();
@@ -626,27 +623,27 @@ async function verifyRoomAssignments() {
     assert.equal(await (await parentOption()).count(), 0);
     await assert.rejects(() => staff('volunteer', 'check_in', supportSelection), /eligib|assign/i);
     await assert.rejects(() => parent('precheck', parentOrder(sessions.addendum, [people.assigned], rooms.support, 'arrival')), /eligib|assign/i);
-    await assert.rejects(() => staff('volunteer', 'assign_child_to_room', assignment), { code: '42501' });
-    assert((await dbFixture.rpc('foreignAdmin', 'kids_checkin_context')).some(entry => entry.id === otherOrganization && entry.role === 'admin'));
-    await assert.rejects(() => staff('foreignAdmin', 'assign_child_to_room', assignment), { code: '42501' });
-    await assert.rejects(() => staff('administrator', 'assign_child_to_room', { ...assignment, room_id: rooms.foreign }));
+    await assert.rejects(() => staff('volunteer', 'assign_participant_to_room', assignment), { code: '42501' });
+    assert((await dbFixture.rpc('foreignAdmin', 'classroom_checkin_context')).some(entry => entry.id === otherOrganization && entry.role === 'admin'));
+    await assert.rejects(() => staff('foreignAdmin', 'assign_participant_to_room', assignment), { code: '42501' });
+    await assert.rejects(() => staff('administrator', 'assign_participant_to_room', { ...assignment, room_id: rooms.foreign }));
     assert.deepEqual(await staff('administrator', 'list_room_assignments', { room_id: rooms.support }), []);
   });
 
-  await mark('Addendum 2 assignment and roster', 'A Kids administrator assigned one synthetic child through family search. The admin list, parent room eligibility and station booking all reflected the assignment.', async () => {
+  await mark('Addendum 2 assignment and roster', 'A Classroom administrator assigned one synthetic child through family search. The admin list, parent room eligibility and station booking all reflected the assignment.', async () => {
     const card = await loadSearch(admin, 'Rowan Synthetic');
     const destination = card.getByLabel('Assignment room for Rowan Synthetic', { exact: true });
     await destination.selectOption(rooms.support);
     const [mutation] = await Promise.all([
-      admin.waitForResponse(response => response.url().endsWith('/rest/v1/rpc/kids_checkin_staff') &&
-        response.request().postDataJSON()?.p_action === 'assign_child_to_room'),
+      admin.waitForResponse(response => response.url().endsWith('/rest/v1/rpc/classroom_checkin_staff') &&
+        response.request().postDataJSON()?.p_action === 'assign_participant_to_room'),
       card.getByRole('button', { name: 'Assign Rowan Synthetic to room', exact: true }).click(),
     ]);
     assert(mutation.ok());
     assert((await eligible()).includes(people.assigned));
     await (await parentOption()).waitFor({ state: 'attached' });
     assert.deepEqual((await staff('administrator', 'list_room_assignments', { room_id: rooms.support }))
-      .map(item => [item.child_id, item.household_id]), [[people.assigned, household]]);
+      .map(item => [item.participant_id, item.household_id]), [[people.assigned, household]]);
     const section = admin.locator('details').filter({ has: admin.getByText('Room assignments', { exact: true }) });
     await section.getByText('Room assignments', { exact: true }).click();
     await section.getByLabel('Assignment-only room', { exact: true }).selectOption(rooms.support);
@@ -657,14 +654,20 @@ async function verifyRoomAssignments() {
     assert.equal(await option.evaluate(node => node.disabled), false);
   });
 
-  await mark('Addendum 2 configured logos and classroom acceptance', 'Two different same-origin synthetic room logos appeared only on their assigned child labels in a mixed-room browser PDF. The unconfigured room and parent receipt printed without a logo.', async () => {
-    const settings = admin.locator('details').filter({ has: admin.getByText('Room settings', { exact: true }) });
-    for (const [id, key] of [[rooms.support, 'lion'], [rooms.elementary, 'crown']]) {
-      await settings.getByText('Room settings', { exact: true }).click();
-      await settings.getByLabel('Saved room', { exact: true }).selectOption(id);
-      await settings.getByLabel('Monochrome name label logo', { exact: true }).selectOption(key);
-      await settings.getByRole('button', { name: 'Save room', exact: true }).click();
-      await admin.getByText('Room saved.', { exact: true }).waitFor();
+  if (!ownerLogosAvailable) block('Addendum 2 approved PNGs', 'The owner’s PNG files are unavailable in the build. No substitute images were loaded.');
+  const classroomEvidence = ownerLogosAvailable
+    ? 'Both owner PNGs rendered on the intended child labels. The unconfigured child label and parent receipt had no logo.'
+    : 'A mixed-room check-in printed labels and the classroom roster showed only its assigned child.';
+  await mark('Addendum 2 classroom acceptance', classroomEvidence, async () => {
+    if (ownerLogosAvailable) {
+      const settings = admin.locator('details').filter({ has: admin.getByText('Room settings', { exact: true }) });
+      for (const [id, key] of [[rooms.support, 'crown'], [rooms.elementary, 'lion']]) {
+        await settings.getByText('Room settings', { exact: true }).click();
+        await settings.getByLabel('Saved room', { exact: true }).selectOption(id);
+        await settings.getByLabel('Monochrome name label logo', { exact: true }).selectOption(key);
+        await settings.getByRole('button', { name: 'Save room', exact: true }).click();
+        await admin.getByText('Room saved.', { exact: true }).waitFor();
+      }
     }
 
     await launch(desk, home);
@@ -673,19 +676,23 @@ async function verifyRoomAssignments() {
       await card.getByRole('checkbox', { name, exact: true }).check();
       await card.getByLabel(`Room for ${name}`, { exact: true }).selectOption(id);
     }
-    await card.getByRole('button', { name: 'Check in selected children', exact: true }).click();
+    await card.getByRole('button', { name: 'Check in selected participants', exact: true }).click();
     await pdf(desk, async surface => {
-      const childLabel = name => surface.locator('.kids-child-label').filter({
+      const childLabel = name => surface.locator('.classroom-participant-label').filter({
         has: desk.getByRole('heading', { name, exact: true }),
       });
-      for (const [name, key] of [['Rowan Synthetic', 'lion'], ['Ari Synthetic', 'crown']]) {
-        const logo = childLabel(name).locator('img.kids-print-room-logo');
-        assert.equal(new URL(await logo.getAttribute('src'), origin).pathname, logoAssets[key].path);
+      for (const [name, key] of [['Rowan Synthetic', 'crown'], ['Ari Synthetic', 'lion']]) {
+        const logo = childLabel(name).locator('img.classroom-print-room-logo');
+        if (!ownerLogosAvailable) {
+          assert.equal(await logo.count(), 0);
+          continue;
+        }
+        assert.equal(new URL(await logo.getAttribute('src'), origin).pathname, logoAssets[key]);
         assert(await logo.evaluate(node => node.complete && node.naturalWidth > 0));
         assert.equal(await logo.evaluate(node => getComputedStyle(node).filter), 'grayscale(1)');
       }
-      assert.equal(await childLabel('Drew Migration').locator('img.kids-print-room-logo').count(), 0);
-      assert.equal(await surface.locator('.kids-parent-label img.kids-print-room-logo').count(), 0);
+      assert.equal(await childLabel('Drew Migration').locator('img.classroom-print-room-logo').count(), 0);
+      assert.equal(await surface.locator('.classroom-family-label img.classroom-print-room-logo').count(), 0);
     });
     await roster(classroom, 'Rowan Synthetic').locator('[data-state=checked_in]').waitFor();
     assert.equal(await roster(classroom, 'Ari Synthetic').count(), 0);
@@ -693,18 +700,20 @@ async function verifyRoomAssignments() {
 
   await mark('Addendum 2 revoked room assignment', 'Revoking the assignment removed future eligibility and the assignment listing, while the child already in the room kept a recorded check-out and could not re-enter that assignment-only room.', async () => {
     const section = admin.locator('details').filter({ has: admin.getByText('Room assignments', { exact: true }) });
-    await section.getByText('Room assignments', { exact: true }).click();
+    if (!(await section.evaluate(element => element.open))) {
+      await section.getByText('Room assignments', { exact: true }).click();
+    }
     await section.getByLabel('Assignment-only room', { exact: true }).selectOption(rooms.support);
     await section.getByRole('button', { name: 'Load room assignments', exact: true }).click();
     const [mutation] = await Promise.all([
-      admin.waitForResponse(response => response.url().endsWith('/rest/v1/rpc/kids_checkin_staff') &&
-        response.request().postDataJSON()?.p_action === 'revoke_child_from_room'),
+      admin.waitForResponse(response => response.url().endsWith('/rest/v1/rpc/classroom_checkin_staff') &&
+        response.request().postDataJSON()?.p_action === 'revoke_participant_from_room'),
       section.getByRole('button', { name: 'Remove assignment for Rowan Synthetic', exact: true }).click(),
     ]);
     assert(mutation.ok());
     assert.deepEqual(await staff('administrator', 'list_room_assignments', { room_id: rooms.support }), []);
     assert(!(await eligible()).includes(people.assigned));
-    const record = (await staff('volunteer', 'roster', at(stations.support, sessions.addendum))).find(row => row.child_id === people.assigned);
+    const record = (await staff('volunteer', 'roster', at(stations.support, sessions.addendum))).find(row => row.participant_id === people.assigned);
     assert.equal(record.status, 'checked_in');
     const receipt = (await parent('context')).receipts.find(row => row.session_id === sessions.addendum);
     assert.equal((await staff('volunteer', 'checkout', at(stations.support, sessions.addendum, {
@@ -719,9 +728,9 @@ async function verifyImport() {
     const enabled = await open('migration', { signIn: importPage });
     const disabled = await open('volunteer');
     await launch(disabled, importPage);
-    await disabled.getByText('Kids administrator access is required.', { exact: true }).waitFor();
+    await disabled.getByText('Classroom administrator access is required.', { exact: true }).waitFor();
     assert(!await disabled.locator('#planning-center-file').isVisible());
-    await enabled.locator('#planning-center-file').setInputFiles(fileURLToPath(new URL('fixtures/kids-planning-center-synthetic.csv', import.meta.url)));
+    await enabled.locator('#planning-center-file').setInputFiles(fileURLToPath(new URL('fixtures/classroom-planning-center-synthetic.csv', import.meta.url)));
     const report = enabled.locator('#planning-center-report');
     const review = enabled.getByRole('button', { name: 'Run dry run', exact: true });
     await review.click();
@@ -742,6 +751,76 @@ async function verifyImport() {
   });
 }
 
+async function verifyTenantClassrooms() {
+  await mark('Tenant classroom configuration and all-age eligibility', 'A tenant administrator created age- and grade-based rooms from scratch. A volunteer checked in an adult and a teen in their eligible rooms, and the server refused cross-band and other-tenant access.', async () => {
+    const campus = campuses.main;
+    const page = await open('administrator');
+    await launch(page, path(staffPage, { organization }));
+    const settings = page.locator('details').filter({ has: page.getByText('Room settings', { exact: true }) });
+    for (const [name, fields] of [
+      ['Synthetic Adult Room', { 'Minimum age in years': '30', 'Maximum age in years': '55' }],
+      ['Synthetic Teen Room', { 'Minimum grade': '6', 'Maximum grade': '12' }],
+    ]) {
+      await settings.getByText('Room settings', { exact: true }).click();
+      assert.equal(await settings.getByLabel('Room preset', { exact: true }).count(), 0);
+      await settings.getByLabel('Room name', { exact: true }).fill(name);
+      await settings.getByLabel('Campus', { exact: true }).selectOption(campus);
+      for (const [label, value] of Object.entries(fields)) {
+        const field = settings.getByLabel(label, { exact: true });
+        if (await field.evaluate(el => el.tagName) === 'SELECT') await field.selectOption(value);
+        else await field.fill(value);
+      }
+      await settings.getByRole('button', { name: 'Save room', exact: true }).click();
+      await page.getByText('Room saved.', { exact: true }).waitFor();
+    }
+    const saved = (await staff('administrator', 'bootstrap', {})).rooms;
+    const adult = saved.find(room => room.name === 'Synthetic Adult Room' && room.campus_id === campus);
+    const teen = saved.find(room => room.name === 'Synthetic Teen Room' && room.campus_id === campus);
+    assert.deepEqual([adult.min_age, adult.max_age, teen.min_grade, teen.max_grade], [30, 55, 6, 12]);
+    const eventTime = { starts_at: new Date(Date.now() - 60_000).toISOString(), ends_at: new Date(Date.now() + 3_600_000).toISOString() };
+    const session = await staff('administrator', 'save_session', { ...eventTime, name: 'Synthetic Mixed Ages', campus_id: campus });
+    await assert.rejects(() => staff('volunteer', 'check_in', at(stations.desk, session.id, family(order([people.youth], adult.id)))), /eligib/i);
+    const selection = [{ participant_id: people.parent, room_id: adult.id }, { participant_id: people.youth, room_id: teen.id }];
+    const checked = await staff('volunteer', 'check_in', at(stations.desk, session.id, family(selection)));
+    assert.deepEqual(checked.participants.map(entry => entry.room_id).sort(), [adult.id, teen.id].sort());
+    const station = await open('volunteer');
+    await launch(station, selectedStation(stations.desk, session.id));
+    for (const name of ['Avery Migration', 'Morgan Teen']) await roster(station, name).locator('[data-state=checked_in]').waitFor();
+    const foreign = await dbFixture.rpc('foreignAdmin', 'classroom_checkin_staff', {
+      p_organization: otherOrganization, p_action: 'bootstrap', p_payload: {},
+    });
+    assert(foreign.rooms.every(room => room.id !== adult.id && room.id !== teen.id));
+  });
+}
+
+async function verifyLinkedEvent() {
+  await mark(11, 'A tenant event registration flowed into a linked classroom session. The station listed and checked in the registered participant in one tap, without a manual check-in registration.', async () => {
+    const dates = { starts_at: new Date(Date.now() - 60_000).toISOString(), ends_at: new Date(Date.now() + 3_600_000).toISOString() };
+    const platformEvent = (action, payload) => dbFixture.rpc('administrator', 'platform_events', {
+      p_organization: organization, p_action: action, p_payload: payload,
+    });
+    const event = await platformEvent('save_event', { ...dates, name: 'Synthetic Linked Community Event' });
+    const enrolled = await platformEvent('register_person', {
+      event_id: event.id, household_id: household, person_id: people.assigned,
+    });
+    assert.equal(enrolled.status, 'registered');
+    const key = `platform:${event.id}`;
+    const catalog = await dbFixture.rpc('administrator', 'classroom_checkin_event_catalog', { p_organization: organization });
+    assert(catalog.some(entry => entry.key === key && entry.name === event.name));
+    const session = await staff('administrator', 'save_session', {
+      ...dates, name: 'Synthetic Linked Community Event Check-In', campus_id: campuses.main, event_key: key,
+    });
+    const page = await open('volunteer');
+    await launch(page, selectedStation(stations.desk, session.id));
+    await page.getByRole('button', { name: 'Check in Rowan Synthetic', exact: true }).click();
+    await pdf(page, async surface => assert.match(await surface.innerText(), /Rowan Synthetic/));
+    await roster(page, 'Rowan Synthetic').locator('[data-state=checked_in]').waitFor();
+    const manual = await dbFixture.db.query(`select count(*)::int as count from private.classroom_event_registrations
+      where organization_id=$1 and session_id=$2`, [organization, session.id]);
+    assert.equal(manual.rows[0].count, 0);
+  });
+}
+
 try {
   if (!hosted) {
     const listening = once(server, 'listening');
@@ -751,13 +830,14 @@ try {
   origin = hosted ? new URL(hosted).origin : `http://127.0.0.1:${server.address().port}`;
   if (hosted) await verifyHostedAssets(origin);
   await mark('25 disposable migration replay', 'Reproduced the old branch’s missing automatic RLS prerequisite, then verified the canonical bootstrap clears the first historical migration error.', verifyPreviewMigrationPrerequisite);
-  dbFixture = await createKidsPreviewFixture();
+  dbFixture = await createClassroomPreviewFixture();
   browser = await chromium.launch(process.env.TEST_CHROMIUM_BIN ? { executablePath: process.env.TEST_CHROMIUM_BIN } : {});
   await verifyStaffAndParents();
   await verifyRoomAssignments();
+  await verifyTenantClassrooms();
+  await verifyLinkedEvent();
   await verifyImport();
   await mark('regressions', 'Synthetic Connection Card submit, Watch reader, sermon booklet navigation and public outreach pages ran on this build.', regressions);
-  block(11, 'The checkout contains no general platform event registration feed to connect. See the Kids registration list one-tap result.');
   block(23, 'Real named staff grants and sign-in are separate from this synthetic test. Synthetic station, parent and import access exercised.');
   block(25, 'The application project migration status is separate from the clean disposable replay. This test never contacts remote Supabase.');
   block(10, 'External email delivery was not exercised. See the synthetic notice and email queue result.');

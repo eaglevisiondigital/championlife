@@ -15,5 +15,5 @@
     return result;
   }
 
-  window.KidsCheckinQr = Object.freeze({ image });
+  window.ClassroomCheckinQr = Object.freeze({ image });
 })();

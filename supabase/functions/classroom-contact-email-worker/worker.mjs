@@ -4,14 +4,14 @@ const EMAIL = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
 const RESEND = 'https://api.resend.com/emails';
 const DATABASE_ORIGIN = /^https:\/\/[a-z0-9]{20}\.supabase\.co$/;
 
-export function kidsContactEmailConfig(env) {
+export function classroomContactEmailConfig(env) {
   return {
-    enabled: env('GP_KIDS_CONTACT_EMAIL_MODE') === 'live',
+    enabled: env('CLASSROOM_CONTACT_EMAIL_MODE') === 'live',
     databaseOrigin: env('SUPABASE_URL'),
     serviceKey: env('SUPABASE_SERVICE_ROLE_KEY'),
-    invokeSecret: env('GP_KIDS_CONTACT_EMAIL_INVOKE_SECRET'),
-    resendKey: env('GP_KIDS_CONTACT_RESEND_API_KEY'),
-    sender: env('GP_KIDS_CONTACT_RESEND_FROM'),
+    invokeSecret: env('CLASSROOM_CONTACT_EMAIL_INVOKE_SECRET'),
+    resendKey: env('CLASSROOM_CONTACT_RESEND_API_KEY'),
+    sender: env('CLASSROOM_CONTACT_RESEND_FROM'),
   };
 }
 
@@ -38,7 +38,7 @@ function response(status, body) {
   });
 }
 
-export function createKidsContactEmailWorker(config, fetcher = fetch) {
+export function createClassroomContactEmailWorker(config, fetcher = fetch) {
   const ready = config.enabled && DATABASE_ORIGIN.test(config.databaseOrigin) && config.serviceKey &&
     INVOKE_SECRET.test(config.invokeSecret) && config.resendKey && config.sender;
 
@@ -54,7 +54,7 @@ export function createKidsContactEmailWorker(config, fetcher = fetch) {
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(5000),
     });
-    if (!result.ok) throw new Error('Kids contact persistence unavailable');
+    if (!result.ok) throw new Error('Classroom contact persistence unavailable');
     return result.json();
   }
 
@@ -67,12 +67,12 @@ export function createKidsContactEmailWorker(config, fetcher = fetch) {
         headers: {
           Authorization: `Bearer ${config.resendKey}`,
           'Content-Type': 'application/json',
-          'Idempotency-Key': `gp-kids-contact/${lease.id}`,
+          'Idempotency-Key': `classroom-contact/${lease.id}`,
         },
         body: JSON.stringify({
           from: config.sender,
           to: [lease.email],
-          subject: 'Your kids classroom is requesting you',
+          subject: 'The check-in room is requesting you',
           text: 'Please return to the classroom or speak with the check-in team. You can also view this notice in your account.',
         }),
         signal: AbortSignal.timeout(5000),
@@ -103,7 +103,7 @@ export function createKidsContactEmailWorker(config, fetcher = fetch) {
     const counts = {};
     try {
       for (let index = 0; index < 3; index++) {
-        const claim = await rpc('kids_claim_parent_email', {});
+        const claim = await rpc('classroom_claim_contact_email', {});
         if (claim?.state === 'empty') break;
         if (claim?.state === 'unavailable') {
           counts.unavailable = (counts.unavailable ?? 0) + 1;
@@ -111,9 +111,9 @@ export function createKidsContactEmailWorker(config, fetcher = fetch) {
         }
         if (claim?.state !== 'leased' || ![claim.id, claim.lease, claim.organization_id].every(
           value => typeof value === 'string' && UUID.test(value),
-        )) throw new Error('Invalid Kids contact lease');
+        )) throw new Error('Invalid classroom contact lease');
         const result = await send(claim);
-        const recorded = await rpc('kids_record_parent_email', {
+        const recorded = await rpc('classroom_record_contact_email', {
           p_id: claim.id,
           p_lease: claim.lease,
           p_status: result.status,

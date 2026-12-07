@@ -1,16 +1,16 @@
-#kids-parent-main {
+#classroom-family-main {
   max-width: 56rem;
 }
 
-#kids-parent-organization-label {
+#classroom-family-organization-label {
   display: grid;
   width: fit-content;
   gap: .35rem;
 }
 
-#kids-parent-main select,
-.kids-parent-editor input:not([type=checkbox]),
-.kids-parent-editor textarea {
+#classroom-family-main select,
+.classroom-family-editor input:not([type=checkbox]),
+.classroom-family-editor textarea {
   min-height: 2.75rem;
   width: 100%;
   border: 1px solid var(--family-border);
@@ -21,74 +21,74 @@
   font: inherit;
 }
 
-.kids-parent-checkin,
-.kids-parent-editor,
-.kids-parent-child-list {
+.classroom-family-checkin,
+.classroom-family-editor,
+.classroom-family-participant-list {
   display: grid;
   gap: .9rem;
 }
 
-.kids-parent-checkin {
+.classroom-family-checkin {
   margin-block: 1rem;
 }
 
-.kids-parent-child-list {
+.classroom-family-participant-list {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
 }
 
-.kids-parent-checkin label,
-.kids-parent-editor label {
+.classroom-family-checkin label,
+.classroom-family-editor label {
   display: grid;
   gap: .3rem;
 }
 
-.kids-parent-editor .kids-parent-checkbox {
+.classroom-family-editor .classroom-family-checkbox {
   display: flex;
   align-items: baseline;
   gap: .45rem;
 }
 
-.kids-parent-editor textarea {
+.classroom-family-editor textarea {
   resize: vertical;
 }
 
-.kids-parent-checkin button,
-.kids-parent-editor button {
+.classroom-family-checkin button,
+.classroom-family-editor button {
   justify-self: start;
 }
 
-.kids-parent-profile {
+.classroom-family-profile {
   border-top: 1px solid var(--family-border);
   margin-top: .75rem;
   padding-top: .65rem;
 }
 
-.kids-parent-profile summary {
+.classroom-family-profile summary {
   color: var(--family-gold);
   cursor: pointer;
 }
 
-.kids-parent-editor {
+.classroom-family-editor {
   margin-top: .75rem;
 }
 
-#kids-parent-nearby {
+#classroom-family-nearby {
   border: 1px solid var(--family-gold);
   border-radius: .45rem;
   margin-top: .75rem;
   padding: .8rem;
 }
 
-#kids-parent-nearby p {
+#classroom-family-nearby p {
   margin-top: 0;
 }
 
-#kids-parent-receipts,
-#kids-parent-notices {
+#classroom-family-receipts,
+#classroom-family-notices {
   margin-top: 1.75rem;
 }
 
-.kids-parent-receipt {
+.classroom-family-receipt {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: start;
@@ -96,25 +96,25 @@
   margin-top: .75rem;
 }
 
-.kids-parent-receipt img {
+.classroom-family-receipt img {
   display: block;
   max-width: min(100%, 9rem);
   height: auto;
 }
 
-.kids-parent-receipt code {
+.classroom-family-receipt code {
   display: inline-block;
   color: var(--family-gold);
   font: 700 1.35rem ui-monospace, monospace;
   letter-spacing: .08em;
 }
 
-#kids-parent-location-status:empty {
+#classroom-family-location-status:empty {
   display: none;
 }
 
 @media (max-width: 34rem) {
-  .kids-parent-receipt {
+  .classroom-family-receipt {
     grid-template-columns: 1fr;
   }
 }

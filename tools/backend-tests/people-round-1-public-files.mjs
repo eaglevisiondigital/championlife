@@ -95,23 +95,23 @@ export function withoutGuestIntakeFiles(manifest) {
   return manifest.filter(file => !guestIntakeFiles.includes(file));
 }
 
-const kidsCheckInFiles = [
-  'assets/css/kids-checkin-parent.css',
-  'assets/css/kids-checkin.css',
-  'assets/js/kids-checkin-import.js',
-  'assets/js/kids-checkin-parent.js',
-  'assets/js/kids-checkin-print.js',
-  'assets/js/kids-checkin-qr.js',
-  'assets/js/kids-checkin-room-configuration.js',
-  'assets/js/kids-checkin-staff.js',
+const classroomCheckInFiles = [
+  'assets/css/classroom-checkin-family.css',
+  'assets/css/classroom-checkin.css',
+  'assets/js/classroom-checkin-family.js',
+  'assets/js/classroom-checkin-import.js',
+  'assets/js/classroom-checkin-print.js',
+  'assets/js/classroom-checkin-qr.js',
+  'assets/js/classroom-checkin-room-configuration.js',
+  'assets/js/classroom-checkin-staff.js',
   'assets/js/vendor/qrcode-generator.js',
-  'kids-check-in.html',
-  'staff-kids-check-in.html',
-  'staff-kids-import.html'
+  'classroom-check-in.html',
+  'staff-classroom-check-in.html',
+  'staff-classroom-import.html'
 ];
 
-export function withoutKidsCheckInFiles(manifest) {
-  const additions = manifest.filter(file => kidsCheckInFiles.includes(file));
-  assert.deepEqual(additions.sort(), kidsCheckInFiles, 'Exactly the reviewed Kids Check-In entries appear once');
-  return manifest.filter(file => !kidsCheckInFiles.includes(file));
+export function withoutClassroomCheckInFiles(manifest) {
+  const additions = manifest.filter(file => classroomCheckInFiles.includes(file));
+  assert.deepEqual(additions.sort(), classroomCheckInFiles, 'Exactly the reviewed Classroom Check-In entries appear once');
+  return manifest.filter(file => !classroomCheckInFiles.includes(file));
 }
