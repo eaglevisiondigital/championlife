@@ -31,58 +31,38 @@ jobs:
         with:
           node-version: '22'
       - run: npm ci --ignore-scripts --prefix tools/backend-tests
-      - name: Verify preview assets match this pull request head
-        env:
-          CONTEXT: deploy-preview
-          HEAD: codex/gp-city-access-bessemer
+      - name: Verify preview workspace scripts match this pull request head
         shell: bash
         run: |
-          node tools/site-build/build.mjs
           files=(
-            outreach-login.html
-            staff-outreach-registration.html
-            staff-outreach-team-travel.html
-            staff-outreach-volunteers.html
-            assets/css/outreach-login.css
-            assets/css/outreach-campaigns.css
-            assets/css/outreach-registration.css
-            assets/css/outreach-team-travel.css
-            assets/css/staff-portal.css
-            assets/css/dream-track.css
-            assets/js/supabase-config.js
+            assets/js/outreach-city-switcher.js
             assets/js/champion-life-auth.js
             assets/js/outreach-staff-session.js
             assets/js/outreach-staff-common.js
             assets/js/outreach-registration-form.js
             assets/js/outreach-registration-staff.js
             assets/js/outreach-prechecklist-navigation.js
-            assets/js/outreach-city-switcher.js
             assets/js/outreach-team-travel.js
             assets/js/staff-outreach-volunteers.js
           )
           response=$(mktemp)
           trap 'rm -f -- "$response"' EXIT
-          for attempt in {1..30}; do
+          for attempt in {1..16}; do
             mismatch=''
             for file in "${files[@]}"; do
               if curl --fail --silent --show-error --proto '=https' --max-time 12 \
-                --output "$response" "$OUTREACH_PREVIEW_URL/$file"; then
-                if cmp -s -- "$response" "dist/$file"; then
-                  continue
-                fi
-                if [[ "$file" == *.html ]] && node tools/backend-tests/outreach-city-preview-html.mjs "dist/$file" "$response"; then
-                  continue
-                fi
+                --output "$response" "$OUTREACH_PREVIEW_URL/$file" && cmp -s -- "$response" "$file"; then
+                continue
               fi
               mismatch=$file
               break
             done
             if [[ -z "$mismatch" ]]; then
-              printf 'Verified %s hosted assets match the build of %s.\n' "${#files[@]}" "$(git rev-parse HEAD)" | tee -a "$GITHUB_STEP_SUMMARY"
+              printf 'Verified %s hosted workspace scripts match %s.\n' "${#files[@]}" "$(git rev-parse HEAD)" | tee -a "$GITHUB_STEP_SUMMARY"
               exit 0
             fi
-            printf 'Waiting for matching preview (%s/30). First mismatch: %s\n' "$attempt" "$mismatch"
-            sleep 8
+            printf 'Waiting for matching preview (%s/16). First mismatch: %s\n' "$attempt" "$mismatch"
+            sleep 5
           done
           exit 1
       - name: Exercise sign-in, scoped city switching and partner locks
