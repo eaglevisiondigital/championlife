@@ -154,8 +154,8 @@ async function seedPeople(db) {
   `, [organization, users.administrator.id]);
   await db.query(`
     insert into private.person_serving_background_checks(organization_id,person_id,area,passed,set_by)
-    values ($1,$2,'kids',true,$3), ($1,$4,'kids',true,$3)
-  `, [organization, people.volunteer, users.administrator.id, people.administrator]);
+    values ($1,$2,'kids',true,$3), ($1,$4,'kids',true,$3), ($1,$5,'youth',true,$3)
+  `, [organization, people.volunteer, users.administrator.id, people.administrator, people.uncleared]);
   await db.query(`
     insert into public.organization_staff_directory(organization_id,user_id,display_name)
     values ($1,$2,'Synthetic Foreign Administrator')

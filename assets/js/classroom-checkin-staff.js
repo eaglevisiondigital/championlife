@@ -1272,6 +1272,8 @@
     const approvedLogos = new Map(printer.roomLogos(state.organization.slug));
     const logo = select([...approvedLogos.keys()].map(key => [key, key.replaceAll('-', ' ')]), 'No room logo');
     const assignmentOnly = input('checkbox');
+    const clearanceRequired = input('checkbox');
+    const clearanceArea = select([['kids', "Children's services"], ['youth', 'Youth services']]);
     const roomFields = {
       name: ['Room name', nameField()], campus_id: ['Campus', campusField()],
       assignment_only: ['Assignment-only room', assignmentOnly, false],
@@ -1279,7 +1281,8 @@
       min_age_months: ['Minimum age in months', ageField()], max_age_months: ['Maximum age in months', ageField()],
       min_grade: ['Minimum grade', gradeField()], max_grade: ['Maximum grade', gradeField()],
       label_logo: ['Monochrome name label logo', logo],
-      requires_background_check: ['Require a cleared background check', input('checkbox'), false],
+      requires_background_check: ['Require a cleared background check', clearanceRequired, false],
+      background_check_area: ['Background check category', clearanceArea, 'kids'],
       active: ['Active room', input('checkbox'), true]
     };
     function syncEligibility() {
@@ -1295,9 +1298,14 @@
       logo.value = saved || '';
     }
     assignmentOnly.addEventListener('change', syncEligibility);
+    function syncClearance() {
+      clearanceArea.disabled = !clearanceRequired.checked;
+    }
+    clearanceRequired.addEventListener('change', syncClearance);
     configurationForm(container, 'Room', 'room', config.rooms, roomFields, entry => {
       setRoomLogo(entry?.label_logo);
       syncEligibility();
+      syncClearance();
     });
     const assignments = roomAssignments(config);
     if (assignments) container.append(assignments);

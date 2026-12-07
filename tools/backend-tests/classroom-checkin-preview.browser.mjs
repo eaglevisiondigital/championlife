@@ -423,7 +423,7 @@ async function verifyStaffAndParents() {
       assert.doesNotMatch(await surface.innerText(), /Sky Migration/);
     });
   });
-  await mark(9, 'An authenticated station volunteer without a clearance saw the stop for the protected Elementary room.', async () => {
+  await mark(9, 'An authenticated volunteer with Youth clearance alone saw the stop in a room requiring the Children’s Services clearance.', async () => {
     const uncleared = await open('uncleared', { signIn: selectedStation(stations.desk, sessions.service) });
     await uncleared.getByLabel('Name or phone').fill('Sage Migration');
     await uncleared.getByRole('button', { name: 'Search', exact: true }).click();
@@ -778,6 +778,10 @@ async function verifyTenantClassrooms() {
         if (await field.evaluate(el => el.tagName) === 'SELECT') await field.selectOption(value);
         else await field.fill(value);
       }
+      if (name === 'Synthetic Teen Room') {
+        await settings.getByLabel('Require a cleared background check', { exact: true }).check();
+        await settings.getByLabel('Background check category', { exact: true }).selectOption('youth');
+      }
       await settings.getByRole('button', { name: 'Save room', exact: true }).click();
       await page.getByText('Room saved.', { exact: true }).waitFor();
     }
@@ -785,11 +789,13 @@ async function verifyTenantClassrooms() {
     const adult = saved.find(room => room.name === 'Synthetic Adult Room' && room.campus_id === campus);
     const teen = saved.find(room => room.name === 'Synthetic Teen Room' && room.campus_id === campus);
     assert.deepEqual([adult.min_age, adult.max_age, teen.min_grade, teen.max_grade], [30, 55, 6, 12]);
+    assert.equal(teen.background_check_area, 'youth');
     const eventTime = { starts_at: new Date(Date.now() - 60_000).toISOString(), ends_at: new Date(Date.now() + 3_600_000).toISOString() };
     const session = await staff('administrator', 'save_session', { ...eventTime, name: 'Synthetic Mixed Ages', campus_id: campus });
     await assert.rejects(() => staff('volunteer', 'check_in', at(stations.desk, session.id, family(order([people.youth], adult.id)))), /eligib/i);
     const selection = [{ participant_id: people.parent, room_id: adult.id }, { participant_id: people.youth, room_id: teen.id }];
-    const checked = await staff('volunteer', 'check_in', at(stations.desk, session.id, family(selection)));
+    await assert.rejects(() => staff('volunteer', 'check_in', at(stations.desk, session.id, family(selection))), { code: '42501' });
+    const checked = await staff('uncleared', 'check_in', at(stations.desk, session.id, family(selection)));
     assert.deepEqual(checked.participants.map(entry => entry.room_id).sort(), [adult.id, teen.id].sort());
     const station = await open('volunteer');
     await launch(station, selectedStation(stations.desk, session.id));

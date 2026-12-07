@@ -87,6 +87,7 @@ create table private.classroom_rooms (
   max_grade integer check (max_grade >= -1),
   label_logo text check (length(label_logo) between 1 and 64 and label_logo ~ '^[a-z0-9]+(-[a-z0-9]+)*$'),
   requires_background_check boolean not null default false,
+  background_check_area text not null default 'kids' check (background_check_area in ('kids','youth')),
   active boolean not null default true,
   primary key (organization_id,id),
   unique (organization_id,campus_id,id),
@@ -425,10 +426,10 @@ $$;
 create function private.classroom_require_clearance(p_org uuid,p_room uuid) returns void
 language plpgsql stable set search_path = '' as $$
 begin
-  if exists(select 1 from private.classroom_rooms r where (r.organization_id,r.id)=(p_org,p_room) and r.requires_background_check)
-    and not exists(select 1 from public.organization_staff_directory d
+  if exists(select 1 from private.classroom_rooms r where (r.organization_id,r.id)=(p_org,p_room)
+    and r.requires_background_check and not exists(select 1 from public.organization_staff_directory d
       join private.person_serving_background_checks b on (b.organization_id,b.person_id)=(d.organization_id,d.person_id)
-      where (d.organization_id,d.user_id)=(p_org,auth.uid()) and b.area='kids' and b.passed)
+      where (d.organization_id,d.user_id)=(p_org,auth.uid()) and b.area=r.background_check_area and b.passed))
   then raise exception 'This room requires a cleared background check' using errcode='42501'; end if;
 end
 $$;
@@ -841,6 +842,7 @@ declare
   key uuid := coalesce(nullif(p_payload->>'id','')::uuid,gen_random_uuid());
   campus uuid := nullif(p_payload->>'campus_id','')::uuid;
   chosen_time_zone text;
+  clearance_area text;
   result jsonb;
 begin
   case p_action
@@ -855,18 +857,20 @@ begin
       longitude=excluded.longitude,radius_miles=excluded.radius_miles,time_zone=coalesce(chosen_time_zone,c.time_zone)
       returning to_jsonb(c) into result;
   when 'save_room' then
+    clearance_area := nullif(p_payload->>'background_check_area','');
     insert into private.classroom_rooms as r (organization_id,id,campus_id,name,assignment_only,min_age,max_age,
-      min_age_months,max_age_months,min_grade,max_grade,label_logo,requires_background_check,active)
+      min_age_months,max_age_months,min_grade,max_grade,label_logo,requires_background_check,background_check_area,active)
     values(p_org,key,campus,btrim(p_payload->>'name'),coalesce((p_payload->>'assignment_only')::boolean,false),
       nullif(p_payload->>'min_age','')::integer,nullif(p_payload->>'max_age','')::integer,
       nullif(p_payload->>'min_age_months','')::integer,nullif(p_payload->>'max_age_months','')::integer,
       nullif(p_payload->>'min_grade','')::integer,nullif(p_payload->>'max_grade','')::integer,
       nullif(btrim(p_payload->>'label_logo'),''),coalesce((p_payload->>'requires_background_check')::boolean,false),
-      coalesce((p_payload->>'active')::boolean,true))
+      coalesce(clearance_area,'kids'),coalesce((p_payload->>'active')::boolean,true))
     on conflict (organization_id,id) do update set name=excluded.name,assignment_only=excluded.assignment_only,
       min_age=excluded.min_age,max_age=excluded.max_age,min_age_months=excluded.min_age_months,
       max_age_months=excluded.max_age_months,min_grade=excluded.min_grade,max_grade=excluded.max_grade,label_logo=excluded.label_logo,
-      requires_background_check=excluded.requires_background_check,active=excluded.active
+      requires_background_check=excluded.requires_background_check,
+      background_check_area=coalesce(clearance_area,r.background_check_area),active=excluded.active
     where r.campus_id=excluded.campus_id returning to_jsonb(r) into result;
   when 'save_station' then
     insert into private.classroom_stations as t(organization_id,id,campus_id,room_id,name,mode)

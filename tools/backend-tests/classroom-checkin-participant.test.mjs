@@ -19,6 +19,27 @@ const dateYearsAgo = years => {
   return date.toISOString().slice(0, 10);
 };
 
+async function verifyRoomClearanceCategory() {
+  const youth = await savedRoom({ name: 'Synthetic Youth Clearance', min_age: 0,
+    requires_background_check: true, background_check_area: 'youth' });
+  const children = await savedRoom({ name: 'Synthetic Children Clearance', min_age: 0, requires_background_check: true });
+  assert.equal(children.background_check_area, 'kids');
+  const legacyPayload = { id: youth.id, name: youth.name, min_age: 0 };
+  const disabled = await savedRoom({ ...legacyPayload, requires_background_check: false });
+  assert.equal(disabled.background_check_area, 'youth');
+  assert.equal(disabled.requires_background_check, false);
+  const enabled = await savedRoom({ ...legacyPayload, requires_background_check: true });
+  assert.equal(enabled.background_check_area, 'youth');
+  const checkInAt = room => ({ ...station, household_id: household, checkin_contact_id: people.parent,
+    participants: [{ participant_id: people.child, room_id: room.id }] });
+  await assert.rejects(call('uncleared', 'check_in', checkInAt(children)), { code: '42501', message: /cleared background check/i });
+  await assert.rejects(call('volunteer', 'check_in', checkInAt(youth)), { code: '42501', message: /cleared background check/i });
+  const youthReceipt = await call('uncleared', 'check_in', checkInAt(youth));
+  assert.equal(youthReceipt.participants[0].room_id, youth.id);
+  assert.equal(youthReceipt.state, 'checked_in');
+  console.log('PASS room clearance matches the configured Youth or Children category and preserves legacy updates');
+}
+
 async function verifyCampusBirthdayBoundary() {
   const name = 'Synthetic Time Zone Campus';
   await assert.rejects(call('administrator', 'save_campus', { name, time_zone: 'Invalid/TimeZone' }),
@@ -145,6 +166,7 @@ try {
   assert.equal(dependentCheckin.state, 'checked_in');
   console.log('PASS tenant bands beyond childhood, adult/event/assignment check-in, custody and code enforcement, adult-only intake and neutral household participation');
   await verifyCampusBirthdayBoundary();
+  await verifyRoomClearanceCategory();
 } finally {
   await fixture.close();
 }
