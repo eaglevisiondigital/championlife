@@ -1,0 +1,133 @@
+.connection-card-hero {
+  text-align: center;
+}
+
+.connection-card-hero .lead {
+  margin-inline: auto;
+}
+
+.connection-card-section {
+  padding-block: clamp(2rem, 6vw, 5rem);
+  background: #f4f2ed;
+}
+
+.connection-card-panel {
+  max-width: 48rem;
+  margin-inline: auto;
+  padding: clamp(1.25rem, 5vw, 3rem);
+  background: #fff;
+  color: #151515;
+  border: 1px solid #ddd;
+  border-radius: 1.5rem;
+  box-shadow: 0 1rem 3rem rgba(0, 0, 0, .09);
+}
+
+.connection-card-grid,
+.connection-card-address-locality {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.connection-card-address-locality {
+  grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr));
+}
+
+.connection-card-wide {
+  grid-column: 1 / -1;
+}
+
+.connection-card-grid label {
+  display: grid;
+  gap: .375rem;
+  font-weight: 600;
+}
+
+.connection-card-grid input:not([type="checkbox"]),
+.connection-card-grid select,
+.connection-card-grid textarea {
+  width: 100%;
+  min-height: 2.75rem;
+  padding: .625rem .75rem;
+  color: inherit;
+  background: #fff;
+  border: 1px solid #87847b;
+  border-radius: .625rem;
+  font: inherit;
+  font-weight: 400;
+}
+
+.connection-card-grid textarea {
+  resize: vertical;
+}
+
+.connection-card-grid fieldset {
+  min-inline-size: 0;
+  padding: .875rem;
+  margin: 0;
+  border: 1px solid #d9d5ca;
+  border-radius: .75rem;
+}
+
+.connection-card-grid legend {
+  padding-inline: .25rem;
+  font-weight: 750;
+}
+
+.connection-card-grid .connection-card-interests {
+  gap: .25rem 1rem;
+}
+
+.connection-card-interests label {
+  display: flex;
+  align-items: center;
+  min-height: 2.25rem;
+  font-weight: 400;
+  cursor: pointer;
+}
+
+.connection-card-interests input {
+  width: 1.05rem;
+  height: 1.05rem;
+  margin: 0 .25rem 0 0;
+  accent-color: #7d5a1b;
+}
+
+.connection-card-panel :focus-visible {
+  outline: 2px solid #795618;
+  outline-offset: 2px;
+}
+
+.connection-card-submit {
+  margin-top: 1.25rem;
+  cursor: pointer;
+}
+
+.connection-card-submit:disabled {
+  opacity: .7;
+  cursor: wait;
+}
+
+.connection-card-error {
+  margin: 1rem 0 0;
+  color: #9b211a;
+}
+
+.connection-card-honeypot {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+@media (max-width: 38rem) {
+  .connection-card-grid,
+  .connection-card-address-locality {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .connection-card-submit {
+    width: 100%;
+  }
+}

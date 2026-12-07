@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Minden Outreach | Your Next Step With Jesus | Champion Life Church &amp; SowGo</title>
+  <meta name="description" content="Take your next step with Jesus after SowGo’s Minden outreach. Explore discipleship, Pastor Roddy Shaffer’s King Kind digital book, and Champion Life 6 AM Prayer.">
+  <meta name="theme-color" content="#16090d">
+  <link rel="stylesheet" href="/assets/css/styles.css?v=20260922">
+  <style>
+    :root{
+      --minden-crimson:#a71930;
+      --minden-red:#bd2b43;
+      --minden-cream:#f4ecdc;
+      --minden-ink:#16090d;
+      --lockliel-blue:#4773c6;
+    }
+    body{background:var(--minden-ink)}
+    .minden-page{overflow:hidden}
+    .minden-hero{
+      position:relative;
+      min-height:610px;
+      display:flex;
+      align-items:center;
+      overflow:hidden;
+      padding:125px 0 76px;
+      background:
+        radial-gradient(circle at 78% 20%,rgba(189,43,67,.26),transparent 24%),
+        radial-gradient(circle at 62% 38%,rgba(167,25,48,.22),transparent 34%),
+        linear-gradient(135deg,#10080b 0%,#351018 52%,#7a1629 100%);
+      isolation:isolate;
+    }
+    .minden-hero:before{
+      content:"";
+      position:absolute;
+      inset:auto -12% -24% 38%;
+      height:64%;
+      border-radius:50% 50% 0 0;
+      background:linear-gradient(145deg,rgba(167,25,48,.22),rgba(189,43,67,.06));
+      transform:rotate(-7deg);
+      z-index:-2;
+    }
+    .minden-hero-grid{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(340px,.6fr);gap:64px;align-items:center}
+    .minden-kicker{
+      display:inline-flex;
+      align-items:center;
+      gap:10px;
+      padding:9px 13px;
+      border:1px solid rgba(255,255,255,.2);
+      border-radius:999px;
+      background:rgba(0,0,0,.18);
+      color:#fff;
+      font-size:.75rem;
+      font-weight:900;
+      letter-spacing:.13em;
+      text-transform:uppercase;
+    }
+    .minden-kicker i{width:9px;height:9px;border-radius:50%;background:var(--gold2);box-shadow:0 0 0 5px rgba(230,203,120,.12)}
+    .minden-hero h1{font-size:clamp(3.4rem,7.5vw,7rem);max-width:920px;margin:20px 0 22px}
+    .minden-hero h1 span{color:var(--gold2)}
+    .minden-hero .lead{color:#f8eef1;max-width:760px;font-size:clamp(1.12rem,2vw,1.42rem)}
+    .minden-hero .actions{margin-top:34px}
+    .minden-btn-crimson{background:var(--minden-red)!important;color:#fff!important;border-color:var(--minden-red)!important}
+    .minden-btn-crimson:hover{background:var(--minden-crimson)!important;transform:translateY(-2px)}
+    .minden-proof{
+      display:grid;
+      gap:12px;
+      padding:26px;
+      border-radius:24px;
+      background:rgba(22,8,12,.8);
+      border:1px solid rgba(255,255,255,.16);
+      box-shadow:0 28px 70px rgba(0,0,0,.28);
+      backdrop-filter:blur(14px);
+    }
+    .minden-proof h2{font-size:clamp(2rem,4vw,3.35rem);margin:2px 0 6px}
+    .minden-proof p{color:#dfd0d4;margin:0 0 8px}
+
+    .minden-why,.minden-after{scroll-margin-top:85px}
+    .minden-why{background:var(--minden-cream);color:#101417;padding:82px 0}
+    .minden-section-head{max-width:860px;margin:0 auto 36px;text-align:center}
+    .minden-section-head .eyebrow{color:#9a6f14}
+    .minden-section-head h2{font-size:clamp(2.5rem,5vw,4.8rem);margin:9px 0 15px}
+    .minden-section-head p{color:#53595c;font-size:1.08rem;line-height:1.75}
+    .minden-benefits{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;align-items:stretch}
+    .minden-benefit{
+      position:relative;
+      min-height:0;
+      padding:34px;
+      border-radius:24px;
+      background:#fff;
+      border:1px solid #ded5c5;
+      box-shadow:0 18px 45px rgba(25,34,35,.08);
+      overflow:hidden;
+      display:flex;
+      flex-direction:column;
+    }
+    .minden-benefit:before{content:"";position:absolute;right:-50px;top:-50px;width:150px;height:150px;border-radius:50%;background:rgba(167,25,48,.12)}
+    .minden-benefit-number{display:grid;place-items:center;width:48px;height:48px;border-radius:50%;background:#0a1b20;color:var(--gold2);font-weight:950;margin-bottom:48px;flex:0 0 auto}
+    .minden-benefit-body{display:grid;grid-template-rows:auto auto 1fr auto;min-height:0;flex:1}
+    .minden-benefit .minden-card-kicker{color:#8b6517;font-size:.72rem;font-weight:900;letter-spacing:.12em;text-transform:uppercase}
+    .minden-benefit h3{font-size:clamp(1.65rem,2.5vw,2.35rem);margin:9px 0 16px;color:#111;min-height:2.15em}
+    .minden-benefit p{color:#62686a;line-height:1.68;margin:0}
+    .minden-benefit .minden-status{display:inline-flex;align-items:center;align-self:end;justify-self:start;min-height:44px;margin-top:20px;padding:7px 10px;border-radius:999px;background:#faecef;color:#8f1730;font-size:.72rem;font-weight:900;text-transform:uppercase;letter-spacing:.08em}
+    .minden-benefit .minden-status.gold{background:#f5ecd3;color:#6e5014}
+    .minden-status:hover{text-decoration:underline}
+    .minden-book-note{display:block;margin-top:12px;color:#62686a;line-height:1.45}
+    .minden-book-layout{display:grid;grid-template-columns:minmax(0,1fr) 98px;gap:16px;align-items:start;margin-bottom:0}
+    .minden-book-layout p{margin:0}
+    .minden-book-cover{margin:0;position:relative;z-index:1}
+    .minden-book-cover img{display:block;width:100%;height:auto;border-radius:3px;box-shadow:0 16px 30px rgba(0,0,0,.24);transform:rotate(1.5deg);transform-origin:center}
+
+    .minden-after{background:#f5f2ec;color:#111;padding:72px 0}
+    .minden-after-copy{border-radius:26px;padding:34px;background:#fff;border:1px solid #dfd8cb;box-shadow:0 18px 45px rgba(0,0,0,.07)}
+    .minden-after-copy .eyebrow{color:#8b6517}
+    .minden-after-copy h2{font-size:clamp(2.3rem,4.5vw,4rem);margin:8px 0 14px}
+    .minden-after-copy p{color:#62676a;line-height:1.75;margin:0 0 20px}
+    .minden-lockliel-inline{display:flex;justify-content:center;margin-top:28px}
+    .minden-lockliel-inline a{
+      position:relative;
+      display:inline-flex;
+      align-items:center;
+      gap:12px;
+      min-width:min(100%,410px);
+      justify-content:center;
+      padding:11px 16px;
+      border-radius:18px;
+      background:#0b1014;
+      color:#fff;
+      text-decoration:none;
+      border:1px solid rgba(167,25,48,.2);
+      box-shadow:0 14px 34px rgba(0,0,0,.08);
+      overflow:hidden;
+      isolation:isolate;
+    }
+    .minden-lockliel-inline a:before{
+      content:"LOCKLIEL";
+      position:absolute;
+      inset:50% auto auto 50%;
+      transform:translate(-50%,-50%);
+      z-index:-1;
+      font-size:clamp(2.7rem,7vw,4.8rem);
+      font-weight:950;
+      letter-spacing:.08em;
+      color:#fff;
+      opacity:.025;
+      white-space:nowrap;
+    }
+    .minden-lockliel-inline img{width:38px;height:38px;border-radius:10px;object-fit:cover;flex:0 0 auto}
+    .minden-lockliel-inline-copy{display:grid;line-height:1.05;text-align:left}
+    .minden-lockliel-inline-copy small{font-size:.63rem;letter-spacing:.12em;text-transform:uppercase;color:#9ea7ad;font-weight:850;margin-bottom:4px}
+    .minden-lockliel-inline-copy strong{font-size:1rem;color:#fff}
+    .minden-lockliel-inline-copy em{font-style:normal;font-size:.7rem;color:var(--lockliel-blue);margin-top:4px}
+    .minden-lockliel-inline-arrow{color:var(--lockliel-blue);font-weight:900;margin-left:2px}
+
+    @media(max-width:1000px){
+      .minden-hero-grid,.minden-benefits{grid-template-columns:1fr}
+      .minden-proof{max-width:720px}
+      .minden-benefit-body{display:block}
+      .minden-benefit-number{margin-bottom:26px}
+      .minden-benefit h3{min-height:0}
+    }
+    @media(max-width:700px){
+      .minden-hero{min-height:0;padding:96px 0 54px}
+      .minden-hero-grid{gap:32px}
+      .minden-kicker{font-size:.66rem}
+      .minden-hero h1{font-size:clamp(2.8rem,13vw,4.6rem)}
+      .minden-hero .actions{display:grid;grid-template-columns:1fr}
+      .minden-proof,.minden-after-copy{padding:22px}
+      .minden-why,.minden-after{padding:54px 0}
+      .minden-benefit{padding:25px}
+      .minden-benefit-number{margin-bottom:22px}
+      .minden-book-layout{grid-template-columns:minmax(0,1fr) 88px;gap:14px}
+    }
+  </style>
+</head>
+<body>
+<header class="site-header">
+  <div class="container nav">
+    <a class="brand" href="/"><img src="/assets/images/logo-gold.png" alt="Champion Life Church"></a>
+    <button class="menu-btn" aria-label="Open menu">☰</button>
+    <nav class="nav-links">
+      <a href="/">Home</a>
+      <a href="/about.html">About</a>
+      <a href="/watch.html">Watch</a>
+      <a href="/daily-supplements.html">Supplements</a>
+      <a href="/ministries.html">Ministries</a>
+      <a href="/outreach.html">Outreach</a>
+      <a href="/events.html">Events</a>
+      <a href="/next-steps.html">Next Steps</a>
+      <a href="/give.html">Give</a>
+    </nav>
+  </div>
+</header>
+
+<main class="minden-page">
+  <section class="minden-hero" aria-labelledby="minden-title">
+    <div class="container minden-hero-grid">
+      <div>
+        <span class="minden-kicker"><i aria-hidden="true"></i> SowGo Outreach • Minden, Louisiana</span>
+        <h1 id="minden-title">You said <span>yes to Jesus.</span><br>Now take your next step.</h1>
+        <p class="lead">If you gave your life to Christ, rededicated your life, or want to know more about following Jesus, we want to help you grow, pray with you, and stay connected after Minden Family Fun Day.</p>
+        <div class="actions">
+          <a class="btn minden-btn-crimson" href="#next-steps">Explore Your Next Steps</a>
+          <a class="btn outline" href="#local-church">Connect With a Local Church</a>
+        </div>
+      </div>
+
+      <aside class="minden-proof" aria-labelledby="local-partners-title">
+        <h2 id="local-partners-title">Keep growing in Minden.</h2>
+        <p>Champion Life Church and Living Word Church of Minden are here to help you take your next step with Jesus.</p>
+      </aside>
+    </div>
+  </section>
+
+  <section class="minden-why" id="next-steps" aria-labelledby="next-steps-title">
+    <div class="container">
+      <div class="minden-section-head">
+        <span class="eyebrow">Your next step matters</span>
+        <h2 id="next-steps-title">Your next steps are ready.</h2>
+        <p>Giving your life to Jesus is the beginning of a new life. Find practical discipleship, prayer, and encouragement for your walk with Christ.</p>
+      </div>
+
+      <div class="minden-benefits">
+        <article class="minden-benefit" aria-labelledby="discipleship-title">
+          <div class="minden-benefit-number" aria-hidden="true">01</div>
+          <div class="minden-benefit-body">
+            <span class="minden-card-kicker">Free Discipleship</span>
+            <h3 id="discipleship-title">Getting a Grip on the Basics</h3>
+            <p>Start a free 13-week discipleship journey with Beth Jones. Build a biblical foundation for your new life in Christ and put what you learn into practice every day.</p>
+            <a class="minden-status" href="/getting-a-grip-1.html">Start Lesson 1</a>
+          </div>
+        </article>
+
+        <article class="minden-benefit" aria-labelledby="prayer-title">
+          <div class="minden-benefit-number" aria-hidden="true">02</div>
+          <div class="minden-benefit-body">
+            <span class="minden-card-kicker">Pray With Us</span>
+            <h3 id="prayer-title">Join 6 AM Prayer</h3>
+            <p>Connect with Champion Life Tuesday through Friday at 6:00 AM Central Time for prayer, Scripture, confessions, and faith-filled agreement.</p>
+            <a class="minden-status" href="https://www.youtube.com/watch?v=0h3vLclegGM&amp;list=PLKjdbTHgDEG_el9TECcH5urdoCWACO9tD" target="_blank" rel="noopener">Join Live or Watch the Replay</a>
+          </div>
+        </article>
+
+        <article class="minden-benefit" aria-labelledby="book-title">
+          <div class="minden-benefit-number" aria-hidden="true">03</div>
+          <div class="minden-benefit-body">
+            <span class="minden-card-kicker">A Gift From Pastor Roddy</span>
+            <h3 id="book-title">King Kind Digital Book</h3>
+            <div class="minden-book-layout">
+              <div>
+                <p>Pastor Roddy's <em>King Kind</em> reveals who God designed us to be. More than born again, saved, or forgiven, Jesus came to change the kind of life we live by changing the kind of person we are. He came to make us King Kind!</p>
+                <small class="minden-book-note" id="book-access-note">Sign in with the primary contact email used to register your household for Minden Family Fun Day.</small>
+              </div>
+              <figure class="minden-book-cover"><img src="/assets/images/king-kind-cover.svg?v=20260922" alt="Pastor Roddy Shaffer's book The King Kind" width="180" height="278"></figure>
+            </div>
+            <a class="minden-status gold" href="/king-kind-reader.html?source=minden" aria-describedby="book-access-note">Open the King Kind Reader</a>
+          </div>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section class="minden-after" id="local-church" aria-labelledby="local-church-title">
+    <div class="container">
+      <div class="minden-after-copy">
+        <span class="eyebrow">Stay connected in Minden</span>
+        <h2 id="local-church-title">Living Word Church of Minden</h2>
+        <p>Meet the local church that hosted Minden Family Fun Day with Champion Life Church and find a place to keep growing in your faith.</p>
+        <a class="btn dark" href="https://livingwordminden.org/plan-your-visit">Plan Your Visit to Living Word</a>
+      </div>
+    </div>
+
+    <div class="minden-lockliel-inline">
+      <a href="https://www.lockliel.com" target="_blank" rel="noopener" aria-label="Visit Lockliel">
+        <img src="/assets/images/lockliel-powered-logo.webp" alt="Lockliel">
+        <span class="minden-lockliel-inline-copy">
+          <small>Discipleship powered by</small>
+          <strong>Lockliel</strong>
+          <em>Reach. Teach. Train. Disciple.</em>
+        </span>
+        <span class="minden-lockliel-inline-arrow" aria-hidden="true">↗</span>
+      </a>
+    </div>
+  </section>
+</main>
+
+<footer class="footer">
+  <div class="container footer-container">
+    <div class="footer-grid">
+      <div class="footer-brand-panel"><img class="footer-vision-image" src="/assets/images/footer-raise-reign-reach.png" alt="Champion Life Church – Raise, Reign, Reach"></div>
+      <div class="footer-column"><h4>Explore</h4><a href="/about.html">About</a><a href="/watch.html">Watch</a><a href="/daily-supplements.html">Daily Supplements</a><a href="/ministries.html">Ministries</a><a href="/outreach.html">Outreach</a></div>
+      <div class="footer-column"><h4>Connect</h4><a href="/plan-your-visit.html">Plan Your Visit</a><a href="/next-steps.html">Next Steps</a><a href="/prayer.html">Prayer</a><a href="/contact.html">Contact</a></div>
+      <div class="footer-column footer-contact"><h4>Champion Life Church</h4><address>650 Denton Blvd NW<br>Fort Walton Beach, FL 32547</address><a class="footer-phone" href="tel:+18507785322">(850) 778-5322</a><div class="footer-social"><a href="https://www.facebook.com/ChampionLifeFWB" target="_blank" rel="noopener">Facebook</a><a href="https://www.instagram.com/_championlife_/" target="_blank" rel="noopener">Instagram</a><a href="https://www.youtube.com/@ChampionLifeFWB" target="_blank" rel="noopener">YouTube</a></div></div>
+    </div>
+    <div class="subfooter"><span>© 2026 Champion Life Church</span><span class="subfooter-separator">•</span><span>Legal name: Living Faith</span><nav class="footer-legal" aria-label="Legal"><a href="/privacy.html">Privacy</a><a href="/terms.html">Terms</a></nav></div>
+  </div>
+</footer>
+
+<script src="/assets/js/site.js"></script>
+</body>
+</html>
