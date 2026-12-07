@@ -248,7 +248,8 @@
     if (!/^\d{4}-\d{2}-\d{2}$/.test(birthday)) return false;
     const today = new Date();
     const year = today.getFullYear();
-    const threshold = years => `${year - years}${birthOptions.max.slice(4)}`;
+    const dateSuffix = calendarDate(today).slice(4);
+    const threshold = years => `${year - years}${dateSuffix}`;
     return birthday <= threshold(14) && birthday > threshold(18);
   }
 

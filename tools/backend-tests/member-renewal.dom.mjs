@@ -22,6 +22,14 @@ function open(t, responder, suffix = '', configuration = {}) {
   t.after(() => page.window.close());
   const {window} = page;
   const {document} = window;
+  if (configuration?.now) {
+    const NativeDate = window.Date;
+    window.Date = class extends NativeDate {
+      constructor(...args) {
+        super(...(args.length ? args : [configuration.now()]));
+      }
+    };
+  }
   window.CHAMPION_LIFE_SUPABASE = configuration === null ? null : {
     url: 'https://backend.test', publishableKey: 'public-browser-test-key'
   };
@@ -145,6 +153,29 @@ test('verified lookup prefill, household details, teen consent and tags are sent
   });
   assert.match(h.root.textContent, /Check your email/);
   assert.equal(h.root.querySelector('form'), null);
+});
+
+test('invitation eligibility uses the current date when the form stays open into a new year', async t => {
+  let today = new Date(2026, 11, 31, 23, 59).getTime();
+  const h = open(t, ({action}) => {
+    if (action === 'catalog') return {options: []};
+    return {
+      accepted: true,
+      primary: {first_name: 'Renewal', last_name: 'Example', email: 'parent@example.test'},
+      children: [{person_id: existingChildId, first_name: 'Child', last_name: 'Example', birth_date: '2013-02-01'}]
+    };
+  }, `#lookup=${token}`, {now: () => today});
+  h.click('Open my information');
+  await pump();
+  const child = h.group('Child');
+  const invite = child.querySelector('[name=account_requested]');
+  assert.equal(invite.disabled, true);
+
+  today = new Date(2027, 0, 1, 0, 1).getTime();
+  h.change('birth_date', '2013-02-01', child);
+  assert.equal(invite.disabled, true);
+  h.change('birth_date', '2013-01-01', child);
+  assert.equal(invite.disabled, false);
 });
 
 test('a matched non-manager can renew their individual record without household edits', async t => {
