@@ -1,4 +1,5 @@
 [
+  "assets/css/giving.css",
   "assets/css/grip-course.css",
   "assets/css/outreach-campaigns.css",
   "assets/css/staff-portal.css",
@@ -11,14 +12,21 @@
   "assets/images/logo-gold.png",
   "assets/images/propel-logo-header-transparent.png",
   "assets/js/champion-life-auth.js",
+  "assets/js/giving-utils.js",
   "assets/js/guest-team-navigation.js",
   "assets/js/outreach-people.js",
   "assets/js/outreach-staff-common.js",
+  "assets/js/staff-ministry.js",
   "assets/js/staff-session.js",
+  "assets/js/staff-team-serving.js",
+  "assets/js/staff-youth-giving.js",
   "assets/js/supabase-config.js",
   "assets/js/tenant-courses.js",
   "assets/js/tenant-owner-invite.js",
   "discipleship-login.html",
+  "staff-ministry.html",
   "staff-people.html",
+  "staff-team-serving.html",
+  "staff-youth-giving.html",
   "tenant-owner-invite.html"
 ]

@@ -89,6 +89,13 @@ try {
   const settings = '/tenant-owner-invite.html?organization=22222222-2222-4222-8222-222222222222';
   const implicit = '#access_token=fictional-token&refresh_token=fictional-refresh&type=signup';
   await verifyPreviewLogin(login, settings, implicit, settings);
+  for (const route of ['staff-ministry.html', 'staff-team-serving.html', 'staff-youth-giving.html']) {
+    assert(!productionFiles.includes(route));
+    assert.match(await readFile(path.join(result.output, route), 'utf8'), /<main\b/);
+    const next = `/${route}?org=22222222-2222-4222-8222-222222222222`;
+    await verifyPreviewLogin(login, next, '', next);
+  }
+  assert.match(await readFile(path.join(result.output, 'staff-people.html'), 'utf8'), /href="staff-ministry\.html"/);
   await verifyPreviewLogin(login, settings, implicit + '&type=email', null);
   await verifyPreviewLogin(login, '/staff-outreach-registration.html', '', '/staff-people.html');
   await verifyPreviewLogin(login, 'https://fictional.invalid/', '', '/staff-people.html');

@@ -25,4 +25,42 @@ for(const s of ['https://evil.example/dream-track.html','//evil.example/dream-tr
 check(true,'production callback sanitizer still rejects external and encoded redirect escapes');
 check(login.includes('[6,8].includes(token.length)'),'6/8-digit OTP retained');
 check(read('my-discipleship.html').includes('dream-dashboard')&&read('my-discipleship.html').includes('Getting a Grip'),'dashboard includes both courses');check(read('assets/css/dream-track.css').includes('minmax(0,1fr)')&&read('assets/css/grip-course.css').includes('position:sticky'),'responsive and sticky rules');check(read('assets/js/staff-dream-track.js').includes('Mark final meeting completed')&&read('assets/js/staff-dream-track.js').includes('Send Dream Track invite'),'staff invitation and final meeting controls');
+
+for (const [page, script] of [
+ ['dream-track.html', 'dream-track.js'],
+ ['my-discipleship.html', 'dream-track-dashboard.js'],
+]) {
+ const dashboard = new JSDOM(read(page), {url: 'https://preview.example/' + page, runScripts: 'outside-only'});
+ const view = dashboard.window;
+ let signedIn = {id: 'recognition-recipient'};
+ let onAuthChange;
+ view.ChampionLifeAuth = {
+  getUser: async () => signedIn,
+  getSession: async () => signedIn ? {user: signedIn, access_token: signedIn.id} : null,
+  client: {auth: {onAuthStateChange: callback => { onAuthChange = callback; }}},
+ };
+ view.CHAMPION_LIFE_SUPABASE = {url: 'https://database.example', publishableKey: 'public-test-key'};
+ view.fetch = async (url, request) => {
+  if (!url.endsWith('/own_dream_track_badge')) {
+   return {ok: true, json: async () => ({enrolled: false, status: 'Access code or invitation required', lessons: []})};
+  }
+  if (request.headers.Authorization === 'Bearer recognition-recipient') {
+   return {ok: true, json: async () => true};
+  }
+  return {ok: false, status: 404, json: async () => ({message: 'Function not found'})};
+ };
+ for (const source of ['dream-track-common.js', script]) view.eval(read('assets/js/' + source));
+ await wait();
+ check(view.document.querySelector('[data-dream-track-badge]')?.textContent.includes('Awarded by ministry leadership'),
+  page + ' shows the leadership badge separately from enrollment');
+ check(view.document.body.textContent.includes('Access code or invitation required'),
+  page + ' preserves existing course status');
+ signedIn = {id: 'other-user'};
+ onAuthChange('SIGNED_IN', {user: signedIn});
+ await wait();
+ check(!view.document.querySelector('[data-dream-track-badge]'), page + ' clears recognition on account change');
+ check(view.document.body.textContent.includes('Access code or invitation required'),
+  page + ' remains usable before the recognition RPC is available');
+ view.close();
+}
 console.log(`${checks} Dream Track DOM/auth checks passed`);

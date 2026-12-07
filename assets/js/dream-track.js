@@ -33,7 +33,32 @@
   const block=el('div',null,{class:'grip-notes-block'});notes=el('textarea',null,{id:'dream-notes',maxlength:'10000'});notes.value=s.notes||'';notes.addEventListener('input',changed);block.append(el('label','Your notes',{for:'dream-notes'}),notes);card.append(block);
   const foot=el('div',null,{class:'grip-submit-zone'}),submitButton=button('Check answers',submit);submitButton.dataset.submit='';message=el('p','Saved to your account.',{role:'status',class:'dream-message'});next=el('div');foot.append(submitButton,button('Save now',save),message,next);card.append(foot);work.append(video,card);root.append(work);applyProgress(s);setupVideo(l);
  }
- function renderDashboard(s){T.courses(root,s);if(!s.enrolled){const f=el('form',null,{class:'dream-code'}),code=el('input',null,{type:'password',maxlength:'128',autocomplete:'off',id:'dream-code',required:''}),b=el('button','Join Dream Track',{type:'submit',class:'btn gold'});message=el('p',null,{role:'status'});f.append(el('label','Dream Track access code',{for:'dream-code'}),code,b,message);f.addEventListener('submit',async e=>{e.preventDefault();b.disabled=true;const g=generation;try{const d=await rpc('claim_code',{code:code.value});if(g===generation)renderDashboard(d);}catch(err){if(g===generation)report(err)}finally{b.disabled=false;code.value=''}});root.append(f);}}
+ function renderDashboard(snapshot) {
+  T.courses(root, snapshot);
+  const renderedGeneration = generation;
+  T.showBadge(root, user.id, () => renderedGeneration === generation);
+  if (snapshot.enrolled) return;
+
+  const form = el('form', null, {class: 'dream-code'});
+  const code = el('input', null, {type: 'password', maxlength: '128', autocomplete: 'off', id: 'dream-code', required: ''});
+  const join = el('button', 'Join Dream Track', {type: 'submit', class: 'btn gold'});
+  message = el('p', null, {role: 'status'});
+  form.append(el('label', 'Dream Track access code', {for: 'dream-code'}), code, join, message);
+  form.addEventListener('submit', async event => {
+   event.preventDefault();
+   join.disabled = true;
+   try {
+    const updated = await rpc('claim_code', {code: code.value});
+    if (renderedGeneration === generation) renderDashboard(updated);
+   } catch (error) {
+    if (renderedGeneration === generation) report(error);
+   } finally {
+    join.disabled = false;
+    code.value = '';
+   }
+  });
+  root.append(form);
+ }
  async function boot(){clear();const g=generation;root.append(el('p','Loading Dream Track…'));try{user=await auth?.getUser();if(g!==generation)return;root.replaceChildren();
    if(!user){root.append(el('p','Sign in to save your Dream Track progress.'),el('a','Sign in',{href:'discipleship-login.html?next='+encodeURIComponent('/'+(isInvite?'dream-track-invite.html':lesson?`dream-track-${lesson}.html`:'dream-track.html')),class:'btn gold'}));return;}
    if(isInvite){const token=sessionStorage.getItem('championlife-dream-invite');if(!token)throw Error('Open your invitation link to get started.');await rpc('claim_invite',{token});if(g!==generation)return;sessionStorage.removeItem('championlife-dream-invite');root.append(el('h2','You’re enrolled in Dream Track.'),el('a','Start Dream Track',{href:'dream-track.html',class:'btn gold'}));return;}

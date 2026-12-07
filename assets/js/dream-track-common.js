@@ -14,5 +14,14 @@
    if(l.unlocked)c.append(el('a',l.status==='completed'?'Review lesson':'Continue lesson',{href:`dream-track-${l.number}.html`,class:'btn gold'}));grid.append(c);
   }
  }
- window.DreamTrack={el,button,rpc,time,courses};
+ async function showBadge(root, userId, isCurrent) {
+  const awarded = await rpc('own_dream_track_badge', {}, userId).catch(() => false);
+  if (awarded === true && isCurrent() && !root.querySelector('[data-dream-track-badge]')) {
+   root.prepend(el('p', 'Dream Track badge · Awarded by ministry leadership', {
+    class: 'dream-state',
+    'data-dream-track-badge': '',
+   }));
+  }
+ }
+ window.DreamTrack={el,button,rpc,time,courses,showBadge};
 })();
