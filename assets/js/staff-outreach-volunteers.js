@@ -28,10 +28,10 @@
    status=el('p','Loading…',{role:'status'});content=el('div');root.append(status,content);
    const campaigns=await rpc('campaigns');if(g!==generation)return;
    if(campaigns.length===0){status.textContent='No volunteer campaigns are available for your access.';return}
-   const label=el('label','Volunteer Campaign'),picker=el('select');
+   const label=el('label','Volunteer Campaign',{'data-volunteer-campaign-picker':''}),picker=el('select');
    picker.append(el('option','Choose a Campaign',{value:''}));
    for(const item of campaigns)picker.append(el('option',item.name,{value:item.id}));
-   label.append(picker);root.prepend(label);
+   label.append(picker);if(campaigns.length>1)root.prepend(label);
    async function selectCampaign(id){
     campaign=id;offset=0;picker.value=id;
     if(id){try{await list()}catch(error){showError(error,generation)}return}
@@ -41,7 +41,9 @@
    if(selectedCampaign!==null&&!campaigns.some(item=>item.id===selectedCampaign)){
     status.textContent='The requested volunteer campaign is unavailable for your access.';return;
    }
-   await selectCampaign(selectedCampaign??(campaigns.length===1?campaigns[0].id:''));
+   const defaultCampaign=selectedCampaign===null&&campaigns.length===1?campaigns[0].id:null;
+   if(defaultCampaign)window.dispatchEvent(new CustomEvent('outreach-campaign-resolved',{detail:defaultCampaign}));
+   await selectCampaign(selectedCampaign??defaultCampaign??'');
   }catch(e){showError(e,g)}
  }
  auth?.client.auth.onAuthStateChange((_event,session)=>{if(session?.user?.id!==user?.id){generation++;root.replaceChildren();setTimeout(boot,0)}});window.addEventListener('pagehide',()=>{generation++;root.replaceChildren()});window.addEventListener('pageshow',event=>{if(event.persisted){root.replaceChildren();location.reload()}});boot();

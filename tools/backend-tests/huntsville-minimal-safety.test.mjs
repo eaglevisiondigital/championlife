@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';import{PGlite}from'@electric-sql/pglite';import{readFileSync,writeFileSync,mkdirSync}from'node:fs';import{createHash}from'node:crypto';import{baselineOrder,candidateOrder}from'./migration-order.mjs';
-import {guestFlowBase,guestFlowCandidateBlobs,guestIntakeBase,guestIntakeCandidateBlobs} from './nmi-integration-inventory.mjs';
+import {guestFlowBase,guestFlowCandidateBlobs,guestIntakeBase,guestIntakeCandidateBlobs,outreachCityAccessBase,outreachCityAccessCandidateBlobs} from './nmi-integration-inventory.mjs';
 const productionMain='f0d6fe9e07140dab6ed829ed5ccfdbb7af12e2fd',read=f=>readFileSync(new URL('../../supabase/migrations/'+f,import.meta.url),'utf8'),foundation=read(candidateOrder[0]),draft=read(candidateOrder[1]),db=new PGlite(),q=(s,p=[])=>db.query(s,p);let n=0;const ok=(x,l)=>{assert.ok(x,l);n++;console.log('PASS '+l)};
 const expectedTables=['private.outreach_registration_rate',...['campaign_admins','campaigns','campaign_assignments','campaign_registrants','campaign_audit','campaign_events','prize_participants','registration_settings','waiver_versions','event_registrations','event_attendees','waiver_signatures','waiver_corrections'].map(x=>'public.outreach_'+x)].sort();
 const expectedFunctions=[...['verified','admin','audit','event','immutable','csv_cell','registration_address','registration_can','registration_open','registration_config','registration_public_config','registration_coverage','registration_answers','registration_attendee','registration_sign','registration_submit','registration_gateway','registration_detail','registration_workspace'].map(x=>'private.outreach_'+x),...['config','gateway','workspace'].map(x=>'public.outreach_registration_'+x)].sort();
@@ -91,8 +91,11 @@ try{
           : 'Your registration is complete. You can start the course now. If you do not receive a sign-in email, use the My Discipleship button to request one.';
       }
 `, '');
-  assert.equal(readFileSync(new URL('../../bessemer/index.html',import.meta.url),'utf8'),expected);
-  ok(true,'Bessemer source preserves exact baseline except reviewed reader links and relationship-only registration');
+  const path='bessemer/index.html';
+  assert.equal(execFileSync('git',['show',outreachCityAccessBase+':'+path],{encoding:'utf8'}),expected);
+  const actual=readFileSync(new URL('../../'+path,import.meta.url));
+  assert.equal(execFileSync('git',['hash-object','--stdin'],{input:actual,encoding:'utf8'}).trim(),outreachCityAccessCandidateBlobs[path]);
+  ok(true,'Bessemer source matches the reviewed campaign revision and retains its historical baseline');
  }
  if(process.env.EVIDENCE_DIR){mkdirSync(process.env.EVIDENCE_DIR,{recursive:true});writeFileSync(process.env.EVIDENCE_DIR+'/schema-inventory.json',JSON.stringify({baseline:baselineOrder.map(file=>({file,sha256:createHash('sha256').update(read(file)).digest('hex')})),before,after:final,delta},null,2));}
  console.log(n+' minimal migration safety checks passed');

@@ -339,7 +339,7 @@
   <section class="bes-hero">
     <div class="container bes-hero-grid">
       <div>
-        <span class="bes-kicker"><i></i> Champion Life Outreach • Bessemer, Alabama • October 10, 2026</span>
+        <span class="bes-kicker"><i></i><span id="bessemerCampaignLabel">Champion Life Outreach • Bessemer, Alabama • October 10, 2026</span></span>
         <h1>You said <span>yes to Jesus.</span><br>Now take your next step.</h1>
         <p class="lead">If you gave your life to Christ, rededicated your life, or want to know more about following Jesus, register today. We want to help you grow, pray with you, and stay connected after this outreach.</p>
         <div class="actions">
@@ -460,7 +460,7 @@
               <span>By submitting this form, I acknowledge that Champion Life Church will provide me access to free discipleship gifts, prayer resources, and tools to help me grow in my faith. I also give permission for Champion Life Church and the local Bessemer ministry team to contact me for personal ministry follow-up.</span>
             </label>
 
-            <button class="btn bes-btn-crimson bes-form-submit" id="bessemerSubmit" type="submit">Register &amp; Get My Resources</button>
+            <button class="btn bes-btn-crimson bes-form-submit" id="bessemerSubmit" type="submit" disabled>Register &amp; Get My Resources</button>
             <div class="bes-form-msg" id="bessemerFormMsg" role="status" aria-live="polite"></div>
             <p class="bes-form-fineprint">Registration records your connection with the ministry. It does not create an account.</p>
           </form>
@@ -568,12 +568,14 @@
 <script src="/assets/js/supabase-config.js?v=20260923"></script>
 <script src="/assets/js/champion-life-auth.js?v=20260923b"></script>
 <script>
-(() => {
+(async () => {
   const form=document.getElementById('bessemerRegistrationForm');
   const card=document.getElementById('bessemerFormCard');
   const submit=document.getElementById('bessemerSubmit');
   const msg=document.getElementById('bessemerFormMsg');
-  const auth=window.ChampionLifeAuth;
+  const client=window.ChampionLifeAuth?.client;
+  const slug='bessemer-2026';
+  let campaign;
 
   function showMessage(type,text){
     msg.className='bes-form-msg show '+type;
@@ -582,7 +584,7 @@
 
   form?.addEventListener('submit',async(e)=>{
     e.preventDefault();
-    if(!form.reportValidity()) return;
+    if(!campaign || submit.disabled || !form.reportValidity()) return;
     submit.disabled=true;
     submit.textContent='Registering...';
     msg.className='bes-form-msg';
@@ -590,7 +592,7 @@
     const fd=new FormData(form);
     const email=String(fd.get('email')||'').trim().toLowerCase();
     const payload={
-      source:'bessemer_al_2026',
+      source:campaign.source,
       first_name:String(fd.get('first-name')||'').trim(),
       last_name:String(fd.get('last-name')||'').trim(),
       email,
@@ -601,7 +603,7 @@
     };
 
     try{
-      const {error:registrationError}=await auth.client
+      const {error:registrationError}=await client
         .from('outreach_registrations')
         .insert(payload);
       if(registrationError) throw registrationError;
@@ -615,6 +617,22 @@
       submit.textContent='Register & Get My Resources';
     }
   });
+
+  try {
+    const {data,error}=await client.rpc('outreach_decision_registration_config',{p_slug:slug});
+    if(error || data?.slug!==slug || !data.source) throw Error('Inactive campaign');
+    campaign=data;
+    if(data.city && data.event_date) {
+      const date=new Intl.DateTimeFormat('en-US',{
+        dateStyle:'long',timeZone:'UTC'
+      }).format(new Date(data.event_date+'T00:00:00Z'));
+      document.getElementById('bessemerCampaignLabel').textContent=
+        `Champion Life Outreach • ${data.city}, Alabama • ${date}`;
+    }
+    submit.disabled=false;
+  } catch {
+    showMessage('error','Registration is unavailable right now. Please try again later.');
+  }
 })();
 </script>
 </body>

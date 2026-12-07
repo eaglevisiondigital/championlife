@@ -185,18 +185,26 @@ async function dashboard(query,handle,account={id:user}) {
 }
 const allowedCities=[{id:campaign,name:'Minden'},{id:otherCity,name:'Huntsville'}];
 const picker=await dashboard('',(name,p)=>{
- assert.equal(name,'outreach_registration_workspace');
- assert.equal(p.p_campaign,null);
- assert.equal(p.p_action,'campaigns');
- return {data:allowedCities};
+ assert.equal(name,'outreach_city_scope');
+ assert.equal(Object.keys(p).length,0);
+ return {data:{campaigns:[...allowedCities.map(row=>({...row,modules:['registration']})),{id:'team-only',name:'Team Only',modules:['team']}]}};
 });
 const cityOptions=[...picker.d.querySelectorAll('nav a')];
 ok(cityOptions.length===2&&cityOptions[0].textContent==='Huntsville'&&cityOptions[1].getAttribute('href')==='staff-outreach-registration.html?campaign='+campaign,'picker lists only authorized campaigns in a stable order with campaign links');
 ok(picker.requests.length===1,'campaign picker does not retrieve records or team data across campaigns');
 picker.dom.window.close();
-const emptyPicker=await dashboard('?campaign=',()=>({data:[]}));
+const emptyPicker=await dashboard('?campaign=',()=>({data:{campaigns:[]}}));
 ok(emptyPicker.d.body.textContent.includes('No campaigns are available to this account')&&!emptyPicker.d.querySelector('nav a'),'empty campaign picker explains how to get access');
 emptyPicker.dom.window.close();
+const oldPicker=await dashboard('',(name,p)=>{
+ if(name==='outreach_city_scope')return {error:{code:'PGRST202'}};
+ assert.equal(name,'outreach_registration_workspace');
+ assert.equal(p.p_action,'campaigns');
+ assert.equal(p.p_campaign,null);
+ return {data:allowedCities};
+});
+ok(oldPicker.d.querySelectorAll('nav a').length===2,'the earlier scoped picker still works while city discovery is being deployed');
+oldPicker.dom.window.close();
 const deniedCity=await dashboard('?campaign='+otherCity,()=>({error:{code:'42501'}}));
 ok(deniedCity.requests.length===1&&deniedCity.requests[0].payload.p_campaign===otherCity&&!deniedCity.d.querySelector('.registration-summary'),'out-of-scope city link fails before any records or other modules are requested');
 ok([...deniedCity.d.querySelectorAll('a')].some(a=>a.textContent==='Choose a Campaign'&&a.getAttribute('href')==='staff-outreach-registration.html'),'restricted campaign denial returns to the scoped picker');
