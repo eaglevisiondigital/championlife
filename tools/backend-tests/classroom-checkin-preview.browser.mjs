@@ -654,22 +654,7 @@ async function verifyRoomAssignments() {
     assert.equal(await option.evaluate(node => node.disabled), false);
   });
 
-  if (!ownerLogosAvailable) block('Addendum 2 approved PNGs', 'The owner’s PNG files are unavailable in the build. No substitute images were loaded.');
-  const classroomEvidence = ownerLogosAvailable
-    ? 'Both owner PNGs rendered on the intended child labels. The unconfigured child label and parent receipt had no logo.'
-    : 'A mixed-room check-in printed labels and the classroom roster showed only its assigned child.';
-  await mark('Addendum 2 classroom acceptance', classroomEvidence, async () => {
-    if (ownerLogosAvailable) {
-      const settings = admin.locator('details').filter({ has: admin.getByText('Room settings', { exact: true }) });
-      for (const [id, key] of [[rooms.support, 'crown'], [rooms.elementary, 'lion']]) {
-        await settings.getByText('Room settings', { exact: true }).click();
-        await settings.getByLabel('Saved room', { exact: true }).selectOption(id);
-        await settings.getByLabel('Monochrome name label logo', { exact: true }).selectOption(key);
-        await settings.getByRole('button', { name: 'Save room', exact: true }).click();
-        await admin.getByText('Room saved.', { exact: true }).waitFor();
-      }
-    }
-
+  await mark('Addendum 2 classroom acceptance', 'A mixed-room check-in printed labels and the classroom roster included only the participant checked into that room.', async () => {
     await launch(desk, home);
     const card = await loadSearch(desk, 'Rowan Synthetic');
     for (const [name, id] of [['Rowan Synthetic', rooms.support], ['Ari Synthetic', rooms.elementary], ['Drew Migration', rooms.preK]]) {
@@ -678,21 +663,8 @@ async function verifyRoomAssignments() {
     }
     await card.getByRole('button', { name: 'Check in selected participants', exact: true }).click();
     await pdf(desk, async surface => {
-      const childLabel = name => surface.locator('.classroom-participant-label').filter({
-        has: desk.getByRole('heading', { name, exact: true }),
-      });
-      for (const [name, key] of [['Rowan Synthetic', 'crown'], ['Ari Synthetic', 'lion']]) {
-        const logo = childLabel(name).locator('img.classroom-print-room-logo');
-        if (!ownerLogosAvailable) {
-          assert.equal(await logo.count(), 0);
-          continue;
-        }
-        assert.equal(new URL(await logo.getAttribute('src'), origin).pathname, logoAssets[key]);
-        assert(await logo.evaluate(node => node.complete && node.naturalWidth > 0));
-        assert.equal(await logo.evaluate(node => getComputedStyle(node).filter), 'grayscale(1)');
-      }
-      assert.equal(await childLabel('Drew Migration').locator('img.classroom-print-room-logo').count(), 0);
-      assert.equal(await surface.locator('.classroom-family-label img.classroom-print-room-logo').count(), 0);
+      assert.equal(await surface.locator('.classroom-participant-label').count(), 3);
+      assert.equal(await surface.locator('img.classroom-print-room-logo').count(), 0);
     });
     await roster(classroom, 'Rowan Synthetic').locator('[data-state=checked_in]').waitFor();
     assert.equal(await roster(classroom, 'Ari Synthetic').count(), 0);
@@ -720,6 +692,86 @@ async function verifyRoomAssignments() {
       attendance_id: record.id, pickup_person_id: people.parent, credential: receipt.security_code,
     }))).status, 'checked_out');
     await assert.rejects(() => staff('volunteer', 'check_in', supportSelection), /eligib|assign/i);
+  });
+}
+
+async function verifyApprovedClassroomArtwork() {
+  const item = 'Addendum 2 approved PNGs';
+  if (!ownerLogosAvailable) {
+    block(item, 'The owner’s Lion and Crown PNGs are unavailable in the build. No substitute images were loaded.');
+  }
+  const evidence = ownerLogosAvailable
+    ? 'The Lion PNG loaded on Nursery, Toddlers and Early Elementary labels. The Crown PNG loaded on Upper Elementary and Level Up labels. The unconfigured room label and family receipt had no logo.'
+    : 'The named-room print path rendered all six participant labels and left labels unbranded where owner artwork was unavailable.';
+  await mark(ownerLogosAvailable ? item : 'Addendum 2 missing-artwork fallback', evidence, async () => {
+    if (ownerLogosAvailable) assert.notEqual(logoAssets.lion, logoAssets.crown, 'Lion and Crown must resolve to distinct files');
+    const campus = await staff('administrator', 'save_campus', { name: 'Synthetic Artwork Campus', time_zone: 'UTC' });
+    const station = await staff('administrator', 'save_station', {
+      campus_id: campus.id, name: 'Synthetic Artwork Desk', mode: 'volunteer',
+    });
+    const session = await staff('administrator', 'save_session', {
+      campus_id: campus.id, name: 'Synthetic Artwork Session', print_mode: 'arrival',
+      starts_at: new Date(Date.now() - 60_000).toISOString(), ends_at: new Date(Date.now() + 3_600_000).toISOString(),
+    });
+    const roomCases = [
+      { room: 'Nursery', key: 'lion', firstName: 'Ivy' },
+      { room: 'Toddlers', key: 'lion', firstName: 'Ash' },
+      { room: 'Early Elementary', key: 'lion', firstName: 'River' },
+      { room: 'Upper Elementary', key: 'crown', firstName: 'Sage' },
+      { room: 'Level Up', key: 'crown', firstName: 'Sky', assignmentOnly: true },
+      { room: 'Generic Classroom', key: null, firstName: 'Lake' },
+    ];
+    const roomsByName = new Map();
+    for (const entry of roomCases) {
+      const room = await staff('administrator', 'save_room', {
+        campus_id: campus.id, name: entry.room, label_logo: entry.key, assignment_only: entry.assignmentOnly === true,
+      });
+      roomsByName.set(entry.room, room.id);
+    }
+    const artworkHousehold = await staff('volunteer', 'create_family', at(station.id, session.id, {
+      household_name: 'Synthetic Artwork Household', checkin_contact_first_name: 'Taylor',
+      checkin_contact_last_name: 'Artwork Proof', checkin_contact_phone: '+12025550196',
+      participants: roomCases.map(entry => ({ first_name: entry.firstName, last_name: 'Artwork Proof', relationship: 'child' })),
+    }));
+    for (const entry of roomCases.filter(item => item.assignmentOnly)) {
+      const participant = artworkHousehold.participants.find(person => person.name === `${entry.firstName} Artwork Proof`);
+      await staff('administrator', 'assign_participant_to_room', {
+        room_id: roomsByName.get(entry.room), household_id: artworkHousehold.household_id, participant_id: participant.id,
+      });
+    }
+
+    const desk = await open('volunteer');
+    await launch(desk, selectedStation(station.id, session.id));
+    await desk.getByLabel('Name or phone').fill('Synthetic Artwork Household');
+    await desk.getByRole('button', { name: 'Search', exact: true }).click();
+    const card = desk.locator(`article[data-household-id="${artworkHousehold.household_id}"]`);
+    for (const entry of roomCases) {
+      const name = `${entry.firstName} Artwork Proof`;
+      await card.getByRole('checkbox', { name, exact: true }).check();
+      await card.getByLabel(`Room for ${name}`, { exact: true }).selectOption(roomsByName.get(entry.room));
+    }
+    await card.getByRole('button', { name: 'Check in selected participants', exact: true }).click();
+    await pdf(desk, async surface => {
+      assert.equal(await surface.locator('.classroom-participant-label').count(), roomCases.length);
+      for (const entry of roomCases) {
+        const name = `${entry.firstName} Artwork Proof`;
+        const label = surface.locator('.classroom-participant-label').filter({
+          has: desk.getByRole('heading', { name, exact: true }),
+        });
+        assert.equal(await label.getByText(entry.room, { exact: true }).count(), 1);
+        const logo = label.locator('img.classroom-print-room-logo');
+        const expectedAsset = entry.key ? logoAssets[entry.key] : null;
+        assert.equal(await logo.count(), expectedAsset ? 1 : 0);
+        if (expectedAsset) {
+          assert.equal(new URL(await logo.getAttribute('src'), origin).pathname, expectedAsset);
+          assert(await logo.evaluate(node => node.complete && node.naturalWidth > 0));
+          assert.equal(await logo.evaluate(node => getComputedStyle(node).filter), 'grayscale(1)');
+        }
+      }
+      const receipt = surface.locator('.classroom-family-label');
+      assert.equal(await receipt.count(), 1);
+      assert.equal(await receipt.locator('img.classroom-print-room-logo').count(), 0);
+    });
   });
 }
 
@@ -848,6 +900,7 @@ try {
   browser = await chromium.launch(process.env.TEST_CHROMIUM_BIN ? { executablePath: process.env.TEST_CHROMIUM_BIN } : {});
   await verifyStaffAndParents();
   await verifyRoomAssignments();
+  await verifyApprovedClassroomArtwork();
   await verifyTenantClassrooms();
   await verifyLinkedEvent();
   await verifyImport();
