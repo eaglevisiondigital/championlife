@@ -209,7 +209,8 @@ try {
   browser = await chromium.launch({ executablePath: process.env.TEST_CHROMIUM_BIN });
   const publicContext = await browserContext(browser, origin, null, { width: 390, height: 844 });
   const publicPage = await publicContext.newPage();
-  await open(publicPage, origin, '/connect-card.html');
+  await open(publicPage, origin, '/guest-visit-connection-card.html');
+  await publicPage.getByRole('heading', { name: 'Connection Card', exact: true }).waitFor();
   const visit = publicPage.locator('[data-guest-flow="visit"]');
   const contact = { first_name: 'Fixture', last_name: 'Guest', email: 'guest@example.test', phone: '+18505550123' };
   await fill(visit, contact);
