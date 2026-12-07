@@ -12,6 +12,7 @@ import { outreachOperationalOrder } from './outreach-operational-fixture-order.m
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const preview = process.env.OUTREACH_PREVIEW_URL;
+const registrationExports = process.argv.includes('--registration-exports');
 const origin = preview ? new URL(preview).origin : 'https://outreach-city.local.test';
 const routeFor = id => `${origin}/staff-outreach-registration.html?campaign=${id}`;
 const loginFor = campaign => {
@@ -49,6 +50,10 @@ async function loadSchema() {
     'outreach-bessemer-campaign-forward-candidate.sql',
     'outreach-city-access-forward-candidate.sql',
   ]) await load(`supabase/release/${release}`);
+  if (registrationExports) {
+    await load('supabase/release/outreach-registration-legacy-campaigns-forward-candidate.sql');
+    await load('supabase/release/outreach-registration-export-forward-candidate.sql');
+  }
 }
 
 async function seed() {
@@ -96,6 +101,7 @@ async function seed() {
 const rpc = new Map([
   ['outreach_city_scope', [['p_campaign'], 'select public.outreach_city_scope($1) as value']],
   ['outreach_registration_workspace', [['p_action', 'p_campaign', 'p_payload'], 'select public.outreach_registration_workspace($1,$2,$3) as value']],
+  ['outreach_registration_exports', [['p_campaign', 'p_kind'], 'select public.outreach_registration_exports($1,$2) as value']],
   ['outreach_decision_registration_roster', [['p_campaign', 'p_search', 'p_offset'], 'select public.outreach_decision_registration_roster($1,$2,$3) as value']],
   ['outreach_team_workspace', [['p_action', 'p_campaign', 'p_payload'], 'select public.outreach_team_workspace($1,$2,$3) as value']],
   ['outreach_volunteer_workspace', [['p_action', 'p_data'], 'select public.outreach_volunteer_workspace($1,$2) as value']],
@@ -317,6 +323,27 @@ try {
     await denyForeign(page, bessemer, calls, markers);
   });
   console.log('PASS Huntsville local leader is Huntsville-only, with direct Minden and Bessemer workspace requests denied by SQL.');
+  if (registrationExports) {
+    const { seedExportCities, verifyCityWorkbooks } = await import('./outreach-registration-exports.browser-fixture.mjs');
+    await db.exec('reset role');
+    const [huntsvilleExport, mindenExport] = await seedExportCities(query, { huntsville, minden }, markers, subjects.coordinator.id);
+    await scenario(browser, subjects.coordinator, huntsville, async (page, city, calls) => {
+      await showOnly(page, huntsville, markers);
+      await verifyCityWorkbooks(page, huntsvilleExport, mindenExport);
+      await city.selectOption(minden);
+      await showOnly(page, minden, markers);
+      await verifyCityWorkbooks(page, mindenExport, huntsvilleExport);
+      assert.deepEqual(calls.filter(call => call.name === 'outreach_registration_exports').map(call => call.args), [
+        { p_campaign: huntsville, p_kind: 'households' }, { p_campaign: huntsville, p_kind: 'individuals' },
+        { p_campaign: minden, p_kind: 'households' }, { p_campaign: minden, p_kind: 'individuals' },
+      ]);
+    });
+    await as(subjects.partner);
+    for (const kind of ['households', 'individuals']) {
+      await assert.rejects(value(rpc.get('outreach_registration_exports')[1], [huntsville, kind]), { code: '42501' });
+    }
+    console.log('PASS A Minden partner is denied both Huntsville export RPCs.');
+  }
   console.log(`Static assets: ${preview ? origin : 'local source'}. Auth and database: disposable fixtures.`);
 } finally {
   await browser?.close();

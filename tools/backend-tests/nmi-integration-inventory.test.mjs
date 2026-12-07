@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import {diskInventory,verifyIntegrationInventory,compositionPins,outreachPageHashes,outreachSQLHashes,outreachCoordinatorCandidateBlobs,serviceNotesCandidateBlobs,basicsWorksheetCandidateBlobs,sowgoAdvanceCandidateBlobs,peopleRound1Base,peopleRound1CandidateBlobs,selectIntegrationMigrationOrder,tenantPreviewBase,tenantPreviewCandidateBlobs,partnerPlatformBase,partnerPlatformCandidateBlobs,guestFlowBase,guestFlowCandidateBlobs,guestIntakeBase,guestIntakeCandidateBlobs,outreachCityAccessBase,outreachCityAccessCandidateBlobs} from './nmi-integration-inventory.mjs';
 import {nmiOrder,nmiMigrationOrder as migrationOrder,currentMainOrder,peopleRound1Order,tenantMigrationOrder,partnerPlatformMigrationOrder,guestFlowMigrationOrder,guestIntakeMigrationOrder} from './migration-order.mjs';
+import {outreachRegistrationExportsBase,outreachRegistrationExportsCandidateBlobs} from './nmi-integration-inventory.mjs';
 const root=new URL('../../',import.meta.url),source=diskInventory(root);
 const base={...source,nmiOrder,migrationOrder,currentMainOrder,peopleRound1Order,tenantMigrationOrder,partnerPlatformMigrationOrder,guestFlowMigrationOrder,guestIntakeMigrationOrder};
 export const integrationInventory=verifyIntegrationInventory(base);
@@ -61,8 +62,18 @@ if(currentMainOrder.length){
  }
  console.log('PASS historical Basics pins and exact worksheet candidate pins');
  if(integrationInventory.mode==='nmi'){
+  for(const path of Object.keys(outreachRegistrationExportsCandidateBlobs)){
+   reject({[path]:'changed registration exports file'},new RegExp('Outreach registration exports candidate file: '+path));
+  }
   for(const path of Object.keys(outreachCityAccessCandidateBlobs)){
-   reject({[path]:'changed city access file'},new RegExp('Outreach city access candidate file: '+path));
+   const cityCandidate=new RegExp('Outreach city access candidate file: '+path);
+   if(Object.hasOwn(outreachRegistrationExportsCandidateBlobs,path)){
+    reject({},cityCandidate,{
+     readRevision:(revision,name)=>revision===outreachRegistrationExportsBase&&name===path?Buffer.from('changed city access file'):source.readRevision(revision,name)
+    });
+   }else{
+    reject({[path]:'changed city access file'},cityCandidate);
+   }
   }
   for(const path of Object.keys(sowgoAdvanceCandidateBlobs)){
    const sowgoCandidate=new RegExp('SowGo Advance candidate file: '+path);
@@ -74,7 +85,7 @@ if(currentMainOrder.length){
     reject({[path]:'changed SowGo candidate file'},sowgoCandidate);
    }
    reject({},new RegExp('Protected production file: '+path),{
-    readRevision:(revision,name)=>name===path&&revision!==outreachCityAccessBase?Buffer.from('changed historical file'):source.readRevision(revision,name)
+    readRevision:(revision,name)=>name===path&&revision!==outreachCityAccessBase&&revision!==outreachRegistrationExportsBase?Buffer.from('changed historical file'):source.readRevision(revision,name)
    });
   }
   console.log('PASS historical Outreach registration pins and exact SowGo Advance candidate pins');

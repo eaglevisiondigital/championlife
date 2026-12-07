@@ -79,6 +79,14 @@ export function withoutOutreachCityFiles(manifest) {
   return manifest.filter(file => !outreachCityFiles.includes(file));
 }
 
+const outreachRegistrationExportFiles = ['assets/js/outreach-registration-workbooks.js'];
+
+export function withoutOutreachRegistrationExportFiles(manifest) {
+  const additions = manifest.filter(file => outreachRegistrationExportFiles.includes(file));
+  assert.deepEqual(additions, outreachRegistrationExportFiles, 'The registration workbook asset appears once');
+  return manifest.filter(file => !outreachRegistrationExportFiles.includes(file));
+}
+
 export function withoutMindenFollowUpPage(manifest) {
   const page = 'minden/index.html';
   assert.equal(manifest.filter(file => file === page).length, 1, 'The Minden follow-up page appears once');

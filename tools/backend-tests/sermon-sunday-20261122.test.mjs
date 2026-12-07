@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import vm from 'node:vm';
-import {charterPublicFiles,withoutOutreachPrechecklistFiles,withoutPartnerPlatformFiles,withoutGuestFlowFiles,withoutGuestIntakeFiles,withoutMindenFollowUpPage,withoutDecember6SermonBooklet,withoutOutreachCityFiles} from './people-round-1-public-files.mjs';
+import {charterPublicFiles,withoutOutreachPrechecklistFiles,withoutPartnerPlatformFiles,withoutGuestFlowFiles,withoutGuestIntakeFiles,withoutMindenFollowUpPage,withoutDecember6SermonBooklet,withoutOutreachCityFiles,withoutOutreachRegistrationExportFiles} from './people-round-1-public-files.mjs';
 const read=p=>readFileSync(new URL('../../'+p,import.meta.url),'utf8');
 const source=readFileSync(new URL('../../booklets/light-be-part-two/index.html',import.meta.url));
 const text=source.toString('utf8');
@@ -24,7 +24,7 @@ assert.equal(scripts.length,1);new vm.Script(scripts[0][1],{filename:'light-be-p
 assert(text.includes('data:image/png;base64,')&&text.includes('data:image/webp;base64,'),'Original image assets remain embedded');
 assert(text.includes('Light Be — Part Two'));
 const currentManifest=withoutDecember6SermonBooklet(withoutMindenFollowUpPage(withoutGuestIntakeFiles(withoutGuestFlowFiles(JSON.parse(read('tools/site-build/public-files.json'))))));
-const manifest=withoutOutreachCityFiles(withoutPartnerPlatformFiles(withoutOutreachPrechecklistFiles(charterPublicFiles(currentManifest))));
+const manifest=withoutOutreachRegistrationExportFiles(withoutOutreachCityFiles(withoutPartnerPlatformFiles(withoutOutreachPrechecklistFiles(charterPublicFiles(currentManifest)))));
 assert.equal(manifest.filter(v=>v===target.replace(/^\//,'')).length,1,'Sunday booklet appears once in the explicit public manifest');
 const coordinator=['staff-outreach-access.html','assets/js/staff-outreach-access.js','assets/css/staff-outreach-access.css'];
 assert.equal(manifest.length,512,'Reviewed public files after Christmas Dinner registration removal');
