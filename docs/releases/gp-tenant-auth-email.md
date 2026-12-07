@@ -13,6 +13,8 @@ Use the dedicated synthetic Supabase preview project and its matching Netlify De
 
 Use synthetic recipients. For both brands, capture the provider email and verify the expected subject, logo, button, and link. Follow each invitation and recovery link into the shared finish page, save a password, and sign in again. Check expired and reused links, disallowed return destinations, and callback identity. Verify sign-in via the typed one-time code and via the email button. Keep link tokens and passwords out of logs and proof artifacts.
 
+The disposable GoTrue and Mailpit preview applies the same template manifest and delivers mail only to a local capture inbox. Run `node tools/backend-tests/tenant-auth-email.preview.mjs` with Docker Compose. On the sign-in and finish draft, set `TENANT_AUTH_BROWSER_PROOF=1` to include Chromium checks against that inbox.
+
 ## Rollback
 
 Before the preview patch, save the current values of `site_url`, `uri_allow_list`, and the eight Auth fields named in the manifest. Preserve the distinction between unset and configured fields. Compare the current values with the exact candidate before rollback so any intervening edits can be reviewed. Restore only the captured fields on the same preview project. Read back the restored values and verify the original preview callback and sign-in behavior.

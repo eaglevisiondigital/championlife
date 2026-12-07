@@ -122,7 +122,7 @@ async function open(suffix, options = {}) {
 }
 
 {
-  const recoveryFragment = `#access_token=${signedToken()}&refresh_token=${refreshToken}&type=recovery`;
+  const recoveryFragment = `#access_token=${signedToken()}&refresh_token=${refreshToken}&type=recovery&sb=`;
   const recovery = await open(`/finish?next=${encodeURIComponent('//foreign.invalid')}${recoveryFragment}`);
   assert.equal(recovery.element('finish-password-form').hidden, false);
   assert.deepEqual(recovery.events, [['refresh', refreshToken]]);
@@ -146,16 +146,18 @@ async function open(suffix, options = {}) {
   assert.equal(openInvite.element('finish-password-form').hidden, true);
   const mixed = await open(`/finish?type=invite&token_hash=${tokenHash}#access_token=${signedToken()}`);
   assert.equal(mixed.created, false);
+  const control = await open(`/finish#access_token=${signedToken()}&refresh_token=${refreshToken}&type=recovery&sb=invalid`);
+  assert.equal(control.created, false);
   const duplicated = await open(`/finish?type=invite&token_hash=${tokenHash}&next=/one&next=/two`);
   assert.equal(duplicated.created, false);
   const failed = await open(`/finish?type=signup&token_hash=${tokenHash}`, { verifyError: true });
   assert.equal(failed.element('finish-retry').hidden, false);
   assert.deepEqual(failed.events, [['verify', tokenHash, 'signup']]);
   const changed = { ...user };
-  const identity = await open(`/finish?type=signup&token_hash=${tokenHash}`, { getUser: () => changed });
+  const identity = await open(`/finish?type=invite&token_hash=${tokenHash}`, { getUser: () => changed });
   changed.id = randomUUID();
   await identity.submit('Unused password');
-  assert.deepEqual(identity.events, [['verify', tokenHash, 'signup']]);
+  assert.deepEqual(identity.events, [['verify', tokenHash, 'invite']]);
 }
 
 {
@@ -163,6 +165,11 @@ async function open(suffix, options = {}) {
   assert.equal(magic.element('finish-password-form').hidden, true);
   assert.deepEqual(magic.events.map(event => event[0]), ['verify', 'retain', 'navigate']);
   assert.deepEqual(magic.events.at(-1), ['navigate', '/my-discipleship.html']);
+
+  const signup = await open(`/finish?type=signup&token_hash=${tokenHash}`);
+  assert.equal(signup.element('finish-password-form').hidden, true);
+  assert.deepEqual(signup.events.map(event => event[0]), ['verify', 'retain', 'navigate']);
+  assert.deepEqual(signup.events.at(-1), ['navigate', `${base}/home`]);
 
   const flowId = 'a'.repeat(32);
   const code = randomUUID();

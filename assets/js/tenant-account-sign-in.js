@@ -58,7 +58,7 @@
     if (!session?.access_token || !session.user?.id) throw new Error('Missing session');
     const { data, error } = await api.getUser(session.access_token);
     const user = data?.user;
-    if (error || user?.id !== session.user.id || !user.email_confirmed_at ||
+    if (error || user?.id !== session.user.id || !user.email_confirmed_at || user.is_anonymous === true ||
         (email && user.email?.toLowerCase() !== email)) {
       throw new Error('The session identity could not be verified');
     }

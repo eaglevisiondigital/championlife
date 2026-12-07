@@ -18,14 +18,14 @@
     <div class="sign-in-body">
       <p id="sign-in-message" class="sign-in-message" role="status" aria-live="polite" hidden></p>
 
-      <form id="email-sign-in" novalidate hidden>
+      <form id="email-sign-in" method="post" novalidate hidden>
         <label for="sign-in-email">Email address</label>
         <input id="sign-in-email" name="email" type="email" autocomplete="email" required>
         <button type="submit" class="sign-in-primary">Email me a sign-in code</button>
         <button id="open-password-sign-in" type="button" class="sign-in-secondary">Use a password</button>
       </form>
 
-      <form id="code-sign-in" novalidate hidden>
+      <form id="code-sign-in" method="post" novalidate hidden>
         <label for="sign-in-code">Sign-in code</label>
         <input id="sign-in-code" name="code" class="sign-in-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="8" aria-describedby="sign-in-code-help" required>
         <p class="sign-in-help" id="sign-in-code-help">Enter the 6- or 8-digit code from your email, or open the sign-in link in that email.</p>
@@ -33,7 +33,7 @@
         <button type="button" class="sign-in-secondary" data-back-to-email>Use a different email</button>
       </form>
 
-      <form id="password-sign-in" novalidate hidden>
+      <form id="password-sign-in" method="post" novalidate hidden>
         <label for="password-email">Email address</label>
         <input id="password-email" name="email" type="email" autocomplete="username" required>
         <label for="sign-in-password">Password</label>

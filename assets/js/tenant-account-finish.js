@@ -6,8 +6,8 @@
   const validPath = path === routes?.finishPath() || path === routes?.finishPath('sowgo');
   const sowgo = Boolean(validPath && routes.isSowGo());
   const linkTypes = new Set(['signup', 'invite', 'recovery', 'magiclink', 'email']);
-  const passwordTypes = new Set(['signup', 'invite', 'recovery']);
-  const implicitFields = new Set(['access_token', 'refresh_token', 'type', 'expires_in', 'expires_at', 'token_type']);
+  const passwordTypes = new Set(['invite', 'recovery']);
+  const implicitFields = new Set(['access_token', 'refresh_token', 'type', 'expires_in', 'expires_at', 'token_type', 'sb']);
   const badLink = 'This account link is invalid, expired, or already used. Open your latest email or return to sign-in.';
 
   function takeCallback() {
@@ -36,7 +36,8 @@
       return { next, mode: 'code', code, flowId };
     }
 
-    if (!query.size && [...fragment.keys()].every(key => implicitFields.has(key) && fragment.getAll(key).length === 1)) {
+    if (!query.size && (!fragment.has('sb') || fragment.get('sb') === '') &&
+        [...fragment.keys()].every(key => implicitFields.has(key) && fragment.getAll(key).length === 1)) {
       const access = fragment.get('access_token');
       const refresh = fragment.get('refresh_token');
       const kind = fragment.get('type');

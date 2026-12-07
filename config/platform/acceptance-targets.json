@@ -6,11 +6,17 @@
   ],
   "branches": {
     "codex/gp-login-unification-phase-a-20261207": "unyjjdymahfsbwmravbk",
+    "codex/gp-login-unification-phase-b-20261207": "unyjjdymahfsbwmravbk",
     "codex/shared-platform-gate0": null,
     "codex/nmi-giving-friday-cutover": null,
     "codex/unified-outreach-production-v1": null
   },
   "previewBuilds": {
+    "codex/gp-login-unification-phase-b-20261207": {
+      "origin": "https://deploy-preview-223--championlifechurch.netlify.app",
+      "publishableKey": "sb_publishable_gYwqPEJmZmUd3iT1xR7-rQ_SVjUcsc1",
+      "tenantAccountSlug": "gp-phase-a-fixture-church"
+    },
     "codex/gp-login-unification-phase-a-20261207": {
       "origin": "https://deploy-preview-221--championlifechurch.netlify.app",
       "publishableKey": "sb_publishable_gYwqPEJmZmUd3iT1xR7-rQ_SVjUcsc1"
