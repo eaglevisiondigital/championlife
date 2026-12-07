@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';import{PGlite}from'@electric-sql/pglite';import{readFileSync,writeFileSync,mkdirSync}from'node:fs';import{createHash}from'node:crypto';import{baselineOrder,candidateOrder}from'./migration-order.mjs';
-import {guestFlowBase,guestFlowCandidateBlobs} from './nmi-integration-inventory.mjs';
+import {guestFlowBase,guestFlowCandidateBlobs,guestIntakeBase,guestIntakeCandidateBlobs,inviteSetupBase,inviteSetupCandidateBlobs} from './nmi-integration-inventory.mjs';
 const productionMain='f0d6fe9e07140dab6ed829ed5ccfdbb7af12e2fd',read=f=>readFileSync(new URL('../../supabase/migrations/'+f,import.meta.url),'utf8'),foundation=read(candidateOrder[0]),draft=read(candidateOrder[1]),db=new PGlite(),q=(s,p=[])=>db.query(s,p);let n=0;const ok=(x,l)=>{assert.ok(x,l);n++;console.log('PASS '+l)};
 const expectedTables=['private.outreach_registration_rate',...['campaign_admins','campaigns','campaign_assignments','campaign_registrants','campaign_audit','campaign_events','prize_participants','registration_settings','waiver_versions','event_registrations','event_attendees','waiver_signatures','waiver_corrections'].map(x=>'public.outreach_'+x)].sort();
 const expectedFunctions=[...['verified','admin','audit','event','immutable','csv_cell','registration_address','registration_can','registration_open','registration_config','registration_public_config','registration_coverage','registration_answers','registration_attendee','registration_sign','registration_submit','registration_gateway','registration_detail','registration_workspace'].map(x=>'private.outreach_'+x),...['config','gateway','workspace'].map(x=>'public.outreach_registration_'+x)].sort();
@@ -49,8 +49,15 @@ try{
   const actual=readFileSync(new URL('../../'+f,import.meta.url),'utf8');
   if(Object.hasOwn(guestFlowCandidateBlobs,f)){
    assert.equal(execFileSync('git',['show',guestFlowBase+':'+f],{encoding:'utf8'}),before);
-   assert.equal(execFileSync('git',['hash-object','--stdin'],{input:actual,encoding:'utf8'}).trim(),guestFlowCandidateBlobs[f]);
-   ok(true,'historic production source and reviewed guest flow revision preserved '+f);
+   const intakeHash=guestIntakeCandidateBlobs[f];
+   const inviteHash=inviteSetupCandidateBlobs[f];
+   const guestIntake=inviteHash?execFileSync('git',['show',inviteSetupBase+':'+f],{encoding:'utf8'}):actual;
+   const guestFlow=intakeHash?execFileSync('git',['show',guestIntakeBase+':'+f],{encoding:'utf8'}):actual;
+   const hash=contents=>execFileSync('git',['hash-object','--stdin'],{input:contents,encoding:'utf8'}).trim();
+   assert.equal(hash(guestFlow),guestFlowCandidateBlobs[f]);
+   if(intakeHash)assert.equal(hash(guestIntake),intakeHash);
+   if(inviteHash)assert.equal(hash(actual),inviteHash);
+   ok(true,'historic production source and exact reviewed revisions preserved '+f);
   }else{
    assert.equal(actual,f==='netlify.toml'?before+approvedWatchNetlifyExtension:before);
    ok(true,'production source preserved '+f+(f==='netlify.toml'?' plus exact Watch-only headers':''));
