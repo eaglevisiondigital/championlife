@@ -135,6 +135,7 @@ begin
       order by l.organization_id, l.person_id limit 1),
     (select nullif(btrim(p.first_name), '') from public.organization_people p
       where p.user_id = job.user_id order by p.organization_id, p.id limit 1),
+    (select nullif(btrim(p.first_name), '') from public.profiles p where p.user_id = job.user_id),
     case when jsonb_typeof(u.raw_user_meta_data->'first_name') = 'string'
       then nullif(btrim(u.raw_user_meta_data->>'first_name'), '') end)
   into first_name from auth.users u

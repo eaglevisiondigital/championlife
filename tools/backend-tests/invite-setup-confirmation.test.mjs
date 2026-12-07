@@ -17,7 +17,7 @@ const finish = (job, state, id = null) => value(
 const state = id => value('select state as value from private.global_propel_invite_confirmations where user_id = $1', [id]);
 const addUser = (id, localPart, invited, verified = false) => query(`
   insert into auth.users (id, email, invited_at, email_confirmed_at, raw_user_meta_data)
-  values ($1, $2, case when $3 then now() end, case when $4 then now() end, '{"first_name":"Preview"}')`,
+  values ($1, $2, case when $3 then now() end, case when $4 then now() end, '{"first_name":"Auth fallback"}')`,
   [id, `${localPart}@example.test`, invited, verified]);
 // GoTrue writes a temporary password and confirms email in separate updates.
 const initPassword = id => query("update auth.users set encrypted_password = 'placeholder-test-hash', confirmation_sent_at = null where id = $1", [id]);
@@ -40,6 +40,7 @@ try {
   await addUser(invited, 'invite', true);
   await addUser(existing, 'pre-existing', true, true);
   await addUser(normal, 'ordinary-signup', false);
+  await query("insert into public.profiles (user_id, first_name) values ($1, 'Preview')", [invited]);
   await load('../../supabase/release/global-propel-invite-confirmation-forward.sql');
   const org = await value("select id as value from public.organizations where slug = 'sowgo'");
   const first = randomUUID();
