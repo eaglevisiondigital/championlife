@@ -66,8 +66,13 @@ jobs:
             mismatch=''
             for file in "${files[@]}"; do
               if curl --fail --silent --show-error --proto '=https' --max-time 12 \
-                --output "$response" "$OUTREACH_PREVIEW_URL/$file" && cmp -s -- "$response" "dist/$file"; then
-                continue
+                --output "$response" "$OUTREACH_PREVIEW_URL/$file"; then
+                if cmp -s -- "$response" "dist/$file"; then
+                  continue
+                fi
+                if [[ "$file" == *.html ]] && node tools/backend-tests/outreach-city-preview-html.mjs "dist/$file" "$response"; then
+                  continue
+                fi
               fi
               mismatch=$file
               break
