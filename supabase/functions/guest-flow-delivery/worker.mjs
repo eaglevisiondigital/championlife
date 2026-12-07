@@ -22,6 +22,7 @@ export function guestDeliveryConfig(env) {
     siteOrigin: env('GUEST_FLOW_SITE_ORIGIN'),
     resendKey: env('GUEST_RESEND_API_KEY'),
     emailFrom: env('GUEST_EMAIL_FROM'),
+    pastorRoddyVideoUrl: env('GUEST_PASTOR_RODDY_VIDEO_URL'),
     twilioAccount: env('GUEST_TWILIO_ACCOUNT_SID'),
     twilioToken: env('GUEST_TWILIO_AUTH_TOKEN'),
     twilioMessagingService: env('GUEST_TWILIO_MESSAGING_SERVICE_SID')
@@ -64,11 +65,11 @@ export function guestDeliveryRpc(config, fetcher = fetch) {
   };
 }
 
-export function guestDeliveryMessage(claim, siteOrigin) {
+export function guestDeliveryMessage(claim, siteOrigin, { pastorRoddyVideoUrl, showPendingVideo } = {}) {
   if (!origin(siteOrigin)) throw new Error('Guest delivery origin unavailable');
   const pastorTemplate = PASTOR_EMAIL_KINDS.get(claim.kind);
   if (claim.recipient === 'guest' && claim.channel === 'email' && pastorTemplate) {
-    return renderGuestPartnerEmail(pastorTemplate, { firstName: claim.first_name, siteOrigin });
+    return renderGuestPartnerEmail(pastorTemplate, { firstName: claim.first_name, siteOrigin, pastorRoddyVideoUrl, showPendingVideo });
   }
   if (claim.recipient === 'staff' && STAFF_HREF.test(claim.href) && claim.channel === 'email' &&
       typeof claim.title === 'string' && /^[a-z -]{1,100}$/i.test(claim.title)) {
@@ -190,7 +191,7 @@ export function createGuestDeliveryHandler(config, { fetcher = fetch, rpc, send 
             !['email', 'sms'].includes(claim.channel)) throw new Error('Guest delivery claim unavailable');
         let message;
         try {
-          message = guestDeliveryMessage(claim, config.siteOrigin);
+          message = guestDeliveryMessage(claim, config.siteOrigin, config);
         } catch {
           await persist('result', claim.id, claim.lease, { state: 'held', code: 'invalid_message' });
           counts.held = (counts.held ?? 0) + 1;

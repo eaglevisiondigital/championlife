@@ -68,7 +68,36 @@ function httpsUrl(value) {
   return url;
 }
 
-export function renderGuestPartnerEmail(kind, { firstName, siteOrigin = CHAMPION_LIFE } = {}) {
+function pastorVideoSlot(value, showPending) {
+  let href;
+  if (value) {
+    try {
+      href = httpsUrl(value).href;
+    } catch {
+      // Keep the guest follow-up deliverable when an optional URL is invalid.
+    }
+  }
+  if (!href && !showPending) return null;
+
+  const title = 'A video from Pastor Roddy';
+  const status = 'Awaiting David’s link';
+  const content = href
+    ? `<a href="${escapeHtml(href)}" style="color:${NAVY};font-weight:bold;">${title}</a>`
+    : `<strong>${title}</strong><br><span style="font-size:14px;color:#555;">${status}</span>`;
+  return {
+    text: `${title}\n${href ?? status}`,
+    html: `
+    <tr><td class="card-cell" style="padding:6px 42px 0;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+        <tr><td align="center" bgcolor="#f4f2ec" style="padding:14px;border:1px solid #e3e3e3;border-radius:6px;font-family:Arial,sans-serif;font-size:16px;line-height:1.5;color:${NAVY};">${content}</td></tr>
+      </table>
+    </td></tr>`
+  };
+}
+
+export function renderGuestPartnerEmail(kind, {
+  firstName, siteOrigin = CHAMPION_LIFE, pastorRoddyVideoUrl, showPendingVideo = false
+} = {}) {
   if (!Object.hasOwn(TEMPLATES, kind)) throw new Error('Unknown guest or partner email');
   const { subject, headline, paragraphs, buttons, links = [] } = TEMPLATES[kind];
   const origin = httpsUrl(siteOrigin).origin;
@@ -76,6 +105,7 @@ export function renderGuestPartnerEmail(kind, { firstName, siteOrigin = CHAMPION
   const registrationUrl = `${origin}/dream-track-access.html`;
   const name = typeof firstName === 'string' ? firstName.trim().replace(/\s+/gu, ' ') : '';
   const greeting = `Dear ${name || 'friend'},`;
+  const video = kind === 'first-visit' ? pastorVideoSlot(pastorRoddyVideoUrl, showPendingVideo) : null;
   const hrefFor = link => link.href ?? registrationUrl;
   const buttonHtml = buttons.map(button => `
     <table role="presentation" cellpadding="0" cellspacing="0" style="display:inline-table;margin:6px 4px;">
@@ -89,6 +119,7 @@ export function renderGuestPartnerEmail(kind, { firstName, siteOrigin = CHAMPION
     subject,
     senderName: SENDER_NAME,
     text: [headline, greeting, ...paragraphs.map(paragraph => paragraph.replace(/<\/?strong>/g, '')),
+      ...(video ? [video.text] : []),
       [...buttons, ...links].map(link => `${link.label}: ${hrefFor(link)}`).join('\n'),
       `${SIGN_OFF}\n${SENDER_NAME}\n${CHURCH_NAME}`].join('\n\n'),
     html: `<!doctype html>
@@ -107,7 +138,7 @@ export function renderGuestPartnerEmail(kind, { firstName, siteOrigin = CHAMPION
     <tr><td class="card-cell" style="padding:8px 42px 0;font-family:Arial,sans-serif;font-size:16px;line-height:1.65;color:#333;">
       <p>${escapeHtml(greeting)}</p>
       ${paragraphs.map(paragraph => `<p>${paragraph}</p>`).join('\n      ')}
-    </td></tr>
+    </td></tr>${video?.html ?? ''}
     <tr><td class="card-cell" align="center" style="padding:18px 42px 6px;">${buttonHtml}
       ${linkHtml ? `<p style="margin:10px 0 0;font-family:Arial,sans-serif;font-size:14px;">${linkHtml}</p>` : ''}
     </td></tr>
