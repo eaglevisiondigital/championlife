@@ -12,8 +12,11 @@
 /dream-track/ /dream-track.html 200
 /dot /dot.html 200
 /connect /dot.html 200
-/connect-card /guest-visit-connection-card.html 301
-/connect-card.html /guest-visit-connection-card.html 301
+/connection-card /connection-card.html 200
+/connection-card/ /connection-card.html 200
+/connect-card /connection-card.html 301
+/connect-card.html /connection-card.html 301
+/guest-visit-connection-card /connection-card.html 301!
 /dream-team /dream-team-signup.html 200
 /prayer-confessions /prayer-confessions.html 200
 /prayer-confessions/ /prayer-confessions.html 200
