@@ -26,6 +26,8 @@ https://championlifefwb.com/watch
 
 We are praying for you, and we hope to see you soon.
 
+We would also love for you to join us at Rediscover Church in Bessemer this Sunday at 10:00 AM.
+
 The SowGo Team
 Champion Life`;
 const key = `sowgo-campaign-email-v1/${delivery}`;
@@ -95,6 +97,7 @@ test('renders the exact follow-up with personal greeting, logo and linked button
   assert.equal(personalized.subject, subject);
   assert.equal(personalized.text, body.replace('[FIRST NAME]', 'Ada'));
   assert.match(personalized.html, /alt="SowGo Outreach"/);
+  assert.match(personalized.html, /Rediscover Church in Bessemer this Sunday at 10:00 AM/);
   assert.match(personalized.html, /https:\/\/championlifefwb\.com\/assets\/images\/sowgo-logo\.png/);
   assert.deepEqual([...personalized.html.matchAll(/href="([^\"]+)"/g)].map(match => match[1]), [
     'https://championlifefwb.com/bessemer/', 'https://championlifefwb.com/watch'
