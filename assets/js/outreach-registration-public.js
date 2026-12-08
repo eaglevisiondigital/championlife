@@ -1,5 +1,60 @@
-(async()=>{'use strict';const root=document.getElementById('outreach-registration-app'),el=window.OutreachUI.el,cfg=window.CHAMPION_LIFE_SUPABASE,slug=new URLSearchParams(location.search).get('campaign');let token='',widget;
- try{if(!cfg||!/^[a-z0-9][a-z0-9-]{2,79}$/.test(slug||''))throw Error('Registration is not open.');const client=window.supabase.createClient(cfg.url,cfg.publishableKey,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}});const{data,error}=await client.rpc('outreach_registration_config',{p_slug:slug});if(error||!data)throw Error('Registration is not open.');root.replaceChildren();const minden=slug==='minden-2026'&&data.slug===slug;const isFamilyEvent=!!data.event_profile?.public_name;document.getElementById('registration-title').textContent=isFamilyEvent?'Event Registration':data.name;document.getElementById('registration-brand-name').textContent=isFamilyEvent?'FREE FAMILY FUN':(data.organization_name||data.name)+' · OUTREACH';const logo=document.getElementById('registration-logo');if(isFamilyEvent){logo.src='assets/images/logo-gold.png';logo.alt='Champion Life Church';logo.hidden=false;}else if(data.logo_asset){logo.src=data.logo_asset;logo.alt=data.organization_name||data.name;}else logo.hidden=true;const hosted=document.getElementById('registration-hosted-by');if(hosted){hosted.textContent=isFamilyEvent?'Hosted by Champion Life Church + '+(minden?'Living Word Minden':data.venue?.name||'our local host church'):'';hosted.hidden=!isFamilyEvent;}
+(async () => {
+ 'use strict';
+ const root = document.getElementById('outreach-registration-app');
+ const el = window.OutreachUI.el;
+ const cfg = window.CHAMPION_LIFE_SUPABASE;
+ const slugs = new URLSearchParams(location.search).getAll('campaign');
+ const [slug] = slugs;
+ const minden = slugs.length === 1 && slug === 'minden-2026';
+ const huntsville = slugs.length === 1 && slug === 'huntsville-2026';
+ const title = document.getElementById('registration-title');
+ const logo = document.getElementById('registration-logo');
+ const brand = document.getElementById('registration-brand-name');
+ const hosted = document.getElementById('registration-hosted-by');
+ let token = '', widget;
+ if (minden || huntsville) {
+  title.textContent = minden ? 'Minden Family Fun Day Registration' : 'Event Registration';
+  document.title = title.textContent + ' · Champion Life';
+  brand.textContent = 'FREE FAMILY FUN';
+  brand.hidden = false;
+  logo.src = 'assets/images/logo-gold.png';
+  logo.alt = 'Champion Life Church';
+  logo.hidden = false;
+  hosted.textContent = minden
+   ? 'Hosted by Champion Life + Living Word Minden'
+   : 'Hosted by Champion Life Church + Cornerstone Word of Life Church';
+  hosted.hidden = false;
+ }
+ if (huntsville) {
+  const description = document.getElementById('registration-description');
+  description.textContent = 'Bring the whole family for a fun day with music, games, inflatables, giveaways, free bicycles, and free tablets.';
+  description.hidden = false;
+ }
+
+ try {
+  if (!cfg || slugs.length !== 1 || !/^[a-z0-9][a-z0-9-]{2,79}$/.test(slug || '')) throw Error('Registration is not open.');
+  const client = window.supabase.createClient(cfg.url, cfg.publishableKey, {
+   auth: {persistSession: false, autoRefreshToken: false, detectSessionInUrl: false}
+  });
+  const {data, error} = await client.rpc('outreach_registration_config', {p_slug: slug});
+  if (error || !data || ((minden || huntsville) && data.slug !== slug)) throw Error('Registration is not open.');
+  root.replaceChildren();
+  if (!minden && !huntsville) {
+   const family = !!data.event_profile?.public_name;
+   const organization = data.organization_name || data.name;
+   title.textContent = family ? 'Event Registration' : data.name;
+   brand.textContent = family ? 'FREE FAMILY FUN' : organization + ' · OUTREACH';
+   brand.hidden = false;
+   if (family || data.logo_asset) {
+    logo.src = family ? 'assets/images/logo-gold.png' : data.logo_asset;
+    logo.alt = family ? 'Champion Life Church' : organization;
+    logo.hidden = false;
+   }
+   if (family) {
+    hosted.textContent = 'Hosted by Champion Life Church + ' + (data.venue?.name || 'our local host church');
+    hosted.hidden = false;
+   }
+  }
  const hero=document.getElementById('registration-event-details');if(hero){hero.replaceChildren();window.OutreachRegistrationForm.eventDetails(hero,data);if(data.event_profile?.highlights)hero.append(el('p',data.event_profile.highlights,{class:'registration-highlights'}));hero.append(el('p',data.instructions||''));}
  const challenge=el('div',null,{class:'campaign-panel'}),status=el('p','Complete the security check before submitting.');challenge.append(status);root.append(challenge);
  const start=()=>{if(!window.turnstile)return;clearInterval(timer);if(!cfg.outreachSiteKey){status.textContent='Registration security verification is not configured.';return;}widget=window.turnstile.render(challenge,{sitekey:cfg.outreachSiteKey,size:'compact',action:'outreach-registration',callback:t=>{token=t},'expired-callback':()=>{token=''},'error-callback':()=>{token=''}})};const timer=setInterval(start,200);start();setTimeout(()=>clearInterval(timer),10000);

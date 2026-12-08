@@ -8,14 +8,16 @@ const t=base(),calls=[];let blocked=false,signed=true,listener;t.w.URL.createObj
 
 // Exercise the real guest entrypoint with disconnected RPC/challenge mocks.
 const publicSource=readFileSync(new URL('../../assets/js/outreach-registration-public.js',import.meta.url),'utf8');
+const publicMarkup=readFileSync(new URL('../../outreach-register.html',import.meta.url),'utf8').match(/<body>(.*?)<\/body>/s)[1];
 async function guest(slug='synthetic-outreach',data=config){
  const t=base();t.dom.reconfigure({url:'https://preview.example.test/outreach-register.html?campaign='+slug});
- t.d.body.innerHTML='<img id="registration-logo"><p id="registration-brand-name"></p><p id="registration-hosted-by"></p><div id="registration-event-details"></div><h1 id="registration-title"></h1><div id="outreach-registration-app"></div>';
+ t.d.body.innerHTML=publicMarkup;
  const calls=[];let challenge,resets=0,removes=0,removedBeforeConfirmation=false;
  t.w.CHAMPION_LIFE_SUPABASE={url:'https://acceptance.example.test',publishableKey:'SYNTHETIC_PUBLIC',outreachSiteKey:'SYNTHETIC_SITE'};
  t.w.supabase={createClient:(url,key,opts)=>{calls.push({url,key,opts});return{rpc:async(name,p)=>{calls.push({name,p});return{data}}}}};
  t.w.turnstile={render:(el,opts)=>{challenge=opts;return 1},reset:()=>resets++,remove:()=>{removes++;removedBeforeConfirmation=!!t.d.querySelector('form')}};
  t.w.AbortSignal.timeout=()=>new t.w.AbortController().signal;
+ t.w.TextEncoder=TextEncoder;
  t.w.fetch=async(url,init)=>{calls.push({url,init});return{ok:true,status:200,json:async()=>({accepted:true,reference:'R-ABCDEF0123456789',attendee_count:1})}};
  t.w.eval(publicSource);await tick();return{...t,calls,get challenge(){return challenge},get resets(){return resets},get removes(){return removes},get removedBeforeConfirmation(){return removedBeforeConfirmation}};
 }
@@ -25,12 +27,25 @@ ok(g.d.getElementById('registration-logo').getAttribute('src')==='assets/images/
 const family=await guest('synthetic-family',{...config,event_profile:{public_name:'SYNTHETIC FAMILY EVENT'}});
 ok(family.d.getElementById('registration-logo').getAttribute('src')==='assets/images/logo-gold.png'&&family.d.getElementById('registration-brand-name').textContent==='FREE FAMILY FUN'&&family.d.getElementById('registration-title').textContent==='Event Registration','family-facing event uses Champion Life public hero branding');family.dom.window.close();
 const minden=await guest('minden-2026',{
- ...config,slug:'minden-2026',event_profile:{public_name:'FAMILY FUN DAY'},venue:{name:'Victory Park'},
+ ...config,slug:'minden-2026',event_start:'2026-12-19T18:00:00Z',event_end:'2026-12-19T20:00:00Z',
+ event_profile:{public_name:'FAMILY FUN DAY',on_site_registration_at:'2026-12-19T11:30:00-06:00'},venue:{name:'Victory Park'},
  waiver:{...config.waiver,id:'2402b492-ba03-48b2-ac34-ca45e6a9530e',media_text:'Synthetic media release',media_required:true,media_initials_required:true},
 });
-ok(minden.d.getElementById('registration-hosted-by').textContent==='Hosted by Champion Life Church + Living Word Minden'&&minden.d.getElementById('registration-event-details').textContent.includes('Victory Park'),'Minden form separates its host from the event venue');
+ok(minden.d.getElementById('registration-hosted-by').textContent==='Hosted by Champion Life + Living Word Minden'&&minden.d.getElementById('registration-event-details').textContent.includes('Victory Park'),'Minden form separates its host from the event venue');
+ok(minden.d.getElementById('registration-event-details').textContent.includes('Registration opens at 11:30 AM CST')&&!/Cornerstone|free tablets/.test(minden.d.body.textContent),'Minden shows its own registration time and event details');
 ok(!minden.d.body.textContent.includes('Optional Consent')&&minden.d.body.textContent.includes('Synthetic media release')&&minden.d.body.textContent.includes('Media Release Initials'),'Minden uses the published waiver and separate media release without optional contact consent');
 ok([...minden.d.querySelectorAll('select option')].some(option=>option.value==='bicycle')&&![...minden.d.querySelectorAll('select option')].some(option=>option.value==='tablet'),'Minden shows its bicycle preference without adding a tablet option');
+for(const [label,value] of Object.entries({'Primary Adult First Name':'Morgan','Primary Adult Last Name':'Fixture',Email:'synthetic@example.test','Mobile Phone':'+12025550100',Address:'100 Synthetic Avenue','Attendee First Name':'Morgan','Attendee Last Name':'Fixture',Age:'38'})){
+ const input=set(minden,label,value);
+ input.dispatchEvent(new minden.w.Event('input',{bubbles:true}));
+}
+for(const [label,value] of Object.entries({'Typed Legal Name':'Morgan Fixture','Signer Relationship':'self','Morgan Fixture':true,'I have read and acknowledge this waiver.':true,'I am an adult with authority to sign for each selected attendee.':true,'I give permission under the media release above.':true,'Media Release Initials':'MF'}))set(minden,label,value);
+minden.challenge.callback('synthetic-challenge');
+minden.d.querySelector('form').requestSubmit();
+await tick();
+const mindenSubmission=JSON.parse(minden.calls.find(call=>call.init).init.body);
+ok(mindenSubmission.slug==='minden-2026'&&mindenSubmission.payload.attendees.length===1&&minden.d.querySelector('.registration-reference').textContent==='R-ABCDEF0123456789','Minden submits one household and renders its receipt');
+ok(minden.d.querySelector('.registration-confirmation').textContent.includes('Registration opens at 11:30 AM CST')&&new URL(minden.d.querySelector('a[href^="https://calendar.google.com"]').href).searchParams.get('details').includes('11:30 AM CST'),'Minden receipt and calendar show the configured on-site time');
 minden.dom.window.close();
 ok(g.challenge.action==='outreach-registration','guest challenge uses dedicated action');
 ok(g.challenge.size==='compact','security widget fits the 320px public form without weakening verification');
@@ -75,5 +90,7 @@ for(const [failure,expected,definitive] of [[400,'Prize preference is optional',
  if(!definitive){ok(sent.length===1&&x.d.body.textContent.includes('pending confirmation'),'ambiguous '+failure+' freezes original submission');set(x,'Primary Adult First Name','Morgan');await send();assert.equal(JSON.stringify(sent[0].payload),JSON.stringify(sent[1].payload));}
  ok(sent.length===2&&!!x.d.querySelector('.registration-confirmation'),(definitive?'definitive rejection permits correction ':'same-payload recovery ')+failure);assert.deepEqual(x.errors,[]);x.dom.window.close();
 }
-const missing=await guest('synthetic-outreach',null);ok(missing.d.body.textContent.includes('Registration is not open.')&&!missing.d.querySelector('form'),'unavailable guest campaign fails closed');missing.dom.window.close();
+const missing=await guest('synthetic-outreach',null);ok(missing.d.body.textContent.includes('Registration is not open.')&&!missing.d.querySelector('form')&&!missing.d.body.textContent.includes('Cornerstone Word of Life Church'),'unavailable guest campaign fails closed without another city’s branding');missing.dom.window.close();
+const closedMinden=await guest('minden-2026',null);ok(closedMinden.d.body.textContent.includes('Registration is not open.')&&closedMinden.d.getElementById('registration-hosted-by').textContent==='Hosted by Champion Life + Living Word Minden','unavailable Minden keeps its own host');closedMinden.dom.window.close();
+const closedHuntsville=await guest('huntsville-2026',null);ok(closedHuntsville.d.body.textContent.includes('Registration is not open.')&&closedHuntsville.d.getElementById('registration-hosted-by').textContent==='Hosted by Champion Life Church + Cornerstone Word of Life Church','unavailable Huntsville keeps its own host');closedHuntsville.dom.window.close();
 console.log(`${count} Phase C DOM checks passed`);

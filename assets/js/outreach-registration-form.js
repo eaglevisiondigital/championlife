@@ -52,15 +52,23 @@ window.OutreachRegistrationForm=(()=>{
    try{await onSubmit(payload);try{sessionStorage.removeItem(storageKey)}catch{}}catch(e){if(e.definitive===true)frozen=null;error.hidden=false;error.textContent=e.message||'Unable to submit. Please retry.'}finally{pending=false;submit.disabled=false}
   };return{form,rows,addMember,requestKey};
  }
+ function onSiteTime(config){
+  const value=config.event_profile?.on_site_registration_at;
+  if(!value)return '';
+  const options={hour:'numeric',minute:'2-digit',timeZone:config.timezone||'America/Chicago'};
+  if(config.slug==='minden-2026')options.timeZoneName='short';
+  return new Intl.DateTimeFormat('en-US',options).format(new Date(value));
+ }
  function eventDetails(root,config){
   const zone=config.timezone||'America/Chicago',time=value=>new Intl.DateTimeFormat('en-US',{hour:'numeric',minute:'2-digit',timeZone:zone}).format(new Date(value));
-  if(config.event_start){root.append(el('p',new Intl.DateTimeFormat('en-US',{weekday:'long',month:'long',day:'numeric',year:'numeric',timeZone:zone}).format(new Date(config.event_start)),{class:'registration-event-date'}));if(config.event_profile?.on_site_registration_at)root.append(el('p','Registration opens: '+time(config.event_profile.on_site_registration_at)));root.append(el('p','Event: '+time(config.event_start)+(config.event_end?' – '+time(config.event_end):'')+' · '+zone));}
+  if(config.event_start){root.append(el('p',new Intl.DateTimeFormat('en-US',{weekday:'long',month:'long',day:'numeric',year:'numeric',timeZone:zone}).format(new Date(config.event_start)),{class:'registration-event-date'}));const registrationTime=onSiteTime(config);if(registrationTime)root.append(el('p',(config.slug==='minden-2026'?'Registration opens at ':'Registration opens: ')+registrationTime));root.append(el('p','Event: '+time(config.event_start)+(config.event_end?' – '+time(config.event_end):'')+' · '+zone));}
   if(config.venue?.name)root.append(el('p',config.venue.name,{class:'registration-venue'}));if(config.venue?.address)root.append(el('p',config.venue.address));
  }
  function calendar(config){
   if(!config.event_start||!config.event_end)return null;
   const stamp=value=>new Date(value).toISOString().replace(/[-:]/g,'').replace(/\.\d{3}/,''),start=stamp(config.event_start),end=stamp(config.event_end);
-  const title=config.event_profile?.public_name||config.name,location=[config.venue?.name,config.venue?.address].filter(Boolean).join(', '),description=(config.event_profile?.on_site_registration_at?'Registration opens at '+new Intl.DateTimeFormat('en-US',{hour:'numeric',minute:'2-digit',timeZone:config.timezone}).format(new Date(config.event_profile.on_site_registration_at))+'. ':'')+(config.instructions||'');
+  const registrationTime=onSiteTime(config);
+  const title=config.event_profile?.public_name||config.name,location=[config.venue?.name,config.venue?.address].filter(Boolean).join(', '),description=(registrationTime?'Registration opens at '+registrationTime+'. ':'')+(config.instructions||'');
   const google=new URL('https://calendar.google.com/calendar/render');for(const[k,v]of Object.entries({action:'TEMPLATE',text:title,dates:start+'/'+end,ctz:config.timezone,location,details:description}))google.searchParams.set(k,v);
   const escape=value=>String(value).replace(/\\/g,'\\\\').replace(/\r?\n/g,'\\n').replace(/,/g,'\\,').replace(/;/g,'\\;');
   const lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Champion Life//Outreach Registration//EN','CALSCALE:GREGORIAN','BEGIN:VEVENT','UID:'+config.slug+'@championlifefwb.com','DTSTAMP:'+stamp(new Date()),'DTSTART:'+start,'DTEND:'+end,'SUMMARY:'+escape(title),'LOCATION:'+escape(location),'DESCRIPTION:'+escape(description),'END:VEVENT','END:VCALENDAR'];
