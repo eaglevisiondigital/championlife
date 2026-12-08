@@ -1,6 +1,6 @@
 // Public-only bridge to the existing production discovery endpoint. No Auth,
 // synthetic organization, staff authority, QA recording or Publisher dependency.
-import {champion,gatherings,videoId} from './core.mjs';
+import {champion,facebookVideo,gatherings,videoId} from './core.mjs';
 export const publicConfig=Object.freeze({...champion,organization:null,personalNotes:false,localSynthetic:false,
  timezone:'America/Chicago',giving:'/give.html',schedule:[
  {key:'morning-prayer',name:'Morning Prayer',days:[1,2,3,4,5],hour:6,minute:0},
@@ -38,6 +38,21 @@ export function discoveryReceipt(data,now=Date.now()){
  }
  return {state:'scheduled',checkedAt:now,provider:'youtube',identity:null,videoId:null};
 }
+
+export function facebookDiscoveryReceipt(data, now = Date.now()) {
+  const checkedAt = data?.checkedAt;
+  if (!Number.isFinite(checkedAt) || checkedAt > now + 5000 || checkedAt <= now - 90000 ||
+      typeof data.live !== 'boolean') throw new Error('Invalid Facebook discovery response');
+  const receipt = { checkedAt, provider: 'facebook', identity: null, videoId: null };
+  if (!data.live && data.videoId === null && !data.url) {
+    return { ...receipt, state: data.error ? 'unavailable' : 'scheduled' };
+  }
+  const url = facebookVideo(data.url, publicConfig);
+  if (!data.live || data.error || !url || url.split('/').filter(Boolean).at(-1) !== data.videoId) {
+    throw new Error('Exact Facebook live video required');
+  }
+  return { ...receipt, state: 'live', identity: url, videoId: data.videoId, url, provenance: 'facebook-verified-live' };
+}
 export const archiveBooklets=Object.freeze([
  Object.freeze({id:'wednesday-2026-12-02',kind:'wednesday-worship',date:'2026-12-02',title:'Rich, Refreshed, Blessed — Part Three',url:'/booklets/rich-refreshed-blessed-part-three/index.html',current:true}),
  Object.freeze({id:'sunday-2026-11-22',kind:'sunday-worship',date:'2026-11-22',title:'Light Be — Part Two',url:'/booklets/light-be-part-two/index.html',current:false}),
@@ -52,7 +67,6 @@ export function bookletFor(kind,selection){
 export const publicWatchConfig=Object.freeze({
   ...publicConfig,
   legacyYouTubeDiscovery: true,
-  facebookVideo: 'https://www.facebook.com/ChampionLifeFWB/videos/1689594815838186/',
   waitingImage: '/assets/images/hero-roddy-approved.webp',
   waitingAlt: 'Pastor Roddy teaching',
   sermonNotesUrl: '/sermon-notes.html',
