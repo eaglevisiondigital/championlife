@@ -105,8 +105,7 @@ function checkProductionConfiguration(browser, env, hosted) {
   if (hosted) {
     if (env.SUPABASE_URL?.replace(/\/$/, '') !== productionSupabaseUrl) invalid.push('SUPABASE_URL');
     if (!env.SUPABASE_SERVICE_ROLE_KEY?.trim()) invalid.push('SUPABASE_SERVICE_ROLE_KEY');
-    if (!/^[A-Za-z0-9_-]{12,80}$/.test(env.OUTREACH_PUBLIC_SITE_KEY || '') ||
-        /^[123]x0+/.test(env.OUTREACH_PUBLIC_SITE_KEY)) invalid.push('OUTREACH_PUBLIC_SITE_KEY');
+    if (!/^0x[A-Za-z0-9_-]{20,}$/.test(env.OUTREACH_PUBLIC_SITE_KEY || '')) invalid.push('OUTREACH_PUBLIC_SITE_KEY');
   }
   if (invalid.length) {
     throw new Error(`Production publish blocked: missing or invalid ${invalid.join(', ')}.`);
