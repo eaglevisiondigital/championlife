@@ -100,6 +100,13 @@ try {
     assert.equal(find('family-households').querySelector('img'), null);
   });
 
+  window.CHAMPION_LIFE_SUPABASE = {tenantAccountSlug: 'gp-phase-a-fixture-church'};
+  find('family-refresh').click();
+  await wait();
+  check('Family Hub uses the same configured tenant as account Home on the hosted preview', () => {
+    assert.equal(requests.at(-1).params.p_organization, 'gp-phase-a-fixture-church');
+  });
+
   holdNext = true;
   find('family-refresh').click();
   await wait();

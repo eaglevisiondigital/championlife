@@ -8,7 +8,7 @@ export const root=fileURLToPath(new URL('../../',import.meta.url));
 export const context=Object.freeze({callback:'/outreach-login.html',fallback:'/outreach.html',storage:'championlife-outreach-auth-next'});
 export const preservedHashes=Object.freeze({
  'discipleship-login.html':'7e783b81c580aad730c0ddceed5ef045d56e958d0192bffa2c58b0fb9b0d994b',
- 'assets/js/champion-life-auth.js':'f1d277ea1cb5cf608de471b0a62f6ae41c9ecdc3b675960628083ee4e1df3cb4',
+ 'assets/js/champion-life-auth.js':'e45f743b9c746b2aa2ea1e2d967a7343bd4664850ab8d3860621f474dda192d6',
  'assets/js/staff-session.js':'3cdb0357988d022bd8f9a9ad8fb95f8ff3d44841444993b7f20eb2193e3656a4',
  'assets/images/sowgo-logo.png':'3cddfc935317290967f98e7697cee625756141706e7b46c72d96fba3af4d219c'
 });

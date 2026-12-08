@@ -123,33 +123,6 @@ function tenantPreviewConfiguration(env, production) {
   return { url, publishableKey, tenantPreview: true };
 }
 
-function tenantPreviewLogin(source) {
-  const replacements = [
-    [/^<header class="site-header">[^\n]+<\/header>\n/gm, ''],
-    [/^      <div class="auth-links">[^\n]+<\/div>\n/gm, ''],
-    [/^<script src="assets\/js\/site\.js"><\/script>\n/gm, ''],
-    [/<title>Discipleship Login \| Champion Life Church<\/title>/g, '<title>Staff Workspace Sign-In</title>'],
-    [/<meta name="description" content="Sign in to Champion Life Discipleship to save course progress and continue across devices\.">/g,
-      '<meta name="description" content="Sign in to your staff workspace.">'],
-    [/<span class="eyebrow">Champion Life Discipleship<\/span>/g, '<span class="eyebrow">Staff Workspace</span>'],
-    [/<h1>Pick up where you left off\.<\/h1>/g, '<h1>Sign in to your workspace</h1>'],
-    [/<p>Sign in with your email so your Getting a Grip progress and answers can follow you across your phone, tablet and computer\.<\/p>/g,
-      '<p>Use the email address associated with your staff access or invitation.</p>'],
-    [/const fallback = '\/my-discipleship\.html';/g, "const fallback = '/staff-people.html';"],
-    [/if \(url\.origin !== location\.origin \|\| !\/\^https\?:\$\/\.test\(url\.protocol\) \|\|/g,
-      "if (url.origin !== location.origin || !/^https?:$/.test(url.protocol) ||\n          !['/staff-people.html', '/tenant-owner-invite.html'].includes(url.pathname) ||"],
-    [/\(fragment\.has\('type'\) && !\['magiclink','email'\]\.includes\(fragment\.get\('type'\)\)\)/g,
-      "(params.has('type') || (fragment.has('type') && (fragment.getAll('type').length!==1 || !['magiclink','email','signup'].includes(fragment.get('type')))))"],
-    [/Check your email for your Champion Life sign-in code or secure sign-in link\./g,
-      'Check your email for your sign-in code or secure sign-in link.']
-  ];
-  for (const [pattern, replacement] of replacements) {
-    if ([...source.matchAll(pattern)].length !== 1) throw new Error('Review the changed canonical sign-in page before building the tenant preview.');
-    source = source.replace(pattern, () => replacement);
-  }
-  return source;
-}
-
 export function previewConfiguration(env, production) {
   const url = env.CHAMPION_PREVIEW_SUPABASE_URL || '';
   const publishableKey = env.CHAMPION_PREVIEW_SUPABASE_PUBLISHABLE_KEY || '';
@@ -221,19 +194,35 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
   const sourceConfig = await readFile(path.join(root, configPath), 'utf8');
   const sandbox = { window: {} };
   vm.runInNewContext(sourceConfig, sandbox, { timeout: 1000 });
-  let config = isolated ? previewConfiguration(env, sandbox.window.CHAMPION_LIFE_SUPABASE) : null;
-  if (tenantPreview) config = tenantPreviewConfiguration(env, sandbox.window.CHAMPION_LIFE_SUPABASE);
+  const production = sandbox.window.CHAMPION_LIFE_SUPABASE;
+  let config = tenantPreview ? tenantPreviewConfiguration(env, production) : null;
   // Candidate pins must be reviewed separately; no shared/prod fallback.
-  if(isolated) {
-    const targets=JSON.parse(await readFile(path.join(root,'config/platform/acceptance-targets.json'),'utf8'));
-    const ref=targets.branches[branch];
-    config=null;
-    if(ref && /^[a-z0-9]{20}$/.test(ref) && !targets.denied.includes(ref) && env.CHAMPION_PREVIEW_SUPABASE_URL===`https://${ref}.supabase.co` && /^sb_publishable_[A-Za-z0-9_-]+$/.test(env.CHAMPION_PREVIEW_SUPABASE_PUBLISHABLE_KEY||'') && env.CHAMPION_PREVIEW_SUPABASE_PUBLISHABLE_KEY!==sandbox.window.CHAMPION_LIFE_SUPABASE.publishableKey) config={url:env.CHAMPION_PREVIEW_SUPABASE_URL,publishableKey:env.CHAMPION_PREVIEW_SUPABASE_PUBLISHABLE_KEY,outreachSiteKey:'1x00000000000000000000AA'};
+  if (isolated) {
+    const targets = JSON.parse(await readFile(path.join(root, 'config/platform/acceptance-targets.json'), 'utf8'));
+    const ref = targets.branches[branch];
+    const url = `https://${ref}.supabase.co`;
+    if (/^[a-z0-9]{20}$/.test(ref) && !targets.denied.includes(ref) && url !== production.url) {
+      const deploy = targets.previewBuilds?.[branch];
+      let previewUrl = env.CHAMPION_PREVIEW_SUPABASE_URL;
+      let publishableKey = env.CHAMPION_PREVIEW_SUPABASE_PUBLISHABLE_KEY;
+      if (deploy) {
+        const matchesDeploy = context === 'deploy-preview' && env.NETLIFY === 'true' &&
+          deploy.origin && env.DEPLOY_PRIME_URL === deploy.origin;
+        previewUrl = matchesDeploy ? url : null;
+        publishableKey = deploy.publishableKey;
+      }
+      if (previewUrl === url && typeof publishableKey === 'string' && /^sb_publishable_[A-Za-z0-9_-]+$/.test(publishableKey) &&
+          publishableKey !== production.publishableKey) {
+        config = { url, publishableKey, outreachSiteKey: '1x00000000000000000000AA' };
+        if (deploy?.tenantAccountSlug === 'gp-phase-a-fixture-church') {
+          config.tenantAccountSlug = deploy.tenantAccountSlug;
+        }
+      }
+    }
   }
   const nmi=nmiPreviewConfiguration(env,isolated,config);
   const givingModule=files.includes('assets/js/nmi-giving-config.js') ? await import(pathToFileURL(path.join(root,'supabase/functions/_shared/payments/acceptance-pin.mjs')).href) : undefined;
   const giving=givingPreviewConfiguration(env,isolated,config,givingModule);
-  const previewLogin = tenantPreview ? tenantPreviewLogin(await readFile(path.join(root, 'discipleship-login.html'), 'utf8')) : null;
   const tenantSites = tenantPreview ? await import('./tenant-preview-sites.mjs') : null;
   const tenantPages = tenantSites ? tenantSites.renderTenantPreviewSites(await tenantSites.readTenantPreviewSites(root)) : null;
   await rm(output, { recursive: true, force: true });
@@ -242,7 +231,6 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
     await mkdir(path.dirname(destination), { recursive: true });
     if(giving&&file==='assets/js/nmi-giving-config.js')await writeFile(destination,'// Public dedicated acceptance config only.\nwindow.CHAMPION_NMI_GIVING = '+JSON.stringify(giving)+';\n');
     else if(file==='assets/js/staff-workspace.js')await writeFile(destination,(await readFile(path.join(root,file),'utf8')).replace('/* GATE0_ROUTES */ []',JSON.stringify(files.filter(p=>/^staff-[a-z0-9-]+\.html$/.test(p)))));
-    else if (previewLogin && file === 'discipleship-login.html') await writeFile(destination, previewLogin);
     else if(nmi&&file==='assets/js/nmi-config.js')await writeFile(destination,'// Isolated sandbox public key only; never a REST credential.\nwindow.CHAMPION_NMI_SANDBOX = '+JSON.stringify(nmi)+';\n');
     else if ((isolated || tenantPreview) && file === configPath) await writeFile(destination, previewScript(config));
     else if (file === guestFlowConfigPath && env.GUEST_FLOW_PUBLIC_SITE_KEY && (!isolated || config)) {
