@@ -6,7 +6,8 @@ import path from 'node:path';
 import vm from 'node:vm';
 import {JSDOM} from 'jsdom';
 import {root,context,preservedHashes,verifyGenerated} from '../outreach-login/generate.mjs';
-import {historicalPublicFiles} from './gp-release-public-files.mjs';
+import {charterPublicFiles,withoutOutreachPrechecklistFiles,withoutPartnerPlatformFiles,withoutGuestFlowFiles,withoutGuestIntakeFiles,withoutMindenFollowUpPage,withoutDecember6SermonBooklet} from './people-round-1-public-files.mjs';
+import {readPreUnificationPublicManifest} from './nmi-integration-inventory.mjs';
 const read=p=>readFile(path.join(root,p),'utf8');let n=0;
 const ok=(v,m)=>{assert.ok(v,m);n++;console.log('PASS '+m)},tick=()=>new Promise(r=>setImmediate(r));
 await verifyGenerated();ok(true,'inline Auth has only reviewed contexts and one implicit-callback type-policy delta; equivalent baseline suite stays intact');
@@ -39,7 +40,9 @@ for(const[page,script,container]of[['outreach-team.html','assets/js/outreach-tea
  const h=new JSDOM(await read(page),{url:'https://outreach.local.test/'+page+'?campaign='+campaign,runScripts:'outside-only'});
  try{let calls=0;h.window.ChampionLifeAuth={getUser:async()=>null,client:{rpc:async()=>{calls++;throw Error('No signed-out RPC')},auth:{onAuthStateChange:()=>{}}}};h.window.eval(await read(script));await tick();const url=new URL(h.window.document.querySelector(container+' a').href);ok(url.pathname===context.callback&&url.searchParams.get('next')==='/'+page+'?campaign='+campaign,'unpublished '+page+' sign-in link preserves its explicit event destination');ok(calls===0,'signed-out '+page+' link requires no backend access')}finally{h.window.close()}
 }
-const manifest=historicalPublicFiles(JSON.parse(await read('tools/site-build/public-files.json')));
+const preUnificationManifest=readPreUnificationPublicManifest(new URL('../../',import.meta.url));
+const legacyManifest=withoutDecember6SermonBooklet(withoutMindenFollowUpPage(withoutGuestIntakeFiles(withoutGuestFlowFiles(preUnificationManifest))));
+const manifest=withoutPartnerPlatformFiles(withoutOutreachPrechecklistFiles(charterPublicFiles(legacyManifest)));
 {
  const html=await read('staff-outreach-team-travel.html'),h=new JSDOM(html,{url:'https://outreach.local.test/staff-outreach-team-travel.html?campaign='+campaign,runScripts:'outside-only'}),w=h.window,redirects=[];
  try{
@@ -54,14 +57,16 @@ const manifest=historicalPublicFiles(JSON.parse(await read('tools/site-build/pub
 }
 const approvedP1=['outreach-login.html','assets/css/outreach-login.css','assets/js/outreach-staff-session.js','outreach-team.html','assets/css/outreach-team-portal.css','assets/js/outreach-team-portal.js','staff-outreach-team-travel.html','assets/css/outreach-team-travel.css','assets/js/outreach-team-travel.js'];
 const approvedCoordinator=['staff-outreach-access.html','assets/js/staff-outreach-access.js','assets/css/staff-outreach-access.css'];
-ok(manifest.length===514,'reviewed public files after Christmas Dinner registration removal');
+ok(manifest.length===512,'reviewed public files after Christmas Dinner registration removal');
 ok(manifest.at(-1)==='booklets/rich-refreshed-blessed-part-three/index.html','only the December 2 booklet is appended after reviewed public entries');
 const priorManifest=manifest.slice(0,-1);
-// Canonical JSON of the c50 production manifest with the Christmas Dinner registration page removed.
-ok(createHash('sha256').update(JSON.stringify(priorManifest.slice(0,-approvedCoordinator.length))).digest('hex')==='2b62f68b594324c191338284ef34fdcb386e3545fe0c9dd91e86570d27d7439a','all 510 remaining production entries retain their order');
+// Canonical JSON of the c50 production manifest with the Christmas Dinner registration page and assets removed.
+ok(createHash('sha256').update(JSON.stringify(priorManifest.slice(0,-approvedCoordinator.length))).digest('hex')==='1ba7ee8559041d3cc16d2baa1424a7c5b014d4a06693db1fe72c133aa2d82e38','all 508 remaining production entries retain their order');
 ok(new Set(manifest).size===manifest.length,'no duplicate public manifest entries');
 ok(manifest.filter(file=>file.startsWith('worship/')).length===75,'exactly 75 reviewed Watch-only public assets are present');
 ok(JSON.stringify(priorManifest.slice(-(approvedP1.length+approvedCoordinator.length)))===JSON.stringify([...approvedP1,...approvedCoordinator]),'the nine reviewed P1 files and three reviewed coordinator setup files retain their fixed order');
 for(const file of approvedP1)ok(manifest.filter(v=>v===file).length===1,'exactly one reviewed P1 public entry: '+file);
 for(const file of approvedCoordinator)ok(manifest.filter(v=>v===file).length===1,'exactly one reviewed coordinator setup entry: '+file);
+const publicFiles=JSON.parse(await read('tools/site-build/public-files.json'));
+ok(!publicFiles.includes('outreach-login.html')&&publicFiles.includes('tenant-account-legacy.html'),'public Outreach alias uses the shared account bridge');
 console.log(n+' Outreach login preservation/branding/context checks passed (synthetic Auth only)');

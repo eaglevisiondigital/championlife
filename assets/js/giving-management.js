@@ -124,13 +124,15 @@
     };
     return b;
   }
-  async function call(action, payload = {}) {
-    const version = epoch, who = userId, res = await auth.client.rpc('giving_workspace', {
-        p_action: action,
-        p_org: org,
-        p_payload: payload
-      });
-    if (version !== epoch || (await auth.getUser())?.id !== who)
+  async function call(action, payload = {}, endpoint = 'giving_workspace') {
+    const version = epoch, who = userId, organization = org;
+    const res = await auth.client.rpc(endpoint, {
+      p_action: action,
+      p_org: organization,
+      p_payload: payload
+    });
+    const currentUser = await auth.getUser();
+    if (version !== epoch || organization !== org || currentUser?.id !== who || currentUser?.is_anonymous)
       throw Error('Session changed. Reload finance.');
     if (res.error) {
       if (res.error.code === '42501' || [
@@ -143,7 +145,7 @@
         window.StaffWorkspace.denied(root, 'Your access to this finance section is no longer available.');
         window.StaffWorkspace.refresh();
       }
-      throw Error(res.error.message || 'Finance request failed.');
+      throw Object.assign(Error(res.error.message || 'Finance request failed.'), {code: res.error.code});
     }
     return res.data;
   }
@@ -2407,8 +2409,69 @@
         }), 'Record reconciliation totals? Differences remain visible; posted gifts will not be rewritten.');
     }
   }
+  async function nonprofitIdentity() {
+    const endpoint = 'sowgo_nonprofit_identity';
+    let record;
+    try {
+      record = await call('get', {}, endpoint);
+    } catch (error) {
+      if (error.code === 'PGRST202') return;
+      throw error;
+    }
+    if (record?.organization_id !== org) return;
+
+    const section = panel('SowGo nonprofit identity');
+    const description = {
+      unrecorded: 'No legal or receipt identity has been recorded.',
+      review_recorded: 'Registration and receipt identity review recorded.',
+      withdrawn: 'The previous identity review was withdrawn.'
+    };
+    note(section, description[record.status]);
+    const form = E('form', null, {class: 'giving-form', 'aria-label': 'SowGo nonprofit identity'});
+    const fields = [
+      ['legal_name', 'Registered legal name'],
+      ['receipt_name', 'Approved legal name for receipts'],
+      ['registration_jurisdiction', 'Registration authority or jurisdiction'],
+      ['registration_reference', 'Nonprofit registration reference'],
+      ['evidence_reference', 'Reviewed evidence reference']
+    ];
+    const inputs = fields.map(([key, label]) => {
+      const input = field(form, label, key, {value: record.identity?.[key]});
+      input.maxLength = 200;
+      return input;
+    });
+    const reason = field(form, 'Review reason', 'identity_review_reason');
+    reason.maxLength = 500;
+    const save = E('button', 'Record identity review', {type: 'submit', class: 'giving-gold'});
+    form.append(save);
+    section.append(form);
+    note(section, 'Use a reference to the approved evidence. This record is for finance review.');
+    form.onsubmit = event => {
+      event.preventDefault();
+      const identity = Object.fromEntries(inputs.map(input => [input.name, input.value.trim()]));
+      const payload = {revision: record.revision, reason: reason.value.trim(), identity};
+      confirm(save, 'Record this legal and receipt identity review?', async () => {
+        await call('record', payload, endpoint);
+        await render();
+        feedback('Identity review recorded.');
+      });
+    };
+    if (record.identity) {
+      const withdraw = button('Withdraw identity review', trigger => {
+        if (!reason.reportValidity()) return;
+        confirm(trigger, 'Withdraw the current identity review?', async () => {
+          await call('withdraw', {revision: record.revision, reason: reason.value.trim()}, endpoint);
+          await render();
+          feedback('Identity review withdrawn.');
+        });
+      });
+      form.append(withdraw);
+    }
+  }
   async function merchants() {
-    const data = await call('merchant_management'), summary = panel('Gateway & merchant overview');
+    const data = await call('merchant_management');
+    if (scope.name === 'SowGo') await nonprofitIdentity();
+    const summary = panel('Gateway & merchant overview');
     note(summary, 'Not connected \xB7 No credentials are collected here. Multiple gateway accounts can serve this organization; fund hierarchy does not select a MID.');
     for (const g of data.gateways) {
       const card = E('div', null, { class: 'giving-gateway-card' });
@@ -2648,7 +2711,8 @@
     orgpick.onchange = async () => {
       org = orgpick.value;
       scope = context.organizations.find(o => o.id === org);
-      epoch++;
+      const version = ++epoch;
+      contextSequence++;
       currency = scope.currency;
       scale = scope.minor_unit_scale;
       timezone = scope.timezone || 'UTC';
@@ -2656,7 +2720,7 @@
       try {
         await render();
       } catch (e) {
-        feedback(e.message, true);
+        if (version === epoch) feedback(e.message, true);
       }
     };
     if (can('finance.gifts.create') && view !== 'manual') {

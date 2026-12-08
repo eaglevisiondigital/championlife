@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';import{PGlite}from'@electric-sql/pglite';import{readFileSync,writeFileSync,mkdirSync}from'node:fs';import{createHash}from'node:crypto';import{baselineOrder,candidateOrder}from'./migration-order.mjs';
+import {guestFlowBase,guestFlowCandidateBlobs,guestIntakeBase,guestIntakeCandidateBlobs,tenantLoginPhaseABase,tenantLoginCandidateBlobs} from './nmi-integration-inventory.mjs';
 const productionMain='f0d6fe9e07140dab6ed829ed5ccfdbb7af12e2fd',read=f=>readFileSync(new URL('../../supabase/migrations/'+f,import.meta.url),'utf8'),foundation=read(candidateOrder[0]),draft=read(candidateOrder[1]),db=new PGlite(),q=(s,p=[])=>db.query(s,p);let n=0;const ok=(x,l)=>{assert.ok(x,l);n++;console.log('PASS '+l)};
 const expectedTables=['private.outreach_registration_rate',...['campaign_admins','campaigns','campaign_assignments','campaign_registrants','campaign_audit','campaign_events','prize_participants','registration_settings','waiver_versions','event_registrations','event_attendees','waiver_signatures','waiver_corrections'].map(x=>'public.outreach_'+x)].sort();
 const expectedFunctions=[...['verified','admin','audit','event','immutable','csv_cell','registration_address','registration_can','registration_open','registration_config','registration_public_config','registration_coverage','registration_answers','registration_attendee','registration_sign','registration_submit','registration_gateway','registration_detail','registration_workspace'].map(x=>'private.outreach_'+x),...['config','gateway','workspace'].map(x=>'public.outreach_registration_'+x)].sort();
@@ -42,20 +43,24 @@ try{
  await rejected(draft,'manual duplicate draft refuses overwrite');assert.deepEqual(await oldData(),dataBefore);ok(true,'every baseline table/data row preserved including existing outreach and giving');
  // Preserve the original production Netlify contract; allow only exact reviewed Watch-only header additions.
  const approvedWatchNetlifyExtension="\n[[headers]]\n  for = \"/watch.html\"\n  [headers.values]\n    Cache-Control = \"no-store\"\n    Content-Security-Policy = \"default-src 'none'; script-src 'self' https://www.youtube.com 'sha256-2B7IcJY8go43Gz1AwXRH3ZlkE0Wgin7RwSF4ib81JIk='; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-src 'self' about: https://www.youtube.com https://www.facebook.com https://champion-life-sermon-booklets.netlify.app; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'\"\n\n[[headers]]\n  for = \"/watch\"\n  [headers.values]\n    Cache-Control = \"no-store\"\n    Content-Security-Policy = \"default-src 'none'; script-src 'self' https://www.youtube.com 'sha256-2B7IcJY8go43Gz1AwXRH3ZlkE0Wgin7RwSF4ib81JIk='; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-src 'self' about: https://www.youtube.com https://www.facebook.com https://champion-life-sermon-booklets.netlify.app; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'\"\n\n[[headers]]\n  for = \"/worship/*\"\n  [headers.values]\n    Cache-Control = \"no-cache\"\n";
- const connectionCardLink = `<a class="quick" href="/connection-card.html"><span class="quick-icon">✦</span><span><b>I'm New</b><small>Connection Card</small></span><i>→</i></a>`;
- const priorConnectionLink = `<a class="quick" href="https://www.community.givehub.com/forms/connection"><span class="quick-icon">✦</span><span><b>I'm New</b><small>Connect with Champion Life</small></span><i>→</i></a>`;
- for (const f of ['index.html','prayer.html','stlucia/index.html','assets/js/supabase-config.js','netlify.toml']) {
-  const {execFileSync} = await import('node:child_process');
-  const before = execFileSync('git',['show',productionMain+':'+f],{encoding:'utf8'});
-  const actual = readFileSync(new URL('../../'+f,import.meta.url),'utf8');
-  let expected = before;
-  if (f === 'index.html') {
-   assert.ok(before.includes(priorConnectionLink), 'Original Connection Card link exists');
-   expected = before.replace(priorConnectionLink, connectionCardLink);
+ for(const f of ['index.html','prayer.html','stlucia/index.html','assets/js/supabase-config.js','netlify.toml']){
+  const {execFileSync}=await import('node:child_process');
+  const before=execFileSync('git',['show',productionMain+':'+f],{encoding:'utf8'});
+  const actual=Object.hasOwn(tenantLoginCandidateBlobs,f)
+   ? execFileSync('git',['show',tenantLoginPhaseABase+':'+f],{encoding:'utf8'})
+   : readFileSync(new URL('../../'+f,import.meta.url),'utf8');
+  if(Object.hasOwn(guestFlowCandidateBlobs,f)){
+   assert.equal(execFileSync('git',['show',guestFlowBase+':'+f],{encoding:'utf8'}),before);
+   const intakeHash=guestIntakeCandidateBlobs[f];
+   const guestFlow=intakeHash?execFileSync('git',['show',guestIntakeBase+':'+f],{encoding:'utf8'}):actual;
+   const hash=contents=>execFileSync('git',['hash-object','--stdin'],{input:contents,encoding:'utf8'}).trim();
+   assert.equal(hash(guestFlow),guestFlowCandidateBlobs[f]);
+   if(intakeHash)assert.equal(hash(actual),intakeHash);
+   ok(true,'historic production source and reviewed guest flow revision preserved '+f);
+  }else{
+   assert.equal(actual,f==='netlify.toml'?before+approvedWatchNetlifyExtension:before);
+   ok(true,'production source preserved '+f+(f==='netlify.toml'?' plus exact Watch-only headers':''));
   }
-  if (f === 'netlify.toml') expected += approvedWatchNetlifyExtension;
-  assert.equal(actual, expected);
-  ok(true, 'production source preserved apart from reviewed edits: '+f);
  }
  // Limit Bessemer changes to the reviewed reader links and relationship-only registration.
  {const {execFileSync}=await import('node:child_process');const original=execFileSync('git',['show',productionMain+':bessemer/index.html'],{encoding:'utf8'});

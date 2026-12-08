@@ -20,7 +20,7 @@
   return data;
  }
  const rpc=(action,p={})=>request('outreach_team_workspace',{p_action:action,p_campaign:campaign,p_payload:p});
- const p0=(action,p={})=>request('outreach_volunteer_workspace',{p_action:action,p_data:p});
+ const p0=(action,p={},stamp=epoch)=>request('outreach_volunteer_workspace',{p_action:action,p_data:campaign?{...p,campaign_id:campaign}:p},stamp);
  function button(text,fn,attrs={}){const n=el('button',text,{type:'button',...attrs});n.onclick=async()=>{n.disabled=true;try{await fn()}catch(e){showError(e)}finally{n.disabled=false}};return n;}
  function panel(title,parent=root){const n=el('section',null,{class:'team-card'});n.append(el('h2',title));parent.append(n);return n;}
  function field(f,label,key,type='text',value='',required=true,attrs={}){const id='team-control-'+(++controlId),wrap=el('div',null,{class:'team-field'}),l=el('label',label,{for:id}),i=el(type==='textarea'?'textarea':'input',null,{...(type==='textarea'?{}:{type}),id,name:key,...attrs});i.value=value??'';i.required=required;wrap.append(l,i);f.append(wrap);return i;}
@@ -47,7 +47,7 @@
   const totals=panel('Team Decisions');totals.append(el('p',Object.entries(context.summary||{}).map(([k,v])=>stateLabel(k)+': '+v).join(' · ')||'No reviewed team members yet.'));
   table(totals,'Individual Participants',['Participant','Team Decision','Travel Eligibility','Attendance','Review'],members.map(m=>[name(m),stateLabel(m.status),m.travel_ready?'Reviewed for Travel':'Review Required',m.attended_at?'Attended':m.checked_in_at?'Checked In':'Not Checked In',can('team.manage')?button('Review '+name(m),()=>reviewMember(m)):'' ]));
   if(can('team.manage')&&context.application_review_allowed){
-   const intake=panel('Volunteer Applications');intake.append(el('p','Link an application only after verifying the correct canonical Person. Submitted companion names remain unverified text.'));
+   const intake=panel('Volunteer Applications');intake.append(el('p','Link an application only after verifying the correct canonical Person. Submitted companion names remain unverified text.'),el('a','Review Volunteer Applications',{href:'staff-outreach-volunteers.html?campaign='+encodeURIComponent(campaign)}));
    try{applications=await p0('list',{offset});}catch(e){if(e.denied)throw e;intake.append(el('p','Application review is unavailable. Use the authorized volunteer review workspace.'));return;}
    const linked=new Set(members.map(m=>m.application_id));
    table(intake,'Applications · '+applications.received+' received',['Applicant','Source Status','Confirmation','Review'],applications.applications.map(a=>[name(a)+' · '+a.reference,stateLabel(a.status),stateLabel(a.confirmation_state),button(linked.has(a.id)?'View Application':'Review and Link',()=>reviewApplication(a.id,linked.has(a.id)))]));
@@ -56,7 +56,7 @@
  }
  async function reviewApplication(id,linked){
   const stamp=++epoch,actor=user?.id,org=context.organization_id;
-  const a=await request('outreach_volunteer_workspace',{p_action:'detail',p_data:{id}},stamp);header();const p=panel(name(a)+' · '+a.reference);
+  const a=await p0('detail',{id},stamp);header();const p=panel(name(a)+' · '+a.reference);
   for(const[label,value]of[['Source Status',stateLabel(a.status)],['Email',a.email],['Phone',a.phone||'Not Supplied'],['Attendance Answer',a.attendance??'Not Answered'],['RV / Big Rig Experience (Self-Report)',a.rv_experience??'Not Answered'],['Ride Preference',a.travel_choice==='ride_with_team'?'Ride with Team':a.travel_choice==='drive_self'?'Drive Self':'Not Answered'],['Prospective Passenger Names — Unverified',a.passenger_names||'None Supplied'],['Additional Information',a.additional_information||'None Supplied']])p.append(el('p',label+': '+value));
   p.append(el('p','Application receipt does not approve this person or confirm travel.',{class:'team-warning'}));
   if(linked){p.append(el('p','This application already has an individually reviewed Team record.'),button('Back to Team',()=>load('team')));return;}

@@ -1,6 +1,6 @@
 # Champion Life Connection Card finish record
 
-The scoped release starts at production commit `e42a00e`. The homepage, Plan Your Visit, Next Steps, Dot, and Tap open `/connection-card.html`. The extensionless `/connection-card` serves the same form. The previous `/connect-card` and `/guest-visit-connection-card` routes redirect there. The form uses the GiveHub Connection Card fields and Champion Life styling. The separate prayer links retain their existing destinations.
+The homepage, Plan Your Visit, Next Steps, DOT, and TAP open `/connection-card.html`. The extensionless `/connection-card` serves the same form, and `/connect-card`, `/connect-card.html`, and `/guest-visit-connection-card` redirect there. The form uses the GiveHub Connection Card fields and Champion Life styling. The existing guest-flow form remains available at `/guest-visit-connection-card.html`. The homepage prayer link opens `/prayer.html#prayer-request`.
 
 ## Visit behavior
 
@@ -29,7 +29,7 @@ Each submission has a request ID. Retrying the same submission returns the origi
 
 The server calls `public.record_guest_intake` for the entire write. `public.guest_intake_prefill` returns the editable profile to a verified browser. Both functions require the Supabase service role. Prayer and guest-team routing are recorded as in-platform assignments and notifications.
 
-## PR #201 verification
+## Verification
 
 - `node tools/backend-tests/guest-intake.test.mjs` exercises the repo's migrations and the People, guest, prayer and notification records in isolated PostgreSQL.
 - `node --test tools/backend-tests/guest-intake-http.test.mjs` exercises the public submission contract, browser credential and same-origin checks.
@@ -44,8 +44,8 @@ The local Chromium walkthrough used the built site, intake handler, and service-
 
 Database readback found one synthetic person (`c076b683-e8d8-481c-91e4-697d0552ed42`) at visit 3, with all three registrations and all eight tags. Prayer requests `d8a7c64e-acdb-45f5-b160-cbc41fd28255` and `2007b7a4-46ef-4c59-8bce-650441e94313` each had the three `assigned` recipient rows. Guest-team notification `a9874581-992c-4061-b0bf-8d9244243a9e` was `pending` and linked to the first registration.
 
-## Deploy Preview verification
+## Hosted proof
 
 The Netlify Deploy Preview accepts synthetic Connection Cards when its function has an exact `GUEST_INTAKE_PREVIEW_ORIGIN`, `GUEST_INTAKE_PREVIEW_SUPABASE_URL`, and `GUEST_INTAKE_PREVIEW_SUPABASE_SERVICE_ROLE_KEY`. Bind these to the preview's origin and a dedicated no-data Supabase branch with the intake migration applied. When all three are absent, PRs #201 and #214 can use the Deploy Preview-scoped `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` on their exact preview origins and Supabase project `lyyunfsiiihivmelnvlt`. The function refuses the production and shared acceptance projects. Use an address such as `guest-preview+walkthrough@example.invalid` for the first visit, then use the same browser for visits 2 and 3. The PR #201 origin and database also accept the single proof address `proof.guest201@example.com`. Check the records above on that isolated branch using the submitted request IDs.
 
-The scoped release preview can verify rendering with the database disabled. A hosted submission requires an exact isolated binding or a production-context deployment after the release owner publishes it.
+Run the hosted submission from the exact PR Deploy Preview URL after confirming that Netlify built the commit under review. The local walkthrough uses its own isolated data.

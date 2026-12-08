@@ -21,4 +21,4 @@ decision-card.html:
 - Optional comments
 - Redirects to /getting-a-grip.html after successful submission
 
-Netlify form name: decision-card
+Decision cards are recorded in the Champion Life CRM and create a follow-up task for the Guest Team.

@@ -7,6 +7,7 @@
   const signIn = document.getElementById('family-sign-in');
   const signOut = document.getElementById('family-sign-out');
   const refreshButton = document.getElementById('family-refresh');
+  const intake = document.getElementById('family-intake');
   const dateOnly = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: 'UTC' });
   const dateTime = new Intl.DateTimeFormat(undefined, {
     year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: 'numeric', timeZoneName: 'short'
@@ -27,6 +28,7 @@
     generation++;
     output.replaceChildren();
     status.textContent = message;
+    intake.hidden = true;
   }
 
   function addDetails(parent, fields) {
@@ -40,6 +42,13 @@
 
   function formatDate(value) {
     return value ? dateOnly.format(new Date(value + 'T00:00:00Z')) : null;
+  }
+
+  function formatTotal(total) {
+    const scale = total.minor_unit_scale ?? new Intl.NumberFormat('en-US', {
+      style: 'currency', currency: total.currency
+    }).resolvedOptions().maximumFractionDigits;
+    return window.GivingUtils.money(total.amount_minor, total.currency, scale);
   }
 
   function memberCard(member) {
@@ -87,6 +96,14 @@
           ['Marital status', { married: 'Married', not_married: 'Not married' }[household.marital_status]],
           ['Anniversary', formatDate(household.anniversary)]
         ]);
+        panel.append(element('h3', 'Household giving'));
+        if (household.giving_totals.length) {
+          const totals = element('ul', null, 'family-totals');
+          for (const total of household.giving_totals) totals.append(element('li', formatTotal(total)));
+          panel.append(totals);
+        } else {
+          panel.append(element('p', 'No giving is recorded for this household.'));
+        }
       }
       panel.append(element('h3', household.is_family_manager ? 'Household members' : 'Your information'));
       const members = element('div', null, 'family-members');
@@ -96,6 +113,7 @@
     }
     output.replaceChildren(fragment);
     status.textContent = households.length ? '' : 'Your account is linked. There is no active household record yet.';
+    intake.hidden = households.length > 0;
   }
 
   function signedOut() {
@@ -123,7 +141,8 @@
       viewer = session.user.id;
       signOut.hidden = false;
       refreshButton.hidden = false;
-      const response = await auth.client.rpc('family_hub', { p_organization: 'champion-life' });
+      const slug = window.CHAMPION_LIFE_SUPABASE?.tenantAccountSlug || 'champion-life';
+      const response = await auth.client.rpc('family_hub', { p_organization: slug });
       if (request !== generation) return;
       const sameSession = (await auth.getSession())?.user?.id === session.user.id;
       if (request !== generation) return;
@@ -133,6 +152,7 @@
       }
       if (response.error?.code === '42501' || [401, 403].includes(response.status)) {
         status.textContent = 'Family Hub access requires your own verified account linked to a member record.';
+        intake.hidden = false;
         return;
       }
       if (response.error || !Array.isArray(response.data)) throw new Error('Family Hub unavailable');

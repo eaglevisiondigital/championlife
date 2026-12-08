@@ -1,0 +1,100 @@
+.tenant-course-layout {
+  max-width: 52rem;
+}
+
+.tenant-course-layout [hidden] {
+  display: none;
+}
+
+.tenant-course-catalog {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  gap: 1rem;
+}
+
+.tenant-course-card,
+.tenant-course-work {
+  padding: clamp(1rem, 4vw, 1.75rem);
+  border: 1px solid #dedfdc;
+  border-radius: 0.6rem;
+  background-color: #fff;
+}
+
+.tenant-course-card h2,
+.tenant-course-work h2 {
+  margin-block-start: 0;
+}
+
+.tenant-course-view > p {
+  max-width: 70ch;
+}
+
+.tenant-course-lesson-list {
+  padding-inline-start: 1.8rem;
+  max-width: 34rem;
+}
+
+.tenant-course-lesson-list li {
+  padding: 0.75rem 0;
+  border-block-end: 1px solid #dedfdc;
+}
+
+.tenant-course-lesson-list .tenant-course-status {
+  margin-inline-start: 0.5rem;
+}
+
+.tenant-course-status {
+  color: #4f5650;
+  font-size: 0.9rem;
+}
+
+.tenant-course-work label {
+  display: block;
+  margin-block: 1.15rem;
+  font-weight: 600;
+}
+
+.tenant-course-work textarea {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  margin-block-start: 0.4rem;
+  padding: 0.6rem 0.7rem;
+  border: 1px solid #797f78;
+  border-radius: 0.3rem;
+  color: inherit;
+  font: inherit;
+  font-weight: 400;
+  resize: vertical;
+}
+
+.tenant-course-work button {
+  padding: 0.65rem 1rem;
+  border: 1px solid #27352d;
+  border-radius: 0.45rem;
+  background: #27352d;
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+
+.tenant-course-pager {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin-block-start: 1.25rem;
+}
+
+.tenant-course-video {
+  aspect-ratio: 16 / 9;
+  max-width: 48rem;
+  overflow: hidden;
+  border-radius: 0.6rem;
+  background: #101512;
+}
+
+.tenant-course-video iframe {
+  width: 100%;
+  height: 100%;
+  border: 0;
+}

@@ -1,0 +1,19 @@
+{
+  "canonicalOrigin": "https://championlifefwb.com",
+  "finishPaths": {
+    "championLife": "/account/champion-life/finish",
+    "sowgo": "/account/champion-life/finish/sowgo"
+  },
+  "authSettings": {
+    "mailer_subjects_invite": "Your account invitation",
+    "mailer_subjects_recovery": "Reset your password",
+    "mailer_subjects_confirmation": "Confirm your email",
+    "mailer_subjects_magic_link": "Your sign-in code and link"
+  },
+  "templateFiles": {
+    "mailer_templates_invite_content": "supabase/templates/tenant-invite.html",
+    "mailer_templates_recovery_content": "supabase/templates/tenant-recovery.html",
+    "mailer_templates_confirmation_content": "supabase/templates/tenant-confirmation.html",
+    "mailer_templates_magic_link_content": "supabase/templates/tenant-magic-link.html"
+  }
+}

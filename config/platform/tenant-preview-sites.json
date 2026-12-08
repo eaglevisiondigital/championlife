@@ -1,0 +1,44 @@
+[
+  {
+    "slug": "remnant-nation",
+    "name": "Remnant Nation",
+    "kind": "church",
+    "brandColor": "#784434",
+    "givingLabel": "Remnant Nation Quick Giving",
+    "courseSlugs": ["discipleship-foundations"],
+    "watch": {
+      "timezone": null,
+      "schedule": [],
+      "youtubeChannelId": null,
+      "facebookPage": null,
+      "facebookVideoUrl": null,
+      "youtubeVideo": null,
+      "sermonNotes": []
+    },
+    "quickGiving": {
+      "currency": "USD",
+      "suggestedAmountsMinor": [2500, 5000, 10000]
+    }
+  },
+  {
+    "slug": "lockliel",
+    "name": "LOCKLIEL",
+    "kind": "ministry",
+    "brandColor": "#34564b",
+    "givingLabel": "LOCKLIEL Quick Giving",
+    "courseSlugs": ["discipleship-foundations"],
+    "watch": {
+      "timezone": null,
+      "schedule": [],
+      "youtubeChannelId": null,
+      "facebookPage": null,
+      "facebookVideoUrl": null,
+      "youtubeVideo": null,
+      "sermonNotes": []
+    },
+    "quickGiving": {
+      "currency": "USD",
+      "suggestedAmountsMinor": [2500, 5000, 10000]
+    }
+  }
+]

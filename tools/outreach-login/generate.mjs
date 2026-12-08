@@ -8,7 +8,7 @@ export const root=fileURLToPath(new URL('../../',import.meta.url));
 export const context=Object.freeze({callback:'/outreach-login.html',fallback:'/outreach.html',storage:'championlife-outreach-auth-next'});
 export const preservedHashes=Object.freeze({
  'discipleship-login.html':'7e783b81c580aad730c0ddceed5ef045d56e958d0192bffa2c58b0fb9b0d994b',
- 'assets/js/champion-life-auth.js':'f1d277ea1cb5cf608de471b0a62f6ae41c9ecdc3b675960628083ee4e1df3cb4',
+ 'assets/js/champion-life-auth.js':'e45f743b9c746b2aa2ea1e2d967a7343bd4664850ab8d3860621f474dda192d6',
  'assets/js/staff-session.js':'3cdb0357988d022bd8f9a9ad8fb95f8ff3d44841444993b7f20eb2193e3656a4',
  'assets/images/sowgo-logo.png':'3cddfc935317290967f98e7697cee625756141706e7b46c72d96fba3af4d219c'
 });
@@ -38,10 +38,10 @@ export function adaptStaffSession(source){
 }
 export function adaptStaffSuite(source){
  let result=replaceExact(source,'assets/js/staff-session.js','assets/js/outreach-staff-session.js',1);
- result=replaceExact(result,"['staff-people.html','staff-outreach-registration.html','staff-outreach-partners.html']","['staff-outreach-team-travel.html']",1);
+ result=replaceExact(result,"['staff-people.html','staff-outreach-partners.html']","['staff-outreach-team-travel.html','staff-outreach-registration.html']",1);
  result=replaceExact(result,'championlife-auth-next',context.storage,2);
  result=replaceExact(result,"location:{replace:","location:{pathname:'/'+page,search:'',replace:",1);
- result=replaceExact(result,'discipleship-login.html?next=%2Fstaff-people.html','outreach-login.html?next=%2Fstaff-outreach-team-travel.html',1);
+ result=replaceExact(result,"'discipleship-login.html?next=%2Fstaff-people.html'","'outreach-login.html?next='+encodeURIComponent('/'+page)",1);
  result=replaceExact(result,'staff session and account-switch assertions','Outreach staff session and account-switch assertions',1);
  return '// Generated from staff-session.dom.mjs by ../outreach-login/generate.mjs; synthetic Auth only.\n'+result;
 }

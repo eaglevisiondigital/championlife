@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Pre-Checklist Submissions · Champion Life</title>
+  <link rel="icon" type="image/png" href="assets/images/logo-gold.png">
+  <link rel="stylesheet" href="assets/css/outreach-campaigns.css">
+  <link rel="stylesheet" href="assets/css/staff-portal.css">
+  <link rel="stylesheet" href="assets/css/outreach-prechecklist-staff.css">
+</head>
+<body class="staff-portal">
+  <a class="staff-skip" href="#staff-main">Skip to Workspace</a>
+  <div class="campaign-shell">
+    <aside class="campaign-sidebar" aria-label="Staff Navigation">
+      <a class="campaign-brand" href="/" aria-label="Champion Life Home"><img src="assets/images/logo-gold.png" alt="Champion Life"></a>
+      <div>
+        <p class="eyebrow">Staff Workspace</p>
+        <nav aria-label="Staff Workspace">
+          <a href="staff-people.html">People &amp; Follow-Up</a>
+          <a href="staff-outreach-registration.html">Registration &amp; Check-In</a>
+          <a href="staff-outreach-prechecklist.html" aria-current="page">Pre-Checklist Submissions</a>
+        </nav>
+      </div>
+      <div class="staff-sidebar-footer">
+        <span>Raise. Reign. Reach.</span>
+        <a href="/">Back to Champion Life</a>
+        <a class="staff-propel-credit" href="https://kingdompropel.com/" target="_blank" rel="noopener noreferrer" aria-label="Powered by Kingdom Propel (opens in new tab)">
+          <span>Powered by</span><img src="assets/images/propel-logo-header-transparent.png" alt="Propel by Eagle Vision" width="164" height="34">
+        </a>
+      </div>
+    </aside>
+    <div class="staff-body">
+      <header class="staff-topbar">
+        <span>Champion Life <span class="staff-topbar-divider" aria-hidden="true">/</span> Staff Portal</span>
+        <div id="staff-session" class="staff-session" hidden>
+          <span class="staff-session-identity"><span>Signed In As</span><span id="staff-session-email"></span></span>
+          <button id="staff-logout" type="button">Log Out</button>
+        </div>
+      </header>
+      <p id="staff-session-message" class="staff-session-message" role="status"></p>
+      <main id="staff-main" class="staff-main" tabindex="-1">
+        <header class="staff-page-heading"><h1>Pre-Checklist Submissions</h1></header>
+        <div id="outreach-prechecklist-staff"><p class="staff-status" role="status">Loading submissions…</p></div>
+      </main>
+      <footer class="campaign-footer">Champion Life · Raise. Reign. Reach.</footer>
+    </div>
+  </div>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="assets/js/supabase-config.js"></script>
+  <script src="assets/js/champion-life-auth.js"></script>
+  <script src="assets/js/outreach-staff-session.js"></script>
+  <script src="assets/js/outreach-staff-common.js"></script>
+  <script src="assets/js/outreach-prechecklist-template.js"></script>
+  <script src="assets/js/outreach-prechecklist-staff.js"></script>
+</body>
+</html>

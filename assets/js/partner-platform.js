@@ -95,7 +95,7 @@ async function update() {
     if (view === 'giving') {
       renderGiving(section, organization.giving);
     } else if (view === 'watch') {
-      const { mountPartnerWatch } = await import('/assets/js/partner-watch.js');
+      const { mountPartnerWatch } = await import('/worship/watch.mjs');
       if (!signal.aborted) await mountPartnerWatch(section, organization, {
         shareURL: access.url('watch', orgId), givingURL: organization.giving ? access.url('giving', orgId) : '', signal
       });
