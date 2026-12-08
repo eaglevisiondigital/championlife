@@ -20,8 +20,8 @@
 
   function showEvent(data) {
     const hosts = new Map([
-      ['minden-2026', 'Living Word Minden'],
-      ['huntsville-2026', 'Cornerstone Word of Life Church']
+      ['minden-2026', 'Champion Life + Living Word Minden'],
+      ['huntsville-2026', 'Champion Life Church + Cornerstone Word of Life Church']
     ]);
     const host = hosts.get(slug);
     const familyEvent = data.event_profile?.public_name;
@@ -43,7 +43,7 @@
     }
     const hosted = document.getElementById('registration-hosted-by');
     if (host) {
-      hosted.textContent = 'Hosted by Champion Life Church + ' + host;
+      hosted.textContent = 'Hosted by ' + host;
       hosted.hidden = false;
     }
 
