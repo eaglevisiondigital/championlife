@@ -160,7 +160,7 @@ try {
   const hostedProduction = {
     NETLIFY: 'true', CONTEXT: 'production', DEPLOY_PRIME_URL: 'https://championlifefwb.com',
     SUPABASE_URL: production.url, SUPABASE_SERVICE_ROLE_KEY: 'synthetic-service-role',
-    OUTREACH_PUBLIC_SITE_KEY: 'synthetic-public-site-key'
+    OUTREACH_PUBLIC_SITE_KEY: '0xsynthetic-public-site-key'
   };
   await assert.rejects(buildSite({ root: fixture, env: { ...hostedProduction, CONTEXT: 'deploy-preview' } }),
     /Production publish blocked: CONTEXT/);
