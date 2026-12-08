@@ -1,4 +1,5 @@
 import { readFile, writeFile, mkdir, copyFile, rm, lstat } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import vm from 'node:vm';
@@ -86,6 +87,34 @@ const configPath = 'assets/js/supabase-config.js';
 const guestFlowConfigPath = 'assets/js/guest-flow-config.js';
 const tenantPreviewContext = 'tenant-preview';
 const tenantPreviewManifest = 'tenant-preview-files.json';
+const productionSupabaseUrl = 'https://exdocjbmylgxssanymjk.supabase.co';
+// Pin the production project's public browser key. Update the digest when rotating that key.
+const productionPublishableKeyDigest = '2cb9d6bb4a007bd4ace9a73387eb676d2f4170ee50742e59dcd3e813ced6d2f8';
+const productionDeployOrigins = new Set([
+  'https://championlifefwb.com', 'https://www.championlifefwb.com', 'https://championlifechurch.netlify.app'
+]);
+
+function checkProductionConfiguration(browser, env, hosted) {
+  const config = browser.CHAMPION_LIFE_SUPABASE;
+  const invalid = [];
+  if (config?.url !== productionSupabaseUrl) invalid.push('CHAMPION_LIFE_SUPABASE.url');
+  if (typeof config?.publishableKey !== 'string' ||
+      createHash('sha256').update(config.publishableKey).digest('hex') !== productionPublishableKeyDigest) {
+    invalid.push('CHAMPION_LIFE_SUPABASE.publishableKey');
+  }
+  if (browser.CHAMPION_LIFE_CONFIG_ERROR || config?.tenantPreview || config?.tenantAccountSlug) {
+    invalid.push('CHAMPION_LIFE_SUPABASE preview settings');
+  }
+  if (hosted) {
+    if (env.SUPABASE_URL?.replace(/\/$/, '') !== productionSupabaseUrl) invalid.push('SUPABASE_URL');
+    if (!env.SUPABASE_SERVICE_ROLE_KEY?.trim()) invalid.push('SUPABASE_SERVICE_ROLE_KEY');
+    if (!/^[A-Za-z0-9_-]{12,80}$/.test(env.OUTREACH_PUBLIC_SITE_KEY || '') ||
+        /^[123]x0+/.test(env.OUTREACH_PUBLIC_SITE_KEY)) invalid.push('OUTREACH_PUBLIC_SITE_KEY');
+  }
+  if (invalid.length) {
+    throw new Error(`Production publish blocked: missing or invalid ${invalid.join(', ')}.`);
+  }
+}
 
 export async function readTenantPreviewAssets(root = repository) {
   const { tenantWatchAssets } = await import('./tenant-watch.mjs');
@@ -158,11 +187,16 @@ export function givingPreviewConfiguration(env,isolated,backend,{NMI_GIVING_ACCE
 
 export async function buildSite({ root = repository, env = process.env } = {}) {
   const context = env.CONTEXT || '';
+  const productionBuild = context === 'production';
+  const hosted = env.NETLIFY === 'true';
   const tenantPreview = context === tenantPreviewContext;
   const isolated = context === 'deploy-preview' || context === 'branch-deploy';
-  if ((env.NETLIFY === 'true' && (!context || tenantPreview)) ||
+  if ((hosted && (!context || tenantPreview)) ||
       (context && !['production', 'deploy-preview', 'branch-deploy', 'dev', tenantPreviewContext].includes(context))) {
     throw new Error('Unrecognized deployment context; refusing to publish.');
+  }
+  if (hosted && !productionBuild && productionDeployOrigins.has(env.DEPLOY_PRIME_URL)) {
+    throw new Error('Production publish blocked: CONTEXT must be production for the primary deploy URL.');
   }
   const output = tenantPreview ? path.join(root, '.supabase', 'tenant-preview') : path.join(root, 'dist');
   const files = tenantPreview ? await readTenantPreviewAssets(root) :
@@ -174,8 +208,12 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
     if (!Array.isArray(candidateFiles)) throw new Error('Invalid NMI preview file manifest.');
     files.push(...candidateFiles);
   }
-  if (!Array.isArray(files) || new Set(files).size !== files.length || !files.includes(configPath)) {
+  if (!Array.isArray(files) || new Set(files).size !== files.length) {
     throw new Error('Invalid public file manifest.');
+  }
+  if (!files.includes(configPath)) {
+    const message = `missing ${configPath} from the public file manifest.`;
+    throw new Error(productionBuild ? `Production publish blocked: ${message}` : `Invalid public file manifest: ${message}`);
   }
   // Validate every entry and path component before copying; never follow symlinks.
   for (const file of files) {
@@ -187,13 +225,25 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
     let target = root;
     for (const part of file.split('/')) {
       target = path.join(target, part);
-      if ((await lstat(target)).isSymbolicLink()) throw new Error('Symlinks are not public assets.');
+      const entry = await lstat(target).catch(error => {
+        if (productionBuild && file === configPath && error.code === 'ENOENT') {
+          throw new Error(`Production publish blocked: missing ${configPath}.`);
+        }
+        throw error;
+      });
+      if (entry.isSymbolicLink()) throw new Error('Symlinks are not public assets.');
     }
     if (!(await lstat(target)).isFile()) throw new Error('Manifest entry is not a file.');
   }
   const sourceConfig = await readFile(path.join(root, configPath), 'utf8');
   const sandbox = { window: {} };
-  vm.runInNewContext(sourceConfig, sandbox, { timeout: 1000 });
+  try {
+    vm.runInNewContext(sourceConfig, sandbox, { timeout: 1000 });
+  } catch (error) {
+    if (productionBuild) throw new Error(`Production publish blocked: invalid ${configPath}.`);
+    throw error;
+  }
+  if (productionBuild) checkProductionConfiguration(sandbox.window, env, hosted);
   const production = sandbox.window.CHAMPION_LIFE_SUPABASE;
   let config = tenantPreview ? tenantPreviewConfiguration(env, production) : null;
   // Candidate pins must be reviewed separately; no shared/prod fallback.
