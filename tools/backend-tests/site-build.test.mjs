@@ -108,6 +108,37 @@ try {
   }
   await assert.rejects(buildSite({ root: fixture, env: { NETLIFY: 'true' } }), /context/);
   await assert.rejects(buildSite({ root: fixture, env: { CONTEXT: 'typo' } }), /context/);
+  const hostedProduction = {
+    NETLIFY: 'true', CONTEXT: 'production', DEPLOY_PRIME_URL: 'https://championlifefwb.com',
+    SUPABASE_URL: production.url, SUPABASE_SERVICE_ROLE_KEY: 'synthetic-service-role',
+    OUTREACH_PUBLIC_SITE_KEY: 'synthetic-public-site-key'
+  };
+  await assert.rejects(buildSite({ root: fixture, env: { ...hostedProduction, CONTEXT: 'deploy-preview' } }),
+    /Production publish blocked: CONTEXT/);
+  await assert.rejects(buildSite({ root: fixture, env: { CONTEXT: 'production', NETLIFY: 'true' } }),
+    /SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, OUTREACH_PUBLIC_SITE_KEY/);
+  await assert.rejects(buildSite({ root: fixture, env: { ...hostedProduction, SUPABASE_URL: valid.CHAMPION_PREVIEW_SUPABASE_URL } }),
+    /invalid SUPABASE_URL/);
+  await assert.rejects(buildSite({ root: fixture, env: { ...hostedProduction, OUTREACH_PUBLIC_SITE_KEY: '1x00000000000000000000AA' } }),
+    /invalid OUTREACH_PUBLIC_SITE_KEY/);
+  for (const [asset, diagnostic] of [
+    [previewScript(null), /invalid assets\/js\/supabase-config.js/],
+    ['window.CHAMPION_LIFE_SUPABASE = null;', /CHAMPION_LIFE_SUPABASE.url, CHAMPION_LIFE_SUPABASE.publishableKey/],
+    [source.replace(production.url, valid.CHAMPION_PREVIEW_SUPABASE_URL), /invalid CHAMPION_LIFE_SUPABASE.url/],
+    [source.replace(production.publishableKey, valid.CHAMPION_PREVIEW_SUPABASE_PUBLISHABLE_KEY), /invalid CHAMPION_LIFE_SUPABASE.publishableKey/],
+    ['bad syntax {}', /invalid assets\/js\/supabase-config.js/]
+  ]) {
+    await writeFile(path.join(fixture, configPath), asset);
+    await assert.rejects(buildSite({ root: fixture, env: hostedProduction }), diagnostic);
+  }
+  await rm(path.join(fixture, configPath));
+  await assert.rejects(buildSite({ root: fixture, env: hostedProduction }), /missing assets\/js\/supabase-config.js/);
+  await writeFile(path.join(fixture, configPath), source);
+  await buildSite({ root: fixture, env: hostedProduction });
+  const hostedConfig = await readFile(path.join(fixture, 'dist', configPath), 'utf8');
+  assert(hostedConfig.startsWith(source));
+  assert(hostedConfig.includes(hostedProduction.OUTREACH_PUBLIC_SITE_KEY));
+  assert(!hostedConfig.includes(hostedProduction.SUPABASE_SERVICE_ROLE_KEY));
   for (const file of ['../outside.js', 'docs/private.html', 'assets/.env', 'assets/debug.js.map']) {
     await writeFile(manifestFile, JSON.stringify([configPath, file]));
     await assert.rejects(buildSite({ root: fixture, env: {} }), /Non-public/);
@@ -116,4 +147,4 @@ try {
   await writeFile(manifestFile, JSON.stringify([configPath, 'assets/leak.js']));
   await assert.rejects(buildSite({ root: fixture, env: {} }), /Symlinks/);
 } finally { await rm(fixture, { recursive: true, force: true }); }
-console.log('PASS site build: public artifact equality/exclusions, production defaults, preview isolation, unsafe keys/hosts, visible blocked state, no-client guard and symlink rejection');
+console.log('PASS site build: public artifact equality/exclusions, production configuration guard, preview isolation, unsafe keys/hosts, visible blocked state, no-client guard and symlink rejection');
