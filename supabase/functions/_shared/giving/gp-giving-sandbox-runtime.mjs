@@ -1,8 +1,9 @@
 import { gpUuid, readGpGivingRehearsal } from './gp-giving-rehearsal.mjs';
 import {
-  GP_GIVING_SANDBOX, gpSandboxCandidateSha, gpSandboxPreviewOrigin, gpSandboxReviewedRoutes,
+  GP_GIVING_SANDBOX, GP_GIVING_TEST_GATEWAY, gpSandboxCandidateSha, gpSandboxPreviewOrigin,
 } from './gp-giving-sandbox-config.mjs';
 import { createNmiSandboxGpGivingProcessor } from '../payments/gp-giving-nmi-sandbox.mjs';
+import { readGpGivingPreviewReceipt } from './gp-giving-preview-receipt.mjs';
 
 export function readGpGivingRuntime(env, fetcher = fetch) {
   const rehearsal = readGpGivingRehearsal(env);
@@ -15,14 +16,10 @@ export function readGpGivingRuntime(env, fetcher = fetch) {
   const candidateSha = env('GP_GIVING_SANDBOX_APPROVED_CANDIDATE_SHA');
   const actors = (env('GP_GIVING_SANDBOX_TEST_ACTOR_IDS') || '').split(',').filter(Boolean);
   const operators = (env('GP_GIVING_SANDBOX_TEST_OPERATOR_IDS') || '').split(',').filter(Boolean);
-  const versionText = env('GP_GIVING_SANDBOX_SECRET_VERSION');
-  const version = Number(versionText);
-  const routes = gpSandboxReviewedRoutes(env('GP_GIVING_SANDBOX_VERIFIED_ROUTES'));
+  const { credentialName, routes } = GP_GIVING_TEST_GATEWAY;
   const configured = env('GP_GIVING_SANDBOX_ENABLED') === 'true' && rehearsal.project === project &&
     gpSandboxPreviewOrigin(origin) && gpSandboxCandidateSha(candidateSha) && actors.length > 0 &&
-    actors.every(actor => gpUuid.test(actor)) && /^[1-9]\d{0,7}$/.test(versionText) &&
-    Boolean(publicKey && serviceKey && routes);
-  const credentialName = `PAYMENTS_${gatewayId.replaceAll('-', '').toUpperCase()}_SANDBOX_V${version}`;
+    actors.every(actor => gpUuid.test(actor)) && Boolean(publicKey && serviceKey);
   if (!configured || env(credentialName).length < 12) return { config: rehearsal };
 
   const config = {
@@ -32,6 +29,7 @@ export function readGpGivingRuntime(env, fetcher = fetch) {
       operators.every(actor => actors.includes(actor)) ? operators : []),
     organization_id: organizationId, gateway_id: gatewayId,
     acceptance_pin: { name, project, origins: [origin] },
+    previewReceipt: readGpGivingPreviewReceipt(env, fetcher),
   };
   const claimIntent = async ({ operation, key, orderReference, processorId = null }) => {
     const response = await fetcher(`${project}/rest/v1/rpc/gp_giving_claim_nmi_sandbox_intent`, {
@@ -46,8 +44,10 @@ export function readGpGivingRuntime(env, fetcher = fetch) {
   };
   const processor = createNmiSandboxGpGivingProcessor({
     config, scope: { provider: 'nmi', environment: 'sandbox', organization_id: organizationId,
-      gateway_id: gatewayId, secret_version: version, currency: 'USD' },
-    readSecret: key => key === credentialName ? env(key) : '', routes, fetcher, claimIntent,
+      gateway_id: gatewayId, secret_version: 1, currency: 'USD' },
+    readSecret: key => key === `PAYMENTS_${gatewayId.replaceAll('-', '').toUpperCase()}_SANDBOX_V1` ? env(credentialName) : '',
+    routes, fetcher, claimIntent, testModeMerchant: GP_GIVING_TEST_GATEWAY.merchantReference,
+    readStatementDescriptor: transaction => routes.find(route => route.processor_id === transaction.processor_id)?.statementDescriptor,
   });
   return { config, processor };
 }

@@ -15,10 +15,12 @@ export function queryProjection(xml,scope){
   return {subscription_reference:scalar(clean,'subscription_id'),refunded_minor:refunded.toString(),provider_reference:id,processor_id:processor,currency,amount_minor:decimalMinor(amount),order_reference:scalar(clean,'order_id'),status:({complete:'settled',pendingsettlement:'captured',pending:'authorized',failed:'failed',canceled:'voided'})[scalar(clean,'condition')]||'review',batches:actions.filter(a=>a.type==='settle'&&a.success==='1'&&a.batch).map(a=>({batch_reference:reference(a.batch),gross_minor:decimalMinor(a.amount)}))};
  });
 }
-export function createNmiQuery({config,scope,readSecret,fetcher=fetch}){
+export function createNmiQuery({config,scope,readSecret,fetcher=fetch,testModeMerchant}){
+ if(testModeMerchant!==undefined&&(testModeMerchant!=='1370202'||config.project!=='https://rypmibgtfdynbxcrdtvc.supabase.co'))fail();
+ const queryUrl=testModeMerchant?'https://secure.nmi.com/api/query.php':'https://sandbox.nmi.com/api/query.php';
  async function page(params,page){
   const key=credential(config,scope,readSecret);let response;
-  try{response=await fetcher('https://sandbox.nmi.com/api/query.php',{method:'POST',redirect:'error',headers:{'Content-Type':'application/x-www-form-urlencoded','Accept':'application/xml'},body:new URLSearchParams({security_key:key,...params,result_limit:'100',page_number:String(page)}),signal:AbortSignal.timeout(12000)});}catch{fail()}
+  try{response=await fetcher(queryUrl,{method:'POST',redirect:'error',headers:{'Content-Type':'application/x-www-form-urlencoded','Accept':'application/xml'},body:new URLSearchParams({security_key:key,...params,result_limit:'100',page_number:String(page)}),signal:AbortSignal.timeout(12000)});}catch{fail()}
   if(!response.ok)fail();const reader=response.body?.getReader();if(!reader)fail();let n=0;const parts=[];
   for(;;){const r=await reader.read();if(r.done)break;n+=r.value.length;if(n>1048576){await reader.cancel();fail()}parts.push(r.value)}
   const bytes=new Uint8Array(n);let at=0;for(const p of parts){bytes.set(p,at);at+=p.length}

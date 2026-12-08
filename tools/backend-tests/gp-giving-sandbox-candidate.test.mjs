@@ -59,23 +59,16 @@ test('hosted browser config activates for the exact approved draft preview only'
   }
 });
 
-test('edge runtime rejects placeholders and cannot dispatch without the dedicated intent claim', async () => {
-  const routes = [
-    { designation: 'Online', mid: '8494014', processor_id: 'processor1' },
-    { designation: 'Youth', mid: '8494076', processor_id: 'processor2' },
-    { designation: 'Kids', mid: '8494077', processor_id: 'processor3' },
-    { designation: 'SowGo Outreach', mid: '8494089', processor_id: 'processor4' },
-  ];
+test('edge runtime requires the test gateway credential and cannot dispatch without the dedicated intent claim', async () => {
   const env = {
     SUPABASE_URL: project, SUPABASE_ANON_KEY: publicKey, SUPABASE_SERVICE_ROLE_KEY: serviceKey,
     GP_GIVING_SANDBOX_ENABLED: 'true', GP_GIVING_SANDBOX_PREVIEW_ORIGIN: origin,
     GP_GIVING_SANDBOX_APPROVED_CANDIDATE_SHA: candidateSha, GP_GIVING_SANDBOX_TEST_ACTOR_IDS: actor,
-    GP_GIVING_SANDBOX_SECRET_VERSION: '1', GP_GIVING_SANDBOX_VERIFIED_ROUTES: JSON.stringify(routes),
-    [`PAYMENTS_${gatewayId.replaceAll('-', '').toUpperCase()}_SANDBOX_V1`]: 'mock-scope-credential-only',
+    GP_GIVING_NMI_1370202_API_KEY: 'mock-scope-credential-only',
   };
   for (const patch of [
     { SUPABASE_URL: 'https://exdocjbmylgxssanymjk.supabase.co' },
-    { GP_GIVING_SANDBOX_VERIFIED_ROUTES: JSON.stringify([{ ...routes[0], processor_id: 'placeholder-online' }, ...routes.slice(1)]) },
+    { GP_GIVING_NMI_1370202_API_KEY: '', [`PAYMENTS_${gatewayId.replaceAll('-', '').toUpperCase()}_SANDBOX_V1`]: 'old-sandbox-credential' },
     { GP_GIVING_SANDBOX_TEST_ACTOR_IDS: '' },
   ]) {
     const settings = { ...env, ...patch };

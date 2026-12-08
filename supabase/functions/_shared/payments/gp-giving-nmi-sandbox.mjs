@@ -68,7 +68,7 @@ function transactionId(response, required = true) {
 
 /** @returns {import('./gp-giving-processor.mjs').GpGivingProcessor} */
 export function createNmiSandboxGpGivingProcessor({
-  config, scope, readSecret, routes, claimIntent, readStatementDescriptor, fetcher = fetch,
+  config, scope, readSecret, routes, claimIntent, readStatementDescriptor, testModeMerchant, fetcher = fetch,
 }) {
   if (config?.project !== GP_NMI_SANDBOX_PROJECT || !dedicatedAcceptance(config) || config.enabled !== true ||
       scope?.provider !== 'nmi' || scope.environment !== 'sandbox' || scope.currency !== 'USD' ||
@@ -76,8 +76,10 @@ export function createNmiSandboxGpGivingProcessor({
       typeof claimIntent !== 'function' || typeof readSecret !== 'function' || !Array.isArray(routes) || !routes.length ||
       !routes.every((route) => id(route?.mid) && id(route.processor_id)) ||
       new Set(routes.map((route) => route.mid)).size !== routes.length ||
-      new Set(routes.map((route) => route.processor_id)).size !== routes.length) configuration();
+      new Set(routes.map((route) => route.processor_id)).size !== routes.length ||
+      (testModeMerchant !== undefined && testModeMerchant !== '1370202')) configuration();
   const processors = new Map(routes.map(({ mid, processor_id }) => [mid, processor_id]));
+  const paymentsUrl = testModeMerchant ? 'https://secure.nmi.com/api/transact.php' : PAYMENTS_API;
 
   function processorFor(mid) {
     const processor = processors.get(mid);
@@ -95,7 +97,7 @@ export function createNmiSandboxGpGivingProcessor({
 
     try {
       if (await claimIntent({ operation, key, orderReference, processorId }) !== true) review();
-      const response = await fetcher(PAYMENTS_API, {
+      const response = await fetcher(paymentsUrl, {
         method: 'POST',
         redirect: 'error',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'text/plain' },
@@ -113,7 +115,8 @@ export function createNmiSandboxGpGivingProcessor({
     if (!id(transactionReference)) invalid();
     const processor_id = processorFor(mid);
     try {
-      const query = createNmiQuery({ config, scope: { ...scope, processor_id }, readSecret, fetcher });
+      const query = createNmiQuery({ config, scope: { ...scope, processor_id }, readSecret, fetcher,
+        testModeMerchant });
       const transaction = await query.transaction({ transaction_reference: transactionReference });
       if (!transaction.authoritative) review();
       return transaction;

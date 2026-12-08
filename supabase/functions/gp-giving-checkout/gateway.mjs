@@ -152,9 +152,14 @@ export function createGpGivingCheckoutHandler(config, fetcher = fetch, processor
               checkout = await ledger.reconcileLeg({ ...identity, legId: leg.id });
             }
           }
-          // The private outbox is the held receipt artifact. Never send or mark it as sent.
+          const receipt = config.previewReceipt;
           if (checkout.legs.length && checkout.legs.every(leg => ['settled', 'failed'].includes(leg.state))) {
-            await rpc('gp_giving_receipt', 'claim', organizationId, { ...identity, recipient: actor.email });
+            if (receipt) {
+              const dispatch = await ledger.deliverReceipt(identity, receipt.recipient, receipt.messaging);
+              if (dispatch) return reply(200, { ...checkout, receiptDispatch: dispatch });
+            } else {
+              await rpc('gp_giving_receipt', 'claim', organizationId, { ...identity, recipient: actor.email });
+            }
           }
         } else {
           await ledger.deliverReceipt(identity, actor.email, createMessaging());

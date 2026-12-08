@@ -71,12 +71,13 @@ export function createGpGivingLedger({ store, processor }) {
       try {
         const claim = await store.claimReceipt({ ...identity, recipient });
         if (!claim) return false;
-        await messaging.sendEmail({
+        const dispatch = await messaging.sendEmail({
           ...formatGpGivingReceipt(claim.checkout),
           to: claim.recipient,
           idempotencyKey: claim.idempotencyKey,
         });
-        return await store.finishReceipt({ ...identity, leaseToken: claim.leaseToken });
+        const finished = await store.finishReceipt({ ...identity, leaseToken: claim.leaseToken });
+        return finished && (dispatch ?? true);
       } catch {
         // Receipt delivery is retried independently of the already recorded sale.
         return false;
