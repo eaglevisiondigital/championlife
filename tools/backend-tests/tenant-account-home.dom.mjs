@@ -18,7 +18,7 @@ const full = {
   serving_teams: ['Hospitality'],
 };
 
-async function open(t, { data, error, query = '', verification = user, rpcDelay } = {}) {
+async function open(t, { data, error, query = '', verification = user, rpcDelay, scheduleAccess } = {}) {
   const dom = new JSDOM(html, { url: 'https://tenant.example.test' + homePath + query, runScripts: 'outside-only' });
   t.after(() => dom.window.close());
   const { window } = dom;
@@ -38,6 +38,10 @@ async function open(t, { data, error, query = '', verification = user, rpcDelay 
         onAuthStateChange: callback => { authChanged = callback; },
       },
       rpc: async (method, args) => {
+        if (method === 'team_serving_workspace') {
+          assert.equal(args.p_action, 'context');
+          return scheduleAccess ?? { error: { code: '42883' } };
+        }
         assert.equal(method, 'tenant_account_home_access');
         assert.equal(args.p_slug, 'fixture-church');
         calls.access++;
@@ -88,6 +92,69 @@ test('the nonfinancial profile cannot open a financial action', async t => {
   assert.equal(b.el('account-dashboard-content').querySelector('[data-finance]'), null);
 });
 
+test('Home links Team & Travel only for an eligible nonfinancial account', async t => {
+  const data = {
+    dashboard_ids: ['connect-follow-up', 'my-account'], organization_id: organization,
+    finance: { personal: false, household: false, staff: false },
+    features: { follow_up: true, outreach_registration: true, outreach_team_travel: true },
+  };
+  const b = await open(t, { data });
+  assert.deepEqual(b.views(), ['connect-follow-up', 'my-account']);
+  const links = b.el('account-dashboard-content').querySelectorAll('a');
+  assert.deepEqual(Array.from(links, link => [link.textContent, link.getAttribute('href')]), [
+    ['People & Follow-Up', '/staff-people.html'],
+    ['SowGo Registration & Check-In', '/staff-outreach-registration.html'],
+    ['SowGo Team & Travel', '/staff-outreach-team-travel.html?choose=campaign'],
+  ]);
+  assert.equal(b.el('account-dashboard-content').querySelector('[data-finance]'), null);
+
+  const denied = await open(t, { data: { ...data, features: { ...data.features, outreach_team_travel: false } } });
+  assert.equal(denied.el('account-dashboard-content').querySelector('a[href$="choose=campaign"]'), null);
+});
+
+test('Team & Travel campaign chooser opens only matching authorized campaign contexts', async t => {
+  const campaigns = [
+    { id: '0922ef4d-aaad-45cf-821f-d109264e05e9', name: 'Eligible Event' },
+    { id: 'ea0ce3bf-f2ec-4eaa-95fc-1dbbd7d93062', name: 'Registration Only' },
+    { id: '139ce02e-245c-48fc-a8df-a487cabb3b03', name: 'Wrong Context' },
+  ];
+  async function choose(query) {
+    const dom = new JSDOM('<div id="outreach-team-travel"></div>', {
+      url: 'https://tenant.example.test/staff-outreach-team-travel.html' + query, runScripts: 'outside-only',
+    });
+    t.after(() => dom.window.close());
+    const { window } = dom;
+    const calls = [];
+    window.ChampionLifeAuth = {
+      getUser: async () => user,
+      client: {
+        auth: { onAuthStateChange() {} },
+        rpc: async (method, args) => {
+          calls.push([method, args.p_action, args.p_campaign]);
+          if (method === 'outreach_registration_workspace') return { data: campaigns };
+          if (args.p_campaign === campaigns[1].id) return { error: { code: '42501' } };
+          return { data: { campaign_id: campaigns[0].id, capabilities: ['team.view'] } };
+        },
+      },
+    };
+    window.eval(read('assets/js/outreach-team-travel.js'));
+    await new Promise(resolve => setImmediate(resolve));
+    return {
+      calls, heading: window.document.querySelector('h1').textContent,
+      hrefs: Array.from(window.document.querySelectorAll('nav a'), link => link.getAttribute('href')),
+    };
+  }
+
+  const travel = await choose('?choose=campaign');
+  assert.equal(travel.heading, 'Choose a Team & Travel Campaign');
+  assert.deepEqual(travel.hrefs, [`staff-outreach-team-travel.html?campaign=${campaigns[0].id}`]);
+  assert.deepEqual(travel.calls, [
+    ['outreach_registration_workspace', 'campaigns', null],
+    ...campaigns.map(campaign => ['outreach_team_workspace', 'context', campaign.id]),
+  ]);
+
+});
+
 test('a SowGo-only account lands on outreach and cannot select a different dashboard by URL', async t => {
   const b = await open(t, {
     data: {
@@ -121,4 +188,29 @@ test('leaving Home discards an in-flight access result', async t => {
   await b.wait();
   assert.equal(b.el('account-view-switcher').hidden, true);
   assert.equal(b.el('account-dashboard').hidden, true);
+});
+
+test('only a matching scoped grant adds Team Schedules while personal assignments remain visible', async t => {
+  const scoped = await open(t, {
+    data: full, query: '?view=serve-teams', scheduleAccess: { data: { teams: [{ organization_id: organization }] } },
+  });
+  assert.match(scoped.el('account-dashboard-content').textContent, /Hospitality/);
+  assert.equal(scoped.el('account-dashboard-content').querySelector('a')?.getAttribute('href'),
+    `/staff-team-serving.html?org=${organization}`);
+
+  const otherTenant = await open(t, {
+    data: full, query: '?view=serve-teams', scheduleAccess: { data: { teams: [{ organization_id: 'other-tenant' }] } },
+  });
+  assert.match(otherTenant.el('account-dashboard-content').textContent, /Hospitality/);
+  assert.equal(otherTenant.el('account-dashboard-content').querySelector('a'), null);
+});
+
+test('switching dashboards drops stale schedule responses', async t => {
+  let resolveSchedule;
+  const scheduleAccess = new Promise(resolve => { resolveSchedule = resolve; });
+  const b = await open(t, { data: full, query: '?view=serve-teams', scheduleAccess });
+  b.select('church');
+  resolveSchedule({ data: { teams: [{ organization_id: organization }] } });
+  await b.wait();
+  assert.equal(b.el('account-dashboard-content').querySelector('a[href^="/staff-team-serving.html"]'), null);
 });
