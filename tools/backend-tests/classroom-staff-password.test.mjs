@@ -150,7 +150,7 @@ function assertPrivate(h) {
   assert.deepEqual(h.calls.outgoing, [], 'Only mocked Supabase Auth methods are used');
 }
 
-for (const type of ['signup', 'recovery']) for (const implicit of [false, true]) {
+for (const type of ['signup', 'invite', 'recovery']) for (const implicit of [false, true]) {
   const h = await harness({ suffix: implicit ? fragment(type) : query(type) });
   try {
     assert.deepEqual(h.calls.replacements, [origin + route]);

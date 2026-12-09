@@ -5,7 +5,7 @@
   const backend = 'https://eoaewbocjejdiljemoht.supabase.co';
   const pagePaths = new Set(['/staff-finish-signup.html', '/staff-finish-signup']);
   const classroomPath = '/staff-classroom-check-in.html';
-  const linkTypes = new Set(['signup', 'recovery']);
+  const linkTypes = new Set(['signup', 'invite', 'recovery']);
   const implicitFields = new Set(['access_token', 'refresh_token', 'type', 'expires_in', 'expires_at', 'token_type']);
 
   function captureCallback() {

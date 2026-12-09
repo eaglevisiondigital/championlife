@@ -23,7 +23,7 @@
   };
 
   if (!workspace || !printer) return;
-  signIn.href = `discipleship-login.html?${new URLSearchParams({ next: location.pathname + location.search })}`;
+  signIn.href = `discipleship-login.html?${new URLSearchParams({ next: location.pathname + location.search + location.hash })}`;
 
   function el(tag, value, attributes = {}) {
     const node = document.createElement(tag);
@@ -313,8 +313,17 @@
     const board = panel('Attendance board');
     const report = panel('Sunday at a glance');
     if (!volunteer) {
+      roster.id = 'classroom-roster';
+      board.id = 'attendance-board';
+      report.id = 'sunday-report';
+      const sections = [roster, board, report];
+      const navigation = el('nav', null, { class: 'classroom-actions', 'aria-label': 'Classroom views' });
+      navigation.append(...sections.map(section => el('a', section.querySelector('h2').textContent,
+        { href: '#' + section.id })));
       roster.insertBefore(roomCount, list);
+      container.prepend(navigation);
       container.append(board, report);
+      sections.find(section => '#' + section.id === location.hash)?.scrollIntoView();
     }
     let active = false;
 
