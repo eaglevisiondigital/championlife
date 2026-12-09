@@ -309,6 +309,13 @@
       container.append(search, familyCheckout(refresh), ...arrivalPanels, roster, allergies.section);
     }
     else container.append(roster, allergies.section, ...work.panels);
+    const roomCount = el('p', '', { role: 'status' });
+    const board = panel('Attendance board');
+    const report = panel('Sunday at a glance');
+    if (!volunteer) {
+      roster.insertBefore(roomCount, list);
+      container.append(board, report);
+    }
     let active = false;
 
     async function readRoster() {
@@ -339,6 +346,12 @@
           renderRoster(list, rows, refresh, volunteer ? work.openArrival : null);
         }
         if (volunteer) await work.refreshQueue();
+        else {
+          const summary = await rpc('classroom_attendance_summary', {
+            p_organization: state.organization.id, p_station: state.station.id, p_session: state.session.id
+          });
+          if (scope === state.scope) renderAttendanceSummary(roomCount, board, report, summary);
+        }
       } catch (error) {
         if (scope === state.scope) {
           reportStatus.textContent = errorMessage(error);
@@ -353,6 +366,59 @@
     if (state.session.event_key) work.loadRegistrations();
     void refresh();
     state.timers.push(setInterval(refresh, 4000));
+  }
+
+  function renderAttendanceSummary(roomCount, board, report, summary) {
+    const signature = JSON.stringify(summary);
+    if (board.dataset.summary === signature) return;
+    board.dataset.summary = signature;
+    roomCount.textContent = `${summary.room?.checked_in ?? 0} checked in · ${summary.room?.picked_up ?? 0} picked up · ${summary.room?.expected ?? 0} expected`;
+    const roomRows = summary.rooms.map(room => [
+      room.name, room.checked_in, room.picked_up, room.expected
+    ]);
+    board.replaceChildren(el('h2', 'Attendance board'),
+      el('p', `${summary.checked_in} kids checked in`, { role: 'status' }),
+      attendanceTable(['Classroom', 'Checked in', 'Picked up', 'Expected'], roomRows));
+
+    const daily = summary.report;
+    const percentage = daily.check_ins ? Math.round(100 * daily.prechecked / daily.check_ins) : 0;
+    const serviceRows = daily.services.map(service => [service.name, service.check_ins]);
+    const dailyRooms = daily.rooms.map(room => [room.name, room.check_ins]);
+    const exportButton = button('Export CSV', () => {
+      const csv = [
+        ['Date', 'Type', 'Name', 'Check-ins'],
+        ...serviceRows.map(([name, count]) => [summary.date, 'Service', name, count]),
+        ...dailyRooms.map(([name, count]) => [summary.date, 'Classroom', name, count])
+      ].map(row => row.map(value => {
+        const field = String(value);
+        const safe = /^[=+@\-\t\r]/.test(field) ? "'" + field : field;
+        return '"' + safe.replaceAll('"', '""') + '"';
+      }).join(',')).join('\r\n');
+      const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+      const link = el('a', '', { href: url, download: `attendance-${summary.date}.csv` });
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
+    report.replaceChildren(el('h2', 'Sunday at a glance'), el('p', summary.date),
+      el('p', `${daily.check_ins} check-ins · ${daily.families} families · ${percentage}% pre-checked in on the app`),
+      exportButton, attendanceTable(['Service', 'Check-ins'], serviceRows),
+      attendanceTable(['Classroom', 'Check-ins'], dailyRooms));
+  }
+
+  function attendanceTable(headers, rows) {
+    const table = el('table');
+    const heading = el('tr');
+    heading.append(...headers.map(header => el('th', header, { scope: 'col' })));
+    const head = el('thead');
+    head.append(heading);
+    const body = el('tbody');
+    for (const values of rows) {
+      const row = el('tr');
+      row.append(...values.map(value => el('td', String(value))));
+      body.append(row);
+    }
+    table.append(head, body);
+    return table;
   }
 
   function allergyRosterPanel(title, loseAccess) {
