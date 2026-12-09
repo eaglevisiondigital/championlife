@@ -88,7 +88,8 @@ export async function createPartnerTenantPreviewServer({
   const configScript = `window.CHAMPION_LIFE_SUPABASE = ${JSON.stringify({
     tenantPreview: true, url: `${origin.origin}${backendPrefix}`, publishableKey,
   })};\n`;
-  const staticPaths = new Set(['/discipleship-login.html', '/robots.txt']);
+  const partnerLogin = await readFile(join(output, 'partner-resources/discipleship-login.html'));
+  const staticPaths = new Set(['/robots.txt']);
   for (const file of await readTenantPreviewAssets(root)) {
     if (partnerAssets.some(pattern => pattern.test(file))) staticPaths.add(`/${file}`);
     if (/^getting-a-grip(?:-\d+)?\.html$/.test(file)) staticPaths.add(`/partner-resources/${file}`);
@@ -170,6 +171,9 @@ export async function createPartnerTenantPreviewServer({
     if (!['GET', 'HEAD'].includes(request.method)) return send(response, 405, 'Preview method unavailable');
     if (pathname === '/' || pathname === tenantPath) {
       return response.writeHead(307, { ...headers, Location: `${tenantPath}/` }).end();
+    }
+    if (pathname === '/discipleship-login.html') {
+      return send(response, 200, request.method === 'HEAD' ? '' : partnerLogin, 'text/html; charset=utf-8');
     }
     if (pathname === configPath) {
       return send(response, 200, request.method === 'HEAD' ? '' : configScript, 'text/javascript; charset=utf-8');

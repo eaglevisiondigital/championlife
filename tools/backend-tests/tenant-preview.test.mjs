@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import { JSDOM } from 'jsdom';
+import { createTenantPreviewServer } from '../platform/serve-tenant-preview.mjs';
 import { buildSite, isTenantPreviewBrowserKey, readTenantPreviewAssets } from '../site-build/build.mjs';
 import { tenantSitesPath } from '../site-build/tenant-preview-sites.mjs';
 import { createPartnerTenantPreviewServer } from '../platform/serve-partner-tenant-preview.mjs';
@@ -20,7 +21,47 @@ const productionFiles = JSON.parse(await source('tools/site-build/public-files.j
 const production = { window: {} };
 vm.runInNewContext(await source(configPath), production);
 
-async function verifyPreviewLogin(html, next, hash, expected) {
+async function verifyPreviewLogin(root, output, artifact) {
+  const server = await createTenantPreviewServer({ root });
+  try {
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const origin = `http://127.0.0.1:${server.address().port}`;
+    const account = '/account/champion-life';
+    const pages = [
+      [`${account}/sign-in`, 'tenant-account-sign-in.html'],
+      [`${account}/finish`, 'tenant-account-finish.html'],
+      [`${account}/finish/sowgo`, 'tenant-account-finish.html'],
+      [`${account}/home`, 'tenant-account-home.html'],
+      ['/discipleship-login', 'tenant-account-legacy.html'],
+      ['/discipleship-login.html', 'tenant-account-legacy.html'],
+      ['/outreach-login.html', 'tenant-account-legacy.html'],
+      ['/staff-finish-signup.html', 'tenant-account-legacy.html']
+    ];
+    const settings = '/tenant-owner-invite.html?organization=22222222-2222-4222-8222-222222222222';
+    for (const [route, file] of pages) {
+      const response = await fetch(`${origin}${route}?` + new URLSearchParams({ next: settings }));
+      assert.equal(response.status, 200, route);
+      assert.match(response.headers.get('x-robots-tag'), /noindex/);
+      assert.equal(await response.text(), await source(file), route);
+    }
+    await assert.rejects(readFile(path.join(output, 'discipleship-login.html')), { code: 'ENOENT' });
+
+    const location = new URL(origin + account + '/sign-in');
+    const routing = await readFile(path.join(output, 'assets/js/tenant-account-routing.js'), 'utf8');
+    vm.runInNewContext(routing, { ...artifact, location, URL, URLSearchParams });
+    const { sanitizeNext } = artifact.window.ChampionLifeTenantAccount;
+    assert.equal(sanitizeNext(settings), settings);
+    assert.equal(sanitizeNext('/staff-people.html'), '/staff-people.html');
+    for (const unrelated of ['/staff-outreach-registration.html', 'https://foreign.invalid/']) {
+      assert.equal(sanitizeNext(unrelated), account + '/home');
+    }
+  } finally {
+    if (server.listening) await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  }
+}
+
+async function verifyPartnerLogin(html, next, hash, expected) {
   const dom = new JSDOM(html);
   const { document } = dom.window;
   const navigation = [];
@@ -87,20 +128,21 @@ try {
   assert.equal(artifact.window.CHAMPION_LIFE_SUPABASE.url, preview.TENANT_PREVIEW_SUPABASE_URL);
   assert.equal(artifact.window.CHAMPION_LIFE_SUPABASE.tenantPreview, true);
   assert.equal(artifact.window.CHAMPION_LIFE_SUPABASE.publishableKey, preview.TENANT_PREVIEW_SUPABASE_PUBLISHABLE_KEY);
-  const loginFile = 'discipleship-login.html';
+  await verifyPreviewLogin(fixture, result.output, artifact);
+  const loginFile = 'partner-resources/discipleship-login.html';
   const login = await readFile(path.join(result.output, loginFile), 'utf8');
   const settings = '/tenant-owner-invite.html?organization=22222222-2222-4222-8222-222222222222';
   const implicit = '#access_token=fictional-token&refresh_token=fictional-refresh&type=signup';
-  await verifyPreviewLogin(login, settings, implicit, settings);
-  await verifyPreviewLogin(login, settings, implicit + '&type=email', null);
+  await verifyPartnerLogin(login, settings, implicit, settings);
+  await verifyPartnerLogin(login, settings, implicit + '&type=email', null);
   const partner = '/tenants/remnant-nation/partner-platform.html';
   const sharedStudy = `${partner}?view=courses&study=healed-is-who-you-are&chapter=first&ref=partner-study`;
-  await verifyPreviewLogin(login, sharedStudy, implicit, sharedStudy);
+  await verifyPartnerLogin(login, sharedStudy, implicit, sharedStudy);
   const sharedReview = sharedStudy.replace(/partner-study$/, 'partner-study-review');
-  await verifyPreviewLogin(login, sharedReview, implicit, sharedReview);
-  await verifyPreviewLogin(login, '/tenants/lockliel/partner-platform.html', '', '/staff-people.html');
-  await verifyPreviewLogin(login, '/staff-outreach-registration.html', '', '/staff-people.html');
-  await verifyPreviewLogin(login, 'https://fictional.invalid/', '', '/staff-people.html');
+  await verifyPartnerLogin(login, sharedReview, implicit, sharedReview);
+  await verifyPartnerLogin(login, '/tenants/lockliel/partner-platform.html', '', '/staff-people.html');
+  await verifyPartnerLogin(login, '/staff-outreach-registration.html', '', '/staff-people.html');
+  await verifyPartnerLogin(login, 'https://fictional.invalid/', '', '/staff-people.html');
   const partnerShell = await readFile(path.join(result.output, partner.slice(1)), 'utf8');
   const partnerDom = new JSDOM(partnerShell);
   const partnerConfig = JSON.parse(partnerDom.window.document.querySelector('#partner-preview-config').textContent);
@@ -131,6 +173,7 @@ try {
       req.on('error', reject);
       req.end(body);
     });
+    assert.equal((await previewRequest('/discipleship-login.html')).statusCode, 200);
     assert.equal((await previewRequest(sharedReview)).statusCode, 200);
     assert.equal((await previewRequest('/tenants/lockliel/')).statusCode, 404);
     assert.equal((await previewRequest('/staff-people.html')).statusCode, 404);
@@ -156,9 +199,6 @@ try {
   }
   assert(!productionFiles.includes('tenant-owner-invite.html'));
   assert(!productionFiles.some(file => /^tenants\/|tenant-(?:preview-site|courses|quick-giving|watch|config)\./.test(file)));
-  await writeFile(path.join(fixture, loginFile), (await source(loginFile)).replace('/my-discipleship.html', '/changed.html'));
-  await assert.rejects(buildSite({ root: fixture, env: preview }), /changed canonical sign-in page/);
-  assert.equal(await readFile(path.join(result.output, loginFile), 'utf8'), login);
 } finally {
   await rm(fixture, { recursive: true, force: true });
 }

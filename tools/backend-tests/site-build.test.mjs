@@ -113,7 +113,9 @@ try {
   await writeFile(path.join(fixture, configPath), source);
   await writeFile(path.join(fixture, '.env'), 'PRIVATE_SENTINEL');
   await mkdir(path.join(fixture,'config/platform'),{recursive:true});
-  await writeFile(path.join(fixture,'config/platform/acceptance-targets.json'),JSON.stringify({denied:['exdocjbmylgxssanymjk','bkbmjisprwmkptywtmih','niyovbgoalulzkhbvebt'],branches:{}}));
+  const targetsFile = path.join(fixture, 'config/platform/acceptance-targets.json');
+  const denied = ['exdocjbmylgxssanymjk', 'bkbmjisprwmkptywtmih', 'niyovbgoalulzkhbvebt'];
+  await writeFile(targetsFile, JSON.stringify({ denied, branches: {} }));
   const manifestFile = path.join(fixture, 'tools/site-build/public-files.json');
   await writeFile(manifestFile, JSON.stringify([configPath]));
   for (const context of ['deploy-preview', 'branch-deploy']) for(const accepted of [valid,minimal]) {
@@ -121,6 +123,38 @@ try {
     assert.equal(result.backend, 'blocked', 'unregistered preview branches never inherit old shared targets');
     assert(!(await readFile(path.join(fixture, 'dist', configPath), 'utf8')).includes(production.url));
   }
+  const branch = 'codex/isolated-hosted-proof';
+  const previewRef = 'aaaaaaaaaaaaaaaaaaaa';
+  const previewUrl = `https://${previewRef}.supabase.co`;
+  const origin = 'https://deploy-preview-123--championlifechurch.netlify.app';
+  const publishableKey = 'sb_publishable_isolated_test';
+  const targets = { denied, branches: { [branch]: previewRef }, previewBuilds: { [branch]: { origin, publishableKey } } };
+  await writeFile(targetsFile, JSON.stringify(targets));
+  const hosted = { ...valid, CONTEXT: 'deploy-preview', NETLIFY: 'true', HEAD: branch, BRANCH: 'main', DEPLOY_PRIME_URL: origin };
+  const accepted = await buildSite({ root: fixture, env: hosted });
+  assert.equal(accepted.backend, 'isolated-preview');
+  const isolatedConfig = await readFile(path.join(fixture, 'dist', configPath), 'utf8');
+  assert.deepEqual(isolatedConfig, previewScript({ url: previewUrl, publishableKey, outreachSiteKey: '1x00000000000000000000AA' }));
+  for (const overrides of [
+    { CONTEXT: 'branch-deploy' },
+    { HEAD: 'another-branch', BRANCH: branch },
+    { NETLIFY: 'false' },
+    { DEPLOY_PRIME_URL: undefined },
+    { DEPLOY_PRIME_URL: 'https://deploy-preview-124--championlifechurch.netlify.app' },
+    { DEPLOY_PRIME_URL: 'https://deploy-preview-123--other-site.netlify.app' }
+  ]) {
+    const env = { ...hosted, CHAMPION_PREVIEW_SUPABASE_URL: previewUrl, CHAMPION_PREVIEW_SUPABASE_PUBLISHABLE_KEY: publishableKey, ...overrides };
+    assert.equal((await buildSite({ root: fixture, env })).backend, 'blocked');
+  }
+  const unchanged = await buildSite({ root: fixture, env: { ...hosted, CONTEXT: 'production' } });
+  assert.equal(unchanged.backend, 'unchanged-production-default');
+  assert.equal(await readFile(path.join(fixture, 'dist', configPath), 'utf8'), source);
+  for (const configuredKey of [production.publishableKey, 'sb_secret_never_publish', [publishableKey]]) {
+    await writeFile(targetsFile, JSON.stringify({ ...targets, previewBuilds: { [branch]: { origin, publishableKey: configuredKey } } }));
+    assert.equal((await buildSite({ root: fixture, env: hosted })).backend, 'blocked');
+  }
+  await writeFile(targetsFile, JSON.stringify({ ...targets, branches: { [branch]: denied[0] } }));
+  assert.equal((await buildSite({ root: fixture, env: hosted })).backend, 'blocked');
   await assert.rejects(buildSite({ root: fixture, env: { NETLIFY: 'true' } }), /context/);
   await assert.rejects(buildSite({ root: fixture, env: { CONTEXT: 'typo' } }), /context/);
   for (const file of ['../outside.js', 'docs/private.html', 'assets/.env', 'assets/debug.js.map']) {

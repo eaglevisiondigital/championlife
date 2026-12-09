@@ -1,0 +1,71 @@
+services:
+  database:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_PASSWORD: tenant-email-preview-only
+    healthcheck:
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, postgres]
+      interval: 1s
+      timeout: 2s
+      retries: 30
+    tmpfs:
+      - /var/lib/postgresql/data
+    volumes:
+      - '${TENANT_EMAIL_FIXTURE_DIR}/database.sql:/docker-entrypoint-initdb.d/tenant-auth-email-db.sql:ro'
+
+  mailpit:
+    image: axllent/mailpit:v1.27.8
+    environment:
+      MP_SMTP_DISABLE_RDNS: 'true'
+    ports:
+      - '127.0.0.1:${TENANT_EMAIL_MAILPIT_PORT}:8025'
+
+  templates:
+    image: nginx:1.27-alpine
+    volumes:
+      - '${TENANT_EMAIL_FIXTURE_DIR}/templates:/usr/share/nginx/html:ro'
+
+  auth:
+    image: supabase/gotrue:v2.199.0
+    depends_on:
+      database:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+      templates:
+        condition: service_started
+    environment:
+      API_EXTERNAL_URL: 'http://127.0.0.1:${TENANT_EMAIL_AUTH_PORT}'
+      GOTRUE_API_HOST: 0.0.0.0
+      GOTRUE_API_PORT: '9999'
+      GOTRUE_DB_DRIVER: postgres
+      GOTRUE_DB_DATABASE_URL: postgres://postgres:tenant-email-preview-only@database:5432/postgres?sslmode=disable
+      GOTRUE_DISABLE_SIGNUP: 'false'
+      GOTRUE_EXTERNAL_EMAIL_ENABLED: 'true'
+      GOTRUE_JWT_ADMIN_ROLES: service_role
+      GOTRUE_JWT_AUD: authenticated
+      GOTRUE_JWT_EXP: '3600'
+      GOTRUE_JWT_ISSUER: '${TENANT_EMAIL_SITE_ORIGIN}/auth/v1'
+      GOTRUE_JWT_SECRET: '${TENANT_EMAIL_JWT_SECRET}'
+      GOTRUE_MAILER_AUTOCONFIRM: 'false'
+      GOTRUE_MAILER_SUBJECTS_CONFIRMATION: '${TENANT_EMAIL_CONFIRMATION_SUBJECT}'
+      GOTRUE_MAILER_SUBJECTS_INVITE: '${TENANT_EMAIL_INVITE_SUBJECT}'
+      GOTRUE_MAILER_SUBJECTS_MAGIC_LINK: '${TENANT_EMAIL_MAGIC_LINK_SUBJECT}'
+      GOTRUE_MAILER_SUBJECTS_RECOVERY: '${TENANT_EMAIL_RECOVERY_SUBJECT}'
+      GOTRUE_MAILER_TEMPLATES_CONFIRMATION: http://templates/tenant-confirmation.html
+      GOTRUE_MAILER_TEMPLATES_INVITE: http://templates/tenant-invite.html
+      GOTRUE_MAILER_TEMPLATES_MAGIC_LINK: http://templates/tenant-magic-link.html
+      GOTRUE_MAILER_TEMPLATES_RECOVERY: http://templates/tenant-recovery.html
+      GOTRUE_MAILER_URLPATHS_CONFIRMATION: /verify
+      GOTRUE_MAILER_URLPATHS_INVITE: /verify
+      GOTRUE_MAILER_URLPATHS_RECOVERY: /verify
+      GOTRUE_RATE_LIMIT_EMAIL_SENT: '50'
+      GOTRUE_SITE_URL: '${TENANT_EMAIL_SITE_ORIGIN}'
+      GOTRUE_SMTP_ADMIN_EMAIL: no-reply@example.invalid
+      GOTRUE_SMTP_HOST: mailpit
+      GOTRUE_SMTP_PORT: '1025'
+      GOTRUE_SMTP_SENDER_NAME: Tenant email preview
+      NO_PROXY: 'localhost,127.0.0.1,templates'
+      no_proxy: 'localhost,127.0.0.1,templates'
+    ports:
+      - '127.0.0.1:${TENANT_EMAIL_AUTH_PORT}:9999'

@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Finish signing in | Champion Life</title>
+  <script src="/assets/js/tenant-account-routing.js"></script>
+  <script src="/assets/js/tenant-account-finish.js"></script>
+  <link rel="stylesheet" href="/assets/css/tenant-account-sign-in.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script defer src="/assets/js/supabase-config.js"></script>
+  <script defer src="/assets/js/champion-life-auth.js"></script>
+</head>
+<body>
+  <main class="account-sign-in" aria-labelledby="finish-heading">
+    <header class="sign-in-header">
+      <img id="finish-logo" src="/assets/images/logo-gold.png" alt="Champion Life">
+      <h1 id="finish-heading">Finish signing in</h1>
+    </header>
+    <div class="sign-in-body">
+      <p id="finish-status" class="sign-in-message" role="status" aria-atomic="true">Checking your account link…</p>
+      <p id="finish-account" hidden></p>
+      <form id="finish-password-form" method="post" hidden>
+        <label for="finish-password">New password</label>
+        <input id="finish-password" type="password" autocomplete="new-password" required>
+        <label for="finish-confirm-password">Confirm new password</label>
+        <input id="finish-confirm-password" type="password" autocomplete="new-password" required>
+        <button class="sign-in-primary" type="submit">Save password and sign in</button>
+      </form>
+      <a id="finish-retry" href="/account/champion-life/sign-in" hidden>Return to sign-in</a>
+      <noscript>Turn on JavaScript to use your account link.</noscript>
+    </div>
+  </main>
+</body>
+</html>

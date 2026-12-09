@@ -141,7 +141,8 @@
       viewer = session.user.id;
       signOut.hidden = false;
       refreshButton.hidden = false;
-      const response = await auth.client.rpc('family_hub', { p_organization: 'champion-life' });
+      const slug = window.CHAMPION_LIFE_SUPABASE?.tenantAccountSlug || 'champion-life';
+      const response = await auth.client.rpc('family_hub', { p_organization: slug });
       if (request !== generation) return;
       const sameSession = (await auth.getSession())?.user?.id === session.user.id;
       if (request !== generation) return;

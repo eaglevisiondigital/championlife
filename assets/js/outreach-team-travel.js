@@ -208,7 +208,54 @@
  function driverForm(){const p=panel('Driver Qualification Review');p.append(el('p','Review qualifications for the specific vehicle independently. Applicant RV / big rig experience is self-reported.'));for(const r of roster.driver_reviews)p.append(el('p',name(members.find(m=>m.id===r.member_id)||{first_name:'Participant',last_name:''})+' / '+(roster.vehicles.find(v=>v.id===r.vehicle_id)?.label||'')+' · '+(r.qualified?'Qualified by Staff Review':'Not Qualified')));let driver,vehicle,qualified,why;const f=form(p,async()=>{const old=roster.driver_reviews.find(r=>r.member_id===driver.value&&r.vehicle_id===vehicle.value);await rpc('driver_review',{member_id:driver.value,vehicle_id:vehicle.value,qualified:qualified.value==='true',revision:old?.revision||0,reason:why.value});await load('travel');},'Save Driver Qualification');driver=select(f,'Reviewed Adult Participant','driver',members.filter(m=>m.status==='approved'&&m.travel_ready&&(m.age>=18||m.adult_reviewed)).map(m=>[m.id,name(m)]));vehicle=select(f,'Specific Vehicle','vehicle',vehicleOptions());qualified=select(f,'Independent Qualification Decision','qualified',[['true','Qualified for This Vehicle'],['false','Not Qualified / Revoke Qualification']]);why=reason(f);f.finish();}
  function assignmentChange(a){header();const p=panel('Review Assignment Change');p.append(el('p','Reassignment preserves the cancelled original and reserves the replacement atomically. A failed change keeps the original seat.'));let action,vehicle,role,why;const f=form(p,async()=>{await rpc(action.value,{assignment_id:a.id,revision:a.revision,vehicle_id:vehicle.value||null,seat_role:role.value||null,reason:why.value});await load('travel');},'Save Assignment Change');action=select(f,'Action','action',[['assignment_reassign','Reassign on the Same Travel Leg'],['assignment_cancel','Cancel This Seat']]);vehicle=select(f,'Replacement Vehicle (for Reassignment)','vehicle',vehicleOptions(),'',false);role=select(f,'Replacement Seat Role (for Reassignment)','role',[['passenger','Passenger'],['driver','Responsible Driver'],['co_driver','Co-Driver']],'',false);why=reason(f);f.finish();}
  function showManifests(){const p=panel('Private Travel Manifest');p.append(el('p','Choose an explicit travel leg. Names and travel assignments are restricted to this event. Review confirmation validity before using an itinerary.'));let leg,vehicle;const results=el('section',null,{class:'team-card team-print'});const f=form(p,async()=>{const rows=await rpc('manifest',{leg_id:leg.value,...(vehicle.value?{vehicle_id:vehicle.value}:{})});results.replaceChildren(el('h2','Private Travel Manifest'));table(results,'Current Reserved Seats',['Participant','Vehicle','Seat Role','Assignment','Current Itinerary'],rows.map(x=>[x.name,x.vehicle,stateLabel(x.seat_role),stateLabel(x.state),x.confirmation_valid?'Confirmed':x.itinerary_confirmed?'Review Required':'Times Unconfirmed']));},'View Manifest');leg=select(f,'Travel Leg','leg',legOptions());vehicle=select(f,'Vehicle (Optional)','vehicle',vehicleOptions(),'',false);f.finish();p.append(results);if(can('travel.export')){const actions=el('div',null,{class:'team-actions'});const exportData=async()=>{if(!leg.value)throw Error('Choose a travel leg first.');return rpc('csv',{leg_id:leg.value,...(vehicle.value?{vehicle_id:vehicle.value}:{})})};actions.append(button('Download Scoped CSV',async()=>{const data=await exportData(),url=URL.createObjectURL(new Blob([data.csv],{type:'text/csv;charset=utf-8'})),a=el('a',null,{href:url,download:data.filename});a.click();setTimeout(()=>URL.revokeObjectURL(url),0)}),button('Print Scoped Manifest',async()=>{await exportData();const rows=await rpc('manifest',{leg_id:leg.value,...(vehicle.value?{vehicle_id:vehicle.value}:{})});const old=root.querySelector('[data-print-manifest]');if(old)old.remove();const print=el('section',null,{class:'team-card team-print','data-print-manifest':''});print.append(el('h2',context.name+' · Private Travel Manifest'));table(print,'Travel Leg: '+(roster.legs.find(l=>l.id===leg.value)?.label||''),['Participant','Vehicle','Seat Role','Assignment','Current Itinerary'],rows.map(x=>[x.name,x.vehicle,stateLabel(x.seat_role),stateLabel(x.state),x.confirmation_valid?'Confirmed':'Unconfirmed / Review Required']));root.append(print);window.print();}));p.append(actions);}}
- async function boot(){const stamp=++epoch;try{user=await auth?.getUser();if(stamp!==epoch)return;if(!user){denied();return;}if(!campaign){applications=await p0('list',{offset:0});campaign=applications.campaign_id;}await load(view);}catch(e){showError(e)}}
+ async function chooseCampaign(stamp) {
+  root.replaceChildren(el('p','Loading available Team & Travel campaigns…',{role:'status'}));
+  const rows = await request('outreach_registration_workspace',{
+   p_action:'campaigns',p_campaign:null,p_payload:{}
+  },stamp);
+  const campaignId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+  const campaigns = Array.isArray(rows)
+   ? rows.filter(row => typeof row?.id === 'string' && campaignId.test(row.id) && typeof row.name === 'string')
+   : [];
+  const available = await Promise.all(campaigns.map(async row => {
+   try {
+    const { data, error } = await auth.client.rpc('outreach_team_workspace',{
+     p_action:'context',p_campaign:row.id,p_payload:{}
+    });
+    return !error && data?.campaign_id === row.id && Array.isArray(data.capabilities)
+      && data.capabilities.some(capability => capability === 'team.view' || capability === 'travel.view') ? row : null;
+   } catch {
+    return null;
+   }
+  }));
+  if (stamp !== epoch || !root.isConnected) return;
+  const choices = available.filter(Boolean).sort((left,right) => left.name.localeCompare(right.name));
+  root.replaceChildren(el('h1','Choose a Team & Travel Campaign'));
+  if (!choices.length) {
+   root.append(el('p','No Team & Travel campaigns are available to this account.'));
+   return;
+  }
+  const list = el('nav',null,{class:'team-actions','aria-label':'Authorized Team & Travel Campaigns'});
+  for (const row of choices) {
+   list.append(el('a',row.name,{
+    href:'staff-outreach-team-travel.html?' + new URLSearchParams({campaign:row.id}),
+    class:'campaign-button'
+   }));
+  }
+  root.append(list);
+ }
+ async function boot(){
+  const stamp=++epoch;
+  try{
+   user=await auth?.getUser();
+   if(stamp!==epoch)return;
+   if(!user){denied();return;}
+   const chooser = new URLSearchParams(location.search).getAll('choose');
+   if(!campaign && chooser.length===1 && chooser[0]==='campaign'){await chooseCampaign(stamp);return;}
+   if(!campaign){applications=await p0('list',{offset:0});campaign=applications.campaign_id;}
+   await load(view);
+  }catch(e){showError(e)}
+ }
  auth?.client?.auth.onAuthStateChange((_event,session)=>{if(session?.user?.id!==user?.id){clear();user=null;setTimeout(boot,0)}});
  window.addEventListener('pagehide',clear);
  window.addEventListener('focus',()=>{if(context)rpc('context').catch(showError)});

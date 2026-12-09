@@ -17,7 +17,7 @@ for(const modules of [['nmi'],['outreach'],['nmi','outreach']]){
  const manifest=JSON.parse(readFileSync(path.join(dir,'tools/site-build/public-files.json')));const shell=readFileSync(path.join(dir,'dist/assets/js/staff-workspace.js'),'utf8');ok(!shell.includes('/* GATE0_ROUTES */ []'),'routes injected from published artifact');
  ok(!manifest.some(p=>/^(docs|tools|audit|supabase|config)\//.test(p)),'private files excluded');
  assert.equal(readFileSync(path.join(dir,'dist/index.html'),'utf8'),source(pins.production,'index.html'));
- for(const p of ['discipleship-login.html','assets/js/champion-life-auth.js'])assert.equal(readFileSync(path.join(dir,'dist',p),'utf8'),read(p));
+ for(const p of ['discipleship-login.html','assets/js/champion-life-auth.js'])assert.equal(readFileSync(path.join(dir,'dist',p),'utf8'),source(pins.production,p));
  assert.equal(readFileSync(path.join(dir,'dist/outreach-register.html'),'utf8'),source(pins.production,'outreach-register.html'));
  ok(true,'public home, frozen Huntsville header and Auth unchanged in historical composition');
  for(const branch of ['codex/shared-platform-gate0','codex/nmi-giving-friday-cutover','codex/unified-outreach-production-v1','codex/unified-outreach-gate0-reconciliation','codex/nmi-gate0-reconciliation','unregistered-candidate']){

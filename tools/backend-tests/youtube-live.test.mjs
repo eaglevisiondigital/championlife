@@ -1,75 +1,186 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {test} from 'node:test';
 import vm from 'node:vm';
-const source=readFileSync(new URL('../../netlify/functions/youtube-live.js',import.meta.url),'utf8');
-const video='Abc123XYZ_0',channel='UCG7j8eiL-qW8nzr2Sg7o2oA';
-const playerBody=videoDetails=>'var ytInitialPlayerResponse = '+JSON.stringify({videoDetails})+';';
-const liveBody=playerBody({videoId:video,channelId:channel,isLive:true,isLiveContent:true});
-const waitingBody=playerBody({videoId:video,channelId:channel,isLive:false,isLiveContent:true});
-const wrongBody=playerBody({videoId:video,channelId:'UCAAAAAAAAAAAAAAAAAAAAAA',isLive:true});
-// Actual public YouTube response shape observed during the November 22 service.
-const overlay='var ytInitialData = '+JSON.stringify({playerOverlays:{playerOverlayRenderer:{videoDetails:{playerOverlayVideoDetailsRenderer:{title:{simpleText:'Pastor Roddy Shaffer - Light Be Part 2'},subtitle:{runs:[{text:'Champion Life'},{text:' watching now'}]}}},liveIndicatorText:{simpleText:'Live'}}}})+';';
-function response(status,location,body=''){
- return {status,ok:status>=200&&status<300,headers:{get:k=>k==='location'?location:null},text:async()=>body};
-}
-async function call(fetch,now=Date.parse('2026-11-29T17:00:00Z')){
- class TestDate extends Date{static now(){return now;}}
- const scope={exports:{},URL,fetch,Date:TestDate,AbortSignal:{timeout:()=>({})}};
- vm.runInNewContext(source,scope,{timeout:1000});
- const result=await scope.exports.handler();
- assert.equal(result.statusCode,200);
- assert.match(result.headers['content-type'],/application\/json/);
- return JSON.parse(result.body);
-}
-const cases=[
- ['verified current live',async url=>url.includes('/watch?v=')?response(200,null,liveBody):response(302,'https://www.youtube.com/watch?v='+video),{live:true,videoId:video}],
- ['upcoming candidate not labeled LIVE',async url=>url.includes('/watch?v=')?response(200,null,waitingBody):response(302,'https://www.youtube.com/watch?v='+video),{live:false,videoId:null,candidateVideoId:video}],
- ['live metadata embedded directly',async()=>response(200,null,liveBody),{live:true,videoId:video}],
- ['reject wrong channel identity',async url=>url.includes('/watch?v=')?response(200,null,wrongBody):response(302,'https://www.youtube.com/watch?v='+video),{live:false,videoId:null}],
- ['reject untrusted redirect',async()=>response(302,'https://evil.example/watch?v='+video),{live:false,videoId:null}],
- ['reject invalid redirect video ID',async()=>response(302,'https://www.youtube.com/watch?v=TOO_LONG_123456'),{live:false,videoId:null}],
- ['rate limit never silently means offline',async()=>response(429),{live:false,videoId:null,error:'provider-not-verified'}],
- ['network error never silently means offline',async()=>{throw Error('provider unreachable')},{live:false,videoId:null,error:'provider-not-verified'}],
- ['alternate channel identity route works',async url=>url.includes('@ChampionLifeFWB')?response(302,'https://www.youtube.com/@ChampionLifeFWB'):url.includes('/watch?v=')?response(200,null,liveBody):response(302,'https://www.youtube.com/live/'+video),{live:true,videoId:video}]
-];
 
-cases.push(
- ['neighboring live:true after inactive videoDetails cannot promote',async()=>response(200,null,waitingBody+'{"recommendation":{"isLive":true}}'),{live:false,videoId:null,candidateVideoId:video}],
- ['neighboring live:true before inactive videoDetails cannot promote',async()=>response(200,null,'{"suggestion":{"isLive":true}}'+waitingBody),{live:false,videoId:null,candidateVideoId:video}],
- ['nested live:true does not override inactive target',async()=>response(200,null,playerBody({videoId:video,channelId:channel,isLive:false,recommendation:{isLive:true}})),{live:false,videoId:null,candidateVideoId:video}],
- ['escaped metadata text does not override inactive target',async()=>response(200,null,playerBody({videoId:video,channelId:channel,isLive:false,title:'{"isLive":true}'})),{live:false,videoId:null,candidateVideoId:video}],
- ['inactive target plus second contradictory videoDetails fails closed',async()=>response(200,null,waitingBody+liveBody),{live:false,videoId:null,error:'provider-not-verified'}],
- ['duplicate identical videoDetails remains verifiable',async()=>response(200,null,liveBody+liveBody),{live:true,videoId:video}],
- ['whitespace within canonical player JSON remains verifiable',async()=>response(200,null,'var ytInitialPlayerResponse = { "videoDetails" : '+JSON.stringify({videoId:video,channelId:channel,isLive:true})+' };'),{live:true,videoId:video}],
- ['external neighboring approved channel never repairs wrong videoDetails channel',async()=>response(200,null,wrongBody+JSON.stringify({channelId:channel,isLive:true})),{live:false,videoId:null,error:'provider-not-verified'}],
- ['redirecting nonlive target with neighboring live signal yields candidate only',async url=>url.includes('/watch?v=')?response(200,null,waitingBody+'{"neighbor":{"isLive":true}}'):response(302,'https://www.youtube.com/watch?v='+video),{live:false,videoId:null,candidateVideoId:video}],
- ['live broadcast survives unrelated player overlay videoDetails',async()=>response(200,null,liveBody+overlay),{live:true,videoId:video}],
- ['overlay before canonical player cannot hide live broadcast',async()=>response(200,null,overlay+liveBody),{live:true,videoId:video}],
- ['today exact video is detected despite overlay metadata',async()=>response(200,null,playerBody({videoId:'RMSPr30f6W8',channelId:channel,isLive:true,isLiveContent:true})+overlay),{live:true,videoId:'RMSPr30f6W8'}],
- ['overlay LIVE text cannot promote inactive canonical broadcast',async()=>response(200,null,waitingBody+overlay),{live:false,videoId:null,candidateVideoId:video}],
- ['overlay without canonical player fails closed',async()=>response(200,null,overlay),{live:false,videoId:null,error:'provider-not-verified'}],
- ['noncanonical live videoDetails cannot claim LIVE',async()=>response(200,null,JSON.stringify({videoDetails:{videoId:video,channelId:channel,isLive:true}})),{live:false,videoId:null,error:'provider-not-verified'}],
- ['nested live details cannot replace missing top-level player details',async()=>response(200,null,'var ytInitialPlayerResponse = '+JSON.stringify({recommendation:{videoDetails:{videoId:video,channelId:channel,isLive:true}}})+';'),{live:false,videoId:null,error:'provider-not-verified'}],
- ['window-assigned canonical player is supported',async()=>response(200,null,liveBody.replace('var ytInitialPlayerResponse','window["ytInitialPlayerResponse"]')),{live:true,videoId:video}],
- ['malformed canonical player fails closed',async()=>response(200,null,'var ytInitialPlayerResponse = {"videoDetails":'+JSON.stringify({videoId:video,channelId:channel,isLive:true})),{live:false,videoId:null,error:'provider-not-verified'}]
-);
+const source = readFileSync(new URL('../../netlify/functions/youtube-live.js', import.meta.url), 'utf8');
+const key = 'test-api-key';
+const channelId = 'UCG7j8eiL-qW8nzr2Sg7o2oA';
+const otherChannel = 'UCAAAAAAAAAAAAAAAAAAAAAA';
+const videoId = 'Abc123XYZ_0';
+const nextVideoId = 'DeF456UVW_1';
+const offline = {live: false, videoId: null};
+const unverified = {...offline, error: 'provider-not-verified'};
 
-let count=0;
-for(const [name,fetch,expected]of cases){
- const actual=await call(fetch);
- for(const [key,value]of Object.entries(expected))assert.equal(actual[key],value,name+': '+key);
- console.log('PASS youtube-live '+name);count++;
+const searchHit = (id = videoId, changes = {}) => ({
+  id: {kind: 'youtube#video', videoId: id},
+  snippet: {channelId, liveBroadcastContent: 'live', ...changes}
+});
+const liveVideo = (id = videoId, changes = {}) => ({
+  id,
+  snippet: {channelId, liveBroadcastContent: 'live'},
+  status: {embeddable: true},
+  liveStreamingDetails: {actualStartTime: '2026-12-03T00:30:00Z'},
+  ...changes
+});
+
+function setup({
+  apiKey = key,
+  channels = () => [{id: channelId}],
+  search = () => [searchHit()],
+  videos = () => [liveVideo()]
+} = {}) {
+  let now = Date.parse('2026-12-03T00:45:00Z');
+  class Clock extends Date {
+    static now() { return now; }
+  }
+  const calls = [];
+  const replies = {channels, search, videos};
+  const scope = {
+    exports: {},
+    process: {env: {YOUTUBE_DATA_API_KEY: apiKey}},
+    URL, URLSearchParams, Date: Clock, AbortSignal,
+    fetch: async (url, options) => {
+      assert.equal(url.origin, 'https://www.googleapis.com');
+      assert.equal(url.search.includes(key), false);
+      assert.equal(options.headers['x-goog-api-key'], key);
+      assert.equal(options.redirect, 'error');
+      assert(options.signal instanceof AbortSignal);
+      const resource = url.pathname.replace('/youtube/v3/', '');
+      calls.push({resource, params: url.searchParams});
+      const reply = await replies[resource](url.searchParams);
+      return Array.isArray(reply) ? Response.json({items: reply}) : reply;
+    }
+  };
+  vm.runInNewContext(source, scope, {timeout: 1000});
+  return {
+    calls,
+    advance: ms => { now += ms; },
+    async request() {
+      const result = await scope.exports.handler();
+      assert.equal(result.statusCode, 200);
+      assert.match(result.headers['content-type'], /application\/json/);
+      assert.equal(result.headers['cache-control'], 'no-store');
+      assert(!result.body.includes(key));
+      return {body: JSON.parse(result.body), cdnCache: result.headers['netlify-cdn-cache-control']};
+    }
+  };
 }
-console.log('PASS '+count+' explicit public YouTube live-detection negative/positive tests');
-const unavailable=async()=>response(200,null,'<title>YouTube</title><p>No canonical player</p>');
-const service=await call(unavailable,Date.parse('2026-11-22T17:30:00Z'));
-assert.equal(service.live,false);assert.equal(service.candidateVideoId,'RMSPr30f6W8');assert.equal(service.source,'church-selected-service-video');assert.equal(service.error,undefined);
-assert.equal(service.expiresAt,Date.parse('2026-11-22T19:00:00Z'));
-for(const now of ['2026-11-22T16:29:59Z','2026-11-22T19:00:00Z','2026-11-29T17:30:00Z'])assert.equal((await call(unavailable,Date.parse(now))).candidateVideoId,undefined,'service selection must expire');
-const verified=await call(async url=>url.includes('RMSPr30f6W8')?response(200,null,playerBody({videoId:'RMSPr30f6W8',channelId:channel,isLive:true})):unavailable(),Date.parse('2026-11-22T17:30:00Z'));
-assert.equal(verified.live,true);assert.equal(verified.videoId,'RMSPr30f6W8');
-const staleChannel=await call(async url=>url.includes('RMSPr30f6W8')?response(200,null,playerBody({videoId:'RMSPr30f6W8',channelId:channel,isLive:true})):response(200,null,waitingBody),Date.parse('2026-11-22T17:30:00Z'));
-assert.equal(staleChannel.live,true);assert.equal(staleChannel.videoId,'RMSPr30f6W8');
-const wrongSelection=await call(async url=>url.includes('RMSPr30f6W8')?response(200,null,wrongBody):unavailable(),Date.parse('2026-11-22T17:30:00Z'));
-assert.equal(wrongSelection.candidateVideoId,undefined);
-console.log('PASS bounded service recovery, expiry, exact verification, and wrong-identity rejection');
+
+test('resolves the handle and confirms the public embeddable live video', async () => {
+  const app = setup();
+  const result = await app.request();
+  assert.deepEqual(result.body, {live: true, videoId});
+  assert.match(result.cdnCache, /durable, s-maxage=60, must-revalidate/);
+  const [channels, search, videos] = app.calls;
+  assert.deepEqual([channels.resource, search.resource, videos.resource], ['channels', 'search', 'videos']);
+  assert.equal(channels.params.get('forHandle'), '@ChampionLifeFWB');
+  assert.equal(search.params.get('channelId'), channelId);
+  assert.equal(search.params.get('eventType'), 'live');
+  assert.equal(search.params.get('type'), 'video');
+  assert.equal(search.params.get('videoEmbeddable'), 'true');
+  assert.equal(videos.params.get('id'), videoId);
+});
+
+test('an empty live search is confirmed offline', async () => {
+  const app = setup({search: () => []});
+  assert.deepEqual((await app.request()).body, offline);
+  assert.deepEqual(app.calls.map(call => call.resource), ['channels', 'search']);
+});
+
+test('missing or whitespace-only API key yields fallback without fetching', async () => {
+  const app = setup({apiKey: '  '});
+  assert.deepEqual(await app.request(), {body: unverified, cdnCache: 'no-store'});
+  assert.equal(app.calls.length, 0);
+});
+
+test('a mismatched handle cannot run a live search', async () => {
+  const app = setup({channels: () => [{id: otherChannel}]});
+  assert.deepEqual((await app.request()).body, unverified);
+  assert.deepEqual(app.calls.map(call => call.resource), ['channels']);
+});
+
+test('invalid, unrelated, and non-live results cannot become an embed candidate', async () => {
+  const app = setup({search: () => [
+    searchHit('invalid'),
+    searchHit(videoId, {channelId: otherChannel}),
+    searchHit(videoId, {liveBroadcastContent: 'upcoming'})
+  ]});
+  assert.deepEqual((await app.request()).body, unverified);
+  assert.deepEqual(app.calls.map(call => call.resource), ['channels', 'search']);
+});
+
+test('search results must confirm exact identity, start, live state, and embeddability', async () => {
+  const invalid = [
+    liveVideo(nextVideoId),
+    liveVideo(videoId, {snippet: {channelId: otherChannel, liveBroadcastContent: 'live'}}),
+    liveVideo(videoId, {snippet: {channelId, liveBroadcastContent: 'none'}}),
+    liveVideo(videoId, {status: {embeddable: false}}),
+    liveVideo(videoId, {liveStreamingDetails: {scheduledStartTime: '2026-12-03T00:30:00Z'}}),
+    liveVideo(videoId, {liveStreamingDetails: {
+      actualStartTime: '2026-12-03T00:30:00Z',
+      actualEndTime: '2026-12-03T00:40:00Z'
+    }})
+  ];
+  for (const video of invalid) {
+    assert.deepEqual((await setup({videos: () => [video]}).request()).body, unverified);
+  }
+});
+
+test('parallel and repeated requests share a refresh and the CDN gets the remaining TTL', async () => {
+  const app = setup();
+  const first = await Promise.all([app.request(), app.request(), app.request()]);
+  assert(first.every(result => result.body.live));
+  assert.equal(app.calls.length, 3);
+
+  app.advance(40_000);
+  const cached = await app.request();
+  assert.deepEqual(cached.body, {live: true, videoId});
+  assert.match(cached.cdnCache, /s-maxage=20/);
+  assert.equal(app.calls.length, 3);
+
+  app.advance(20_000);
+  assert.deepEqual((await app.request()).body, {live: true, videoId});
+  assert.deepEqual(app.calls.map(call => call.resource), ['channels', 'search', 'videos', 'videos']);
+});
+
+test('the end of a broadcast triggers rediscovery of a replacement', async () => {
+  let current = videoId;
+  const app = setup({
+    search: () => [searchHit(current)],
+    videos: params => params.get('id') === current ? [liveVideo(current)] : []
+  });
+  assert.deepEqual((await app.request()).body, {live: true, videoId});
+  current = nextVideoId;
+  app.advance(60_000);
+  assert.deepEqual((await app.request()).body, {live: true, videoId: nextVideoId});
+  assert.deepEqual(app.calls.map(call => call.resource), [
+    'channels', 'search', 'videos', 'videos', 'search', 'videos'
+  ]);
+});
+
+test('a failed recheck never serves expired live evidence', async () => {
+  let unavailable = false;
+  const app = setup({videos: () => {
+    if (unavailable) throw Error('upstream timeout');
+    return [liveVideo()];
+  }});
+  assert.deepEqual((await app.request()).body, {live: true, videoId});
+  unavailable = true;
+  app.advance(60_000);
+  assert.deepEqual((await app.request()).body, unverified);
+  await app.request();
+  assert.equal(app.calls.length, 4);
+});
+
+test('quota, permission, and malformed responses fail closed', async () => {
+  for (const reply of [
+    () => Response.json({error: {message: key}}, {status: 403}),
+    () => new Response('', {status: 429}),
+    () => new Response('<html>Unavailable</html>'),
+    () => Response.json({error: {message: key}, items: []}),
+    () => Response.json({pageInfo: {totalResults: 0}})
+  ]) {
+    assert.deepEqual((await setup({search: reply}).request()).body, unverified);
+  }
+});

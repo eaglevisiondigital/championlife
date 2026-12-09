@@ -1,0 +1,79 @@
+diff --git a/public/_redirects b/public/_redirects
+index c3856b0..00875c7 100644
+--- a/public/_redirects
++++ b/public/_redirects
+@@ -1,6 +1,6 @@
+ # Keep the printed QR addresses unchanged. Temporary redirects can be retargeted.
+-/go             /minden/    302!
+-/go/            /minden/    302!
++/go             https://championlifefwb.com/minden/    302!
++/go/            https://championlifefwb.com/minden/    302!
+ /register       https://championlifefwb.com/outreach-register.html?campaign=minden-2026    302!
+ /register/      https://championlifefwb.com/outreach-register.html?campaign=minden-2026    302!
+ /registration   https://championlifefwb.com/outreach-register.html?campaign=minden-2026    302!
+diff --git a/tools/build-register-preview.mjs b/tools/build-register-preview.mjs
+index 2ad4a68..cf83c34 100644
+--- a/tools/build-register-preview.mjs
++++ b/tools/build-register-preview.mjs
+@@ -3,6 +3,7 @@ import {fileURLToPath} from 'node:url';
+ import {resolve} from 'node:path';
+
+ const familyUrl = 'https://championlifefwb.com/outreach-register.html?campaign=minden-2026';
++const followUpUrl = 'https://championlifefwb.com/minden/';
+ const holdingRoutes = Object.freeze({
+   '/register': '/minden/attendee-info/',
+   '/register/': '/minden/attendee-info/',
+@@ -13,7 +14,7 @@ export function previewRedirects(source, context) {
+   if (!['deploy-preview', 'branch-deploy'].includes(context)) throw Error('Preview context required');
+   const lines = source.split(/\r?\n/);
+   const rules = lines.map(line => line.trim()).filter(line => line && !line.startsWith('#')).map(line => line.split(/\s+/));
+-  const destinations = {'/go': '/minden/', '/go/': '/minden/'};
++  const destinations = {'/go': followUpUrl, '/go/': followUpUrl};
+   for (const from of Object.keys(holdingRoutes)) destinations[from] = familyUrl;
+   for (const [from, destination] of Object.entries(destinations)) {
+     const matches = rules.filter(rule => rule[0] === from);
+diff --git a/tools/register-router.test.mjs b/tools/register-router.test.mjs
+index 5303ff6..8095845 100644
+--- a/tools/register-router.test.mjs
++++ b/tools/register-router.test.mjs
+@@ -13,8 +13,9 @@ const rules = text.split('\n').filter(line => line.trim() && !line.trim().starts
+ const attendeeRoutes = ['/register', '/register/', '/registration', '/registration/'];
+ const resourceRoutes = ['/go', '/go/'];
+ const familyUrl = 'https://championlifefwb.com/outreach-register.html?campaign=minden-2026';
++const followUpUrl = 'https://championlifefwb.com/minden/';
+ const routeRows = source => source.split('\n').map(line => line.trim()).filter(line => line && !line.startsWith('#')).map(line => line.split(/\s+/));
+-assert.deepEqual(routeRows(retarget(text, familyUrl, '/minden/')), rules);
++assert.deepEqual(routeRows(retarget(text, familyUrl, followUpUrl)), rules);
+ for (const from of attendeeRoutes) {
+   const matches = rules.filter(rule => rule[0] === from);
+   assert.equal(matches.length, 1);
+@@ -23,7 +24,7 @@ for (const from of attendeeRoutes) {
+ for (const from of resourceRoutes) {
+   const matches = rules.filter(rule => rule[0] === from);
+   assert.equal(matches.length, 1);
+-  assert.deepEqual(matches[0], [from, '/minden/', '302!']);
++  assert.deepEqual(matches[0], [from, followUpUrl, '302!']);
+ }
+ assert.equal(rules.length, 6);
+ assert(!text.includes('301') && !text.includes('*'));
+@@ -60,11 +61,12 @@ assert(!preview.includes(familyUrl));
+ for (const path of attendeeRoutes) assert(preview.includes(`${path}  /minden/attendee-info/  302!`));
+ for (const path of resourceRoutes) {
+   const route = preview.split('\n').map(line => line.trim().split(/\s+/)).find(parts => parts[0] === path);
+-  assert.deepEqual(route, [path, '/minden/', '302!']);
++  assert.deepEqual(route, [path, followUpUrl, '302!']);
+ }
+ for (const buildContext of ['production', 'dev', '', undefined]) assert.throws(() => previewRedirects(text, buildContext));
+ assert.throws(() => previewRedirects(text.replaceAll(familyUrl, 'https://example.org/register'), 'deploy-preview'));
+-assert.throws(() => previewRedirects(text.replaceAll('/minden/', 'https://championlifefwb.com/huntsville/'), 'deploy-preview'));
++assert.throws(() => previewRedirects(text.replaceAll(followUpUrl, '/minden/'), 'deploy-preview'));
++assert.throws(() => previewRedirects(text.replaceAll(followUpUrl, 'https://championlifefwb.com/huntsville/'), 'deploy-preview'));
+ assert.throws(() => previewRedirects(text.replace(/^\/registration\/\s.*$/m, ''), 'deploy-preview'));
+ assert.throws(() => previewRedirects(text + '\n/register /minden/attendee-info/ 302!\n', 'deploy-preview'));
+
+@@ -84,4 +86,4 @@ try {
+   await rm(fixture, {recursive: true, force: true});
+ }
+ assert.equal(readFileSync(new URL('_redirects', publicRoot), 'utf8'), text);
+-console.log('PASS six temporary production QR routes, split Minden family and city destinations, holding preregistration in preview, separate volunteer link, and preserved historical pages');
++console.log('PASS six temporary production QR routes, split Minden preregistration and follow-up destinations, holding preregistration in preview, separate volunteer link, and preserved historical pages');
