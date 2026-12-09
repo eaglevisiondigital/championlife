@@ -1,5 +1,5 @@
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-const INVOKE_SECRET = /^[a-f0-9]{64}$/;
+const INVOKE_SECRET = /^gpk_[A-Za-z0-9_-]{32}(?:\.[A-Za-z0-9_-]{32}){3}$/;
 const EMAIL = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
 const RESEND = 'https://api.resend.com/emails';
 const DATABASE_ORIGIN = /^https:\/\/[a-z0-9]{20}\.supabase\.co$/;

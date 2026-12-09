@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { createClassroomContactEmailWorker } from '../../supabase/functions/classroom-contact-email-worker/worker.mjs';
 
+const testSecret = char => 'gpk_' + Array(4).fill(char.repeat(32)).join('.');
 const config = {
   enabled: true,
   databaseOrigin: 'https://abcdefghijklmnopqrst.supabase.co',
   serviceKey: 'synthetic-service-key',
-  invokeSecret: 'a'.repeat(64),
+  invokeSecret: testSecret('a'),
   resendKey: 'synthetic-provider-key',
   sender: 'Synthetic Kids Contact <no-reply@fixture.sandbox>',
 };
@@ -21,7 +22,9 @@ const request = (secret = config.invokeSecret) => new Request('https://worker.ex
 });
 const blocked = () => assert.fail('A held or unauthorized call reached an external adapter');
 assert.equal((await createClassroomContactEmailWorker({ ...config, enabled: false }, blocked)(request())).status, 503);
-assert.equal((await createClassroomContactEmailWorker(config, blocked)(request('b'.repeat(64)))).status, 403);
+assert.equal((await createClassroomContactEmailWorker(config, blocked)(request(testSecret('b')))).status, 403);
+assert.equal((await createClassroomContactEmailWorker(config, blocked)(request(config.invokeSecret.slice(0, -1)))).status, 403);
+assert.equal((await createClassroomContactEmailWorker({ ...config, invokeSecret: 'a'.repeat(64) }, blocked)(request())).status, 503);
 
 const claims = [
   { state: 'unavailable' },
