@@ -174,7 +174,7 @@
     const sessions = select([], 'Choose a session');
     const operation = el('div', null, { class: 'classroom-roster-layout' });
     selectors.append(field('Organization', organization), field('Station', stations), field('Session', sessions));
-    controls.append(selectors);
+    controls.append(selectors, el('a', 'My classrooms', { href: 'staff-classroom-check-in.html?teacher=1' }));
     const administrator = configuration.role === 'admin';
     importLink.hidden = !administrator;
     importLink.href = `staff-classroom-import.html?${new URLSearchParams({ org: state.organization.id })}`;
@@ -256,6 +256,20 @@
       accountEmail.textContent = user.email || '';
       account.hidden = false;
       const organizations = await rpc('classroom_checkin_context');
+      if (requested.has('teacher') || !organizations.length) {
+        const classes = await resourceCall('classes');
+        if (version !== state.version) return;
+        if (classes.length) {
+          workspace.replaceChildren(...classes.map(room => classResourceTabs(room, { roster: true })));
+          status.textContent = '';
+          return;
+        }
+        if (requested.has('teacher')) {
+          status.textContent = 'No classrooms are assigned to this account.';
+          workspace.append(el('a', 'Back to stations', { href: 'staff-classroom-check-in.html' }));
+          return;
+        }
+      }
       state.organizations = organizations;
       if (!organizations.length) {
         status.textContent = 'This account has no Classroom Check-In access.';
@@ -323,6 +337,24 @@
       roster.insertBefore(roomCount, list);
       container.prepend(navigation);
       container.append(board, report);
+      const room = state.configuration.rooms.find(item => item.id === state.station.room_id);
+      const campus = state.configuration.campuses.find(item => item.id === state.station.campus_id);
+      if (room && campus) {
+        const session = state.session;
+        const org = state.organization.id;
+        const admin = state.configuration.role === 'admin';
+        const activeService = () => Date.now() >= new Date(session.starts_at).getTime() - session.opens_minutes_before * 60_000
+          && Date.now() <= new Date(session.ends_at).getTime();
+        if (activeService()) {
+          const attach = () => roster.before(classResourceTabs({
+            ...room, organization_id: org, time_zone: campus.time_zone
+          }, { roster, session }));
+          if (admin) attach();
+          else void resourceCall('classes').then(rooms => {
+            if (scope === state.scope && rooms.some(entry => entry.id === room.id && entry.organization_id === org)) attach();
+          }).catch(() => {});
+        }
+      }
       sections.find(section => '#' + section.id === location.hash)?.scrollIntoView();
     }
     let active = false;
@@ -1628,6 +1660,166 @@
     return disclosure;
   }
 
+  const resourceCategories = [
+    ['lesson', 'Lesson'], ['craft', 'Craft'], ['object_lesson', 'Object Lesson']
+  ];
+
+  function resourceCall(action, payload = {}) {
+    return rpc('classroom_teacher_resources', { p_action: action, p_payload: payload });
+  }
+
+  function upcomingResourceDate(zone, weekday) {
+    const formatter = new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' });
+    const parts = Object.fromEntries(formatter.formatToParts(new Date()).map(({ type, value }) => [type, value]));
+    const date = new Date(Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day)));
+    date.setUTCDate(date.getUTCDate() + (weekday - date.getUTCDay() + 7) % 7);
+    return date.toISOString().slice(0, 10);
+  }
+
+  function classResourceTabs(room, options = {}) {
+    const section = panel(room.name);
+    const tabs = el('div', null, { class: 'classroom-actions', role: 'group', 'aria-label': 'Classroom views' });
+    const content = el('div');
+    const message = feedback();
+    const service = select([['0', 'Sunday morning'], ['3', 'Wednesday night']], '');
+    const date = input('date', { required: true });
+    const fixed = Boolean(options.session);
+    const editor = Boolean(options.admin);
+    const base = { organization_id: room.organization_id, room_id: room.id };
+    let revision = 0;
+    let selected = options.roster ? 'roster' : 'lesson';
+    const labels = options.roster ? [['roster', 'Roster'], ...resourceCategories] : resourceCategories;
+    const controls = new Map(labels.map(([key, label]) => [key, button(label, () => void render(key))]));
+    for (const control of controls.values()) tabs.append(control);
+    service.value = '0';
+    date.value = upcomingResourceDate(room.time_zone, 0);
+    service.addEventListener('change', () => {
+      date.value = upcomingResourceDate(room.time_zone, Number(service.value));
+      void render(selected);
+    });
+    date.addEventListener('change', () => void render(selected));
+
+    section.append(tabs);
+    if (!fixed) section.append(field('Service', service), field('Service date', date));
+    section.append(message, content);
+
+    async function render(key) {
+      selected = key;
+      const request = ++revision;
+      for (const [name, control] of controls) control.setAttribute('aria-pressed', String(key === name));
+      content.replaceChildren();
+      message.textContent = '';
+      const payload = { ...base, ...(fixed ? { session_id: options.session.id } : { service_date: date.value }) };
+      try {
+        if (key === 'roster') {
+          if (options.roster === true) {
+            const rows = await resourceCall('roster', payload);
+            if (request === revision) content.append(rows.length
+              ? attendanceTable(['Participant', 'Status'], rows.map(row => [row.name, statusName(row)]))
+              : el('p', 'No attendance recorded for this date.'));
+          } else options.roster.hidden = false;
+          return;
+        }
+        if (options.roster instanceof Element) options.roster.hidden = true;
+        const result = await resourceCall('read', payload);
+        if (request !== revision) return;
+        content.append(el('p', result.service_date), el('h3', controls.get(key).textContent),
+          el('h4', 'Class notes'), el('p', result.notes || 'No notes for this service.', { class: 'classroom-resource-notes' }));
+        const filename = result.files[key];
+        if (filename) content.append(button('Download ' + filename, () => void run(null, message, async () => {
+          const file = await resourceCall('download', { ...payload, category: key });
+          if (!file) throw new Error('File is unavailable.');
+          const bytes = Uint8Array.from(atob(file.contents), char => char.charCodeAt(0));
+          const url = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
+          el('a', '', { href: url, download: file.filename }).click();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+        })));
+        else content.append(el('p', 'No file for this category.'));
+        if (!editor) return;
+        const notes = el('textarea', null, { maxlength: '10000', rows: '4' });
+        notes.value = result.notes;
+        const notesForm = el('form');
+        notesForm.append(field('Class notes for this date', notes));
+        bind(notesForm, 'Save notes', message, async () => {
+          await resourceCall('save_notes', { ...payload, notes: notes.value });
+          if (request === revision) await render(key);
+        });
+        const fileInput = input('file', { required: true });
+        const fileForm = el('form');
+        fileForm.append(field('File up to 5 MiB', fileInput));
+        bind(fileForm, 'Upload file', message, async () => {
+          const file = fileInput.files[0];
+          if (!file || file.size === 0 || file.size > 5 * 1024 * 1024) throw new Error('Choose a file up to 5 MiB.');
+          const data = await new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(reader.result.split(',')[1]);
+            reader.onerror = () => reject(new Error('Could not read the file.'));
+            reader.readAsDataURL(file);
+          });
+          await resourceCall('upload', { ...payload, category: key, filename: file.name, contents: data });
+          if (request === revision) await render(key);
+        });
+        content.append(notesForm, fileForm);
+      } catch (error) {
+        if (request === revision) message.textContent = errorMessage(error);
+      }
+    }
+
+    void render(selected);
+    return section;
+  }
+
+  function teacherResourceAdmin(config) {
+    const section = panel('Teacher resources and assignments');
+    const rooms = config.rooms.filter(room => room.active !== false);
+    const picker = select(rooms.map(room => [room.id, room.name]), 'Choose a classroom');
+    const content = el('div');
+    section.append(field('Classroom', picker), content);
+    picker.addEventListener('change', () => {
+      content.replaceChildren();
+      const room = rooms.find(item => item.id === picker.value);
+      if (!room) return;
+      const campus = config.campuses.find(item => item.id === room.campus_id);
+      const base = { organization_id: state.organization.id, room_id: room.id };
+      content.append(classResourceTabs({ ...room, ...base, time_zone: campus.time_zone }, { admin: true }));
+      const assignments = details('Teachers and main helpers');
+      const search = input('search');
+      const list = el('div');
+      const message = feedback();
+      const form = el('form');
+      form.append(field('Find a Person by name', search));
+      bind(form, 'Find people', message, load);
+      assignments.append(form, message, list);
+      assignments.addEventListener('toggle', () => {
+        if (assignments.open) void run(null, message, load);
+      });
+      content.append(assignments);
+      let version = 0;
+      async function load() {
+        const request = ++version;
+        const people = await resourceCall('people', { ...base, query: search.value });
+        if (request !== version) return;
+        list.replaceChildren();
+        for (const person of people) {
+          const row = el('div', null, { class: 'classroom-actions' });
+          const role = select([['teacher', 'Teacher'], ['main_helper', 'Main helper']], '');
+          role.value = person.role || 'teacher';
+          row.append(el('span', person.name), field('Role for ' + person.name, role),
+            button(person.role ? 'Update assignment' : 'Assign', () => void run(null, message, async () => {
+              await resourceCall('assign', { ...base, person_id: person.id, role: role.value });
+              await load();
+            })));
+          if (person.role) row.append(button('Remove assignment', () => void run(null, message, async () => {
+            await resourceCall('unassign', { ...base, person_id: person.id });
+            await load();
+          })));
+          list.append(row);
+        }
+      }
+    });
+    return section;
+  }
+
   function adminPanel(config) {
     const container = panel('Manage Classroom Check-In');
     const campuses = config.campuses.map(campus => [campus.id, campus.name]);
@@ -1636,7 +1828,7 @@
     const gradeField = () => input('number', { min: '-1' });
     const ageField = () => input('number', { min: '0' });
 
-    container.append(tagPolicySettings());
+    container.append(tagPolicySettings(), teacherResourceAdmin(config));
 
     configurationForm(container, 'Campus', 'campus', config.campuses, {
       name: ['Campus name', nameField()],

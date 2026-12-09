@@ -65,3 +65,13 @@
   .classroom-print-surface .classroom-print-room-copy { break-before: page; }
   .classroom-print-surface .classroom-print-roster tr { break-inside: avoid; }
 }
+
+.classroom-resource-notes {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.classroom-panel [aria-pressed="true"] {
+  border-color: var(--campaign-gold, #b78d45);
+  font-weight: 700;
+}
