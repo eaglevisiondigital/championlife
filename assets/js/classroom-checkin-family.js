@@ -186,6 +186,7 @@
   function checkinForm(household, sessions, previous, preferredSession) {
     const form = element('form', null, 'classroom-family-checkin');
     form.dataset.householdId = household.id;
+    form.append(element('h3', 'Your family’s check-in'));
     const sessionSelect = element('select');
     sessionSelect.name = 'session';
     for (const session of sessions) {
@@ -211,12 +212,15 @@
         const rooms = element('select');
         rooms.id = `classroom-family-room-${household.id}-${participant.id}`;
         rooms.name = `room-${participant.id}`;
-        const availableRooms = selected.rooms.filter(room => {
+        const eligibleRooms = selected.rooms.filter(room => {
           const eligiblePeople = room.eligible_people_by_household?.[household.id];
           return Array.isArray(eligiblePeople) && eligiblePeople.includes(participant.id);
         });
+        const assignedRooms = eligibleRooms.filter(room => participant.assignedRooms?.has(room.id));
+        const availableRooms = assignedRooms.length ? assignedRooms : eligibleRooms;
         rooms.append(option('', availableRooms.length ? 'Skip this person' : 'No eligible rooms'));
         for (const room of availableRooms) rooms.append(option(room.id, room.name));
+        if (!preserved && assignedRooms.length === 1) rooms.value = assignedRooms[0].id;
         if (availableRooms.some(room => room.id === preserved?.rooms.get(participant.id))) rooms.value = preserved.rooms.get(participant.id);
         if (availableRooms.length) eligible++;
         rooms.disabled = availableRooms.length === 0;
@@ -227,7 +231,7 @@
       submit.disabled = eligible === 0;
     }
 
-    renderOptions(targetSession?.id === previous?.session ? previous : null);
+    renderOptions(previous && targetSession?.id === previous.session ? previous : null);
     sessionSelect.addEventListener('change', () => renderOptions(null));
     form.addEventListener('submit', async event => {
       event.preventDefault();
@@ -333,6 +337,13 @@
             profiles.append(allergyReview(household, participant));
           }
           profiles.append(profileEditor(household, participant));
+          profiles.append(profile.careEditor(participant.first_name + ' ' + participant.last_name, async (action, fields) => {
+            const { data, error } = await auth.client.rpc('classroom_walkthrough', { p_action: action, p: {
+              organization_id: tenant, household_id: household.id, person_id: participant.id, ...fields
+            } });
+            if (error) throw error;
+            return data;
+          }, participant.relationship === 'child' || Boolean(participant.assignedRooms?.size)));
         }
         panel.append(profiles);
       }
@@ -380,6 +391,22 @@
       signOut.hidden = false;
       refreshButton.hidden = false;
       const data = await rpc('context');
+      if (data.organization) {
+        let assignments = [];
+        try {
+          const result = await auth.client.rpc('classroom_walkthrough', {
+            p_action: 'family_assignments', p: { organization_id: data.organization.id }
+          });
+          if (Array.isArray(result.data)) assignments = result.data;
+        } catch {
+          // Eligibility remains available when the optional assignment lookup is offline.
+        }
+        for (const household of data.households) for (const participant of household.participants) {
+          participant.assignedRooms = new Set(assignments
+            .filter(row => row.household_id === household.id && row.person_id === participant.id)
+            .map(row => row.room_id));
+        }
+      }
       const latest = await auth.getSession();
       if (request !== generation) return;
       if (latest?.user?.id !== userId) {

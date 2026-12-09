@@ -114,6 +114,29 @@
     return result.data;
   }
 
+  function walkthrough(action, payload = {}) {
+    return rpc('classroom_walkthrough', { p_action: action, p: {
+      organization_id: state.organization.id, ...payload
+    } });
+  }
+
+  function walkthroughForRoom(action, payload) {
+    return rpc('classroom_walkthrough', { p_action: action, p: payload });
+  }
+
+  function profileForRoom(organization, householdId, personId, name, child) {
+    return window.ClassroomCheckinProfile.careEditor(name, (action, fields) =>
+      walkthroughForRoom(action, { organization_id: organization, household_id: householdId, person_id: personId, ...fields }), child);
+  }
+
+  function careEditor(householdId, personId, name, child = false) {
+    return profileForRoom(state.organization.id, householdId, personId, name, child);
+  }
+
+  function staffingText(staff = {}) {
+    return `Teacher: ${staff.teacher || 'Unassigned'} · Helper: ${staff.helper || 'Unassigned'} · Check-in: ${staff.check_in || '—'}`;
+  }
+
   function staff(action, payload = {}) {
     return rpc('classroom_checkin_staff', { p_organization: state.organization.id, p_action: action, p_payload: payload });
   }
@@ -300,9 +323,12 @@
     const title = `${state.session.name} · ${state.station.name}`;
     const scope = state.scope;
     const allergies = allergyRosterPanel(title, loseAccess);
+    let roomStaff = {};
+    const rosterStaff = el('p', null, { class: 'classroom-muted' });
+    roster.append(rosterStaff);
     const printRoster = button('Print classroom roster', () => void run(printRoster, reportStatus, async () => {
       const rows = await readRoster();
-      await printer.print(printer.roster(title, rows, statusName));
+      await printer.print(printer.roster(title, rows, statusName, roomStaff));
     }));
     reportActions.append(printRoster);
     roster.append(reportActions, reportStatus);
@@ -388,10 +414,13 @@
         }
         if (volunteer) await work.refreshQueue();
         else {
+          roomStaff = await walkthrough('room_staff', atStation());
+          if (scope !== state.scope) return;
+          rosterStaff.textContent = staffingText(roomStaff[state.station.room_id]);
           const summary = await rpc('classroom_attendance_summary', {
             p_organization: state.organization.id, p_station: state.station.id, p_session: state.session.id
           });
-          if (scope === state.scope) renderAttendanceSummary(roomCount, board, report, summary);
+          if (scope === state.scope) renderAttendanceSummary(roomCount, board, report, summary, roomStaff);
         }
       } catch (error) {
         if (scope === state.scope) {
@@ -409,18 +438,18 @@
     state.timers.push(setInterval(refresh, 4000));
   }
 
-  function renderAttendanceSummary(roomCount, board, report, summary) {
-    const signature = JSON.stringify(summary);
+  function renderAttendanceSummary(roomCount, board, report, summary, roomStaff = {}) {
+    const signature = JSON.stringify([summary, roomStaff]);
     if (board.dataset.summary === signature) return;
     board.dataset.summary = signature;
     roomCount.textContent = `${summary.room?.checked_in ?? 0} checked in · ${summary.room?.picked_up ?? 0} picked up · ${summary.room?.expected ?? 0} expected`;
     const roomRows = summary.rooms.map(room => [
-      room.name, room.checked_in, room.picked_up, room.expected, roomCapacity(room)
+      room.name, room.checked_in, room.picked_up, room.expected, roomCapacity(room), staffingText(roomStaff[room.id])
     ]);
     board.replaceChildren(el('h2', 'Attendance board'),
       el('p', `${summary.checked_in} kids checked in`, { role: 'status' }),
       el('p', sundayComparison(summary.service_check_ins, summary.prior_service_check_ins, summary.prior_sunday, ' for this service time')),
-      attendanceTable(['Classroom', 'Checked in', 'Picked up', 'Expected', 'Capacity'], roomRows));
+      attendanceTable(['Classroom', 'Checked in', 'Picked up', 'Expected', 'Capacity', 'Staff'], roomRows));
 
     const daily = summary.report;
     const percentage = daily.check_ins ? Math.round(100 * daily.prechecked / daily.check_ins) : 0;
@@ -499,23 +528,33 @@
     let rows = [];
     let signature;
 
-    const read = () => staff('allergy_roster', atStation());
-    const print = button('Print allergy roster', () => void run(print, message, async () => {
-      const current = await staff('classroom_roster', atStation());
-      await printer.print(printer.allergyRoster(title, current));
+    let color = 'red';
+    const colors = el('div', null, { class: 'classroom-actions', role: 'group', 'aria-label': 'Care lists' });
+    const tabs = new Map(Object.entries(printer.careMeaning).map(([key, meaning]) => [key,
+      button(key.toUpperCase() + ' · ' + meaning, () => { color = key; render(); })]));
+    colors.append(...tabs.values());
+    const read = () => state.configuration.role === 'allergy_roster'
+      ? staff('allergy_roster', atStation()) : walkthrough('roster_colors', atStation());
+    const print = button('Print selected care list', () => void run(print, message, async () => {
+      const current = state.configuration.role === 'allergy_roster' ? await staff('classroom_roster', atStation()) : await read();
+      const staffing = state.configuration.role === 'allergy_roster' ? {} : await walkthrough('room_staff', atStation());
+      await printer.print(printer.allergyRoster(title, current, color, staffing));
     }));
     actions.append(print, field('Only participants with own treats', filter, 'classroom-inline'));
-    section.append(actions, message, list);
+    section.append(colors, actions, message, list);
+    render();
     filter.addEventListener('change', render);
 
     function render() {
-      const rooms = printer.groupByRoom(filter.checked ? rows.filter(participant => participant.own_treats) : rows);
+      for (const [key, tab] of tabs) tab.setAttribute('aria-pressed', String(color === key));
+      const rooms = printer.groupByRoom(rows.filter(participant =>
+        participant.is_child !== false && printer.careColors(participant).includes(color) && (!filter.checked || participant.own_treats)));
       const sections = rooms.map(room => {
         const group = el('section', null, { class: 'classroom-roster-room', 'data-room-id': room.id });
         group.append(el('h3', room.name));
         for (const participant of room.participants) {
           const card = el('article', null, { class: 'classroom-card', 'data-allergy-attendance-id': participant.id });
-          card.append(el('h4', participant.name), el('p', `Allergies: ${participant.allergies.join(', ')}`, { class: 'classroom-alert' }));
+          card.append(el('h4', participant.name), el('p', participant.allergies?.join(', ') || participant.medical_notes || printer.careMeaning[color], { class: 'classroom-alert' }));
           if (participant.emergency_note) card.append(el('p', `Emergency note: ${participant.emergency_note}`));
           const treats = input('checkbox');
           treats.checked = pending.get(participant.id) ?? participant.own_treats;
@@ -607,7 +646,11 @@
     const card = el('article', null, { class: 'classroom-card', 'data-attendance-id': participant.id });
     const header = el('div', null, { class: 'classroom-row-heading' });
     header.append(el('h4', participant.name), el('span', statusName(participant), { class: 'classroom-status-chip', 'data-state': participant.status }));
-    card.append(header, printer.safetyDetails(participant));
+    card.append(header, printer.safetyDetails(participant),
+      careEditor(participant.household_id, participant.participant_id, participant.name, participant.relationship === 'child'));
+    for (const person of participant.pickup_people || []) {
+      if (person.status === 'household_adult') card.append(careEditor(participant.household_id, person.id, person.name));
+    }
     const arrived = printer.formatAction(participant.checked_in_at, participant.checked_in_by_name || participant.checked_in_by);
     const released = printer.formatAction(participant.checked_out_at, participant.checked_out_by_name || participant.checked_out_by);
     if (arrived) card.append(el('p', `Checked in: ${arrived}`, { class: 'classroom-muted' }));
@@ -762,6 +805,7 @@
       maxlength: '128' });
     const message = feedback();
     const results = el('ul', null, { class: 'classroom-family-checkout-results', 'aria-label': 'Family checkout results', hidden: true });
+    const review = el('dialog', null, { 'aria-label': 'Review family pickup' });
     const scanner = cameraControl(credential, { onScan: () => form.requestSubmit(), capturedMessage: 'Receipt scanned.' });
     form.append(field('Family security code or QR scan', credential));
     if (scanner) form.append(scanner);
@@ -770,7 +814,7 @@
       event.preventDefault();
       form.requestSubmit();
     });
-    bind(form, 'Check out family', message, async () => {
+    bind(form, 'Review pickup', message, async () => {
       const value = credential.value.trim();
       if (!value) throw new Error('Scan a receipt or enter its security code.');
       credential.value = '';
@@ -778,7 +822,37 @@
       results.hidden = true;
       results.replaceChildren();
       try {
-        const result = await staff('checkout_family', atStation({ credential: value }));
+        const preview = await walkthrough('pickup_review', atStation({ credential: value }));
+        const proceed = await new Promise(resolve => {
+          let selected = null;
+          review.replaceChildren(el('h3', 'Verify family pickup'));
+          const photos = el('div', null, { class: 'classroom-actions' });
+          const options = [];
+          for (const person of preview.people) {
+            const item = el('div');
+            if (person.photo) item.append(el('img', null, { src: 'data:image/jpeg;base64,' + person.photo,
+              alt: person.name + ' profile photo', class: 'classroom-pickup-photo' }));
+            item.append(el('p', person.name + (person.participant ? ' · Checking out' : person.authorized ? '' : ' · NOT AUTHORIZED')));
+            photos.append(item);
+            if (!person.participant) options.push([person.id, person.name + (person.authorized ? '' : ' · NOT AUTHORIZED')]);
+          }
+          const picker = select(options, 'Choose the adult picking up');
+          const warning = el('p', '', { role: 'alert', class: 'classroom-alert' });
+          const confirm = button('Confirm checkout', () => {
+            selected = picker.value;
+            review.close();
+          }, { disabled: true, class: 'campaign-gold' });
+          picker.addEventListener('change', () => {
+            const person = preview.people.find(entry => entry.id === picker.value);
+            confirm.disabled = !person?.authorized;
+            warning.textContent = person && !person.authorized ? `${person.name} is NOT AUTHORIZED to check out these children.` : '';
+          });
+          review.append(photos, field('Pickup contact', picker), warning, confirm, button('Cancel', () => review.close()));
+          review.addEventListener('close', () => resolve(selected), { once: true });
+          review.showModal();
+        });
+        if (!proceed) return;
+        const result = await staff('checkout_family', atStation({ credential: value, pickup_person_id: proceed }));
         for (const participant of result.participants) {
           const row = el('li', null);
           row.append(el('strong', participant.name), el('span', participant.room_name));
@@ -803,7 +877,7 @@
         }
       }
     });
-    section.append(el('p', 'Verify the pickup contact’s identity and authorization before scanning the family receipt.'), form, results);
+    section.append(el('p', 'Verify the pickup contact’s identity and authorization before scanning the family receipt.'), form, results, review);
     return section;
   }
 
@@ -829,7 +903,6 @@
     let arrivalRevision = 0;
     let lookupCredential;
     let reviewedArrival;
-    let pendingArrivalPrint;
 
     async function loadSearch(value) {
       const revision = ++searchRevision;
@@ -850,12 +923,25 @@
     async function checkIn(household, participants) {
       if (!participants.length) throw new Error('Choose at least one participant.');
       if (!household.checkin_contact_id) throw new Error('Choose an authorized check-in contact.');
-      const receipt = await staff('check_in', atStation({
-        household_id: household.household_id, checkin_contact_id: household.checkin_contact_id, participants
-      }));
-      showReceipt(receipt);
-      await refresh();
-      await print(receipt);
+      receipts.hidden = false;
+      const message = feedback();
+      const edit = button('Edit', () => {
+        receipts.hidden = true;
+        const card = [...results.children].find(entry => entry.dataset.householdId === household.household_id);
+        card?.querySelector('form')?.scrollIntoView();
+        card?.querySelector('form input')?.focus();
+      });
+      const confirm = button('Check in and print', () => void run(confirm, message, async () => {
+        const receipt = await staff('check_in', atStation({
+          household_id: household.household_id, checkin_contact_id: household.checkin_contact_id, participants
+        }));
+        showReceipt(receipt);
+        await refresh();
+        await print(receipt);
+      }), { class: 'campaign-gold classroom-primary-action' });
+      const selectedNames = participants.map(entry => household.participants.find(person => person.id === entry.participant_id)?.name);
+      receipts.replaceChildren(el('h2', 'Review labels'), el('p', selectedNames.join(', ')), edit, confirm, message);
+      confirm.focus();
     }
 
     function showFamilies(households, empty) {
@@ -863,6 +949,11 @@
       if (!households.length) results.append(el('p', empty, { class: 'classroom-muted' }));
       const options = {
         checkIn,
+        reprintFamily: async household => {
+          const receipt = await walkthrough('reprint_family', atStation({ household_id: household.household_id }));
+          if (!receipt) throw new Error('This household has no labels for the selected session.');
+          await print(receipt);
+        },
         refreshFamilies: household => {
           if (household && !query.value.trim()) query.value = household.checkin_contact_phone || household.household_name;
           return loadSearch(query.value.trim());
@@ -883,7 +974,8 @@
         const labels = needsClaim ? await staff('print_claim', atStation(claim)) : receipt;
         if (!labels) throw new Error('Another station is handling these labels.');
         acquired = needsClaim;
-        await printer.print(printer.labels(labels, state.organization.slug));
+        const settings = await walkthrough('settings');
+        await printer.print(printer.labels(labels, state.organization.slug, settings.print_enabled));
         if (scope === state.scope && acquired) {
           state.offeredPrints.add(receipt.id);
           for (const region of [queueList, arrivalResults]) {
@@ -901,7 +993,6 @@
       } finally {
         if (scope === state.scope) {
           state.printing = false;
-          flushArrivalPrint();
         }
       }
     }
@@ -917,11 +1008,14 @@
       const heading = el('h2', 'Check-in labels');
       const message = feedback();
       const actions = el('div', null, { class: 'classroom-actions' });
-      const reprint = button('Print labels', () => void run(reprint, message, () => print(receipt)));
-      const done = button('Done with labels', () => {
+      const reprint = button('Reprint tags', () => void run(reprint, message, () => print(receipt)), { class: 'classroom-secondary-action' });
+      const done = button('Done / Next Family', () => {
         receipts.replaceChildren();
         receipts.hidden = true;
-      });
+        query.value = '';
+        results.replaceChildren();
+        query.focus();
+      }, { class: 'campaign-gold classroom-primary-action' });
       actions.append(reprint, done);
       receipts.replaceChildren(heading, el('p', receipt.participants.map(participant => `${participant.name} · ${participant.room_name}`).join(', ')), actions, message);
     }
@@ -931,7 +1025,7 @@
       const message = feedback();
       const actions = el('div', null, { class: 'classroom-actions' });
       const printed = Boolean(receipt.printed_at);
-      const confirmation = button('Confirm label pickup', () => void run(confirmation, message, async () => {
+      const confirmation = button('Done / Next Family', () => void run(confirmation, message, async () => {
         const revision = arrivalRevision;
         const completed = await staff('arrival_complete', atStation({ receipt_id: receipt.id, credential }));
         if (revision === arrivalRevision) {
@@ -940,7 +1034,7 @@
           arrivalResults.replaceChildren(el('p', `${completed.participants.map(participant => participant.name).join(', ')} now present.`));
         }
         await refresh();
-      }), { disabled: !printed, class: 'campaign-gold' });
+      }), { disabled: !printed, class: 'campaign-gold classroom-primary-action' });
       let acknowledge;
       if (receipt.print_mode === 'immediate' && !printed) {
         acknowledge = button('Mark labels printed', () => void run(acknowledge, message, async () => {
@@ -948,15 +1042,40 @@
           await refresh();
         }), { disabled: !state.offeredPrints.has(receipt.id), 'data-ack-print': receipt.id });
       }
-      const reprint = button('Print labels', () => void run(reprint, message, async () => {
-        await print(receipt);
+      const reprint = button(printed ? 'Reprint tags' : 'Print labels', () => void run(reprint, message, async () => {
+        const current = await staff('arrival_lookup', atStation({ credential }));
+        await print(current);
+        if (current.print_mode === 'arrival' && !current.printed_at) {
+          const updated = await staff('print_ack', atStation({ receipt_id: current.id, credential }));
+          presentArrival(updated, credential);
+          return;
+        }
         if (acknowledge) {
           message.textContent = 'Mark the labels printed after checking the printer.';
         } else {
           confirmation.disabled = false;
           message.textContent = 'Confirm pickup after the adult has collected the labels.';
         }
-      }));
+      }), { class: 'classroom-secondary-action' });
+      let editor;
+      if (!printed && receipt.print_mode === 'arrival') {
+        editor = details('Edit before printing');
+        const editForm = el('form', null, { class: 'campaign-form' });
+        for (const person of receipt.participants) {
+          const keep = input('checkbox', { name: 'keep', value: person.id, checked: true });
+          editForm.append(field('Keep ' + person.name, keep, 'classroom-inline'));
+        }
+        bind(editForm, 'Save label changes', message, async () => {
+          const keep = new FormData(editForm).getAll('keep');
+          if (!keep.length) throw new Error('Keep at least one participant from this receipt.');
+          const updated = await rpc('classroom_edit_unprinted_arrival', {
+            p_org: state.organization.id, p_station: state.station.id, p_session: state.session.id,
+            p_receipt: receipt.id, p_credential: credential, p_keep: keep
+          });
+          presentArrival(updated, credential);
+        });
+        editor.append(editForm);
+      }
       actions.append(reprint);
       if (acknowledge) actions.append(acknowledge);
       actions.append(confirmation);
@@ -966,18 +1085,10 @@
       arrivalResults.replaceChildren(
         el('h3', receipt.participants.map(participant => participant.name).join(', ')), el('p', instructions), actions, message
       );
-      return reprint;
-    }
-
-    function flushArrivalPrint() {
-      if (!pendingArrivalPrint || state.printing || document.hidden) return;
-      const control = pendingArrivalPrint;
-      pendingArrivalPrint = null;
-      if (control.isConnected) control.click();
+      if (editor) arrivalResults.insertBefore(editor, actions);
     }
 
     async function refreshQueue() {
-      flushArrivalPrint();
       const rows = await staff('print_queue', atStation({ claim_token: claimToken }));
       const signature = rows.map(row => row.id).join(',');
       if (signature !== state.queueSignature || !queueList.childElementCount) {
@@ -1040,11 +1151,7 @@
         const receipt = await staff('arrival_lookup', atStation({ credential }));
         if (revision !== arrivalRevision || scope !== state.scope) return;
         arrivalMessage.textContent = '';
-        const printButton = presentArrival(receipt, credential);
-        if (receipt.print_mode === 'arrival' && !receipt.printed_at) {
-          pendingArrivalPrint = printButton;
-          flushArrivalPrint();
-        }
+        presentArrival(receipt, credential);
       } catch (error) {
         if (revision === arrivalRevision && scope === state.scope) arrivalMessage.textContent = errorMessage(error);
       } finally {
@@ -1062,7 +1169,6 @@
       arrivalRevision++;
       lookupCredential = null;
       reviewedArrival = null;
-      pendingArrivalPrint = null;
       arrivalResults.replaceChildren();
       arrivalMessage.textContent = '';
       if (/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(arrivalCredential.value.trim())) {
@@ -1141,11 +1247,21 @@
       .filter(person => person.id).map(person => [person.id, person.name]);
   }
 
-  function familyCard(household, { checkIn, refreshFamilies }) {
+  function familyCard(household, { checkIn, refreshFamilies, reprintFamily }) {
     const card = el('article', null, { class: 'classroom-card', 'data-household-id': household.household_id });
     card.append(el('h3', household.household_name), el('p', [household.checkin_contact_name, household.checkin_contact_phone].filter(Boolean).join(' · ')));
     const form = el('form', null, { class: 'classroom-section' });
     const message = feedback();
+    form.hidden = true;
+    const proceed = button('Continue', () => {
+      form.hidden = false;
+      proceed.hidden = true;
+      form.querySelector('select')?.focus();
+    }, { class: 'campaign-gold classroom-primary-action' });
+    const reprint = button('Reprint Tags', () => void run(reprint, message, () => reprintFamily(household)),
+      { class: 'classroom-secondary-action' });
+    card.append(proceed, reprint, message);
+    const today = el('section', null, { 'aria-label': 'Classrooms today' });
     const selection = [];
     const assignmentRooms = state.configuration.role === 'admin' ? state.configuration.rooms.filter(room =>
       room.active !== false && room.assignment_only && room.campus_id === state.station.campus_id) : [];
@@ -1153,7 +1269,24 @@
     const allContacts = new Map([...contacts.values()].flat());
     const contact = select([], 'Choose a check-in contact', { required: true });
     const contactStatus = feedback();
-    form.append(field('Check-in contact', contact), contactStatus);
+    form.append(el('strong', 'Tap which parent is checking them in'), field('Check-in contact', contact), contactStatus, today);
+
+    function refreshRooms() {
+      const ids = new Set(selection.filter(item => item.include.checked && item.room.value).map(item => item.room.value));
+      const rooms = state.configuration.rooms.filter(room => ids.has(room.id));
+      const palette = [
+        [/nursery/i, '#27a776'], [/toddler/i, '#ffb400'], [/preschool/i, '#f37d16'],
+        [/k\s*[-–]\s*2|early elementary/i, '#205bd0'], [/3\s*[-–]\s*5|upper elementary/i, '#147d89']
+      ];
+      today.replaceChildren(el('h4', 'Classrooms today'));
+      for (const room of rooms) {
+        const chip = el('span', room.name, { class: 'classroom-room-chip' });
+        const color = palette.find(([pattern]) => pattern.test(room.name))?.[1];
+        if (color) chip.style.setProperty('--room-chip-color', color);
+        if (/toddler/i.test(room.name)) chip.classList.add('classroom-room-chip-dark');
+        today.append(chip);
+      }
+    }
 
     function refreshContacts() {
       const selected = selection.filter(item => item.include.checked).map(item => item.participant);
@@ -1181,7 +1314,9 @@
       include.addEventListener('change', () => {
         room.required = include.checked;
         refreshContacts();
+        refreshRooms();
       });
+      room.addEventListener('change', refreshRooms);
       const label = field(participant.name, include, 'classroom-inline');
       label.prepend(include);
       row.append(label, field(`Room for ${participant.name}`, room));
@@ -1189,7 +1324,7 @@
       const description = [participant.age == null ? '' : `Age ${participant.age}`, participant.grade == null ? '' : gradeName(participant.grade), participant.registered ? 'Registered for this event' : ''].filter(Boolean);
       if (description.length) section.append(el('p', description.join(' · '), { class: 'classroom-muted' }));
       if (!available.length) section.append(el('p', 'No eligible rooms for this participant in this session.', { class: 'classroom-alert' }));
-      section.append(printer.safetyDetails(participant));
+      section.append(printer.safetyDetails(participant), careEditor(household.household_id, participant.id, participant.name, participant.relationship === 'child'));
       if (staleAllergies(participant)) section.append(el('p', 'Confirm the allergy information with the participant or household contact.', { class: 'classroom-muted' }));
       if (participant.registered && available.length) {
         const actions = el('div', null, { class: 'classroom-actions' });
@@ -1217,6 +1352,11 @@
       selection.push({ participant, include, room });
     }
     refreshContacts();
+    refreshRooms();
+    for (const [personId, name] of allContacts) {
+      if (!household.participants.some(person => person.id === personId))
+        form.append(careEditor(household.household_id, personId, name));
+    }
     if (selection.length) bind(form, 'Check in selected participants', message, async () => {
       const participants = selection.filter(item => item.include.checked).map(item => ({ participant_id: item.participant.id, room_id: item.room.value }));
       if (participants.some(participant => !participant.room_id)) throw new Error('Choose a room for each participant checking in.');
@@ -1627,7 +1767,7 @@
     const form = el('form', null, { class: 'campaign-form' });
     const mode = select([
       ['immediate', 'Print automatically at app pre-check-in'],
-      ['arrival', 'Print when the arrival tag is scanned']
+      ['arrival', 'Review and print after scanning the arrival tag']
     ], '', { required: true, disabled: true });
     const message = feedback();
     const organization = state.organization.id;
@@ -1636,9 +1776,11 @@
       if (p_mode) args.p_mode = p_mode;
       return rpc('classroom_checkin_tag_policy', args, { stationScoped: false });
     }
-    form.append(field('Tag printing policy', mode));
+    const printTag = input('checkbox', { disabled: true });
+    form.append(field('Tag printing policy', mode), field('Print a separate security tag', printTag));
     const save = bind(form, 'Save tag printing policy', message, async () => {
       mode.value = (await policy(mode.value)).mode;
+      printTag.checked = (await walkthrough('settings', { print_enabled: printTag.checked })).print_enabled;
       message.textContent = 'Tag printing policy saved.';
     });
     save.disabled = true;
@@ -1649,6 +1791,8 @@
       void run(null, message, async () => {
         try {
           mode.value = (await policy()).mode;
+          printTag.checked = (await walkthrough('settings')).print_enabled;
+          printTag.disabled = false;
           mode.disabled = false;
           save.disabled = false;
         } finally {
@@ -1717,6 +1861,12 @@
             if (request === revision) content.append(rows.length
               ? attendanceTable(['Participant', 'Status'], rows.map(row => [row.name, statusName(row)]))
               : el('p', 'No attendance recorded for this date.'));
+            if (rows.length && request === revision) {
+              const people = await walkthroughForRoom('teacher_profiles', payload);
+              if (request === revision) for (const person of people) {
+                content.append(profileForRoom(payload.organization_id, person.household_id, person.id, person.name, person.is_child));
+              }
+            }
           } else options.roster.hidden = false;
           return;
         }
