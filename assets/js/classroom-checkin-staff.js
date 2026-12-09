@@ -374,11 +374,12 @@
     board.dataset.summary = signature;
     roomCount.textContent = `${summary.room?.checked_in ?? 0} checked in · ${summary.room?.picked_up ?? 0} picked up · ${summary.room?.expected ?? 0} expected`;
     const roomRows = summary.rooms.map(room => [
-      room.name, room.checked_in, room.picked_up, room.expected
+      room.name, room.checked_in, room.picked_up, room.expected, roomCapacity(room)
     ]);
     board.replaceChildren(el('h2', 'Attendance board'),
       el('p', `${summary.checked_in} kids checked in`, { role: 'status' }),
-      attendanceTable(['Classroom', 'Checked in', 'Picked up', 'Expected'], roomRows));
+      el('p', sundayComparison(summary.service_check_ins, summary.prior_service_check_ins, summary.prior_sunday, ' for this service time')),
+      attendanceTable(['Classroom', 'Checked in', 'Picked up', 'Expected', 'Capacity'], roomRows));
 
     const daily = summary.report;
     const percentage = daily.check_ins ? Math.round(100 * daily.prechecked / daily.check_ins) : 0;
@@ -401,8 +402,26 @@
     });
     report.replaceChildren(el('h2', 'Sunday at a glance'), el('p', summary.date),
       el('p', `${daily.check_ins} check-ins · ${daily.families} families · ${percentage}% pre-checked in on the app`),
+      el('p', sundayComparison(daily.check_ins, daily.prior_sunday_check_ins, summary.prior_sunday)),
       exportButton, attendanceTable(['Service', 'Check-ins'], serviceRows),
       attendanceTable(['Classroom', 'Check-ins'], dailyRooms));
+  }
+
+  function sundayComparison(current, previous, date, scope = '') {
+    if (previous == null) return `No prior-Sunday service data${scope} (${date}).`;
+    const delta = current - previous;
+    return `Compared with Sunday ${date}${scope}: ${current} vs. ${previous} check-ins (${delta > 0 ? '+' : ''}${delta}).`;
+  }
+
+  function roomCapacity(room) {
+    if (room.capacity == null) return 'Capacity not configured';
+    const capacity = el('div');
+    const open = room.capacity - room.checked_in;
+    const availability = open > 0 ? `${open} spots left` : open === 0 ? 'Full' : `${-open} over capacity`;
+    capacity.append(el('progress', null, { max: room.capacity, value: Math.min(room.capacity, room.checked_in),
+      'aria-label': `Occupancy for ${room.name}` }),
+      el('span', `${room.checked_in}/${room.capacity} · ${availability}`));
+    return capacity;
   }
 
   function attendanceTable(headers, rows) {
@@ -414,7 +433,11 @@
     const body = el('tbody');
     for (const values of rows) {
       const row = el('tr');
-      row.append(...values.map(value => el('td', String(value))));
+      for (const value of values) {
+        const cell = el('td');
+        cell.append(value instanceof Element ? value : String(value));
+        row.append(cell);
+      }
       body.append(row);
     }
     table.append(head, body);
@@ -1623,6 +1646,7 @@
     const roomFields = {
       name: ['Room name', nameField()], campus_id: ['Campus', campusField()],
       assignment_only: ['Assignment-only room', assignmentOnly, false],
+      capacity: ['Room capacity', input('number', { min: '1', step: '1' })],
       min_age: ['Minimum age in years', ageField()], max_age: ['Maximum age in years', ageField()],
       min_age_months: ['Minimum age in months', ageField()], max_age_months: ['Maximum age in months', ageField()],
       min_grade: ['Minimum grade', gradeField()], max_grade: ['Maximum grade', gradeField()],
