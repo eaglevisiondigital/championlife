@@ -88,9 +88,8 @@
 <script>
 (async () => {
   const auth=window.ChampionLifeAuth;
-  if(!auth){location.href='discipleship-login.html?next=my-discipleship.html';return}
-  const session=await auth.getSession();
-  if(!session){location.href='discipleship-login.html?next=my-discipleship.html';return}
+  const session=await auth?.getSession();
+  if(!session){location.href='/discipleship-login.html?next=%2Fmy-discipleship.html';return}
 
   const lessons=[
     'How to Become a Christian',

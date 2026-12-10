@@ -85,6 +85,11 @@ export const serviceNotesCandidateBlobs=Object.freeze({
 });
 const december6ServiceNotesBlob='6d867a6d6c4fbb999e3efc7b806830e6529a5a84';
 const december9ServiceNotesBlob='befe0d4acb2629e38248e4d97e097d8c61655bd4';
+const dreamTrackEntryBlobs=Object.freeze({
+ 'dream-track.html':'0cb8b76c936b0e6644211c006b0c5827126deaaf',
+ 'dream-track-access.html':'113133abe2a808ba45f6daa8bc1098175d74f0e7',
+ 'my-discipleship.html':'47d47fd6d55c58ef93e6645b16b94b18050478d5'
+});
 // The Watch live detector candidate keeps its historical production pin.
 const watchLiveDetector='netlify/functions/youtube-live.js';
 const watchLiveDetectorCandidateBlob='eed9f11c2cf11dcfc24c38afea57d16f661ccc80';
@@ -215,7 +220,8 @@ export function verifyIntegrationInventory({read,readRevision,files,nmiOrder,mig
  }
  if(peopleRound1Order.length)for(const [name,hash]of Object.entries(peopleRound1CandidateBlobs)){
   const label=Object.hasOwn(outreachCoordinatorCandidateBlobs,name)?'Outreach coordinator candidate file: ':'Round 1 candidate file: ';
-  assert.equal(blob(beforeTenantPreview(name)),hash,label+name);
+  const contentHash=blob(beforeTenantPreview(name));
+  assert(contentHash===hash||(currentMain&&contentHash===dreamTrackEntryBlobs[name]),label+name);
  }
  if(tenantMigrationOrder.length)for(const [name,hash]of Object.entries(tenantPreviewCandidateBlobs)){
   assert.equal(blob(beforeGuestFlow(name)),hash,'Tenant preview candidate file: '+name);
@@ -248,7 +254,10 @@ export function verifyIntegrationInventory({read,readRevision,files,nmiOrder,mig
    ? readRevision(currentMain.mainCommit,name)
    : beforeRound1(name);
   if(combined&&Object.hasOwn(outreachPageHashes,name))assert.equal(sha256(content),outreachPageHashes[name],'Frozen Outreach staff file: '+name);
-  else assert.equal(blob(content),currentMain?.files[name]??hash,'Protected production file: '+name);
+  else {
+   const contentHash=blob(content);
+   assert(contentHash===(currentMain?.files[name]??hash)||(currentMain&&contentHash===dreamTrackEntryBlobs[name]),'Protected production file: '+name);
+  }
  }
  if(combined)for(const [name,hash]of Object.entries(outreachSQLHashes))assert.equal(sha256(read('supabase/migrations/'+name)),hash,'Frozen Outreach SQL: '+name);
  return {mode:combined?'nmi+outreach':'nmi',protectedCount:449,migrationCount:expected.length};

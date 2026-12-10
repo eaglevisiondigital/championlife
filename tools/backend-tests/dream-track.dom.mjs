@@ -1,6 +1,14 @@
 import {JSDOM} from 'jsdom';import{readFileSync}from'node:fs';import assert from'node:assert/strict';import vm from'node:vm';
 const read=f=>readFileSync(new URL('../../'+f,import.meta.url),'utf8'),bank=JSON.parse(read('tools/backend-tests/fixtures/dream-track-bank.json'));let checks=0;
 const check=(v,m)=>{assert.ok(v,m);checks++;console.log('PASS '+m)},wait=async()=>{for(let i=0;i<5;i++)await new Promise(r=>setTimeout(r,5))};
+for (const name of ['dream-track', 'dream-track-access']) {
+ const entry = new JSDOM(read(name + '.html'), {url: 'https://preview.example/' + name + '/'});
+ const document = entry.window.document;
+ const script = document.querySelector('script[src$="dream-track.js"]');
+ check(script?.src === 'https://preview.example/assets/js/dream-track.js', name + ' trailing slash loads root course script');
+ check(new URL('dream-track-1.html', document.baseURI).pathname === '/dream-track-1.html', name + ' trailing slash resolves generated lesson links');
+ entry.window.close();
+}
 const snapshot=()=>({enrolled:true,status:'In progress',completion:{revision:1},lessons:Array.from({length:7},(_,i)=>({number:i+1,title:'Lesson '+(i+1),unlocked:i===0,status:'in_progress',watched_percent:0,resume_seconds:13,mastered:0,duration:2000,video_id:'G2g3MhR7z2w'})),questions:bank.filter(q=>q.lesson===1).map(q=>({number:q.number,prompt:q.prompt,answer:'',mastered:false,attempted:false,review_start:q.review_start,review_end:q.review_end,scripture:q.scripture})),notes:'Saved note'});
 let state=snapshot(),user={id:'A'},callback,calls=[],seek=null,resolveSave,failSave=false,holdSave=false;
 const dom=new JSDOM(read('dream-track-1.html'),{url:'https://preview.example/dream-track-1.html',runScripts:'outside-only'}),w=dom.window;
