@@ -37,6 +37,7 @@ jobs:
           node-version: '22'
       - run: node --test tools/site-build/production-registration-guard.test.mjs
       - run: node --test tools/minden-registration/check-publication.test.mjs
+      - run: node --test tools/minden-registration/netlify-publish-relay.test.mjs
       - run: npm ci --ignore-scripts --prefix tools/backend-tests
       - run: npx --prefix tools/backend-tests playwright install --with-deps chromium
       - run: node --test tools/minden-registration/browser-smoke.test.mjs
