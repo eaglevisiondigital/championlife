@@ -1,0 +1,73 @@
+name: Minden registration guard
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/minden-registration-guard.yml'
+      - 'outreach-register.html'
+      - '_redirects'
+      - 'netlify.toml'
+      - 'assets/js/supabase-config.js'
+      - 'assets/js/outreach-*.js'
+      - 'config/platform/gate0-owned-files.json'
+      - 'tools/site-build/**'
+      - 'tools/minden-registration/**'
+  repository_dispatch:
+    types: [championlife-production-published]
+  workflow_dispatch:
+    inputs:
+      deploy_id:
+        description: Netlify deploy ID currently published to championlifefwb.com
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  guard-proof:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tools/site-build/production-registration-guard.test.mjs
+      - run: node --test tools/minden-registration/check-publication.test.mjs
+      - run: npm ci --ignore-scripts --prefix tools/backend-tests
+      - run: npx --prefix tools/backend-tests playwright install --with-deps chromium
+      - run: node --test tools/minden-registration/browser-smoke.test.mjs
+
+  verify-live:
+    if: github.event_name != 'pull_request' && github.ref_name == 'main' && vars.MINDEN_PRODUCTION_CHECK_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      NETLIFY_SITE_ID: 2b2af9ba-7001-4e96-9aef-44f012cc4397
+      EXPECTED_DEPLOY_ID: ${{ github.event.client_payload.deploy_id || inputs.deploy_id }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Confirm the publication event targets the live site
+        env:
+          NETLIFY_READ_TOKEN: ${{ secrets.NETLIFY_READ_TOKEN }}
+        run: node tools/minden-registration/check-publication.mjs before
+      - run: npm ci --ignore-scripts --prefix tools/backend-tests
+      - run: npx --prefix tools/backend-tests playwright install --with-deps chromium
+      - name: Check registration on the live domain
+        run: node tools/minden-registration/browser-smoke.mjs
+      - name: Confirm the tested deploy is still live and production-built
+        if: always() && !cancelled()
+        env:
+          NETLIFY_READ_TOKEN: ${{ secrets.NETLIFY_READ_TOKEN }}
+        run: node tools/minden-registration/check-publication.mjs after
+      - name: Raise a failing registration check
+        if: failure()
+        run: |
+          echo '::error title=Minden registration alert::The live registration check failed. Inspect this run before the next publication.'
+          printf '%s\n' '### Minden registration alert' 'The live registration check failed. Keep production publishing locked and inspect this run.' >> "$GITHUB_STEP_SUMMARY"
