@@ -59,7 +59,7 @@
     content.replaceChildren();
   }
 
-  function addLinks(entries) {
+  function addLinks(entries, target = content) {
     if (!entries.length) return;
     const list = node('ul');
     list.className = 'account-dashboard-links';
@@ -71,7 +71,19 @@
       item.append(link);
       list.append(item);
     }
-    content.append(list);
+    target.append(list);
+  }
+
+  async function addTeamScheduleLink(target, currentAccess) {
+    try {
+      const { data, error } = await auth.client.rpc('team_serving_workspace', { p_action: 'context' });
+      if (error || access !== currentAccess || !target.isConnected || !Array.isArray(data?.teams) ||
+          !data.teams.some(team => team.organization_id === currentAccess.data.organization_id)) return;
+      addLinks([['Open Team Schedules', '/staff-team-serving.html?' +
+        new URLSearchParams({ org: currentAccess.data.organization_id })]], target);
+    } catch {
+      // Existing personal assignments remain usable when the scoped workspace is unavailable.
+    }
   }
 
   function addList(value) {
@@ -103,6 +115,9 @@
       ]);
     } else if (id === 'serve-teams') {
       if (!addList(data.serving_teams)) content.append(node('p', 'No personal team assignments to display.'));
+      const scheduleLink = node('div');
+      content.append(scheduleLink);
+      void addTeamScheduleLink(scheduleLink, access);
     } else if (id === 'family-hub') {
       addLinks([['Open Family Hub', '/family-hub.html']]);
     } else if (id === 'connect-follow-up') {
@@ -110,6 +125,7 @@
       if (features.follow_up === true) links.push(['People & Follow-Up', '/staff-people.html']);
       if (features.guest_team === true) links.push(['Guest Follow-Up', '/staff-guests.html']);
       if (features.outreach_registration === true) links.push(['SowGo Registration & Check-In', '/staff-outreach-registration.html']);
+      if (features.outreach_team_travel === true) links.push(['SowGo Team & Travel', '/staff-outreach-team-travel.html?choose=campaign']);
       if (features.outreach_volunteers === true) links.push(['SowGo Volunteer Applications', '/staff-outreach-volunteers.html']);
       if (features.outreach_finance === true) links.push(['SowGo Financial Review', '/staff-outreach-partners.html', 'outreach']);
       if (features.sowgo_partner === true) links.push([

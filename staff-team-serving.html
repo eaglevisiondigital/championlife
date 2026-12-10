@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+ <meta charset="utf-8">
+ <meta name="viewport" content="width=device-width,initial-scale=1">
+ <meta name="referrer" content="no-referrer">
+ <meta name="robots" content="noindex,nofollow">
+ <title>Team Schedules · Champion Life</title>
+ <link rel="icon" type="image/png" href="assets/images/logo-gold.png">
+ <link rel="stylesheet" href="assets/css/outreach-campaigns.css">
+ <link rel="stylesheet" href="assets/css/staff-portal.css">
+</head>
+<body class="staff-portal">
+ <a class="staff-skip" href="#staff-main">Skip to Team Schedules</a>
+ <div class="campaign-shell">
+  <aside class="campaign-sidebar" aria-label="Staff Navigation">
+   <a class="campaign-brand" href="/" aria-label="Champion Life Home"><img src="assets/images/logo-gold.png" alt="Champion Life"></a>
+   <nav aria-label="Staff Workspace"><a href="/account/champion-life/home">Home</a><a href="staff-team-serving.html" aria-current="page">Team Schedules</a></nav>
+  </aside>
+  <div class="staff-body">
+   <header class="staff-topbar">
+    <span>Champion Life <span class="staff-topbar-divider" aria-hidden="true">/</span> Staff Portal</span>
+    <div id="staff-session" class="staff-session" hidden>
+     <span class="staff-session-identity"><span>Signed In As</span><span id="staff-session-email"></span></span>
+     <button id="staff-logout" type="button">Log Out</button>
+    </div>
+   </header>
+   <p id="staff-session-message" class="staff-session-message" role="status"></p>
+   <main id="staff-main" class="staff-main" tabindex="-1">
+    <header class="staff-page-heading"><h1>Team Schedules</h1></header>
+    <div id="team-serving-workspace"><p role="status">Loading team schedules…</p></div>
+   </main>
+  </div>
+ </div>
+ <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+ <script src="assets/js/supabase-config.js"></script>
+ <script src="assets/js/champion-life-auth.js"></script>
+ <script src="assets/js/staff-session.js"></script>
+ <script src="assets/js/outreach-staff-common.js"></script>
+ <script src="assets/js/staff-team-serving.js"></script>
+</body>
+</html>
