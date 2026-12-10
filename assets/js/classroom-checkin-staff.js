@@ -283,7 +283,7 @@
         const classes = await resourceCall('classes');
         if (version !== state.version) return;
         if (classes.length) {
-          workspace.replaceChildren(...classes.map(room => classResourceTabs(room, { roster: true })));
+          renderTeacherClasses(classes);
           status.textContent = '';
           return;
         }
@@ -1824,7 +1824,7 @@
   }
 
   const resourceCategories = [
-    ['lesson', 'Lesson'], ['craft', 'Craft'], ['object_lesson', 'Object Lesson']
+    ['lesson', 'Lessons'], ['craft', 'Crafts'], ['object_lesson', 'Object Lessons'], ['puppet_skit', 'Puppet Skits']
   ];
 
   function resourceCall(action, payload = {}) {
@@ -1837,6 +1837,36 @@
     const date = new Date(Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day)));
     date.setUTCDate(date.getUTCDate() + (weekday - date.getUTCDay() + 7) % 7);
     return date.toISOString().slice(0, 10);
+  }
+
+  function teacherLink(room, tab, service) {
+    const params = new URLSearchParams({ teacher: '1', class: room.id, tab, service });
+    return 'staff-classroom-check-in.html?' + params;
+  }
+
+  function renderTeacherClasses(classes) {
+    const directory = panel('My classrooms');
+    const selectedId = requested.get('class');
+    const selectedRoom = selectedId ? classes.find(room => room.id === selectedId) : classes[0];
+    for (const room of classes) {
+      const group = el('section');
+      group.append(el('h3', room.name), el('p', room.campus));
+      for (const [service, title] of [['sunday', 'Sunday morning'], ['wednesday', 'Wednesday night']]) {
+        const links = el('div', null, { class: 'classroom-actions', role: 'group', 'aria-label': room.name + ' · ' + title });
+        links.append(el('strong', title));
+        for (const [tab, label] of [['roster', 'Roster'], ...resourceCategories]) {
+          links.append(el('a', label, { href: teacherLink(room, tab, service) }));
+        }
+        group.append(links);
+      }
+      directory.append(group);
+    }
+    workspace.replaceChildren(directory);
+    if (selectedRoom) {
+      workspace.append(classResourceTabs(selectedRoom, {
+        roster: true, tab: requested.get('tab'), service: requested.get('service')
+      }));
+    } else workspace.append(el('p', 'This classroom is unavailable to your account.'));
   }
 
   function classResourceTabs(room, options = {}) {
@@ -1853,9 +1883,10 @@
     let selected = options.roster ? 'roster' : 'lesson';
     const labels = options.roster ? [['roster', 'Roster'], ...resourceCategories] : resourceCategories;
     const controls = new Map(labels.map(([key, label]) => [key, button(label, () => void render(key))]));
+    if (controls.has(options.tab)) selected = options.tab;
     for (const control of controls.values()) tabs.append(control);
-    service.value = '0';
-    date.value = upcomingResourceDate(room.time_zone, 0);
+    service.value = options.service === 'wednesday' ? '3' : '0';
+    date.value = upcomingResourceDate(room.time_zone, Number(service.value));
     service.addEventListener('change', () => {
       date.value = upcomingResourceDate(room.time_zone, Number(service.value));
       void render(selected);
