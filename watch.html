@@ -8,7 +8,7 @@
  <div class="viewing-mode-picker" role="group" aria-label="Viewing Mode" aria-describedby="viewing-mode-help"><button id="watch-only" type="button" aria-pressed="true" aria-controls="conversation-panel">Watch Only</button><button id="watch-participate" type="button" aria-pressed="false" aria-controls="conversation-panel">Watch &amp; Participate</button></div>
  <p id="viewing-mode-help" role="status">Watch an eligible public broadcast without joining the conversation.</p>
  <div id="conversation-panel" hidden>
-  <h3 id="conversation-title">YouTube Live Chat</h3>
+  <div class="conversation-header"><h3 id="conversation-title">YouTube Live Chat</h3><button id="conversation-close" type="button" hidden>Close</button></div>
   <div id="conversation-scroll" class="conversation-scroll" role="region" aria-label="YouTube Live Chat Scroll Area" tabindex="0" hidden><iframe id="conversation-frame" title="Official YouTube Live Chat For This Broadcast" hidden referrerpolicy="strict-origin-when-cross-origin"></iframe></div>
   <div class="youtube-chat-actions">
    <a class="native-conversation-link" id="youtube-chat-link" target="_blank" rel="noopener noreferrer" hidden>Open The YouTube Channel (New Tab) ↗</a>

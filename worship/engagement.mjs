@@ -18,13 +18,23 @@ export function publicChatEnvironment(nav=globalThis.navigator,media=query=>glob
 // Keep the provider's minimum 200px player height while leaving room below it.
 // Width is capped by the actual workspace in CSS; narrow devices use a handoff.
 export function playerWidthLimit(height){return Math.ceil(Math.max(200,Number.isFinite(height)&&height>0?height*.45:200)*16/9);}
-export function conversationPlan({provider,receipt,admitted,host,desktop,youtubeChat,playerSupported=true,viewerMode='watch-only',config,now=Date.now(),selectedMedia=null,selectedState=null}){
+export function conversationPlan({provider,receipt,admitted,host,desktop,youtubeChat,facebookEmbed=false,playerSupported=true,viewerMode='watch-only',config,now=Date.now(),selectedMedia=null,selectedState=null}){
  const selection=selectedMedia?.mode===MEDIA_ONLY_QA&&selectedMedia.channelId===config.channelId&&
   selectedMedia.facebookPage===config.facebookPage&&(mediaQAHostname(selectedMedia.projectHostname,host)||host==='127.0.0.1')?
   mediaOnlyQATarget(selectedMedia,provider):null;
  const target=admitted||(selection&&(!receipt||receipt.state==='unavailable')?selection:receipt),participating=viewerMode==='participate';
  const watchingHelp='Watch without opening the platform conversation.'+(config.accountName?' No '+config.accountName+' sign-in is needed to watch.':'');
- if(provider==='facebook'){const exact=facebookVideo(target?.url,config);return {href:exact||config.facebook,exactBroadcast:!!exact,iframeURL:null,mode:participating?'direct-platform-required':'watch-only',title:'Facebook Conversation',help:participating?'Join the original Facebook conversation. Use Facebook’s own identity controls for your profile or an eligible Page.':watchingHelp};}
+ if(provider==='facebook'){
+  const exact=facebookVideo(target?.url,config),href=exact||config.facebook;
+  const page=/^[A-Za-z0-9.]+$/.test(config.facebookPage||'')?'https://www.facebook.com/'+config.facebookPage:null;
+  let iframeURL=null;
+  if(participating&&facebookEmbed&&page){
+   const params={href:page,tabs:'timeline',width:'320',height:'460',small_header:'true',adapt_container_width:'true',hide_cover:'true',show_facepile:'false'};
+   iframeURL='https://www.facebook.com/plugins/page.php?'+new URLSearchParams(params);
+  }
+  return {href,exactBroadcast:!!exact,iframeURL,mode:!participating?'watch-only':iframeURL?'official-facebook-embed':'direct-platform-required',title:'Facebook Conversation',
+   help:!participating?watchingHelp:iframeURL?'If the Facebook panel is unavailable, open the original on Facebook to participate.':'Open Facebook to join the original conversation.'};
+ }
  const id=videoId(target?.videoId),href=id?'https://www.youtube.com/watch?v='+id:youtubeChannelURL(config);
  const fresh=receipt?.state==='live'&&Number.isFinite(receipt.checkedAt)&&receipt.checkedAt<=now+5000&&now-receipt.checkedAt<90000&&videoId(receipt.videoId)===id;
  // A church-selected service video is an explicitly authorized exact broadcast

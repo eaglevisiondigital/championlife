@@ -295,95 +295,116 @@ html:has(.worship){scroll-behavior:auto}
   outline-offset: 2px;
 }
 
-.worship .public-watch-chat[data-watch-chat-active=true]:is([data-watch-chat-device=desktop], [data-watch-chat-device=tablet]) > .left-workspace {
-  display: grid;
-  grid-template-columns: minmax(min(356px, 68%), 1fr) minmax(0, .72fr);
-  grid-template-rows: auto minmax(0, 1fr);
-  column-gap: 14px;
-}
-.public-watch-chat[data-watch-chat-active=true]:is([data-watch-chat-device=desktop], [data-watch-chat-device=tablet]) .left-workspace > .video-stage {
-  grid-column: 1;
-  grid-row: 1;
-  position: relative;
-  top: auto;
-  z-index: auto;
-  padding-top: 0;
-}
-.public-watch-chat[data-watch-chat-active=true]:is([data-watch-chat-device=desktop], [data-watch-chat-device=tablet]) .left-workspace > .native-conversation {
-  grid-column: 2;
-  grid-row: 1 / span 2;
-  align-self: start;
-  max-height: calc(var(--watch-viewport-height, 100dvh) - 44px);
-  border: 1px solid #403b31;
-  border-radius: 10px;
-}
-.public-watch-chat[data-watch-chat-active=true]:is([data-watch-chat-device=desktop], [data-watch-chat-device=tablet]) .left-workspace > .video-support {
-  grid-column: 1;
-  grid-row: 2;
-  min-width: 0;
-}
-
-/* In Watch Only, stack the mode controls below the full-width player. */
-.worship .public-watch-chat:is([data-watch-chat-device=desktop], [data-watch-chat-device=tablet]):has(#watch-only[aria-pressed=true]) {
+/* Notebook engagement leaves the video and viewing controls in one column. */
+.worship .public-watch-chat[data-watch-chat-overlay=true] {
   position: static;
 }
-.worship .public-watch-chat:is([data-watch-chat-device=desktop], [data-watch-chat-device=tablet]):has(#watch-only[aria-pressed=true]) > .left-workspace {
+.worship .public-watch-chat[data-watch-chat-overlay=true] > .left-workspace {
   display: flex;
   position: static;
   max-height: none;
 }
-.public-watch-chat:is([data-watch-chat-device=desktop], [data-watch-chat-device=tablet]):has(#watch-only[aria-pressed=true]) #player-shell:not(:fullscreen) {
+.public-watch-chat[data-watch-chat-overlay=true] #player-shell:not(:fullscreen) {
   width: 100%;
 }
-.public-watch-chat:is([data-watch-chat-device=desktop], [data-watch-chat-device=tablet]):has(#watch-only[aria-pressed=true]) .left-workspace > .native-conversation {
+.public-watch-chat[data-watch-chat-overlay=true] .left-workspace > .native-conversation {
   flex: none;
 }
 
+#conversation-panel.watch-conversation-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 0 16px 16px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-radius: inherit;
+  background: #111;
+  color: #f8f5eb;
+}
+.watch-conversation-overlay .conversation-header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid #403b31;
+  background: #111;
+}
+.watch-conversation-overlay .conversation-header h3 {
+  margin: 0;
+  color: #e6cb84;
+  font-size: 16px;
+}
+.watch-conversation-overlay #conversation-close {
+  min-height: 44px;
+  padding: 6px 14px;
+  border: 1px solid var(--gold);
+  border-radius: 8px;
+  background: #202020;
+  color: #f2d58a;
+  font-weight: 700;
+}
+.watch-conversation-overlay #conversation-close:hover {
+  background: #2a2519;
+}
+.watch-conversation-overlay #conversation-close:focus-visible {
+  outline: 2px solid #f2d58a;
+  outline-offset: 2px;
+}
+.watch-conversation-overlay #chat-help {
+  margin: 0;
+  color: #ccc;
+  font-size: 14px;
+  line-height: 1.6;
+}
+.watch-conversation-overlay .conversation-scroll {
+  display: grid;
+  flex: 1 0 clamp(180px, 36dvh, 320px);
+  max-height: none;
+  overflow: hidden;
+  scrollbar-gutter: auto;
+}
+.watch-conversation-overlay #conversation-frame {
+  display: block;
+  height: 100%;
+}
+
 @media (max-width: 1299px) {
-  .worship .public-watch-chat:is([data-watch-chat-device=desktop], [data-watch-chat-device=tablet]):has(#watch-only[aria-pressed=true]) {
+  .worship .public-watch-chat[data-watch-chat-overlay=true] {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: 18px;
     padding-inline: 4vw;
   }
-  .worship .public-watch-chat:is([data-watch-chat-device=desktop], [data-watch-chat-device=tablet]):has(#watch-only[aria-pressed=true]) > :is(.left-workspace, .worship-notebook) {
-    position: static;
+  .worship .public-watch-chat[data-watch-chat-overlay=true] > :is(.left-workspace, .worship-notebook) {
     height: auto;
-    max-height: none;
     min-width: 0;
     margin: 0;
     overflow: hidden;
   }
-  .public-watch-chat:is([data-watch-chat-device=desktop], [data-watch-chat-device=tablet]):has(#watch-only[aria-pressed=true]) .video-stage {
+  .worship .public-watch-chat[data-watch-chat-overlay=true] > .worship-notebook {
+    position: relative;
+    top: auto;
+    max-height: calc(var(--watch-viewport-height, 100dvh) - 24px);
+  }
+  .public-watch-chat[data-watch-chat-overlay=true] .video-stage {
     position: relative;
     top: auto;
     z-index: auto;
     padding-top: 0;
     border: 0;
   }
-  .public-watch-chat:is([data-watch-chat-device=desktop], [data-watch-chat-device=tablet]):has(#watch-only[aria-pressed=true]) .notebook-scroll {
-    overflow: visible;
-  }
-}
-
-@media (max-width: 1299px) {
-  .worship .public-watch-chat[data-watch-chat-active=true]:is([data-watch-chat-device=desktop], [data-watch-chat-device=tablet]) {
-    display: grid;
-    position: static;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 18px;
-    padding-inline: 4vw;
-  }
-  .worship .public-watch-chat[data-watch-chat-active=true]:is([data-watch-chat-device=desktop], [data-watch-chat-device=tablet]) > :is(.left-workspace, .worship-notebook) {
-    position: static;
-    height: auto;
-    max-height: none;
-    min-width: 0;
-    margin: 0;
-    overflow: hidden;
-  }
-  .public-watch-chat[data-watch-chat-active=true]:is([data-watch-chat-device=desktop], [data-watch-chat-device=tablet]) .notebook-scroll {
-    overflow: visible;
+  .public-watch-chat[data-watch-chat-overlay=true] .notebook-scroll {
+    overflow-y: auto;
   }
 }
 

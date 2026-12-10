@@ -34,6 +34,21 @@ test('YouTube chat delivery stays on the exact broadcast or its official channel
   assert.equal(watching.chatURL,undefined);
  }
 });
+test('Facebook overlay uses the official Page with a direct broadcast fallback',()=>{
+ const options={provider:'facebook',viewerMode:'participate',config:publicConfig,facebookEmbed:true};
+ const page=conversationPlan(options);
+ const pageEmbed=new URL(page.iframeURL);
+ assert.equal(pageEmbed.origin,'https://www.facebook.com');
+ assert.equal(pageEmbed.pathname,'/plugins/page.php');
+ assert.equal(pageEmbed.searchParams.get('href'),publicConfig.facebook);
+ assert.equal(page.href,publicConfig.facebook);
+ const postURL=publicConfig.facebook+'/videos/123456789012345/';
+ const post=conversationPlan({...options,receipt:{url:postURL}});
+ assert.equal(post.iframeURL,page.iframeURL);
+ assert.equal(post.href,postURL);
+ assert.equal(conversationPlan({...options,facebookEmbed:false}).iframeURL,null);
+ assert.equal(conversationPlan({...options,viewerMode:'watch-only'}).iframeURL,null);
+});
 test('production worship remains Central, with current gathering after its start',()=>{
  assert.equal(publicConfig.organization,null);assert.equal(publicConfig.personalNotes,false);
  assert.equal(publicSchedule(publicConfig,at('2026-11-22T16:10:00Z')).state,'pre-live');

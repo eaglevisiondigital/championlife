@@ -40,6 +40,7 @@ export const partnerPlatformCandidateBlobs=Object.freeze({
  'watch.html':'67c7813cc819bb58ca3420f645f9b03cd25bdc23'
 });
 const publicWatchChatPanelBlob='cec72700c579ab6e0f51c77d9bafc4cc353c2379';
+const publicWatchOverlayBlob='2e616399fe1d74f3ad5c7f1762c53e820efc318d';
 export const guestFlowBase='59805ee5570d2561d938465b34a1a65c42cc16bf';
 export const guestFlowCandidateBlobs=Object.freeze({
  'README-DECISION-CARD.txt':'a1a298add6468bcf8c8243a1d2b1151701244961',
@@ -223,7 +224,7 @@ export function verifyIntegrationInventory({read,readRevision,files,nmiOrder,mig
  }
  if(partnerPlatformMigrationOrder.length)for(const [name,hash]of Object.entries(partnerPlatformCandidateBlobs)){
   assert(Object.hasOwn(protectedFiles.files,name),'Partner Platform candidate must retain a historical pin: '+name);
-  const candidates=name==='watch.html'?[hash,publicWatchChatPanelBlob]:[hash];
+  const candidates=name==='watch.html'?[hash,publicWatchChatPanelBlob,publicWatchOverlayBlob]:[hash];
   assert(candidates.includes(blob(beforeGuestFlow(name))),'Partner Platform candidate file: '+name);
  }
  if(guestFlowMigrationOrder.length)for(const [name,hash]of Object.entries(guestFlowCandidateBlobs)){
