@@ -885,7 +885,7 @@
     const search = panel('Find a household');
     search.setAttribute('aria-label', 'Find a household');
     const arrival = panel('Pre-check-in arrivals');
-    const queue = panel('Immediate label printing');
+    const queue = panel('App labels awaiting staff review');
     const receipts = panel('Check-in labels');
     receipts.hidden = true;
     const results = el('div', null, { 'aria-label': 'Family search results' });
@@ -1043,7 +1043,10 @@
         }), { disabled: !state.offeredPrints.has(receipt.id), 'data-ack-print': receipt.id });
       }
       const reprint = button(printed ? 'Reprint tags' : 'Print labels', () => void run(reprint, message, async () => {
-        const current = await staff('arrival_lookup', atStation({ credential }));
+        let current = await staff('arrival_lookup', atStation({ credential }));
+        if (current.print_mode === 'immediate' && !current.printed_at && !state.offeredPrints.has(current.id)) {
+          current = await reviewQueuedLabels(current);
+        }
         await print(current);
         if (current.print_mode === 'arrival' && !current.printed_at) {
           const updated = await staff('print_ack', atStation({ receipt_id: current.id, credential }));
@@ -1058,17 +1061,27 @@
         }
       }), { class: 'classroom-secondary-action' });
       let editor;
-      if (!printed && receipt.print_mode === 'arrival') {
+      if (!printed && !state.offeredPrints.has(receipt.id)) {
         editor = details('Edit before printing');
         const editForm = el('form', null, { class: 'campaign-form' });
+        const rooms = state.configuration.rooms.filter(room => room.campus_id === state.station.campus_id && room.active !== false);
         for (const person of receipt.participants) {
           const keep = input('checkbox', { name: 'keep', value: person.id, checked: true });
           editForm.append(field('Keep ' + person.name, keep, 'classroom-inline'));
+          if (receipt.print_mode === 'immediate') {
+            const room = select(rooms.map(entry => [entry.id, entry.name]), '', { name: 'room-' + person.id, required: true });
+            room.value = person.room_id;
+            keep.addEventListener('change', () => { room.disabled = !keep.checked; });
+            editForm.append(field('Room for ' + person.name, room));
+          }
         }
         bind(editForm, 'Save label changes', message, async () => {
-          const keep = new FormData(editForm).getAll('keep');
+          const fields = new FormData(editForm);
+          const keep = fields.getAll('keep');
           if (!keep.length) throw new Error('Keep at least one participant from this receipt.');
-          const updated = await rpc('classroom_edit_unprinted_arrival', {
+          const updated = receipt.print_mode === 'immediate'
+            ? await reviewQueuedLabels(receipt, keep.map(id => ({ id, room_id: fields.get('room-' + id) })))
+            : await rpc('classroom_edit_unprinted_arrival', {
             p_org: state.organization.id, p_station: state.station.id, p_session: state.session.id,
             p_receipt: receipt.id, p_credential: credential, p_keep: keep
           });
@@ -1081,16 +1094,23 @@
       actions.append(confirmation);
       let instructions = 'Print the labels, then confirm that the adult has collected them.';
       if (printed) instructions = 'Labels are waiting for pickup. Confirm after the adult collects them.';
-      else if (receipt.print_mode === 'immediate') instructions = 'Labels are queued for immediate printing. Confirm the print before pickup.';
+      else if (receipt.print_mode === 'immediate') instructions = 'Review the app’s labels before printing. Confirm the print before pickup.';
       arrivalResults.replaceChildren(
         el('h3', receipt.participants.map(participant => participant.name).join(', ')), el('p', instructions), actions, message
       );
       if (editor) arrivalResults.insertBefore(editor, actions);
     }
 
+    function reviewQueuedLabels(receipt, selection) {
+      return rpc('classroom_review_queued_labels', {
+        p_org: state.organization.id, p_station: state.station.id, p_session: state.session.id,
+        p_receipt: receipt.id, ...(selection ? { p_selection: selection } : {})
+      });
+    }
+
     async function refreshQueue() {
       const rows = await staff('print_queue', atStation({ claim_token: claimToken }));
-      const signature = rows.map(row => row.id).join(',');
+      const signature = JSON.stringify(rows.map(row => [row.id, row.participants]));
       if (signature !== state.queueSignature || !queueList.childElementCount) {
         state.queueSignature = signature;
         queueList.replaceChildren();
@@ -1103,21 +1123,20 @@
             queueMessage.textContent = 'Labels are waiting for pickup.';
             await refresh();
           }), { disabled: !state.offeredPrints.has(receipt.id), 'data-ack-print': receipt.id });
-          const printButton = button('Print queued labels', () => void run(printButton, queueMessage, async () => {
-            await print(receipt, { queued: true });
-            queueMessage.textContent = 'Mark the labels printed after checking the printer.';
-          }));
+          const review = button('Review labels', () => void run(review, queueMessage, async () => {
+            const latest = await rpc('classroom_read_queued_review', {
+              p_org: state.organization.id, p_station: state.station.id, p_session: state.session.id, p_receipt: receipt.id
+            });
+            presentArrival(latest, latest.scan_token);
+            arrival.scrollIntoView({ block: 'nearest' });
+          }), { class: 'campaign-gold classroom-primary-action' });
           row.append(el('h3', receipt.participants.map(participant => participant.name).join(', ')));
-          actions.append(printButton, confirmPrinted);
+          actions.append(review, confirmPrinted);
           row.append(actions);
           queueList.append(row);
         }
       }
-      if (state.printing || document.hidden) return;
-      const next = rows.find(receipt => !state.offeredPrints.has(receipt.id));
-      if (!next) return;
-      const row = [...queueList.children].find(entry => entry.dataset.printReceipt === next.id);
-      row?.querySelector('button')?.click();
+
     }
 
     form.append(field('Last name, email, or phone', query));
@@ -1766,7 +1785,7 @@
     disclosure.classList.add('classroom-setup-section');
     const form = el('form', null, { class: 'campaign-form' });
     const mode = select([
-      ['immediate', 'Print automatically at app pre-check-in'],
+      ['immediate', 'Queue app pre-check-in labels for staff review'],
       ['arrival', 'Review and print after scanning the arrival tag']
     ], '', { required: true, disabled: true });
     const message = feedback();

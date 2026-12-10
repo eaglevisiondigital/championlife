@@ -283,7 +283,7 @@
     detail.append(participantList, element('p', dateTime.format(new Date(receipt.created_at))));
     if (receipt.state === 'prechecked') {
       const printStatus = receipt.print_mode === 'arrival' ? 'Show this security tag at the arrival station to print your labels.' :
-        receipt.printed_at ? 'Your labels are waiting at the station.' : 'Your labels are queued to print automatically at the station.';
+        receipt.printed_at ? 'Your labels are waiting at the station.' : 'Your labels are queued for staff review before printing.';
       detail.append(element('p', printStatus));
     }
     panel.append(detail);
