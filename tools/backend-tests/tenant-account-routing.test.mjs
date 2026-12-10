@@ -3,8 +3,9 @@ import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 
 const file = name => readFile(new URL('../../' + name, import.meta.url), 'utf8');
-const [routing, legacy, redirects] = await Promise.all([
+const [routing, legacy, redirects, discipleship] = await Promise.all([
   file('assets/js/tenant-account-routing.js'), file('assets/js/tenant-account-legacy.js'), file('_redirects'),
+  file('my-discipleship.html'),
 ]);
 const origin = 'https://preview.example.test';
 const base = '/account/champion-life';
@@ -27,6 +28,17 @@ for (const alias of ['/discipleship-login', '/discipleship-login.html', '/outrea
   assert.equal(result.pathname, base + '/sign-in');
   assert.equal(result.searchParams.get('next'), next);
   assert.equal(result.searchParams.get('brand'), alias.startsWith('/outreach') ? 'sowgo' : null);
+}
+const discipleshipAuth = [...discipleship.matchAll(/<script>([\s\S]*?)<\/script>/gi)]
+  .map(([, source]) => source).find(source => source.includes('window.ChampionLifeAuth'));
+assert(discipleshipAuth, 'My Discipleship session check is present');
+for (const auth of [undefined, { getSession: async () => null }]) {
+  const location = new URL('/my-discipleship.html', origin);
+  const destination = { href: location.href };
+  await vm.runInNewContext(discipleshipAuth, { location: destination, window: { ChampionLifeAuth: auth } });
+  const { nav: [result] } = run(destination.href);
+  assert.equal(result.pathname, base + '/sign-in');
+  assert.equal(result.searchParams.get('next'), location.pathname);
 }
 for (const alias of ['/staff-finish-signup.html', '/index.html', '/', '/discipleship-login.html', '/outreach-login.html']) {
   const { nav: [result] } = run(alias + '?unrelated=absent#type=invite&access_token=fixture&refresh_token=fixture');
