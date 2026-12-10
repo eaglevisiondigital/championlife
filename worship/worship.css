@@ -323,6 +323,49 @@ html:has(.worship){scroll-behavior:auto}
   min-width: 0;
 }
 
+/* In Watch Only, stack the mode controls below the full-width player. */
+.worship .public-watch-chat:is([data-watch-chat-device=desktop], [data-watch-chat-device=tablet]):has(#watch-only[aria-pressed=true]) {
+  position: static;
+}
+.worship .public-watch-chat:is([data-watch-chat-device=desktop], [data-watch-chat-device=tablet]):has(#watch-only[aria-pressed=true]) > .left-workspace {
+  display: flex;
+  position: static;
+  max-height: none;
+}
+.public-watch-chat:is([data-watch-chat-device=desktop], [data-watch-chat-device=tablet]):has(#watch-only[aria-pressed=true]) #player-shell:not(:fullscreen) {
+  width: 100%;
+}
+.public-watch-chat:is([data-watch-chat-device=desktop], [data-watch-chat-device=tablet]):has(#watch-only[aria-pressed=true]) .left-workspace > .native-conversation {
+  flex: none;
+}
+
+@media (max-width: 1299px) {
+  .worship .public-watch-chat:is([data-watch-chat-device=desktop], [data-watch-chat-device=tablet]):has(#watch-only[aria-pressed=true]) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
+    padding-inline: 4vw;
+  }
+  .worship .public-watch-chat:is([data-watch-chat-device=desktop], [data-watch-chat-device=tablet]):has(#watch-only[aria-pressed=true]) > :is(.left-workspace, .worship-notebook) {
+    position: static;
+    height: auto;
+    max-height: none;
+    min-width: 0;
+    margin: 0;
+    overflow: hidden;
+  }
+  .public-watch-chat:is([data-watch-chat-device=desktop], [data-watch-chat-device=tablet]):has(#watch-only[aria-pressed=true]) .video-stage {
+    position: relative;
+    top: auto;
+    z-index: auto;
+    padding-top: 0;
+    border: 0;
+  }
+  .public-watch-chat:is([data-watch-chat-device=desktop], [data-watch-chat-device=tablet]):has(#watch-only[aria-pressed=true]) .notebook-scroll {
+    overflow: visible;
+  }
+}
+
 @media (max-width: 1299px) {
   .worship .public-watch-chat[data-watch-chat-active=true]:is([data-watch-chat-device=desktop], [data-watch-chat-device=tablet]) {
     display: grid;
