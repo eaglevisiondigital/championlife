@@ -113,9 +113,9 @@
 
   /* cover */
   .face.cover{padding:0;background:#000;overflow:hidden}
-  .face.cover .art{position:absolute;inset:0;background-size:cover;background-position:center}
+  .face.cover .art{flex:1;min-height:0;background-size:contain;background-position:center;background-repeat:no-repeat}
   .face.cover .band{
-    position:absolute;left:0;right:0;bottom:0;padding:20px 24px 24px;
+    flex:none;padding:20px 24px 24px;
     background:linear-gradient(180deg,transparent,rgba(0,0,0,.88) 42%);
   }
   .face.cover .band .kicker{margin-bottom:6px}
