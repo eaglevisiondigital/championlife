@@ -26,6 +26,8 @@ assert(text.includes('data:image/png;base64,')&&text.includes('data:image/webp;b
 assert(text.includes('Light Be — Part Two'));
 const publicFiles=JSON.parse(read('tools/site-build/public-files.json'));
 assert.equal(publicFiles.filter(v=>v===target.replace(/^\//,'')).length,1,'Sunday booklet appears once in the explicit public manifest');
+const december9Target='/booklets/rich-refreshed-blessed-part-four/';
+assert.equal(publicFiles.filter(v=>v===december9Target.slice(1)+'index.html').length,1,'December 9 booklet appears once in the explicit public manifest');
 const preUnificationManifest=readPreUnificationPublicManifest(new URL('../../',import.meta.url));
 const legacyManifest=withoutDecember6SermonBooklet(withoutMindenFollowUpPage(withoutGuestIntakeFiles(withoutGuestFlowFiles(preUnificationManifest))));
 const manifest=withoutPartnerPlatformFiles(withoutOutreachPrechecklistFiles(charterPublicFiles(legacyManifest)));
@@ -41,14 +43,15 @@ assert.deepEqual(priorManifest.slice(-(p1.length+coordinator.length)),[...p1,...
 for(const file of coordinator)assert.equal(manifest.filter(v=>v===file).length,1,'Exactly one reviewed coordinator setup entry: '+file);
 const notes=read('sermon-notes.html');
 const december6Target='/booklets/light-be-part-three/';
-assert(notes.includes('src="'+december6Target+'"')&&notes.includes('href="'+december6Target+'"')&&!notes.includes('https://www.inrevival.com/sermon'),'Current notes embed and direct link use the December 6 booklet');
-assert(notes.includes('December 6, 2026')&&notes.includes('Sunday Worship'),'Current notes identify the correct date and service');
+assert(notes.includes('src="'+december9Target+'"')&&notes.includes('href="'+december9Target+'"')&&!notes.includes('https://www.inrevival.com/sermon'),'Current notes embed and direct link use the December 9 booklet');
+assert(notes.includes('Rich, Refreshed, Blessed — Part Four · December 9, 2026')&&notes.includes('Pastor Roddy Shaffer · Wednesday Worship'),'Current notes identify the correct title, date, pastor, and service');
+assert(notes.includes('href="'+december6Target+'"')&&!notes.includes('src="'+december6Target+'"'),'December 6 booklet remains linked in the archive');
 assert(notes.includes('href="'+currentTarget.replace('index.html','')+'"')&&!notes.includes('src="'+currentTarget+'"'),'December 2 booklet remains linked in the archive');
 assert(notes.includes('href="'+target+'"')&&!notes.includes('src="'+target+'"'),'November 22 booklet remains linked in the archive');
 for(const prior of ['wednesday-2026-11-18-service-notes/','light-be-part-one/'])assert(notes.includes(prior),'Archive unchanged '+prior);
 const bridge=read('worship/public-bridge.mjs');
 assert(bridge.includes("date:'2026-11-22',title:'Light Be — Part Two',url:'"+target+"',current:false"),'November 22 Watch booklet remains archived');
-assert(bridge.includes("date:'2026-12-02',title:'Rich, Refreshed, Blessed — Part Three',url:'"+currentTarget+"',current:true"),'Current Wednesday Watch service selects December 2 booklet');
+assert(bridge.includes("date:'2026-12-02',title:'Rich, Refreshed, Blessed — Part Three',url:'"+currentTarget+"',current:false"),'December 2 Watch booklet remains archived');
 assert(bridge.includes("date:'2026-11-15'")&&bridge.includes("date:'2026-11-18'"),'Sunday and Wednesday archives preserved');
 const watch=read('worship/watch.mjs');assert(watch.includes("frame.setAttribute('sandbox','allow-scripts')"),'Live notebook retains isolated sermon iframe');
 const headers=read('netlify.toml');assert.equal((headers.match(/frame-src 'self' about:/g)||[]).length,2,'Watch CSP allows only same-origin booklets plus existing providers');
