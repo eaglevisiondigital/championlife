@@ -258,3 +258,137 @@ html:has(.worship){scroll-behavior:auto}
 .facebook-mobile-handoff a{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:12px 18px;border-radius:7px;background:#d3ad4f;color:#111;font-size:14px;font-weight:700;text-decoration:none;}
 .facebook-mobile-handoff a:focus-visible{outline:3px solid #fff;outline-offset:3px;}
 .facebook-mobile-handoff .facebook-mobile-note{font-size:12px;color:#c9c9c9;}
+
+.public-watch-chat .youtube-chat-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+.public-watch-chat .youtube-chat-actions a {
+  justify-content: center;
+  min-width: 0;
+  min-height: 44px;
+  padding: 6px 8px;
+  border-color: #887e67;
+  background: #202020;
+  color: #f2d58a;
+  font-weight: 700;
+  line-height: 1.25;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.public-watch-chat .youtube-chat-actions #youtube-chat-link {
+  grid-column: 1 / -1;
+  border-color: var(--gold);
+  background: var(--gold);
+  color: #111;
+}
+.public-watch-chat .youtube-chat-actions a:hover {
+  border-color: #f2d58a;
+  background: #2a2519;
+}
+.public-watch-chat .youtube-chat-actions #youtube-chat-link:hover {
+  background: #e7c979;
+}
+.public-watch-chat .youtube-chat-actions a:focus-visible {
+  outline: 2px solid #f2d58a;
+  outline-offset: 2px;
+}
+
+.worship .public-watch-chat[data-watch-chat-active=true]:is([data-watch-chat-device=desktop], [data-watch-chat-device=tablet]) > .left-workspace {
+  display: grid;
+  grid-template-columns: minmax(min(356px, 68%), 1fr) minmax(0, .72fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  column-gap: 14px;
+}
+.public-watch-chat[data-watch-chat-active=true]:is([data-watch-chat-device=desktop], [data-watch-chat-device=tablet]) .left-workspace > .video-stage {
+  grid-column: 1;
+  grid-row: 1;
+  position: relative;
+  top: auto;
+  z-index: auto;
+  padding-top: 0;
+}
+.public-watch-chat[data-watch-chat-active=true]:is([data-watch-chat-device=desktop], [data-watch-chat-device=tablet]) .left-workspace > .native-conversation {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  align-self: start;
+  max-height: calc(var(--watch-viewport-height, 100dvh) - 44px);
+  border: 1px solid #403b31;
+  border-radius: 10px;
+}
+.public-watch-chat[data-watch-chat-active=true]:is([data-watch-chat-device=desktop], [data-watch-chat-device=tablet]) .left-workspace > .video-support {
+  grid-column: 1;
+  grid-row: 2;
+  min-width: 0;
+}
+
+@media (max-width: 1299px) {
+  .worship .public-watch-chat[data-watch-chat-active=true]:is([data-watch-chat-device=desktop], [data-watch-chat-device=tablet]) {
+    display: grid;
+    position: static;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
+    padding-inline: 4vw;
+  }
+  .worship .public-watch-chat[data-watch-chat-active=true]:is([data-watch-chat-device=desktop], [data-watch-chat-device=tablet]) > :is(.left-workspace, .worship-notebook) {
+    position: static;
+    height: auto;
+    max-height: none;
+    min-width: 0;
+    margin: 0;
+    overflow: hidden;
+  }
+  .public-watch-chat[data-watch-chat-active=true]:is([data-watch-chat-device=desktop], [data-watch-chat-device=tablet]) .notebook-scroll {
+    overflow: visible;
+  }
+}
+
+@media (orientation: portrait) {
+  .worship .public-watch-chat[data-watch-chat-device=phone][data-watch-chat-active=true] {
+    display: block;
+    position: static;
+  }
+  .worship .public-watch-chat[data-watch-chat-device=phone][data-watch-chat-active=true] > .left-workspace {
+    display: contents;
+  }
+  .public-watch-chat[data-watch-chat-device=phone][data-watch-chat-active=true] .video-stage {
+    position: relative;
+    top: auto;
+    z-index: auto;
+  }
+  .public-watch-chat[data-watch-chat-device=phone][data-watch-chat-active=true] .left-workspace > .native-conversation {
+    position: sticky;
+    top: var(--watch-viewport-offset, 0px);
+    z-index: 30;
+    height: calc(var(--watch-viewport-height, 100dvh) / 3);
+    padding: max(6px, env(safe-area-inset-top, 0px)) 12px 8px;
+    border-bottom-color: #887e67;
+    overscroll-behavior-y: contain;
+  }
+  .public-watch-chat[data-watch-chat-device=phone][data-watch-chat-active=true] .viewing-mode-picker {
+    margin-bottom: 6px;
+  }
+  .public-watch-chat[data-watch-chat-device=phone][data-watch-chat-active=true] #viewing-mode-help {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .public-watch-chat[data-watch-chat-device=phone][data-watch-chat-active=true] #conversation-panel {
+    padding-top: 0;
+  }
+  .public-watch-chat[data-watch-chat-device=phone][data-watch-chat-active=true] #conversation-title {
+    margin-bottom: 6px;
+    font-size: 14px;
+    line-height: 1.25;
+  }
+  .public-watch-chat[data-watch-chat-device=phone][data-watch-chat-active=true] #chat-help {
+    margin: 6px 0 0;
+    font-size: 13px;
+    line-height: 1.35;
+  }
+}

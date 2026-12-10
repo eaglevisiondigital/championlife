@@ -2,7 +2,7 @@ import {facebookVideo,resourceURL,worshipKind,videoId} from './core.mjs';
 import {publicWatchConfig,publicSchedule as scheduled,serviceKind,inFallbackWindow,discoveryReceipt,bookletFor} from './public-bridge.mjs';
 import {mountBible} from './bible.mjs';
 import {mountSchedule} from './config.mjs';
-import {conversationPlan,desktopChatEnvironment,playerWidthLimit} from './engagement.mjs';
+import {conversationPlan,desktopChatEnvironment,playerWidthLimit,publicChatEnvironment} from './engagement.mjs';
 function tenantURL(value, origins) {
   if (typeof value !== 'string' || !value) return null;
   try {
@@ -89,6 +89,12 @@ const bindLink = (element, href) => {
  element.hidden=!href;
 };
 const shareName = config.shareName;
+const chatEnvironment=config.partner?null:publicChatEnvironment();
+const viewingOptions=workspace.querySelector('.native-conversation');
+if(chatEnvironment){
+ workspace.classList.add('public-watch-chat');
+ workspace.dataset.watchChatDevice=chatEnvironment.device;
+}
 const exactFacebook = config.facebookVideo
  ? {provider:'facebook',identity:config.facebookVideo,url:config.facebookVideo,provenance:'church-selected-service-video'}
  : null;
@@ -108,6 +114,7 @@ const gatheringKind = () => config.partner
  : serviceKind(Date.now(),location.search);
 function viewportGeometry(){
  const view=window.visualViewport,height=view?.height||innerHeight,mobile=innerWidth<=980,styleRoot=config.partner?root:document.documentElement;
+ if(chatEnvironment)workspace.dataset.watchChatActive=String(viewerMode==='participate'&&provider==='youtube');
  // Only use columns when both the supported player and readable notes fit.
  // A portrait keyboard cannot opt a narrow phone into this layout.
  const split=mobile&&innerWidth>=660&&innerWidth>innerHeight;
@@ -115,10 +122,15 @@ function viewportGeometry(){
  styleRoot.style.setProperty('--watch-viewport-height',Math.floor(height)+'px');
  styleRoot.style.setProperty('--watch-player-width',playerWidthLimit(height)+'px');
  styleRoot.style.setProperty('--watch-viewport-offset',(mobile?Math.max(0,view?.offsetTop||0):0)+'px');
- const stage=workspace.querySelector('.video-stage').getBoundingClientRect().height;
- styleRoot.style.setProperty('--watch-sticky-height',(mobile&&!split?Math.ceil(stage):0)+'px');
+ const videoStage=workspace.querySelector('.video-stage');
+ const stage=videoStage.getBoundingClientRect().height;
+ const pinnedChat=chatEnvironment?.device==='phone'&&getComputedStyle(viewingOptions).position==='sticky';
+ const pinnedVideo=mobile&&!split&&getComputedStyle(videoStage).position==='sticky';
+ const stickyHeight=pinnedChat?viewingOptions.getBoundingClientRect().height:pinnedVideo?stage:0;
+ styleRoot.style.setProperty('--watch-sticky-height',Math.ceil(stickyHeight)+'px');
  workspace.dataset.shortViewport=String(height<stage+96);
  $('viewport-help').hidden=height>=stage+96;
+ return pinnedChat;
 }
 
 function frameFor(p){return p==='youtube'?youtube:(facebookMount||facebook);}
@@ -230,16 +242,22 @@ function conversations(now){
  const selected=selectedFor(provider);
  const receipt=receipts[provider]||(config.partner&&selected?{...selected,state:'candidate'}:null);
  const current=admitted[provider],retained=current&&mountedKey===provider+':'+current.identity?current:null;
- const plan=conversationPlan({provider,receipt,admitted:retained,host:location.hostname,desktop:desktopChatEnvironment(),viewerMode,playerSupported:$('player-shell').clientWidth>=356,config,now,selectedState:'selected'});
+ const plan=conversationPlan({provider,receipt,admitted:retained,host:location.hostname,desktop:desktopChatEnvironment(),youtubeChat:chatEnvironment?.delivery,viewerMode,playerSupported:$('player-shell').clientWidth>=356,config,now,selectedState:'selected'});
  $('conversation-panel').hidden=viewerMode!=='participate';
  const accountName=config.accountName;
+ const firstPartyChat=provider==='youtube'&&chatEnvironment&&chatEnvironment.delivery!=='embed';
+ const participationHelp=firstPartyChat?'Continue the conversation on YouTube.':'Your browser may recognize your existing platform sign-in. If it does not, open the original conversation and sign in there.';
  $('viewing-mode-help').textContent=viewerMode==='participate'
-  ? 'Your browser may recognize your existing platform sign-in. If it does not, open the original conversation and sign in there.'+(accountName?' '+accountName+' is not needed to comment.':'')
+  ? participationHelp+(accountName?' '+accountName+' is not needed to comment.':'')
   : 'Watch an eligible public broadcast without joining the conversation.'+(accountName?' No '+accountName+' account is needed to watch.':'');
  $('conversation-title').textContent=plan.title;$('chat-help').textContent=plan.help;
  const y=$('youtube-chat-link'),f=$('facebook-chat-link'),link=provider==='youtube'?y:f;y.hidden=true;f.hidden=true;
  const providerLink=providerAvailable(provider)?plan.href:null;
- bindLink(link,providerLink);link.textContent=(plan.exactBroadcast?'Open The Original '+(provider==='youtube'?'YouTube':'Facebook')+' Conversation':'Open The '+(provider==='youtube'?'YouTube Channel':'Facebook Page'))+' (New Tab) ↗';
+ bindLink(link,plan.popoutURL||plan.chatURL||providerLink);
+ y.toggleAttribute('data-popout',!!plan.popoutURL);
+ bindLink($('youtube-like-link'),plan.likeURL);
+ bindLink($('youtube-subscribe-link'),plan.subscribeURL);
+ link.textContent=plan.popoutURL?'Pop out chat':plan.chatLabel||(plan.exactBroadcast?'Open The Original '+(provider==='youtube'?'YouTube':'Facebook')+' Conversation':'Open The '+(provider==='youtube'?'YouTube Channel':'Facebook Page'))+' (New Tab) ↗';
  bindLink($('open-broadcast'),providerLink);$('open-broadcast').textContent='Open '+(provider==='youtube'?'YouTube':'Facebook')+' '+(plan.exactBroadcast?'Broadcast':provider==='youtube'?'Channel':'Page')+' (New\u00a0Tab)\u00a0↗';
  $('facebook-recovery').hidden=provider!=='facebook'||!providerLink;$('facebook-recovery').open=provider==='facebook'&&!!providerLink;
  bindLink($('facebook-recovery-link'),provider==='facebook'?providerLink:null);
@@ -249,12 +267,26 @@ function conversations(now){
  if(plan.iframeURL){if(chat.dataset.target!==plan.iframeURL){chat.src=plan.iframeURL;chat.dataset.target=plan.iframeURL;}chat.hidden=false;scroll.hidden=false;}
  else retireConversation();
 }
+listen($('youtube-chat-link'),'click',event=>{
+ const link=event.currentTarget;
+ if(!link.hasAttribute('data-popout')||event.defaultPrevented||event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
+ const popup=window.open('about:blank','_blank','popup,width=420,height=640');
+ if(!popup)return; // Keep the first-party link available to the browser.
+ popup.opener=null;
+ popup.location.replace(link.href);
+ event.preventDefault();
+});
 // Viewing preference is local memory only; it does not inspect provider identity or remount media/notes.
 for(const [id,mode]of [['watch-only','watch-only'],['watch-participate','participate']])$(id).onclick=()=>{
  if(!active||viewerMode===mode)return;viewerMode=mode;
  $('watch-only').setAttribute('aria-pressed',String(mode==='watch-only'));
  $('watch-participate').setAttribute('aria-pressed',String(mode==='participate'));
+ viewportGeometry();
  conversations(Date.now());
+ if(viewportGeometry()){
+  const distance=viewingOptions.getBoundingClientRect().top-(window.visualViewport?.offsetTop||0);
+  if(distance>0)window.scrollBy(0,distance);
+ }
 };
 function paint(){
  if(!active)return;viewportGeometry();clearTimeout(boundaryTimer);const now=Date.now(),schedule=scheduled(config,now),r=receipts[provider];let state=schedule.state;
