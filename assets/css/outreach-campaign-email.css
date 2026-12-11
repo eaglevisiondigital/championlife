@@ -1,0 +1,138 @@
+#outreach-campaign-email {
+  --email-gold: #e2be73;
+  max-width: 1180px;
+}
+
+.campaign-email-campaign + select {
+  max-width: 420px;
+}
+
+.campaign-email-status:empty {
+  display: none;
+}
+
+.campaign-email-status {
+  color: var(--staff-muted);
+  margin: 0 0 18px;
+}
+
+.campaign-email-error {
+  color: #ffd9d1;
+  background: #3c2421;
+  border: 1px solid #a9685d;
+  border-radius: 8px;
+  padding: 12px 16px;
+}
+
+#campaign-email-audience {
+  margin: 0;
+}
+
+.campaign-email-composer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.campaign-email-composer > .campaign-panel {
+  margin: 0;
+}
+
+.campaign-email-composer:has(> section[hidden]) {
+  grid-template-columns: minmax(0, 720px);
+}
+
+#campaign-email-draft label {
+  display: block;
+  margin-top: 16px;
+}
+
+#campaign-email-body {
+  line-height: 1.5;
+}
+
+#campaign-email-format {
+  font-size: .875rem;
+}
+
+#campaign-email-preview-subject,
+#campaign-email-confirmation-subject {
+  font-weight: 700;
+}
+
+#campaign-email-preview-frame {
+  display: block;
+  width: 100%;
+  min-height: 480px;
+  margin-bottom: 16px;
+  border: 1px solid var(--staff-line);
+  border-radius: 8px;
+  background: #fff;
+}
+
+.campaign-email-section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.campaign-email-section-heading h2 {
+  margin-bottom: 0;
+}
+
+.campaign-email-batch {
+  border-top: 1px solid var(--staff-line);
+  padding: 8px 0;
+  margin: 12px 0 0;
+}
+
+.campaign-email-batch > summary {
+  color: var(--email-gold);
+}
+
+.campaign-email-batch p {
+  color: var(--staff-muted);
+  margin-top: 0;
+}
+
+.campaign-email-table {
+  overflow-x: auto;
+  margin-bottom: 14px;
+}
+
+.campaign-email-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: .875rem;
+}
+
+.campaign-email-table th,
+.campaign-email-table td {
+  padding: 10px;
+  border-bottom: 1px solid var(--staff-line);
+  text-align: left;
+  vertical-align: top;
+}
+
+#campaign-email-confirmation {
+  width: min(100% - 32px, 500px);
+  color: var(--campaign-ink);
+  background: var(--staff-panel);
+  border: 1px solid var(--email-gold);
+  border-radius: 14px;
+  padding: 24px;
+  overflow-wrap: anywhere;
+}
+
+#campaign-email-confirmation::backdrop {
+  background: #000a;
+}
+
+@media (max-width: 1080px) {
+  .campaign-email-composer {
+    grid-template-columns: 1fr;
+  }
+}
