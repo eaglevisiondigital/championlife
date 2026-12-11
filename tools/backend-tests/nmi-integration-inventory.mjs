@@ -63,11 +63,33 @@ export const guestIntakeCandidateBlobs=Object.freeze({
  'plan-your-visit.html':'7f98f075dda1914a2c83ea7493c470c7f9e772b1',
  'tap/index.html':'f50bfea3c5cc7b20df9f1978ec8c7efbebe8dab3'
 });
+// Keep the published source and guest-intake pins beneath the reviewed account routing.
+export const tenantLoginPhaseABase='f6ee762ef461abc44f00448e25d6ad180ed66e67';
+export const tenantLoginCandidateBlobs=Object.freeze({
+ '_redirects':'3a6bd61e326bb1adf2cf880037f71b15e3dccf99',
+ 'assets/js/champion-life-auth.js':'a43ecf25f3a53efd38697b4eb314588c9fda4243',
+ 'index.html':'80453cd5689e13fefab9edd6d5aa9bb7abfa592e',
+ 'netlify.toml':'4299a9f6ce88d929de591644e5b4781fc7fff6d1'
+});
+// Preserve the reviewed login and guest-intake pins beneath the Connection Card routes.
+export const connectionCardBase='c86d64f4ba65990a5f921975558e51335f497fb5';
+export const connectionCardCandidateBlobs=Object.freeze({
+ '_redirects':'a11acae1f64da6199d3ba421edbacacb3d2a20d3',
+ 'dot.html':'b683b227349a6212b6e677581a05d42cd32ddc03',
+ 'next-steps.html':'550d5c5cce130a0ffe5ed22a9e9705323ef305e5',
+ 'tap/index.html':'3328b29398831da37abb68212c31997ce10a4a8b'
+});
 // Exact owner-requested December 2 notes rollover; historical production pins remain immutable.
 export const serviceNotesCandidateBlobs=Object.freeze({
  'sermon-notes.html':'9ea4bc86bb247371f28f5bb23b26bab675fe8319'
 });
 const december6ServiceNotesBlob='6d867a6d6c4fbb999e3efc7b806830e6529a5a84';
+const december9ServiceNotesBlob='befe0d4acb2629e38248e4d97e097d8c61655bd4';
+const dreamTrackEntryBlobs=Object.freeze({
+ 'dream-track.html':'0cb8b76c936b0e6644211c006b0c5827126deaaf',
+ 'dream-track-access.html':'113133abe2a808ba45f6daa8bc1098175d74f0e7',
+ 'my-discipleship.html':'47d47fd6d55c58ef93e6645b16b94b18050478d5'
+});
 // The Watch live detector candidate keeps its historical production pin.
 const watchLiveDetector='netlify/functions/youtube-live.js';
 const watchLiveDetectorCandidateBlob='eed9f11c2cf11dcfc24c38afea57d16f661ccc80';
@@ -109,6 +131,9 @@ export function diskInventory(root){
   readRevision:(revision,name)=>execFileSync('git',['show',revision+':'+name],{cwd:root}),
   files:()=>readdirSync(new URL('supabase/migrations/',root)).filter(x=>x.endsWith('.sql'))
  };
+}
+export function readPreUnificationPublicManifest(root){
+ return JSON.parse(diskInventory(root).readRevision(tenantLoginPhaseABase,'tools/site-build/public-files.json'));
 }
 export function readOutreachCoordinatorCandidate(read,{round1=true,tenantPreview=false}={}){
  return Object.fromEntries(Object.entries(outreachCoordinatorCandidateBlobs).map(([name,hash])=>{
@@ -158,9 +183,15 @@ export function verifyIntegrationInventory({read,readRevision,files,nmiOrder,mig
  const expected=[...nmiOrder,...currentMainOrder,...peopleRound1Order,...tenantMigrationOrder,...partnerPlatformMigrationOrder,...guestFlowMigrationOrder,...guestIntakeMigrationOrder,...classroomCheckinMigrationOrder,...(combined?Object.keys(outreachSQLHashes):[])].sort();
  assert.deepEqual(migrationOrder,expected,'Exact selected migration order');
  assert.deepEqual(files().sort(),expected,'Exact physical SQL inventory');
+ const beforeConnectionCard=name=>guestIntakeMigrationOrder.length&&Object.hasOwn(connectionCardCandidateBlobs,name)
+  ? readRevision(connectionCardBase,name)
+  : read(name);
+ const beforeTenantLogin=name=>guestIntakeMigrationOrder.length&&Object.hasOwn(tenantLoginCandidateBlobs,name)
+  ? readRevision(tenantLoginPhaseABase,name)
+  : beforeConnectionCard(name);
  const beforeGuestIntake=name=>guestIntakeMigrationOrder.length&&Object.hasOwn(guestIntakeCandidateBlobs,name)
   ? readRevision(guestIntakeBase,name)
-  : read(name);
+  : beforeTenantLogin(name);
  const beforeGuestFlow=name=>guestFlowMigrationOrder.length&&Object.hasOwn(guestFlowCandidateBlobs,name)
   ? readRevision(guestFlowBase,name)
   : beforeGuestIntake(name);
@@ -176,7 +207,7 @@ export function verifyIntegrationInventory({read,readRevision,files,nmiOrder,mig
  if(currentMain){
   readOutreachCoordinatorCandidate(beforeRound1,{round1:false});
   for(const [name,hash]of Object.entries(serviceNotesCandidateBlobs)){
-   assert([hash,december6ServiceNotesBlob].includes(blob(beforeGuestFlow(name))),'Service notes candidate file: '+name);
+   assert([hash,december6ServiceNotesBlob,december9ServiceNotesBlob].includes(blob(beforeGuestFlow(name))),'Service notes candidate file: '+name);
   }
   assert.equal(blob(read(watchLiveDetector)),watchLiveDetectorCandidateBlob,'Watch live detector candidate file: '+watchLiveDetector);
   for(const [name,hash]of Object.entries(basicsWorksheetCandidateBlobs))assert.equal(blob(beforePartnerPlatform(name)),hash,'Basics worksheet candidate file: '+name);
@@ -189,7 +220,8 @@ export function verifyIntegrationInventory({read,readRevision,files,nmiOrder,mig
  }
  if(peopleRound1Order.length)for(const [name,hash]of Object.entries(peopleRound1CandidateBlobs)){
   const label=Object.hasOwn(outreachCoordinatorCandidateBlobs,name)?'Outreach coordinator candidate file: ':'Round 1 candidate file: ';
-  assert.equal(blob(beforeTenantPreview(name)),hash,label+name);
+  const contentHash=blob(beforeTenantPreview(name));
+  assert(contentHash===hash||(currentMain&&contentHash===dreamTrackEntryBlobs[name]),label+name);
  }
  if(tenantMigrationOrder.length)for(const [name,hash]of Object.entries(tenantPreviewCandidateBlobs)){
   assert.equal(blob(beforeGuestFlow(name)),hash,'Tenant preview candidate file: '+name);
@@ -204,7 +236,15 @@ export function verifyIntegrationInventory({read,readRevision,files,nmiOrder,mig
  }
  if(guestIntakeMigrationOrder.length)for(const [name,hash]of Object.entries(guestIntakeCandidateBlobs)){
   assert(Object.hasOwn(protectedFiles.files,name),'Guest intake candidate must retain a historical pin: '+name);
-  assert.equal(blob(read(name)),hash,'Guest intake candidate file: '+name);
+  assert.equal(blob(beforeTenantLogin(name)),hash,'Guest intake candidate file: '+name);
+ }
+ if(guestIntakeMigrationOrder.length)for(const [name,hash]of Object.entries(tenantLoginCandidateBlobs)){
+  assert(Object.hasOwn(protectedFiles.files,name),'Tenant login candidate must retain a historical pin: '+name);
+  assert.equal(blob(beforeConnectionCard(name)),hash,'Tenant login candidate file: '+name);
+ }
+ if(guestIntakeMigrationOrder.length)for(const [name,hash]of Object.entries(connectionCardCandidateBlobs)){
+  assert(Object.hasOwn(protectedFiles.files,name),'Connection Card candidate must retain a historical pin: '+name);
+  assert.equal(blob(read(name)),hash,'Connection Card candidate file: '+name);
  }
  for(const [name,hash]of Object.entries(protectedFiles.files)){
   // The historical fixture and the reviewed candidate both have pins for these paths.
@@ -214,7 +254,10 @@ export function verifyIntegrationInventory({read,readRevision,files,nmiOrder,mig
    ? readRevision(currentMain.mainCommit,name)
    : beforeRound1(name);
   if(combined&&Object.hasOwn(outreachPageHashes,name))assert.equal(sha256(content),outreachPageHashes[name],'Frozen Outreach staff file: '+name);
-  else assert.equal(blob(content),currentMain?.files[name]??hash,'Protected production file: '+name);
+  else {
+   const contentHash=blob(content);
+   assert(contentHash===(currentMain?.files[name]??hash)||(currentMain&&contentHash===dreamTrackEntryBlobs[name]),'Protected production file: '+name);
+  }
  }
  if(combined)for(const [name,hash]of Object.entries(outreachSQLHashes))assert.equal(sha256(read('supabase/migrations/'+name)),hash,'Frozen Outreach SQL: '+name);
  return {mode:combined?'nmi+outreach':'nmi',protectedCount:449,migrationCount:expected.length};

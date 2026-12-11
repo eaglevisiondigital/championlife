@@ -204,4 +204,3 @@ begin
   return result;
 end
 $$;
-

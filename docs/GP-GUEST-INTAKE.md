@@ -1,6 +1,6 @@
 # Champion Life Connection Card finish record
 
-Candidate base `ccd00d2`. The homepage and Plan Your Visit both open `/connection-card.html`. The form uses the GiveHub Connection Card fields and Champion Life styling. The homepage prayer link opens `/prayer.html#prayer-request`. Next Steps, DOT, and TAP continue to use the existing guest-flow Connection Card at `/guest-visit-connection-card.html`.
+The homepage, Plan Your Visit, Next Steps, DOT, and TAP open `/connection-card.html`. The extensionless `/connection-card` serves the same form, and `/connect-card`, `/connect-card.html`, and `/guest-visit-connection-card` redirect there. The form uses the GiveHub Connection Card fields and Champion Life styling. The existing guest-flow form remains available at `/guest-visit-connection-card.html`. The homepage prayer link opens `/prayer.html#prayer-request`.
 
 ## Visit behavior
 
@@ -46,6 +46,6 @@ Database readback found one synthetic person (`c076b683-e8d8-481c-91e4-697d0552e
 
 ## Hosted proof
 
-The Netlify Deploy Preview accepts synthetic Connection Cards when its function has an exact `GUEST_INTAKE_PREVIEW_ORIGIN`, `GUEST_INTAKE_PREVIEW_SUPABASE_URL`, and `GUEST_INTAKE_PREVIEW_SUPABASE_SERVICE_ROLE_KEY`. Bind these to the preview's origin and a dedicated no-data Supabase branch with the intake migration applied. When all three are absent, PR #201 can use its existing Deploy Preview-scoped `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` on the exact PR #201 origin and Supabase project `lyyunfsiiihivmelnvlt`. The function refuses the production and shared acceptance projects. Use an address such as `guest-preview+walkthrough@example.invalid` for the first visit, then use the same browser for visits 2 and 3. The PR #201 origin and database also accept the single proof address `proof.guest201@example.com`. Check the records above on that isolated branch using the submitted request IDs.
+The Netlify Deploy Preview accepts synthetic Connection Cards when its function has an exact `GUEST_INTAKE_PREVIEW_ORIGIN`, `GUEST_INTAKE_PREVIEW_SUPABASE_URL`, and `GUEST_INTAKE_PREVIEW_SUPABASE_SERVICE_ROLE_KEY`. Bind these to the preview's origin and a dedicated no-data Supabase branch with the intake migration applied. When all three are absent, PRs #201 and #214 can use the Deploy Preview-scoped `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` on their exact preview origins and Supabase project `lyyunfsiiihivmelnvlt`. The function refuses the production and shared acceptance projects. Use an address such as `guest-preview+walkthrough@example.invalid` for the first visit, then use the same browser for visits 2 and 3. The PR #201 origin and database also accept the single proof address `proof.guest201@example.com`. Check the records above on that isolated branch using the submitted request IDs.
 
-The Draft PR has a hosted site preview. The isolated database binding and hosted submission proof remain pending. The local walkthrough does not use the hosted site or production data.
+Run the hosted submission from the exact PR Deploy Preview URL after confirming that Netlify built the commit under review. The local walkthrough uses its own isolated data.

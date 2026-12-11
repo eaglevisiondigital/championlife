@@ -16,7 +16,7 @@
   });
   const requestedOrganization = new URLSearchParams(location.search).get('organization');
   const organization = /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(requestedOrganization || '') && requestedOrganization.length <= 100
-    ? requestedOrganization : 'champion-life';
+    ? requestedOrganization : (window.CHAMPION_LIFE_SUPABASE?.tenantAccountSlug || 'champion-life');
   let generation = 0;
   let viewer = null;
   let signingOut = false;

@@ -34,6 +34,7 @@ async function parent(action, payload = {}, organization = f.org) {
 
 try {
   await db.exec(read('tools/backend-tests/fixtures/supabase-test-bootstrap.sql'));
+  await db.exec('alter table auth.users add column deleted_at timestamptz, add column banned_until timestamptz');
   await db.exec(read('supabase/bootstrap/automatic-rls.sql'));
   const migrations = [
     ...nmiMigrationOrder,
@@ -201,6 +202,13 @@ try {
   const labelPickup = {
     station_id: station, session_id: session, receipt_id: receipt.id, credential: receipt.security_code, claim_token: id(111)
   };
+  await assert.rejects(
+    () => db.query("select public.classroom_checkin_staff($1, 'print_claim', $2)", [f.org, labelPickup]),
+    { code: '42501', message: /review this label batch/i }
+  );
+  await db.query('select public.classroom_review_queued_labels($1, $2, $3, $4)', [
+    f.org, station, session, receipt.id
+  ]);
   await db.query("select public.classroom_checkin_staff($1, 'print_claim', $2)", [f.org, labelPickup]);
   await db.query("select public.classroom_checkin_staff($1, 'print_ack', $2)", [f.org, labelPickup]);
   await assert.rejects(() => db.query("select public.classroom_checkin_staff($1, 'arrival_complete', $2)", [f.org, labelPickup]),

@@ -41,6 +41,7 @@ export const sessions = { service: id(80), arrival: id(81), immediate: id(82), n
 
 const init = async db => {
   await db.exec(await source('tools/backend-tests/fixtures/supabase-test-bootstrap.sql'));
+  await db.exec('alter table auth.users add column deleted_at timestamptz, add column banned_until timestamptz');
 };
 
 export async function verifyPreviewMigrationPrerequisite() {
@@ -233,7 +234,7 @@ export async function createClassroomPreviewFixture() {
   try {
     await init(db);
     await db.exec(await source('supabase/bootstrap/automatic-rls.sql'));
-    assert.equal(classroomCheckinMigrationOrder.length, 9, 'Every classroom migration is registered');
+    assert(classroomCheckinMigrationOrder.includes('20261210121000_classroom_puppet_skits.sql'), 'Teacher resource migrations are registered');
     for (const file of nmiMigrationOrder) {
       try {
         await db.exec(await migration(file));

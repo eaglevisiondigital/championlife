@@ -34,9 +34,9 @@
 <div class="auth-wrap">
   <div class="auth-card">
     <div class="auth-head">
-      <span class="eyebrow" id="login-context">Champion Life Discipleship</span>
-      <h1 id="login-heading">Pick up where you left off.</h1>
-      <p id="login-intro">Sign in with your email so your Getting a Grip progress and answers can follow you across your phone, tablet and computer.</p>
+      <span class="eyebrow">Champion Life Discipleship</span>
+      <h1>Pick up where you left off.</h1>
+      <p>Sign in with your email so your Getting a Grip progress and answers can follow you across your phone, tablet and computer.</p>
     </div>
     <div class="auth-body">
       <div class="auth-step active" id="emailStep">
@@ -52,7 +52,7 @@
         <p class="auth-note">If your email contains a secure sign-in link instead of a code, tap that link. You’ll come back here already signed in.</p>
       </div>
       <div class="auth-message" id="authMessage" role="status" aria-live="polite"></div>
-      <div class="auth-links"><a id="login-back" href="getting-a-grip.html">← Back to Getting a Grip</a></div>
+      <div class="auth-links"><a href="getting-a-grip.html">← Back to Getting a Grip</a></div>
     </div>
   </div>
 </div>
@@ -91,16 +91,6 @@
   let storedNext = null;
   try { storedNext = sessionStorage.getItem('championlife-auth-next'); } catch (_) {}
   const next = sanitizeNext(params.has('next') ? params.get('next') : storedNext);
-  const nextPath = new URL(next, location.origin).pathname;
-  if (['/classroom-check-in.html', '/classroom-check-in', '/staff-classroom-check-in.html', '/staff-classroom-check-in'].includes(nextPath)) {
-    document.title = 'Sign In · Champion Life Church';
-    document.getElementById('login-context').textContent = 'Champion Life Church';
-    document.getElementById('login-heading').textContent = 'Sign in to Kids Check-In';
-    document.getElementById('login-intro').textContent = 'Use your Champion Life Church account to continue to Kids Check-In.';
-    const back = document.getElementById('login-back');
-    back.href = next;
-    back.textContent = '← Back to Kids Check-In';
-  }
   try { sessionStorage.setItem('championlife-auth-next', next); } catch (_) {}
   let email = '';
 

@@ -38,6 +38,8 @@ jobs:
       - name: Build and verify migrations using disposable synthetic data
         env:
           CONTEXT: deploy-preview
+          NETLIFY: "true"
+          DEPLOY_PRIME_URL: https://deploy-preview-218--championlifechurch.netlify.app
           HEAD: ${{ github.head_ref }}
         run: |
           node tools/site-build/build.mjs

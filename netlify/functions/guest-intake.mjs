@@ -8,7 +8,10 @@ const productionOrigins = new Set([
   'https://championlifefwb.com', 'https://www.championlifefwb.com', 'https://championlifechurch.netlify.app'
 ]);
 const pr201Origin = 'https://deploy-preview-201--championlifechurch.netlify.app';
-const pr201Backend = 'https://lyyunfsiiihivmelnvlt.supabase.co';
+const pinnedPreviewOrigins = new Set([
+  pr201Origin, 'https://deploy-preview-214--championlifechurch.netlify.app'
+]);
+const pinnedPreviewBackend = 'https://lyyunfsiiihivmelnvlt.supabase.co';
 
 const env = name => globalThis.Netlify?.env?.get(name) ?? process.env[name];
 
@@ -29,16 +32,16 @@ export default async function guestIntake(request, context) {
     let expectedOrigin = env('GUEST_INTAKE_PREVIEW_ORIGIN');
     let url = env('GUEST_INTAKE_PREVIEW_SUPABASE_URL')?.replace(/\/$/, '');
     let key = env('GUEST_INTAKE_PREVIEW_SUPABASE_SERVICE_ROLE_KEY');
-    // This PR's Netlify Functions context already binds its isolated project under the site-wide names.
-    if (!expectedOrigin && !url && !key && origin === pr201Origin) {
+    // These previews share the isolated project bound under the site-wide Functions names.
+    if (!expectedOrigin && !url && !key && pinnedPreviewOrigins.has(origin)) {
       url = env('SUPABASE_URL')?.replace(/\/$/, '');
-      if (url !== pr201Backend) return guestIntakeUnavailable();
+      if (url !== pinnedPreviewBackend) return guestIntakeUnavailable();
       key = env('SUPABASE_SERVICE_ROLE_KEY');
-      expectedOrigin = pr201Origin;
+      expectedOrigin = origin;
     }
     const ref = /^https:\/\/([a-z\d]{20})\.supabase\.co$/.exec(url)?.[1];
     if (origin === expectedOrigin && ref && !acceptanceTargets.denied.includes(ref) && key) {
-      const syntheticProofEmail = origin === pr201Origin && url === pr201Backend
+      const syntheticProofEmail = origin === pr201Origin && url === pinnedPreviewBackend
         ? 'proof.guest201@example.com' : undefined;
       return handleGuestIntake(request, { url, key, expectedOrigin, syntheticOnly: true, syntheticProofEmail });
     }

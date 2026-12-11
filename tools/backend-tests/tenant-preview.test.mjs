@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
-import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { once } from 'node:events';
+import { cp, mkdtemp, readFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import { JSDOM } from 'jsdom';
+import { createTenantPreviewServer } from '../platform/serve-tenant-preview.mjs';
 import { buildSite, isTenantPreviewBrowserKey, readTenantPreviewAssets } from '../site-build/build.mjs';
 import { tenantSitesPath } from '../site-build/tenant-preview-sites.mjs';
 
@@ -17,34 +19,44 @@ const productionFiles = JSON.parse(await source('tools/site-build/public-files.j
 const production = { window: {} };
 vm.runInNewContext(await source(configPath), production);
 
-async function verifyPreviewLogin(html, next, hash, expected) {
-  const dom = new JSDOM(html);
-  const { document } = dom.window;
-  const navigation = [];
-  const scrubbed = [];
-  const location = {
-    origin: 'http://127.0.0.1:4177',
-    pathname: '/discipleship-login.html',
-    search: '?' + new URLSearchParams({ next }),
-    hash,
-    set href(value) { navigation.push(value); }
-  };
-  assert.equal(document.title, 'Staff Workspace Sign-In');
-  assert.equal(document.querySelector('.site-header, .auth-links, script[src="assets/js/site.js"]'), null);
-  vm.runInNewContext(document.querySelector('script:not([src])').textContent, {
-    document, location, URL, URLSearchParams, setTimeout,
-    sessionStorage: { getItem() { return null; }, setItem() {}, removeItem() {} },
-    history: { replaceState(_state, _title, path) { scrubbed.push(path); } },
-    window: { ChampionLifeAuth: {
-      getSession: async () => ({ user: { id: 'fictional-owner' } }),
-      client: { auth: { initialize: async () => ({}), onAuthStateChange() {} } }
-    } }
-  });
-  await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(navigation, expected ? [expected] : []);
-  assert.equal(scrubbed.length, hash ? 1 : 0);
-  assert(!scrubbed.some(path => path.includes('fictional-token')));
-  dom.window.close();
+async function verifyPreviewLogin(root, output, artifact) {
+  const server = await createTenantPreviewServer({ root });
+  try {
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const origin = `http://127.0.0.1:${server.address().port}`;
+    const account = '/account/champion-life';
+    const pages = [
+      [`${account}/sign-in`, 'tenant-account-sign-in.html'],
+      [`${account}/finish`, 'tenant-account-finish.html'],
+      [`${account}/finish/sowgo`, 'tenant-account-finish.html'],
+      [`${account}/home`, 'tenant-account-home.html'],
+      ['/discipleship-login', 'tenant-account-legacy.html'],
+      ['/discipleship-login.html', 'tenant-account-legacy.html'],
+      ['/outreach-login.html', 'tenant-account-legacy.html'],
+      ['/staff-finish-signup.html', 'tenant-account-legacy.html']
+    ];
+    const settings = '/tenant-owner-invite.html?organization=22222222-2222-4222-8222-222222222222';
+    for (const [route, file] of pages) {
+      const response = await fetch(`${origin}${route}?` + new URLSearchParams({ next: settings }));
+      assert.equal(response.status, 200, route);
+      assert.match(response.headers.get('x-robots-tag'), /noindex/);
+      assert.equal(await response.text(), await source(file), route);
+    }
+    await assert.rejects(readFile(path.join(output, 'discipleship-login.html')), { code: 'ENOENT' });
+
+    const location = new URL(origin + account + '/sign-in');
+    const routing = await readFile(path.join(output, 'assets/js/tenant-account-routing.js'), 'utf8');
+    vm.runInNewContext(routing, { ...artifact, location, URL, URLSearchParams });
+    const { sanitizeNext } = artifact.window.ChampionLifeTenantAccount;
+    assert.equal(sanitizeNext(settings), settings);
+    assert.equal(sanitizeNext('/staff-people.html'), '/staff-people.html');
+    for (const unrelated of ['/staff-outreach-registration.html', 'https://foreign.invalid/']) {
+      assert.equal(sanitizeNext(unrelated), account + '/home');
+    }
+  } finally {
+    if (server.listening) await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  }
 }
 
 const preview = {
@@ -84,22 +96,12 @@ try {
   assert.equal(artifact.window.CHAMPION_LIFE_SUPABASE.url, preview.TENANT_PREVIEW_SUPABASE_URL);
   assert.equal(artifact.window.CHAMPION_LIFE_SUPABASE.tenantPreview, true);
   assert.equal(artifact.window.CHAMPION_LIFE_SUPABASE.publishableKey, preview.TENANT_PREVIEW_SUPABASE_PUBLISHABLE_KEY);
-  const loginFile = 'discipleship-login.html';
-  const login = await readFile(path.join(result.output, loginFile), 'utf8');
-  const settings = '/tenant-owner-invite.html?organization=22222222-2222-4222-8222-222222222222';
-  const implicit = '#access_token=fictional-token&refresh_token=fictional-refresh&type=signup';
-  await verifyPreviewLogin(login, settings, implicit, settings);
-  await verifyPreviewLogin(login, settings, implicit + '&type=email', null);
-  await verifyPreviewLogin(login, '/staff-outreach-registration.html', '', '/staff-people.html');
-  await verifyPreviewLogin(login, 'https://fictional.invalid/', '', '/staff-people.html');
+  await verifyPreviewLogin(fixture, result.output, artifact);
   for (const route of ['checkout.html', 'give.html', 'giving-portal.html', 'staff-payment-providers.html', 'staff-outreach-registration.html']) {
     await assert.rejects(readFile(path.join(result.output, route)), { code: 'ENOENT' });
   }
   assert(!productionFiles.includes('tenant-owner-invite.html'));
   assert(!productionFiles.some(file => /^tenants\/|tenant-(?:preview-site|courses|quick-giving|watch|config)\./.test(file)));
-  await writeFile(path.join(fixture, loginFile), (await source(loginFile)).replace('/my-discipleship.html', '/changed.html'));
-  await assert.rejects(buildSite({ root: fixture, env: preview }), /changed canonical sign-in page/);
-  assert.equal(await readFile(path.join(result.output, loginFile), 'utf8'), login);
 } finally {
   await rm(fixture, { recursive: true, force: true });
 }
