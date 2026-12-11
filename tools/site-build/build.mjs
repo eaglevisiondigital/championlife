@@ -1,7 +1,9 @@
-import { readFile, writeFile, mkdir, copyFile, rm, lstat } from 'node:fs/promises';
+import { readFile, readdir, writeFile, mkdir, copyFile, rm, lstat } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import vm from 'node:vm';
+import { gzipSync } from 'node:zlib';
 
 const repository = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 // Explicit reviewed Watch modules and public-domain Scripture; no general JSON/module publication.
@@ -258,7 +260,75 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
   return { files: files.length + (tenantPages?.size ?? 0), context: context || 'local', backend, output };
 }
 
+const proofFunctionDir = path.join(repository, 'netlify/functions/gp207-email-proof');
+
+async function stageLiveEmailProof(env) {
+  if (env.DEPLOY_PRIME_URL !== 'https://deploy-preview-207--championlifechurch.netlify.app') return;
+  if (!/^[a-f0-9]{40}$/.test(env.COMMIT_REF || '') || !/^[a-f0-9]{24}$/.test(env.DEPLOY_ID || '')) {
+    throw new Error('Missing Netlify deployment identity for guest and partner email proof.');
+  }
+  const { nmiMigrationOrder } = await import('../backend-tests/migration-order.mjs');
+  const sourceFiles = [
+    'tools/backend-tests/guest-partner-emails.mjs',
+    'tools/backend-tests/fixtures/supabase-test-bootstrap.sql',
+    'supabase/bootstrap/automatic-rls.sql',
+    'supabase/functions/_shared/guest-intake.mjs',
+    'supabase/functions/_shared/guest-partner-emails.mjs',
+    'supabase/functions/guest-flow-delivery/worker.mjs',
+    'supabase/functions/outreach-partner-submit/gateway.mjs',
+    ...nmiMigrationOrder.map(file => `supabase/migrations/${file}`)
+  ].map(file => [file, path.join(repository, file)]);
+  const pglite = 'node_modules/@electric-sql/pglite';
+  const pgliteSource = path.join(repository, 'tools/backend-tests', pglite);
+  const dist = await readdir(path.join(pgliteSource, 'dist'), { withFileTypes: true });
+  const pgliteFiles = ['package.json', ...dist
+    .filter(file => file.isFile() && /\.(?:js|wasm|data)$/.test(file.name))
+    .map(file => 'dist/' + file.name)];
+  const files = await Promise.all([
+    ...sourceFiles,
+    ...pgliteFiles.map(file => [pglite + '/' + file, path.join(pgliteSource, file)])
+  ].map(async ([file, source]) => [file, gzipSync(await readFile(source)).toString('base64')]));
+  const manifest = {
+    deployId: env.DEPLOY_ID,
+    previewOrigin: env.DEPLOY_PRIME_URL,
+    sourceCommit: env.COMMIT_REF,
+    migrationOrder: nmiMigrationOrder
+  };
+  // Static imports let Netlify bundle binary WASM and SQL assets into just this preview function.
+  await mkdir(proofFunctionDir, { recursive: true });
+  await writeFile(path.join(proofFunctionDir, 'runtime-files.mjs'),
+    `export const manifest = ${JSON.stringify(manifest)};\nexport const files = ${JSON.stringify(files)};\n`);
+  await copyFile(path.join(repository, 'netlify/gp207-email-proof.mjs'), path.join(proofFunctionDir, 'index.mjs'));
+}
+
+async function writeEmailProof(output, env) {
+  if (env.NETLIFY !== 'true' || env.CONTEXT !== 'deploy-preview' ||
+      (env.HEAD || env.BRANCH) !== 'codex/gp-guest-partner-emails-20261205') return;
+  const previewOrigin = env.DEPLOY_PRIME_URL;
+  if (!/^https:\/\/deploy-preview-\d+--championlifechurch\.netlify\.app$/.test(previewOrigin)) {
+    throw new Error('Unexpected origin for guest and partner email proof.');
+  }
+  const git = args => execFileSync('git', args, { cwd: repository, encoding: 'utf8' }).trim();
+  if (git(['rev-parse', '--is-shallow-repository']) === 'true') git(['fetch', '--unshallow', '--no-tags', 'origin']);
+  const options = { cwd: repository, stdio: 'inherit' };
+  execFileSync('npm', ['ci', '--prefix', 'tools/backend-tests', '--include=dev', '--ignore-scripts', '--no-audit', '--no-fund'], options);
+  await stageLiveEmailProof(env);
+  execFileSync(process.execPath, ['tools/backend-tests/guest-partner-emails.test.mjs'], {
+    ...options,
+    env: {
+      ...env,
+      GUEST_PARTNER_EMAIL_PROOF_DIR: path.join(output, 'guest-partner-email-proof'),
+      GUEST_PARTNER_EMAIL_PROOF_ORIGIN: previewOrigin
+    }
+  });
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  try { console.log(JSON.stringify(await buildSite())); }
+  try {
+    await rm(proofFunctionDir, { recursive: true, force: true });
+    const result = await buildSite();
+    await writeEmailProof(result.output, process.env);
+    console.log(JSON.stringify(result));
+  }
   catch (error) { console.error(error.message); process.exitCode = 1; }
 }
