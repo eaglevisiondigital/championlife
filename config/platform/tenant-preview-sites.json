@@ -6,6 +6,20 @@
     "brandColor": "#784434",
     "givingLabel": "Remnant Nation Quick Giving",
     "courseSlugs": ["discipleship-foundations"],
+    "partnerContent": {
+      "videoCourse": "getting-a-grip-on-the-basics",
+      "studies": [
+        { "id": "how-to-pray-for-our-nation", "title": "How to Pray for Our Nation", "approval": "Approved" },
+        { "id": "healed-is-who-you-are", "title": "Healed Is Who You Are", "approval": "Approved" },
+        { "id": "developing-the-mindset-of-a-champion", "title": "Developing the Mindset of a Champion", "approval": "Approved" }
+      ],
+      "books": [
+        { "id": "how-to-pray-for-our-nation", "title": "How to Pray for Our Nation", "approval": "Pending free shelf approval" },
+        { "id": "healed-is-who-you-are", "title": "Healed Is Who You Are", "approval": "Pending free shelf approval" },
+        { "id": "love-is-who-you-are", "title": "Love Is Who You Are", "approval": "Pending manuscript and approval verification" }
+      ],
+      "valueAdds": ["prayer-zoom", "prayer-covering", "fruit-report"]
+    },
     "watch": {
       "timezone": null,
       "schedule": [],
