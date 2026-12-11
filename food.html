@@ -150,7 +150,7 @@
           <p id="foodInfoCopy">Champion Life has a small food distribution approximately every other Saturday. Quantities vary, and food is available while supplies last.</p>
           <div class="food-detail-grid">
             <div class="food-detail"><small>Location</small><strong>Champion Life Church<br>650 Denton Blvd NW<br>Fort Walton Beach, FL 32547</strong></div>
-            <div class="food-detail"><small>Distribution Time</small><strong id="foodTimeDetail">1:00–3:00 PM on distribution Saturdays</strong></div>
+            <div class="food-detail"><small>Distribution Time</small><strong id="foodTimeDetail">December 12, 2026 • 1:30–2:30 PM Central</strong></div>
             <div class="food-detail"><small>Availability</small><strong>First come, while supplies last</strong></div>
             <div class="food-detail"><small>Typical Capacity</small><strong>Approximately 20–25 families</strong></div>
           </div>
@@ -158,7 +158,7 @@
 
           <div class="food-calendar">
             <h3>Upcoming Food Distribution Dates</h3>
-            <p>Every other Saturday from 1:00–3:00 PM. Past dates automatically drop off this list.</p>
+            <p id="foodCalendarHours">Every other Saturday (December 12, 2026 • 1:30–2:30 PM Central). Past dates automatically drop off this list.</p>
             <div class="food-calendar-list" id="foodCalendarList" aria-live="polite"></div>
           </div>
         </article>
@@ -277,8 +277,8 @@
   // Every-other-Saturday food distribution schedule anchored to Sept. 19, 2026.
   const anchor = new Date(Date.UTC(2026, 8, 19));
   const MS_DAY = 86400000;
-  const DISTRIBUTION_START = 13 * 60; // 1:00 PM Central
-  const DISTRIBUTION_END = 15 * 60;   // 3:00 PM Central
+  const isDec12 = d => d.getTime() === Date.UTC(2026, 11, 12);
+  const pickupHours = d => isDec12(d) ? '1:30–2:30 PM Central' : '1:00–3:00 PM';
   const fmt = new Intl.DateTimeFormat('en-US',{
     timeZone:'America/Chicago',
     year:'numeric',month:'2-digit',day:'2-digit',weekday:'short',
@@ -288,7 +288,9 @@
     fmt.formatToParts(new Date()).filter(p=>p.type!=='literal').map(p=>[p.type,p.value])
   );
   const today = new Date(Date.UTC(Number(parts.year),Number(parts.month)-1,Number(parts.day)));
-  const minutesNow = Number(parts.hour)*60 + Number(parts.minute);
+  const hour = isDec12(today) && parts.hour === '24' ? 0 : Number(parts.hour);
+  const minutesNow = hour*60 + Number(parts.minute);
+  const DISTRIBUTION_END = isDec12(today) ? 14 * 60 + 30 : 15 * 60;
   const daysSinceAnchor = Math.floor((today-anchor)/MS_DAY);
   const isDistributionDate = daysSinceAnchor >= 0 && daysSinceAnchor % 14 === 0;
   const distributionIsActive = isDistributionDate && minutesNow < DISTRIBUTION_END;
@@ -335,6 +337,9 @@
   function renderCalendar(){
     if(!calendarList) return;
     const first = nextUpcomingDistribution();
+    if(!isDec12(first)){
+      document.getElementById('foodCalendarHours').textContent = 'Every other Saturday from 1:00–3:00 PM. Past dates automatically drop off this list.';
+    }
     const rows = [];
     for(let i=0;i<5;i++){
       const d = new Date(first);
@@ -344,7 +349,7 @@
       rows.push(
         '<div class="food-calendar-row'+(isTodayRow?' is-today':'')+'">'+
           '<div class="food-calendar-date"><small>'+cp.month+'</small><strong>'+cp.day+'</strong></div>'+
-          '<div class="food-calendar-copy"><strong>'+cp.weekday+', '+pretty(d)+'</strong><span>1:00–3:00 PM • While supplies last</span></div>'+
+          '<div class="food-calendar-copy"><strong>'+cp.weekday+', '+pretty(d)+'</strong><span>'+pickupHours(d)+' • While supplies last</span></div>'+
           (isTodayRow?'<span class="food-calendar-badge">Today</span>':'')+
         '</div>'
       );
@@ -353,18 +358,18 @@
   }
 
   if(distributionIsActive){
-    status.textContent = 'Food Available Today • 1–3 PM';
+    status.textContent = 'Food Available Today • ' + (isDec12(today) ? pickupHours(today) : '1–3 PM');
     status.classList.remove('off');
     title.textContent = 'Food is available today.';
-    copy.textContent = 'If your family could use some help, you are welcome to come by Champion Life today between 1:00 and 3:00 PM. We typically have enough food for approximately 20–25 families, while supplies last.';
-    detail.textContent = 'Today • 1:00–3:00 PM';
+    copy.textContent = 'If your family could use some help, you are welcome to come by Champion Life today between ' + (isDec12(today) ? '1:30 and 2:30 PM Central' : '1:00 and 3:00 PM') + '. We typically have enough food for approximately 20–25 families, while supplies last.';
+    detail.textContent = 'Today • ' + pickupHours(today);
   } else {
     const next = nextUpcomingDistribution();
     status.textContent = 'Next Distribution • ' + pretty(next);
     status.classList.add('off');
     title.textContent = isDistributionDate && minutesNow >= DISTRIBUTION_END ? 'Today’s distribution has ended.' : 'Next food distribution.';
-    copy.textContent = 'Food distribution is scheduled every other Saturday from 1:00 to 3:00 PM, beginning September 19, 2026. The schedule below automatically removes dates after they have passed.';
-    detail.textContent = pretty(next) + ' • 1:00–3:00 PM';
+    copy.textContent = 'Food distribution is scheduled every other Saturday ' + (isDec12(next) ? '(' + pickupHours(next) + ' on December 12, 2026)' : 'from 1:00 to 3:00 PM') + ', beginning September 19, 2026. The schedule below automatically removes dates after they have passed.';
+    detail.textContent = pretty(next) + ' • ' + pickupHours(next);
   }
 
   renderCalendar();
