@@ -1,7 +1,14 @@
 import { readFile, writeFile, mkdir, copyFile, rm, lstat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import vm from 'node:vm';
+import { generatePreviewSupabaseConfig } from './preview-config.mjs';
+import {
+  productionRegistrationPath, supabaseConfigPath as configPath, verifyProductionRegistration,
+} from './production-registration-guard.mjs';
+
+export {
+  isTenantPreviewBrowserKey, isTenantPreviewLoopbackUrl, previewConfiguration, previewScript,
+} from './preview-config.mjs';
 
 const repository = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 // Explicit reviewed Watch modules and public-domain Scripture; no general JSON/module publication.
@@ -82,7 +89,6 @@ const watchPublicAssets = new Set([
   "worship/watch.mjs"
 ]);
 
-const configPath = 'assets/js/supabase-config.js';
 const guestFlowConfigPath = 'assets/js/guest-flow-config.js';
 const tenantPreviewContext = 'tenant-preview';
 const tenantPreviewManifest = 'tenant-preview-files.json';
@@ -92,55 +98,6 @@ export async function readTenantPreviewAssets(root = repository) {
   const manifest = JSON.parse(await readFile(path.join(root, 'tools/site-build', tenantPreviewManifest), 'utf8'));
   if (!Array.isArray(manifest)) throw new Error('Invalid tenant preview file manifest.');
   return [...manifest, ...tenantWatchAssets, ...[...watchPublicAssets].filter(file => file.startsWith('worship/scripture/'))];
-}
-
-export function isTenantPreviewLoopbackUrl(value) {
-  return typeof value === 'string' && /^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/.test(value) &&
-    Number(value.slice(value.lastIndexOf(':') + 1)) <= 65535;
-}
-
-export function isTenantPreviewBrowserKey(value) {
-  if (typeof value !== 'string' || value.length > 4096) return false;
-  if (/^sb_publishable_[A-Za-z0-9_-]+$/.test(value)) return true;
-  if (!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(value)) return false;
-  try {
-    const [header, payload] = value.split('.').map(part => Buffer.from(part, 'base64url').toString('utf8'));
-    const { alg } = JSON.parse(header);
-    const claims = JSON.parse(payload);
-    return alg === 'HS256' && claims.role === 'anon' &&
-      ['supabase', 'supabase-demo'].includes(claims.iss) && !Object.hasOwn(claims, 'ref');
-  } catch {
-    return false;
-  }
-}
-
-function tenantPreviewConfiguration(env, production) {
-  const url = env.TENANT_PREVIEW_SUPABASE_URL || '';
-  const publishableKey = env.TENANT_PREVIEW_SUPABASE_PUBLISHABLE_KEY || '';
-  if (!isTenantPreviewLoopbackUrl(url) || !isTenantPreviewBrowserKey(publishableKey) || publishableKey === production.publishableKey) {
-    throw new Error('Tenant preview requires a loopback Supabase URL and a local publishable or anon key.');
-  }
-  return { url, publishableKey, tenantPreview: true };
-}
-
-export function previewConfiguration(env, production) {
-  const url = env.CHAMPION_PREVIEW_SUPABASE_URL || '';
-  const publishableKey = env.CHAMPION_PREVIEW_SUPABASE_PUBLISHABLE_KEY || '';
-  // Only canonical project hosts: custom aliases could conceal a production backend.
-  if (!/^https:\/\/[a-z0-9]{20}\.supabase\.co$/.test(url) ||
-      url === production.url ||
-      !/^sb_publishable_[A-Za-z0-9_-]+$/.test(publishableKey) ||
-      publishableKey === production.publishableKey) return null;
-  if(!['https://bkbmjisprwmkptywtmih.supabase.co','https://niyovbgoalulzkhbvebt.supabase.co'].includes(url))return null;
-  return { url, publishableKey, outreachSiteKey:'1x00000000000000000000AA' };
-}
-
-export function previewScript(config) {
-  const message = 'Acceptance preview: isolated Supabase configuration is missing or invalid. Sign-in and database access are disabled.';
-  return `// Generated preview-only public configuration. Never falls back to production.\n` +
-    `window.CHAMPION_LIFE_SUPABASE = ${JSON.stringify(config)};\n` +
-    (config ? '' : `window.CHAMPION_LIFE_CONFIG_ERROR = ${JSON.stringify(message)};\n` +
-    `(() => { const show = () => { const notice = document.createElement('div'); notice.id = 'preview-config-error'; notice.setAttribute('role', 'alert'); notice.textContent = window.CHAMPION_LIFE_CONFIG_ERROR; notice.style.cssText = 'position:relative;z-index:2147483647;padding:1rem;background:#fff2cc;color:#332600;border:2px solid #946200;font:16px/1.5 sans-serif'; document.body.prepend(notice); }; if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', show, {once:true}); else show(); })();\n`);
 }
 
 export function nmiPreviewConfiguration(env,isolated,backend){
@@ -154,6 +111,11 @@ export function givingPreviewConfiguration(env,isolated,backend,{NMI_GIVING_ACCE
  if(!isolated||!backend||env.NMI_GIVING_PUBLIC_ENABLED!=='true'||!dedicatedAcceptance({project:backend.url,acceptance_pin:NMI_GIVING_ACCEPTANCE_PIN}))return null;
  const origin=env.DEPLOY_PRIME_URL||'';if(!NMI_GIVING_ACCEPTANCE_PIN.origins.includes(origin)||!/^https:\/\/[a-z0-9-]+--championlifechurch\.netlify\.app$/.test(origin)||!/^[A-Za-z0-9_-]{12,80}$/.test(env.NMI_GIVING_PUBLIC_SITE_KEY||''))throw Error('Invalid dedicated NMI preview configuration.');
  return {enabled:true,project:backend.url,origin,siteKey:env.NMI_GIVING_PUBLIC_SITE_KEY};
+}
+
+function productionSupabaseScript(source, outreachSiteKey) {
+  if (!outreachSiteKey || /^[123]x0+/.test(outreachSiteKey)) return source;
+  return source + '\nwindow.CHAMPION_LIFE_SUPABASE.outreachSiteKey=' + JSON.stringify(outreachSiteKey) + ';\n';
 }
 
 export async function buildSite({ root = repository, env = process.env } = {}) {
@@ -192,34 +154,13 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
     if (!(await lstat(target)).isFile()) throw new Error('Manifest entry is not a file.');
   }
   const sourceConfig = await readFile(path.join(root, configPath), 'utf8');
-  const sandbox = { window: {} };
-  vm.runInNewContext(sourceConfig, sandbox, { timeout: 1000 });
-  const production = sandbox.window.CHAMPION_LIFE_SUPABASE;
-  let config = tenantPreview ? tenantPreviewConfiguration(env, production) : null;
-  // Candidate pins must be reviewed separately; no shared/prod fallback.
-  if (isolated) {
-    const targets = JSON.parse(await readFile(path.join(root, 'config/platform/acceptance-targets.json'), 'utf8'));
-    const ref = targets.branches[branch];
-    const url = `https://${ref}.supabase.co`;
-    if (/^[a-z0-9]{20}$/.test(ref) && !targets.denied.includes(ref) && url !== production.url) {
-      const deploy = targets.previewBuilds?.[branch];
-      let previewUrl = env.CHAMPION_PREVIEW_SUPABASE_URL;
-      let publishableKey = env.CHAMPION_PREVIEW_SUPABASE_PUBLISHABLE_KEY;
-      if (deploy) {
-        const matchesDeploy = context === 'deploy-preview' && env.NETLIFY === 'true' &&
-          deploy.origin && env.DEPLOY_PRIME_URL === deploy.origin;
-        previewUrl = matchesDeploy ? url : null;
-        publishableKey = deploy.publishableKey;
-      }
-      if (previewUrl === url && typeof publishableKey === 'string' && /^sb_publishable_[A-Za-z0-9_-]+$/.test(publishableKey) &&
-          publishableKey !== production.publishableKey) {
-        config = { url, publishableKey, outreachSiteKey: '1x00000000000000000000AA' };
-        if (deploy?.tenantAccountSlug === 'gp-phase-a-fixture-church') {
-          config.tenantAccountSlug = deploy.tenantAccountSlug;
-        }
-      }
-    }
-  }
+  // Only preview contexts may read acceptance target pins or generate a preview script.
+  // Production keeps the committed browser config and may add its public challenge key.
+  const preview = isolated || tenantPreview
+    ? await generatePreviewSupabaseConfig({ root, env, context, sourceConfig })
+    : null;
+  const config = preview?.config ?? null;
+  const browserConfig = preview ? preview.script : productionSupabaseScript(sourceConfig, env.OUTREACH_PUBLIC_SITE_KEY);
   const nmi=nmiPreviewConfiguration(env,isolated,config);
   const givingModule=files.includes('assets/js/nmi-giving-config.js') ? await import(pathToFileURL(path.join(root,'supabase/functions/_shared/payments/acceptance-pin.mjs')).href) : undefined;
   const giving=givingPreviewConfiguration(env,isolated,config,givingModule);
@@ -232,7 +173,7 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
     if(giving&&file==='assets/js/nmi-giving-config.js')await writeFile(destination,'// Public dedicated acceptance config only.\nwindow.CHAMPION_NMI_GIVING = '+JSON.stringify(giving)+';\n');
     else if(file==='assets/js/staff-workspace.js')await writeFile(destination,(await readFile(path.join(root,file),'utf8')).replace('/* GATE0_ROUTES */ []',JSON.stringify(files.filter(p=>/^staff-[a-z0-9-]+\.html$/.test(p)))));
     else if(nmi&&file==='assets/js/nmi-config.js')await writeFile(destination,'// Isolated sandbox public key only; never a REST credential.\nwindow.CHAMPION_NMI_SANDBOX = '+JSON.stringify(nmi)+';\n');
-    else if ((isolated || tenantPreview) && file === configPath) await writeFile(destination, previewScript(config));
+    else if (file === configPath) await writeFile(destination, browserConfig);
     else if (file === guestFlowConfigPath && env.GUEST_FLOW_PUBLIC_SITE_KEY && (!isolated || config)) {
       const siteKey = env.GUEST_FLOW_PUBLIC_SITE_KEY;
       if (!/^[A-Za-z0-9_-]{12,80}$/.test(siteKey) || /^[123]x0+AA$/.test(siteKey)) throw new Error('Invalid Guest Flow public challenge configuration.');
@@ -243,7 +184,6 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
       if(!/^[A-Za-z0-9_-]{12,80}$/.test(siteKey)||(/^[123]x0+AA$/.test(siteKey)&&(!isolated||!config)))throw new Error('Invalid Forms public challenge configuration.');
       await writeFile(destination,'// Generated Forms-only public challenge configuration.\nwindow.CHAMPION_LIFE_FORMS = '+JSON.stringify({siteKey})+';\n');
     }
-    else if(file===configPath && env.OUTREACH_PUBLIC_SITE_KEY && !/^[123]x0+/.test(env.OUTREACH_PUBLIC_SITE_KEY))await writeFile(destination,sourceConfig+'\nwindow.CHAMPION_LIFE_SUPABASE.outreachSiteKey='+JSON.stringify(env.OUTREACH_PUBLIC_SITE_KEY)+';\n');
     else await copyFile(path.join(root, file), destination);
   }
   if (tenantPages) await tenantSites.writeTenantPreviewSites(output, tenantPages);
@@ -253,6 +193,14 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
     if(nmi)await writeFile(path.join(output,'_headers'),"/*\n  X-Robots-Tag: noindex, nofollow\n/assets/js/supabase-config.js\n  Cache-Control: no-store\n/assets/js/nmi-config.js\n  Cache-Control: no-store\n/checkout.html\n  Content-Security-Policy: default-src 'self'; script-src 'self' https://cdn.jsdelivr.net https://secure.networkmerchants.com; frame-src https://secure.nmi.com; connect-src 'self' https://bkbmjisprwmkptywtmih.supabase.co https://secure.nmi.com https://secure.networkmerchants.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'\n/checkout\n  Content-Security-Policy: default-src 'self'; script-src 'self' https://cdn.jsdelivr.net https://secure.networkmerchants.com; frame-src https://secure.nmi.com; connect-src 'self' https://bkbmjisprwmkptywtmih.supabase.co https://secure.nmi.com https://secure.networkmerchants.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'\n");
     if(giving){const csp="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net https://secure.networkmerchants.com https://challenges.cloudflare.com; frame-src https://secure.nmi.com https://challenges.cloudflare.com; connect-src 'self' "+giving.project+" https://secure.nmi.com https://secure.networkmerchants.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";const prior=await readFile(path.join(output,'_headers'),'utf8');await writeFile(path.join(output,'_headers'),prior+'\n/assets/js/nmi-giving-config.js\n  Cache-Control: no-store\n/nmi-giving.html\n  Content-Security-Policy: '+csp+'\n/nmi-giving\n  Content-Security-Policy: '+csp+'\n');}
     await writeFile(path.join(output, 'robots.txt'), 'User-agent: *\nDisallow: /\n');
+  }
+  if (context === 'production' && (path.resolve(root) === repository || files.includes(productionRegistrationPath))) {
+    try {
+      await verifyProductionRegistration(output, { requireOutreachSiteKey: env.NETLIFY === 'true' });
+    } catch (error) {
+      await rm(output, { recursive: true, force: true });
+      throw error;
+    }
   }
   const backend = tenantPreview ? 'local-tenant-preview' : isolated ? (config ? 'isolated-preview' : 'blocked') : 'unchanged-production-default';
   return { files: files.length + (tenantPages?.size ?? 0), context: context || 'local', backend, output };
