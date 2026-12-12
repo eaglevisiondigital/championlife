@@ -162,14 +162,14 @@ function combinedComposition(read){
  }
  return combined;
 }
-export function selectIntegrationMigrationOrder({read,readRevision,files,nmiOrder,currentMainOrder=[],peopleRound1Order=[],tenantMigrationOrder=[],partnerPlatformMigrationOrder=[],guestFlowMigrationOrder=[],guestIntakeMigrationOrder=[]}){
+export function selectIntegrationMigrationOrder({read,readRevision,files,nmiOrder,currentMainOrder=[],peopleRound1Order=[],tenantMigrationOrder=[],partnerPlatformMigrationOrder=[],guestFlowMigrationOrder=[],guestIntakeMigrationOrder=[],classroomCheckinMigrationOrder=[]}){
  const combined=combinedComposition(read);
- const migrationOrder=[...nmiOrder,...currentMainOrder,...peopleRound1Order,...tenantMigrationOrder,...partnerPlatformMigrationOrder,...guestFlowMigrationOrder,...guestIntakeMigrationOrder,...(combined?Object.keys(outreachSQLHashes):[])].sort();
+ const migrationOrder=[...nmiOrder,...currentMainOrder,...peopleRound1Order,...tenantMigrationOrder,...partnerPlatformMigrationOrder,...guestFlowMigrationOrder,...guestIntakeMigrationOrder,...classroomCheckinMigrationOrder,...(combined?Object.keys(outreachSQLHashes):[])].sort();
  // Validate all physical files and hashes before any fixture receives the order.
- verifyIntegrationInventory({read,readRevision,files,nmiOrder,migrationOrder,currentMainOrder,peopleRound1Order,tenantMigrationOrder,partnerPlatformMigrationOrder,guestFlowMigrationOrder,guestIntakeMigrationOrder});
+ verifyIntegrationInventory({read,readRevision,files,nmiOrder,migrationOrder,currentMainOrder,peopleRound1Order,tenantMigrationOrder,partnerPlatformMigrationOrder,guestFlowMigrationOrder,guestIntakeMigrationOrder,classroomCheckinMigrationOrder});
  return Object.freeze(migrationOrder);
 }
-export function verifyIntegrationInventory({read,readRevision,files,nmiOrder,migrationOrder,currentMainOrder=[],peopleRound1Order=[],tenantMigrationOrder=[],partnerPlatformMigrationOrder=[],guestFlowMigrationOrder=[],guestIntakeMigrationOrder=[]}){
+export function verifyIntegrationInventory({read,readRevision,files,nmiOrder,migrationOrder,currentMainOrder=[],peopleRound1Order=[],tenantMigrationOrder=[],partnerPlatformMigrationOrder=[],guestFlowMigrationOrder=[],guestIntakeMigrationOrder=[],classroomCheckinMigrationOrder=[]}){
  const protectedFiles=JSON.parse(read('docs/NMI-CUTOVER-PROTECTED-FILES.json'));
  assert.equal(protectedFiles.production_commit,compositionPins.production,'Protected production base');
  assert.equal(Object.keys(protectedFiles.files).length,449,'All 449 protected paths remain checked');
@@ -180,7 +180,7 @@ export function verifyIntegrationInventory({read,readRevision,files,nmiOrder,mig
  if(currentMain)assert.equal(currentMain.mainCommit,'c50b2eafa66a0de36b643efdb0c263828c6d60e1','Resolved current main pin');
  const combined=combinedComposition(read);
  // A malformed/present identity must fail; only ENOENT selects standalone mode.
- const expected=[...nmiOrder,...currentMainOrder,...peopleRound1Order,...tenantMigrationOrder,...partnerPlatformMigrationOrder,...guestFlowMigrationOrder,...guestIntakeMigrationOrder,...(combined?Object.keys(outreachSQLHashes):[])].sort();
+ const expected=[...nmiOrder,...currentMainOrder,...peopleRound1Order,...tenantMigrationOrder,...partnerPlatformMigrationOrder,...guestFlowMigrationOrder,...guestIntakeMigrationOrder,...classroomCheckinMigrationOrder,...(combined?Object.keys(outreachSQLHashes):[])].sort();
  assert.deepEqual(migrationOrder,expected,'Exact selected migration order');
  assert.deepEqual(files().sort(),expected,'Exact physical SQL inventory');
  const beforeConnectionCard=name=>guestIntakeMigrationOrder.length&&Object.hasOwn(connectionCardCandidateBlobs,name)

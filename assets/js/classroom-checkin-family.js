@@ -1,0 +1,555 @@
+(() => {
+  'use strict';
+
+  const auth = window.ChampionLifeAuth;
+  const profile = window.ClassroomCheckinProfile;
+  const byId = id => document.getElementById(id);
+  const status = byId('classroom-family-status');
+  const familyHubLink = byId('classroom-family-hub');
+  const signIn = byId('classroom-family-sign-in');
+  const signOut = byId('classroom-family-sign-out');
+  const refreshButton = byId('classroom-family-refresh');
+  const tenantLabel = byId('classroom-family-organization-label');
+  const tenantSelect = byId('classroom-family-organization');
+  const locationPanel = byId('classroom-family-location');
+  const locationButton = byId('classroom-family-enable-location');
+  const locationStatus = byId('classroom-family-location-status');
+  const nearby = byId('classroom-family-nearby');
+  const households = byId('classroom-family-households');
+  const receipts = byId('classroom-family-receipts');
+  const receiptList = byId('classroom-family-receipt-list');
+  const notices = byId('classroom-family-notices');
+  const noticeList = byId('classroom-family-notice-list');
+  const dateTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  const statuses = {
+    prechecked: 'Pre-checked · Expected', checked_in: 'Checked in · Present',
+    checked_out: 'Checked out', no_show: 'No-show'
+  };
+  const pendingCheckIns = new Set();
+  const earthRadiusMiles = 3958.7613;
+  const organizationFromUrl = new URLSearchParams(location.search).get('organization');
+  let tenant = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(organizationFromUrl || '') ? organizationFromUrl.toLowerCase() : null;
+  let userId = null;
+  let state = null;
+  let generation = 0;
+  let locationEnabled = false;
+  let findingLocation = false;
+  let signingOut = false;
+  let pageHidden = document.visibilityState === 'hidden';
+
+  function element(tag, text, className) {
+    const node = document.createElement(tag);
+    if (text != null) node.textContent = String(text);
+    if (className) node.className = className;
+    return node;
+  }
+
+  function option(value, text) {
+    const item = element('option', text);
+    item.value = value;
+    return item;
+  }
+
+  function label(text, control) {
+    const node = element('label', text);
+    node.append(control);
+    return node;
+  }
+
+  function statusMessage(error, fallback) {
+    if (['22023', '23505', '23514', '40001', '42501'].includes(error?.code) && typeof error.message === 'string') {
+      return error.message;
+    }
+    return fallback;
+  }
+
+  function updateFamilyHubLink() {
+    familyHubLink.href = '/family-hub.html' + (tenant ? '?' + new URLSearchParams({ organization: tenant }) : '');
+  }
+
+  async function rpc(action, payload = {}, organization = tenant) {
+    const { data, error } = await auth.client.rpc('classroom_checkin_family', {
+      p_action: action, p_payload: payload, p_organization: organization
+    });
+    if (error) throw error;
+    return data;
+  }
+
+  function clearPrivateContent() {
+    generation++;
+    state = null;
+    households.replaceChildren();
+    receiptList.replaceChildren();
+    noticeList.replaceChildren();
+    nearby.replaceChildren();
+    locationStatus.textContent = '';
+    tenantSelect.replaceChildren();
+    tenantLabel.hidden = true;
+    locationButton.hidden = false;
+    receipts.hidden = true;
+    notices.hidden = true;
+    nearby.hidden = true;
+    locationPanel.hidden = true;
+  }
+
+  function signedOut() {
+    userId = null;
+    locationEnabled = false;
+    clearPrivateContent();
+    status.textContent = 'Sign in with your verified account to start check-in.';
+    const next = '/classroom-check-in.html' + (tenant ? '?' + new URLSearchParams({ organization: tenant }) : '');
+    signIn.href = '/discipleship-login.html?' + new URLSearchParams({ next });
+    signIn.hidden = false;
+    signOut.hidden = true;
+    refreshButton.hidden = true;
+  }
+
+  function profileEditor(household, participant) {
+    const details = element('details', null, 'classroom-family-profile');
+    details.id = `classroom-family-profile-${household.id}-${participant.id}`;
+    details.append(element('summary', `Edit profile · ${participant.first_name} ${participant.last_name}`));
+    const form = element('form', null, 'classroom-family-editor');
+    form.dataset.participantProfileId = participant.id;
+    const addInput = (title, name, type, value, maxLength, required = false) => {
+      const field = element('input');
+      field.name = name;
+      field.type = type;
+      field.value = value ?? '';
+      field.required = required;
+      if (maxLength) field.maxLength = maxLength;
+      form.append(label(title, field));
+      return field;
+    };
+    const addNotes = (title, name, value, maxLength) => {
+      const field = element('textarea');
+      field.name = name;
+      field.rows = 3;
+      field.maxLength = maxLength;
+      field.value = value ?? '';
+      form.append(label(title, field));
+    };
+    addInput('First name', 'first_name', 'text', participant.first_name, 100, true);
+    addInput('Last name', 'last_name', 'text', participant.last_name, 100, true);
+    addInput('Date of birth', 'birth_date', 'date', participant.birth_date);
+    addInput('Grade', 'grade', 'text', participant.grade, 40);
+    form.append(profile.allergyFields(participant));
+    addNotes('Medical notes', 'medical_notes', participant.medical_notes, 2000);
+    const save = element('button', 'Save profile');
+    save.type = 'submit';
+    const feedback = element('p');
+    feedback.setAttribute('role', 'status');
+    form.append(save, feedback);
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      const fields = new FormData(form);
+      const payload = {
+        ...Object.fromEntries(fields), ...profile.allergyPayload(fields),
+        household_id: household.id, person_id: participant.id, version: participant.version
+      };
+      save.disabled = true;
+      feedback.textContent = 'Saving profile…';
+      const request = generation;
+      try {
+        await rpc('update_profile', payload);
+        await Promise.allSettled(pendingCheckIns);
+        if (request !== generation) return;
+        await load({ message: `${participant.first_name}’s profile was saved.` });
+        document.getElementById(`classroom-family-room-${household.id}-${participant.id}`)?.focus();
+      } catch (error) {
+        if (request === generation) feedback.textContent = statusMessage(error, 'The profile could not be saved.');
+      } finally {
+        save.disabled = false;
+      }
+    });
+    details.append(form);
+    return details;
+  }
+
+  function allergyReview(household, participant, focusAfterConfirm) {
+    const editorId = `classroom-family-profile-${household.id}-${participant.id}`;
+    return profile.reviewPrompt(participant, {
+      confirm: async () => {
+        const request = generation;
+        await rpc('update_profile', {
+          household_id: household.id, person_id: participant.id, version: participant.version, confirm_allergies: true
+        });
+        await Promise.allSettled(pendingCheckIns);
+        if (request !== generation) return;
+        await load({ message: `${participant.first_name}’s allergy information was confirmed.` });
+        (byId(focusAfterConfirm) || byId(editorId)?.querySelector('summary'))?.focus();
+      },
+      edit: () => profile.openEditor(byId(editorId)),
+      statusMessage
+    });
+  }
+
+  function checkinForm(household, sessions, previous, preferredSession) {
+    const form = element('form', null, 'classroom-family-checkin');
+    form.dataset.householdId = household.id;
+    form.append(element('h3', 'Your family’s check-in'));
+    const sessionSelect = element('select');
+    sessionSelect.name = 'session';
+    for (const session of sessions) {
+      sessionSelect.append(option(session.id,
+        `${session.name} · ${session.campus.name} · ${dateTime.format(new Date(session.starts_at))}`));
+    }
+    const targetSession = sessions.find(session => session.id === (preferredSession || previous?.session));
+    if (targetSession) sessionSelect.value = targetSession.id;
+    const participantList = element('div', null, 'classroom-family-participant-list');
+    const submit = element('button', 'Pre-check in');
+    submit.type = 'submit';
+    const feedback = element('p');
+    feedback.setAttribute('role', 'status');
+    form.append(label('Session', sessionSelect), participantList, submit, feedback);
+
+    function renderOptions(preserved) {
+      const selected = sessions.find(session => session.id === sessionSelect.value);
+      participantList.replaceChildren();
+      let eligible = 0;
+      for (const participant of household.participants) {
+        const container = element('div', null, 'family-member');
+        container.dataset.participantId = participant.id;
+        const rooms = element('select');
+        rooms.id = `classroom-family-room-${household.id}-${participant.id}`;
+        rooms.name = `room-${participant.id}`;
+        const eligibleRooms = selected.rooms.filter(room => {
+          const eligiblePeople = room.eligible_people_by_household?.[household.id];
+          return Array.isArray(eligiblePeople) && eligiblePeople.includes(participant.id);
+        });
+        const assignedRooms = eligibleRooms.filter(room => participant.assignedRooms?.has(room.id));
+        const availableRooms = assignedRooms.length ? assignedRooms : eligibleRooms;
+        rooms.append(option('', availableRooms.length ? 'Skip this person' : 'No eligible rooms'));
+        for (const room of availableRooms) rooms.append(option(room.id, room.name));
+        if (!preserved && assignedRooms.length === 1) rooms.value = assignedRooms[0].id;
+        if (availableRooms.some(room => room.id === preserved?.rooms.get(participant.id))) rooms.value = preserved.rooms.get(participant.id);
+        if (availableRooms.length) eligible++;
+        rooms.disabled = availableRooms.length === 0;
+        container.append(label(`${participant.first_name} ${participant.last_name}`, rooms));
+        if (participant.can_edit && participant.allergy_review_due) container.append(allergyReview(household, participant, rooms.id));
+        participantList.append(container);
+      }
+      submit.disabled = eligible === 0;
+    }
+
+    renderOptions(previous && targetSession?.id === previous.session ? previous : null);
+    sessionSelect.addEventListener('change', () => renderOptions(null));
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      const fields = new FormData(form);
+      const selection = household.participants.flatMap(participant => {
+        const room = fields.get(`room-${participant.id}`);
+        return room ? [{ participant_id: participant.id, room_id: room }] : [];
+      });
+      if (!selection.length) {
+        feedback.textContent = 'Choose a room for each person you want to check in.';
+        return;
+      }
+      submit.disabled = true;
+      feedback.textContent = 'Submitting pre-check-in…';
+      const request = generation;
+      const checkIn = rpc('precheck', {
+        household_id: household.id, session_id: sessionSelect.value,
+        participants: selection
+      });
+      pendingCheckIns.add(checkIn);
+      try {
+        const receipt = await checkIn;
+        if (request !== generation) return;
+        state.receipts.unshift(receipt);
+        renderReceipts(state.receipts);
+        for (const { participant_id } of selection) form.elements.namedItem(`room-${participant_id}`).value = '';
+        feedback.textContent = 'Pre-check-in is complete. Show your receipt when you arrive.';
+        document.getElementById(`classroom-family-receipt-${receipt.id}`)?.focus();
+      } catch (error) {
+        if (request === generation) feedback.textContent = statusMessage(error, 'Pre-check-in could not be completed.');
+      } finally {
+        pendingCheckIns.delete(checkIn);
+        submit.disabled = false;
+      }
+    });
+    return form;
+  }
+
+  function receiptCard(receipt) {
+    const panel = element('article', null, 'family-member classroom-family-receipt');
+    panel.id = `classroom-family-receipt-${receipt.id}`;
+    panel.tabIndex = -1;
+    const detail = element('div');
+    detail.append(element('h3', receipt.session_name || 'Check-in receipt'));
+    const participantList = element('ul');
+    for (const participant of receipt.participants) {
+      participantList.append(element('li', `${participant.name} · ${participant.room_name} · ${statuses[participant.status]}`));
+    }
+    detail.append(participantList, element('p', dateTime.format(new Date(receipt.created_at))));
+    if (receipt.state === 'prechecked') {
+      const printStatus = receipt.print_mode === 'arrival' ? 'Show this security tag at the arrival station to print your labels.' :
+        receipt.printed_at ? 'Your labels are waiting at the station.' : 'Your labels are queued for staff review before printing.';
+      detail.append(element('p', printStatus));
+    }
+    panel.append(detail);
+    const credential = element('div');
+    credential.append(element('p', 'Security code'), element('code', receipt.security_code));
+    if (receipt.state === 'prechecked' || receipt.state === 'checked_in') {
+      const qr = window.ClassroomCheckinQr?.image(receipt.scan_token);
+      if (qr) credential.append(qr);
+    }
+    panel.append(credential);
+    return panel;
+  }
+
+  function renderReceipts(items) {
+    receipts.hidden = items.length === 0;
+    receiptList.replaceChildren(...items.map(receiptCard));
+  }
+
+  function formState() {
+    const saved = new Map();
+    for (const form of households.querySelectorAll('[data-household-id]')) {
+      const fields = new FormData(form);
+      saved.set(form.dataset.householdId, {
+        session: fields.get('session'),
+        rooms: new Map([...fields].filter(([name]) => name.startsWith('room-')).map(([name, value]) => [name.slice(5), value]))
+      });
+    }
+    return saved;
+  }
+
+  function render(data, saved, preferredSession) {
+    tenantSelect.replaceChildren(option('', 'Choose an organization'));
+    for (const organization of data.organizations) tenantSelect.append(option(organization.id, organization.name));
+    tenantSelect.value = data.organization?.id || '';
+    tenantLabel.hidden = data.organizations.length <= 1;
+    if (!data.organization) return;
+    tenant = data.organization.id;
+    updateFamilyHubLink();
+    locationPanel.hidden = !navigator.geolocation;
+    for (const household of data.households) {
+      const panel = element('section', null, 'family-household');
+      panel.append(element('h2', household.name));
+      if (data.sessions.length) panel.append(checkinForm(household, data.sessions, saved.get(household.id), preferredSession));
+      else panel.append(element('p', 'There are no check-in sessions open right now.'));
+      const editableParticipants = household.participants.filter(participant => participant.can_edit);
+      if (editableParticipants.length) {
+        const profiles = element('div');
+        profiles.append(element('h3', 'Profiles'));
+        for (const participant of editableParticipants) {
+          if (!data.sessions.length && participant.allergy_review_due) {
+            profiles.append(allergyReview(household, participant));
+          }
+          profiles.append(profileEditor(household, participant));
+          profiles.append(profile.careEditor(participant.first_name + ' ' + participant.last_name, async (action, fields) => {
+            const { data, error } = await auth.client.rpc('classroom_walkthrough', { p_action: action, p: {
+              organization_id: tenant, household_id: household.id, person_id: participant.id, ...fields
+            } });
+            if (error) throw error;
+            return data;
+          }, participant.relationship === 'child' || Boolean(participant.assignedRooms?.size)));
+        }
+        panel.append(profiles);
+      }
+      households.append(panel);
+    }
+    renderReceipts(data.receipts);
+  }
+
+  async function loadNotices(request, organization) {
+    try {
+      const { data, error } = await auth.client.rpc('classroom_account_notices', { p_organization: organization });
+      if (request !== generation || signingOut) return;
+      if (error || !Array.isArray(data)) throw error || new Error('Messages unavailable');
+      notices.hidden = data.length === 0;
+      for (const item of data) {
+        const panel = element('article', null, 'family-member');
+        panel.append(element('h3', item.title), element('p', item.message), element('p', dateTime.format(new Date(item.created_at))));
+        noticeList.append(panel);
+      }
+    } catch {
+      if (request === generation) {
+        notices.hidden = false;
+        noticeList.replaceChildren(element('p', 'Check-in messages are temporarily unavailable.'));
+      }
+    }
+  }
+
+  async function load({ message, preferredSession } = {}) {
+    if (pageHidden || signingOut) return;
+    const saved = formState();
+    clearPrivateContent();
+    const request = generation;
+    status.textContent = 'Checking your account…';
+    signIn.hidden = true;
+    refreshButton.disabled = true;
+    try {
+      if (!auth) throw new Error('Account service unavailable');
+      const session = await auth.getSession();
+      if (request !== generation) return;
+      if (!session?.user) {
+        signedOut();
+        return;
+      }
+      userId = session.user.id;
+      signOut.hidden = false;
+      refreshButton.hidden = false;
+      const data = await rpc('context');
+      if (data.organization) {
+        let assignments = [];
+        try {
+          const result = await auth.client.rpc('classroom_walkthrough', {
+            p_action: 'family_assignments', p: { organization_id: data.organization.id }
+          });
+          if (Array.isArray(result.data)) assignments = result.data;
+        } catch {
+          // Eligibility remains available when the optional assignment lookup is offline.
+        }
+        for (const household of data.households) for (const participant of household.participants) {
+          participant.assignedRooms = new Set(assignments
+            .filter(row => row.household_id === household.id && row.person_id === participant.id)
+            .map(row => row.room_id));
+        }
+      }
+      const latest = await auth.getSession();
+      if (request !== generation) return;
+      if (latest?.user?.id !== userId) {
+        signedOut();
+        return;
+      }
+      state = data;
+      render(data, saved, preferredSession);
+      status.textContent = message || (data.organization ? '' : data.organizations.length ?
+        'Choose your organization to continue.' : 'Your account needs a verified link to an active household.');
+      if (data.organization) {
+        void loadNotices(request, data.organization.id);
+        if (!preferredSession) void enablePreviouslyGrantedLocation(request);
+      }
+    } catch (error) {
+      if (request === generation) {
+        status.textContent = statusMessage(error, 'Classroom Check-In is temporarily unavailable.');
+        if (tenant && error?.code === '42501') {
+          tenant = null;
+          updateFamilyHubLink();
+          history.replaceState(null, '', location.pathname);
+          status.textContent += ' Refresh to choose an organization.';
+        }
+      }
+    } finally {
+      if (request === generation) refreshButton.disabled = false;
+    }
+  }
+
+  function distanceMiles(position, campus) {
+    const radians = degrees => degrees * Math.PI / 180;
+    const latitude = radians(position.latitude);
+    const campusLatitude = radians(Number(campus.latitude));
+    const difference = Math.sin((latitude - campusLatitude) / 2) ** 2 + Math.cos(latitude) *
+      Math.cos(campusLatitude) * Math.sin(radians(position.longitude - Number(campus.longitude)) / 2) ** 2;
+    return earthRadiusMiles * 2 * Math.asin(Math.sqrt(Math.min(1, difference)));
+  }
+
+  async function checkLocation({ interaction = false, refreshSessions = false } = {}) {
+    if (findingLocation || pageHidden || !state?.organization || !navigator.geolocation) return;
+    const request = generation;
+    const organization = state.organization;
+    findingLocation = true;
+    locationButton.disabled = true;
+    if (interaction) locationStatus.textContent = 'Checking your location…';
+    try {
+      const position = await new Promise((resolve, reject) => {
+        navigator.geolocation.getCurrentPosition(resolve, reject, { maximumAge: 0, timeout: 10000 });
+      });
+      if (request !== generation || pageHidden) return;
+      locationEnabled = true;
+      locationStatus.textContent = 'Nearby prompts are enabled on this page.';
+      locationButton.hidden = true;
+      const current = refreshSessions ? await rpc('context', {}, organization.id) : state;
+      if (request !== generation || pageHidden) return;
+      const nearbySessions = current.sessions.flatMap(session => {
+        if (session.campus.latitude == null || session.campus.longitude == null || Date.parse(session.ends_at) <= Date.now()) return [];
+        const distance = distanceMiles(position.coords, session.campus);
+        return distance <= Number(session.campus.radius_miles) + 1e-9 ? [{ session, distance }] : [];
+      }).sort((left, right) => left.distance - right.distance);
+      if (!nearbySessions.length || !nearby.hidden) return;
+      const { session } = nearbySessions[0];
+      const result = await rpc('geofence_prompt', { session_id: session.id }, organization.id);
+      if (!result.prompt || request !== generation || pageHidden) return;
+      const button = element('button', 'Start check-in');
+      button.type = 'button';
+      button.addEventListener('click', async () => {
+        await load({ preferredSession: session.id });
+        households.querySelector('select[name=session]')?.focus();
+      });
+      nearby.replaceChildren(element('p', `You're near ${organization.name}. Start check-in?`), button);
+      nearby.hidden = false;
+    } catch {
+      if (request === generation) {
+        locationStatus.textContent = 'Location is unavailable. You can still start check-in here.';
+        locationButton.hidden = false;
+      }
+    } finally {
+      findingLocation = false;
+      locationButton.disabled = false;
+    }
+  }
+
+  async function enablePreviouslyGrantedLocation(request) {
+    if (locationEnabled) {
+      void checkLocation();
+      return;
+    }
+    try {
+      const permission = await navigator.permissions?.query({ name: 'geolocation' });
+      if (permission?.state === 'granted' && request === generation) void checkLocation();
+    } catch {
+      // The button remains available on browsers that cannot report location permission state.
+    }
+  }
+
+  tenantSelect.addEventListener('change', () => {
+    tenant = tenantSelect.value || null;
+    updateFamilyHubLink();
+    history.replaceState(null, '', location.pathname + (tenant ? '?' + new URLSearchParams({ organization: tenant }) : ''));
+    void load();
+  });
+  refreshButton.addEventListener('click', () => void load());
+  locationButton.addEventListener('click', () => void checkLocation({ interaction: true, refreshSessions: true }));
+  signOut.addEventListener('click', async () => {
+    signingOut = true;
+    clearPrivateContent();
+    signOut.disabled = true;
+    status.textContent = 'Signing out…';
+    try {
+      const { error } = await auth.client.auth.signOut({ scope: 'local' });
+      if (error) throw error;
+      signedOut();
+    } catch {
+      status.textContent = 'Sign-out could not be confirmed. Try signing out again.';
+    } finally {
+      signingOut = false;
+      signOut.disabled = false;
+    }
+  });
+  auth?.client.auth.onAuthStateChange((event, session) => {
+    if (signingOut || (event !== 'SIGNED_OUT' && (session?.user?.id ?? null) === userId)) return;
+    userId = null;
+    clearPrivateContent();
+    setTimeout(load, 0);
+  });
+  document.addEventListener('visibilitychange', () => {
+    pageHidden = document.visibilityState === 'hidden';
+    if (pageHidden) clearPrivateContent();
+    else void load();
+  });
+  window.addEventListener('pagehide', () => {
+    pageHidden = true;
+    clearPrivateContent();
+  });
+  window.addEventListener('pageshow', event => {
+    if (!event.persisted) return;
+    pageHidden = document.visibilityState === 'hidden';
+    void load();
+  });
+  setInterval(() => {
+    if (locationEnabled && !pageHidden) void checkLocation({ refreshSessions: true });
+  }, 60000);
+  updateFamilyHubLink();
+  void load();
+})();

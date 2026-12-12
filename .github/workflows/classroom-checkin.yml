@@ -1,0 +1,109 @@
+name: Classroom Check-In
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/classroom-checkin.yml'
+      - 'staff-classroom-*.html'
+      - 'staff-finish-signup.html'
+      - 'classroom-check-in.html'
+      - 'assets/js/*classroom-checkin*'
+      - 'assets/js/staff-finish-signup.js'
+      - 'assets/css/*classroom-checkin*'
+      - 'supabase/migrations/*classroom*.sql'
+      - 'supabase/functions/classroom-*/**'
+      - 'tools/backend-tests/*classroom*'
+      - 'tools/backend-tests/fixtures/*classroom*'
+      - 'tools/site-build/**'
+
+permissions:
+  checks: read
+  contents: read
+  statuses: read
+
+jobs:
+  synthetic-check-in:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts --prefix tools/backend-tests
+      - run: tools/backend-tests/node_modules/.bin/playwright install --with-deps chromium
+      - name: Build and verify migrations using disposable synthetic data
+        env:
+          CONTEXT: deploy-preview
+          NETLIFY: "true"
+          DEPLOY_PRIME_URL: https://deploy-preview-218--championlifechurch.netlify.app
+          HEAD: ${{ github.head_ref }}
+        run: |
+          node tools/site-build/build.mjs
+          node tools/backend-tests/classroom-staff-password.test.mjs
+          node tools/backend-tests/classroom-checkin-family.test.mjs
+          node tools/backend-tests/classroom-checkin-participant.test.mjs
+          node tools/backend-tests/classroom-planning-center-import.test.mjs
+          node tools/backend-tests/classroom-contact-email-worker.test.mjs
+          node tools/backend-tests/classroom-platform-events.test.mjs
+      - name: Exercise the local build
+        id: local-browser
+        continue-on-error: true
+        env:
+          CLASSROOM_PROOF_OUTPUT: ${{ runner.temp }}/classroom-local.json
+          CLASSROOM_PROOF_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: node tools/backend-tests/classroom-checkin-preview.browser.mjs
+      - name: Check the candidate diff
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: git diff --check "${BASE_SHA}...${HEAD_SHA}"
+      - name: Resolve the immutable Netlify preview for this commit
+        id: preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          preview="https://deploy-preview-${PR_NUMBER}--championlifechurch.netlify.app"
+          for attempt in {1..45}; do
+            status=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${HEAD_SHA}/status" --jq \
+              '.statuses[] | select(.context == "netlify/championlifechurch/deploy-preview") | [.state, .target_url] | @tsv')
+            if [[ "$status" == success$'\t'"$preview" || "$status" == success$'\t'"$preview/"* ]]; then
+              deploy=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${HEAD_SHA}/check-runs" --jq \
+                '.check_runs[] | select(.app.slug == "netlify" and .name == "Header rules - championlifechurch" and .conclusion == "success") | .details_url' | head -1)
+              if [[ "$deploy" =~ ^https://app\.netlify\.com/projects/championlifechurch/deploys/([[:xdigit:]]{24})$ ]]; then
+                echo "url=https://${BASH_REMATCH[1]}--championlifechurch.netlify.app" >> "$GITHUB_OUTPUT"
+                echo "alias=$preview" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+            fi
+            if [[ "$status" == failure$'\t'* || "$status" == error$'\t'* ]]; then
+              echo 'Netlify reported a failed Deploy Preview for this commit.' >&2
+              exit 1
+            fi
+            sleep 10
+          done
+          echo 'Netlify did not provide a ready Deploy Preview for this commit.' >&2
+          exit 1
+      - name: Exercise the deployed pages with synthetic accounts and disposable SQL
+        env:
+          CLASSROOM_PREVIEW_URL: ${{ steps.preview.outputs.url }}
+          CLASSROOM_PREVIEW_ALIAS: ${{ steps.preview.outputs.alias }}
+          CLASSROOM_PROOF_OUTPUT: ${{ runner.temp }}/classroom-hosted.json
+          CLASSROOM_PROOF_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: node tools/backend-tests/classroom-checkin-preview.browser.mjs
+      - name: Save per-item evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: classroom-checkin-proof-${{ github.event.pull_request.head.sha }}
+          path: |
+            ${{ runner.temp }}/classroom-*.json
+            ${{ runner.temp }}/classroom-*.pdf
+      - name: Require the local browser run to pass
+        if: always() && steps.local-browser.outcome == 'failure'
+        run: exit 1
