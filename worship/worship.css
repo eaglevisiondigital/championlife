@@ -258,3 +258,201 @@ html:has(.worship){scroll-behavior:auto}
 .facebook-mobile-handoff a{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:12px 18px;border-radius:7px;background:#d3ad4f;color:#111;font-size:14px;font-weight:700;text-decoration:none;}
 .facebook-mobile-handoff a:focus-visible{outline:3px solid #fff;outline-offset:3px;}
 .facebook-mobile-handoff .facebook-mobile-note{font-size:12px;color:#c9c9c9;}
+
+.public-watch-chat .youtube-chat-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+.public-watch-chat .youtube-chat-actions a {
+  justify-content: center;
+  min-width: 0;
+  min-height: 44px;
+  padding: 6px 8px;
+  border-color: #887e67;
+  background: #202020;
+  color: #f2d58a;
+  font-weight: 700;
+  line-height: 1.25;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.public-watch-chat .youtube-chat-actions #youtube-chat-link {
+  grid-column: 1 / -1;
+  border-color: var(--gold);
+  background: var(--gold);
+  color: #111;
+}
+.public-watch-chat .youtube-chat-actions a:hover {
+  border-color: #f2d58a;
+  background: #2a2519;
+}
+.public-watch-chat .youtube-chat-actions #youtube-chat-link:hover {
+  background: #e7c979;
+}
+.public-watch-chat .youtube-chat-actions a:focus-visible {
+  outline: 2px solid #f2d58a;
+  outline-offset: 2px;
+}
+
+/* Notebook engagement leaves the video and viewing controls in one column. */
+.worship .public-watch-chat[data-watch-chat-overlay=true] {
+  position: static;
+}
+.worship .public-watch-chat[data-watch-chat-overlay=true] > .left-workspace {
+  display: flex;
+  position: static;
+  max-height: none;
+}
+.public-watch-chat[data-watch-chat-overlay=true] #player-shell:not(:fullscreen) {
+  width: 100%;
+}
+.public-watch-chat[data-watch-chat-overlay=true] .left-workspace > .native-conversation {
+  flex: none;
+}
+
+#conversation-panel.watch-conversation-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 0 16px 16px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-radius: inherit;
+  background: #111;
+  color: #f8f5eb;
+}
+.watch-conversation-overlay .conversation-header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid #403b31;
+  background: #111;
+}
+.watch-conversation-overlay .conversation-header h3 {
+  margin: 0;
+  color: #e6cb84;
+  font-size: 16px;
+}
+.watch-conversation-overlay #conversation-close {
+  min-height: 44px;
+  padding: 6px 14px;
+  border: 1px solid var(--gold);
+  border-radius: 8px;
+  background: #202020;
+  color: #f2d58a;
+  font-weight: 700;
+}
+.watch-conversation-overlay #conversation-close:hover {
+  background: #2a2519;
+}
+.watch-conversation-overlay #conversation-close:focus-visible {
+  outline: 2px solid #f2d58a;
+  outline-offset: 2px;
+}
+.watch-conversation-overlay #chat-help {
+  margin: 0;
+  color: #ccc;
+  font-size: 14px;
+  line-height: 1.6;
+}
+.watch-conversation-overlay .conversation-scroll {
+  display: grid;
+  flex: 1 0 clamp(180px, 36dvh, 320px);
+  max-height: none;
+  overflow: hidden;
+  scrollbar-gutter: auto;
+}
+.watch-conversation-overlay #conversation-frame {
+  display: block;
+  height: 100%;
+}
+
+@media (max-width: 1299px) {
+  .worship .public-watch-chat[data-watch-chat-overlay=true] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
+    padding-inline: 4vw;
+  }
+  .worship .public-watch-chat[data-watch-chat-overlay=true] > :is(.left-workspace, .worship-notebook) {
+    height: auto;
+    min-width: 0;
+    margin: 0;
+    overflow: hidden;
+  }
+  .worship .public-watch-chat[data-watch-chat-overlay=true] > .worship-notebook {
+    position: relative;
+    top: auto;
+    max-height: calc(var(--watch-viewport-height, 100dvh) - 24px);
+  }
+  .public-watch-chat[data-watch-chat-overlay=true] .video-stage {
+    position: relative;
+    top: auto;
+    z-index: auto;
+    padding-top: 0;
+    border: 0;
+  }
+  .public-watch-chat[data-watch-chat-overlay=true] .notebook-scroll {
+    overflow-y: auto;
+  }
+}
+
+@media (orientation: portrait) {
+  .worship .public-watch-chat[data-watch-chat-device=phone][data-watch-chat-active=true] {
+    display: block;
+    position: static;
+  }
+  .worship .public-watch-chat[data-watch-chat-device=phone][data-watch-chat-active=true] > .left-workspace {
+    display: contents;
+  }
+  .public-watch-chat[data-watch-chat-device=phone][data-watch-chat-active=true] .video-stage {
+    position: relative;
+    top: auto;
+    z-index: auto;
+  }
+  .public-watch-chat[data-watch-chat-device=phone][data-watch-chat-active=true] .left-workspace > .native-conversation {
+    position: sticky;
+    top: var(--watch-viewport-offset, 0px);
+    z-index: 30;
+    height: calc(var(--watch-viewport-height, 100dvh) / 3);
+    padding: max(6px, env(safe-area-inset-top, 0px)) 12px 8px;
+    border-bottom-color: #887e67;
+    overscroll-behavior-y: contain;
+  }
+  .public-watch-chat[data-watch-chat-device=phone][data-watch-chat-active=true] .viewing-mode-picker {
+    margin-bottom: 6px;
+  }
+  .public-watch-chat[data-watch-chat-device=phone][data-watch-chat-active=true] #viewing-mode-help {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .public-watch-chat[data-watch-chat-device=phone][data-watch-chat-active=true] #conversation-panel {
+    padding-top: 0;
+  }
+  .public-watch-chat[data-watch-chat-device=phone][data-watch-chat-active=true] #conversation-title {
+    margin-bottom: 6px;
+    font-size: 14px;
+    line-height: 1.25;
+  }
+  .public-watch-chat[data-watch-chat-device=phone][data-watch-chat-active=true] #chat-help {
+    margin: 6px 0 0;
+    font-size: 13px;
+    line-height: 1.35;
+  }
+}
