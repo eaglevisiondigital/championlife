@@ -146,7 +146,12 @@ const server = createServer(async (request, response) => {
       return;
     }
     assert.equal(request.method, 'GET');
-    const file = resolve(dist, `.${pathname}`);
+    // Follow the same login rewrites as the deployed site.
+    const rewrites = {
+      '/discipleship-login.html': '/tenant-account-legacy.html',
+      '/account/champion-life/sign-in': '/tenant-account-sign-in.html'
+    };
+    const file = resolve(dist, '.' + (rewrites[pathname] || pathname));
     if (!file.startsWith(resolve(dist) + sep)) throw Error('Outside the build directory');
     const bytes = await readFile(file);
     response.writeHead(200, { 'Content-Type': mime[extname(file)] || 'application/octet-stream' }).end(bytes);
@@ -260,7 +265,8 @@ try {
   await action(staffPage, secondVisit.getByRole('button', { name: 'Send follow-up and Dream Track invite', exact: true }), 'followup');
   assert.equal(dashboard.guests[0].gift_received, true);
   await staffPage.getByRole('button', { name: 'Log Out' }).click();
-  await staffPage.waitForURL('**/discipleship-login.html?next=%2Fstaff-people.html');
+  await staffPage.waitForURL(url => url.pathname === '/account/champion-life/sign-in' &&
+    url.searchParams.get('next') === '/staff-people.html');
   assert.equal(await staffPage.getByText('Fixture prayer request', { exact: true }).count(), 0);
   await staffContext.close();
   console.log('PASS the People workspace opens four guest groups with the existing session, permits guest actions, and signs out through the shared login');

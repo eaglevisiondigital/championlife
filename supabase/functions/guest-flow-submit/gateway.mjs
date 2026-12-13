@@ -52,13 +52,28 @@ async function readInput(request) {
   }
 }
 
+// Log only setting names on startup. Never echo a secret, a submitted token,
+// a contact or prayer text in an error or provider diagnostic.
+export function invalidGuestSettings(config) {
+  const invalid = [];
+  if (!/^https:\/\/[a-z0-9]{20}\.supabase\.co$/.test(config.url)) invalid.push('SUPABASE_URL');
+  if (!config.serviceKey) invalid.push('SUPABASE_SERVICE_ROLE_KEY');
+  if ((config.pepper || '').trim().length < 32) invalid.push('GUEST_FLOW_NETWORK_PEPPER');
+  if (!config.turnstileSecret?.trim() || /^[123]x0+[a-z]{2}$/i.test(config.turnstileSecret.trim())) {
+    invalid.push('GUEST_FLOW_TURNSTILE_SECRET');
+  }
+  if (!config.origins?.length || !config.origins.every(isHttpsOrigin)) invalid.push('GUEST_FLOW_ALLOWED_ORIGINS');
+  if (!config.hostnames?.length || config.origins?.some(origin =>
+    isHttpsOrigin(origin) && !config.hostnames.includes(new URL(origin).hostname))) {
+    invalid.push('GUEST_FLOW_TURNSTILE_HOSTNAMES');
+  }
+  return invalid;
+}
+
 export function createGuestFlowHandler(config, fetcher = fetch) {
   const origins = new Set(config.origins);
   const hostnames = new Set(config.hostnames);
-  const ready = /^https:\/\/[a-z0-9]{20}\.supabase\.co$/.test(config.url)
-    && Boolean(config.serviceKey) && (config.pepper || '').length >= 32
-    && Boolean(config.turnstileSecret) && !/^[123]x0+AA$/.test(config.turnstileSecret)
-    && hostnames.size > 0 && origins.size > 0 && [...origins].every(isHttpsOrigin);
+  const ready = invalidGuestSettings(config).length === 0;
 
   return async request => {
     const origin = request.headers.get('origin');
@@ -98,15 +113,18 @@ export function createGuestFlowHandler(config, fetcher = fetch) {
       const verify = await fetcher('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({secret: config.turnstileSecret, response: token}),
+        redirect: 'error',
+        body: JSON.stringify({secret: config.turnstileSecret.trim(), response: token}),
         signal: AbortSignal.timeout(4000)
       });
       if (!verify.ok) return reject(400);
       const check = await verify.json();
-      if (check.success !== true || check.action !== action || !hostnames.has(check.hostname)) return reject(400);
+      if (check.success !== true || check.action !== action || !hostnames.has(check.hostname)
+          || check.hostname !== new URL(origin).hostname) return reject(400);
 
       const result = await fetcher(config.url + '/rest/v1/rpc/guest_flow_submit', {
         method: 'POST',
+        redirect: 'error',
         headers: {'Content-Type': 'application/json', apikey: config.serviceKey, Authorization: 'Bearer ' + config.serviceKey},
         body: JSON.stringify({p_kind: input.kind, p_request_id: input.request_id, p_payload: input.payload, p_network: network}),
         signal: AbortSignal.timeout(15000)

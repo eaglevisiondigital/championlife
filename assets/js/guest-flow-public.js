@@ -6,7 +6,8 @@
 
   const kind = form.dataset.guestFlow;
   const config = window.CHAMPION_LIFE_SUPABASE;
-  const siteKey = window.CHAMPION_LIFE_GUEST_FLOW?.siteKey;
+  const configuredKey = window.CHAMPION_LIFE_GUEST_FLOW?.siteKey;
+  const siteKey = typeof configuredKey === 'string' ? configuredKey.trim() : '';
   const fields = form.querySelector('[data-guest-fields]');
   const challenge = form.querySelector('[data-guest-challenge]');
   const security = form.querySelector('[data-guest-security]');
@@ -14,6 +15,8 @@
   const submit = form.querySelector('[type="submit"]');
   const decisions = [...form.querySelectorAll('input[name="decision"]')];
   const checkFailed = 'The security check could not load. Reload this page to try again.';
+  const unavailable = 'Online submissions are temporarily unavailable. Contact the church office for help.';
+  let invalidWidget = false;
   let widget;
   let token = '';
   let busy = false;
@@ -21,8 +24,8 @@
   let pending;
 
   function setToken(value, text) {
-    token = value;
-    security.textContent = text;
+    token = invalidWidget ? '' : value;
+    security.textContent = invalidWidget ? unavailable : text;
     submit.disabled = busy || settled || !token;
   }
 
@@ -111,8 +114,9 @@
     }
   });
 
-  if (!config?.url || !config.publishableKey || !siteKey) {
-    setToken('', 'Online submissions are temporarily unavailable. Contact the church office for help.');
+  if (!config?.url || !config.publishableKey || !/^[A-Za-z0-9_-]{12,80}$/.test(siteKey) ||
+      /^[123]x0+[A-Za-z]{2}$/.test(siteKey) || siteKey === config.outreachSiteKey?.trim()) {
+    setToken('', unavailable);
     return;
   }
 
@@ -125,7 +129,12 @@
         size: 'flexible',
         callback: value => setToken(value, ''),
         'expired-callback': () => setToken('', 'Complete the security check again.'),
-        'error-callback': () => setToken('', checkFailed)
+        'error-callback': code => {
+          // Invalid, missing, or unauthorized sitekeys cannot be fixed by the visitor.
+          if (['110100', '110110', '110200'].includes(String(code))) invalidWidget = true;
+          setToken('', checkFailed);
+          return true;
+        }
       });
     } catch { setToken('', checkFailed); }
   };

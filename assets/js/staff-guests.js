@@ -19,6 +19,7 @@
   let dashboardRevision = 0;
   let board;
   let notice;
+  const accessRoute = '#guest-team-access';
 
   function signIn() {
     currentLink.hidden = true;
@@ -32,6 +33,69 @@
     dashboardRevision++;
     board = notice = null;
     app.replaceChildren(el('p', text, { role: 'alert' }));
+  }
+
+  // A tag administrator need not have permission to read the guest dashboard.
+  // Only the authenticated, read-only roster RPC chooses the people and access tag.
+  async function showAccess(current) {
+    const activePage = () => current === revision && app.isConnected && location.hash === accessRoute;
+    const denied = () => unavailable('Guest Team Access management is unavailable for this account.');
+    async function roster() {
+      const { data, error } = await auth.client.rpc('guest_team_access_roster');
+      if (error || !Array.isArray(data) || !data.length) return [];
+      return data;
+    }
+    const rows = await roster();
+    if (!activePage()) return;
+    if (!rows.length) return denied();
+    const panel = el('section', null, { class: 'guest-workspace-section staff-content' });
+    const status = el('p', '', { role: 'status' });
+    panel.append(el('h2', 'Guest Team Access'),
+      el('p', 'Champion Life · Assigning this tag grants access to guest details and prayer requests and enables team notifications.'),
+      status);
+    for (const row of rows) {
+      const { organization_id, person_id, tag_id, assignment_id, display_name } = row;
+      const card = el('article', null, { class: 'guest-workspace-card' });
+      card.append(el('h3', display_name));
+      panel.append(card);
+      if (row.active) {
+        card.append(el('p', 'Guest Team Access assigned'));
+        continue;
+      }
+      const button = el('button', 'Assign Guest Team Access to ' + display_name, { type: 'button' });
+      card.append(button);
+      button.onclick = async () => {
+        if (!activePage() || !button.isConnected || button.disabled) return;
+        button.disabled = true;
+        status.textContent = 'Checking access…';
+        try {
+          const latest = await roster();
+          const actor = await auth.getUser();
+          if (!activePage() || !button.isConnected) return;
+          if (!latest.length || actor?.id !== userId) return denied();
+          const same = latest.find(item => item.organization_id === organization_id &&
+            item.person_id === person_id && item.tag_id === tag_id && item.display_name === display_name);
+          if (!same || same.active !== false || same.assignment_id !== assignment_id) {
+            status.textContent = 'The roster changed. Refresh this page to review the current assignments.';
+            return;
+          }
+          const tags = auth.client.from('organization_person_tags');
+          const write = assignment_id
+            ? tags.update({ active: true }).eq('id', assignment_id).eq('organization_id', organization_id)
+              .eq('person_id', person_id).eq('tag_id', tag_id).eq('active', false)
+            : tags.insert({ organization_id, person_id, tag_id });
+          const result = await write.select('active').single();
+          if (!activePage() || !button.isConnected) return;
+          if (result.status === 401 || result.status === 403 || result.error?.code === '42501') return denied();
+          if (result.error || result.data?.active !== true) throw Error('Assignment not confirmed');
+          button.replaceWith(el('p', 'Guest Team Access assigned'));
+          status.textContent = 'Guest Team Access assigned to ' + display_name + '.';
+        } catch {
+          if (activePage()) status.textContent = 'Could not confirm the assignment. Refresh this page before trying again.';
+        }
+      };
+    }
+    app.replaceChildren(panel);
   }
 
   function displayDate(value) {
@@ -240,6 +304,7 @@
       if (current !== revision || !app.isConnected) return;
       userId = user?.id;
       if (!userId) return signIn();
+      if (location.hash === accessRoute) return await showAccess(current);
       const result = await auth.client.rpc('guest_team_context');
       if (current !== revision || !app.isConnected) return;
       if (checkDenial(result)) return;
@@ -298,6 +363,12 @@
     }
   });
   document.getElementById('staff-logout').addEventListener('click', clear);
+  window.addEventListener('hashchange', event => {
+    if (location.hash === accessRoute || new URL(event.oldURL).hash === accessRoute) {
+      clear();
+      void start();
+    }
+  });
   window.addEventListener('pagehide', clear);
   void start();
 })();
