@@ -220,6 +220,17 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
       }
     }
   }
+  // Check the dedicated widget before replacing any output. Never substitute a
+  // different form's key when Guest Flow has no configuration.
+  let guestSiteKey;
+  if (files.includes(guestFlowConfigPath) && env.GUEST_FLOW_PUBLIC_SITE_KEY && (!isolated || config)) {
+    guestSiteKey = env.GUEST_FLOW_PUBLIC_SITE_KEY.trim();
+    const otherWidgets = [env.OUTREACH_PUBLIC_SITE_KEY, production.outreachSiteKey, env.FORMS_PUBLIC_SITE_KEY];
+    if (!/^[A-Za-z0-9_-]{12,80}$/.test(guestSiteKey) || /^[123]x0+[A-Za-z]{2}$/.test(guestSiteKey) ||
+        otherWidgets.some(key => key?.trim() === guestSiteKey)) {
+      throw new Error('Set GUEST_FLOW_PUBLIC_SITE_KEY to the dedicated Champion Life Guest Flow widget sitekey.');
+    }
+  }
   const nmi=nmiPreviewConfiguration(env,isolated,config);
   const givingModule=files.includes('assets/js/nmi-giving-config.js') ? await import(pathToFileURL(path.join(root,'supabase/functions/_shared/payments/acceptance-pin.mjs')).href) : undefined;
   const giving=givingPreviewConfiguration(env,isolated,config,givingModule);
@@ -233,10 +244,8 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
     else if(file==='assets/js/staff-workspace.js')await writeFile(destination,(await readFile(path.join(root,file),'utf8')).replace('/* GATE0_ROUTES */ []',JSON.stringify(files.filter(p=>/^staff-[a-z0-9-]+\.html$/.test(p)))));
     else if(nmi&&file==='assets/js/nmi-config.js')await writeFile(destination,'// Isolated sandbox public key only; never a REST credential.\nwindow.CHAMPION_NMI_SANDBOX = '+JSON.stringify(nmi)+';\n');
     else if ((isolated || tenantPreview) && file === configPath) await writeFile(destination, previewScript(config));
-    else if (file === guestFlowConfigPath && env.GUEST_FLOW_PUBLIC_SITE_KEY && (!isolated || config)) {
-      const siteKey = env.GUEST_FLOW_PUBLIC_SITE_KEY;
-      if (!/^[A-Za-z0-9_-]{12,80}$/.test(siteKey) || /^[123]x0+AA$/.test(siteKey)) throw new Error('Invalid Guest Flow public challenge configuration.');
-      await writeFile(destination, '// Public Guest Flow challenge configuration.\nwindow.CHAMPION_LIFE_GUEST_FLOW = ' + JSON.stringify({ siteKey }) + ';\n');
+    else if (file === guestFlowConfigPath && guestSiteKey) {
+      await writeFile(destination, '// Public Guest Flow challenge configuration.\nwindow.CHAMPION_LIFE_GUEST_FLOW = ' + JSON.stringify({ siteKey: guestSiteKey }) + ';\n');
     }
     else if(file==='assets/js/forms-config.js'&&env.FORMS_PUBLIC_SITE_KEY){
       const siteKey=env.FORMS_PUBLIC_SITE_KEY;
