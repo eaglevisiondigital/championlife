@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { cp, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { request } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,6 +10,7 @@ import { JSDOM } from 'jsdom';
 import { createTenantPreviewServer } from '../platform/serve-tenant-preview.mjs';
 import { buildSite, isTenantPreviewBrowserKey, readTenantPreviewAssets } from '../site-build/build.mjs';
 import { tenantSitesPath } from '../site-build/tenant-preview-sites.mjs';
+import { createPartnerTenantPreviewServer } from '../platform/serve-partner-tenant-preview.mjs';
 
 const repository = fileURLToPath(new URL('../../', import.meta.url));
 const source = file => readFile(path.join(repository, file), 'utf8');
@@ -59,6 +61,36 @@ async function verifyPreviewLogin(root, output, artifact) {
   }
 }
 
+async function verifyPartnerLogin(html, next, hash, expected) {
+  const dom = new JSDOM(html);
+  const { document } = dom.window;
+  const navigation = [];
+  const scrubbed = [];
+  const location = {
+    origin: 'http://127.0.0.1:4177',
+    pathname: '/discipleship-login.html',
+    search: '?' + new URLSearchParams({ next }),
+    hash,
+    set href(value) { navigation.push(value); }
+  };
+  assert.equal(document.title, 'Staff Workspace Sign-In');
+  assert.equal(document.querySelector('.site-header, .auth-links, script[src="assets/js/site.js"]'), null);
+  vm.runInNewContext(document.querySelector('script:not([src])').textContent, {
+    document, location, URL, URLSearchParams, setTimeout,
+    sessionStorage: { getItem() { return null; }, setItem() {}, removeItem() {} },
+    history: { replaceState(_state, _title, path) { scrubbed.push(path); } },
+    window: { ChampionLifeAuth: {
+      getSession: async () => ({ user: { id: 'fictional-owner' } }),
+      client: { auth: { initialize: async () => ({}), onAuthStateChange() {} } }
+    } }
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(navigation, expected ? [expected] : []);
+  assert.equal(scrubbed.length, hash ? 1 : 0);
+  assert(!scrubbed.some(path => path.includes('fictional-token')));
+  dom.window.close();
+}
+
 const preview = {
   CONTEXT: 'tenant-preview',
   TENANT_PREVIEW_SUPABASE_URL: 'http://127.0.0.1:55481',
@@ -97,6 +129,71 @@ try {
   assert.equal(artifact.window.CHAMPION_LIFE_SUPABASE.tenantPreview, true);
   assert.equal(artifact.window.CHAMPION_LIFE_SUPABASE.publishableKey, preview.TENANT_PREVIEW_SUPABASE_PUBLISHABLE_KEY);
   await verifyPreviewLogin(fixture, result.output, artifact);
+  const loginFile = 'partner-resources/discipleship-login.html';
+  const login = await readFile(path.join(result.output, loginFile), 'utf8');
+  const settings = '/tenant-owner-invite.html?organization=22222222-2222-4222-8222-222222222222';
+  const implicit = '#access_token=fictional-token&refresh_token=fictional-refresh&type=signup';
+  await verifyPartnerLogin(login, settings, implicit, settings);
+  await verifyPartnerLogin(login, settings, implicit + '&type=email', null);
+  const partner = '/tenants/remnant-nation/partner-platform.html';
+  const sharedStudy = `${partner}?view=courses&study=healed-is-who-you-are&chapter=first&ref=partner-study`;
+  await verifyPartnerLogin(login, sharedStudy, implicit, sharedStudy);
+  const sharedReview = sharedStudy.replace(/partner-study$/, 'partner-study-review');
+  await verifyPartnerLogin(login, sharedReview, implicit, sharedReview);
+  await verifyPartnerLogin(login, '/tenants/lockliel/partner-platform.html', '', '/staff-people.html');
+  await verifyPartnerLogin(login, '/staff-outreach-registration.html', '', '/staff-people.html');
+  await verifyPartnerLogin(login, 'https://fictional.invalid/', '', '/staff-people.html');
+  const partnerShell = await readFile(path.join(result.output, partner.slice(1)), 'utf8');
+  const partnerDom = new JSDOM(partnerShell);
+  const partnerConfig = JSON.parse(partnerDom.window.document.querySelector('#partner-preview-config').textContent);
+  assert.equal(partnerConfig.slug, 'remnant-nation');
+  assert.equal(partnerConfig.studies.length, 3);
+  assert.equal(partnerConfig.books.length, 3);
+  assert.equal(partnerConfig.valueAdds.length, 3);
+  assert(!partnerShell.includes('Champion Life'));
+  partnerDom.window.close();
+  const grip = await readFile(path.join(result.output, 'partner-resources/getting-a-grip-1.html'), 'utf8');
+  assert.match(grip, /youtube\.com\/embed\//);
+  assert.doesNotMatch(grip, /Champion Life|site-header/);
+  const organizationId = '22222222-2222-4222-8222-222222222222';
+  const gateway = await createPartnerTenantPreviewServer({
+    root: fixture, siteSlug: partnerConfig.slug, organizationId, accountEmails: ['reviewer@preview.example.test']
+  });
+  try {
+    gateway.listen(0, '127.0.0.1');
+    await once(gateway, 'listening');
+    const origin = `http://127.0.0.1:${gateway.address().port}`;
+    const exactHost = { host: '127.0.0.1:4177' };
+    const previewRequest = (route, { method = 'GET', body, headers = {} } = {}) => new Promise((resolve, reject) => {
+      const req = request(origin + route, { method, headers: { ...exactHost, ...headers } }, response => {
+        response.resume();
+        response.on('end', () => resolve(response));
+        response.on('error', reject);
+      });
+      req.on('error', reject);
+      req.end(body);
+    });
+    assert.equal((await previewRequest('/discipleship-login.html')).statusCode, 200);
+    assert.equal((await previewRequest(sharedReview)).statusCode, 200);
+    assert.equal((await previewRequest('/tenants/lockliel/')).statusCode, 404);
+    assert.equal((await previewRequest('/staff-people.html')).statusCode, 404);
+    assert.equal((await fetch(origin + partner)).status, 421);
+    const reviewRpc = '/_preview_supabase/rest/v1/rpc/partner_book_review';
+    assert.equal((await previewRequest(reviewRpc)).statusCode, 404);
+    const headers = { apikey: preview.TENANT_PREVIEW_SUPABASE_PUBLISHABLE_KEY };
+    assert.equal((await previewRequest(reviewRpc, { method: 'POST', headers })).statusCode, 403);
+    const denied = await previewRequest(reviewRpc, {
+      method: 'POST', headers: { ...headers, authorization: `Bearer ${fixtureKey({ role: 'authenticated' })}` },
+      body: JSON.stringify({ p_org: '33333333-3333-4333-8333-333333333333', p_book: partnerConfig.studies[0].id })
+    });
+    assert.equal(denied.statusCode, 403);
+    assert.equal(denied.headers['cache-control'], 'no-store');
+  } finally {
+    await new Promise(resolve => gateway.close(resolve));
+  }
+  for (const route of ['partner-platform.html', 'tenants/lockliel/partner-platform.html', 'getting-a-grip-1.html']) {
+    await assert.rejects(readFile(path.join(result.output, route)), { code: 'ENOENT' });
+  }
   for (const route of ['checkout.html', 'give.html', 'giving-portal.html', 'staff-payment-providers.html', 'staff-outreach-registration.html']) {
     await assert.rejects(readFile(path.join(result.output, route)), { code: 'ENOENT' });
   }

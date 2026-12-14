@@ -89,7 +89,9 @@ async function verifyHome(page, origin, own, foreign) {
   await go(page, `${origin}${own.route}?tenant=${foreign.slug}`);
   assert.equal(await page.locator('h1').textContent(), own.name);
   const links = await page.locator('.tenant-site-nav a').evaluateAll(anchors => anchors.map(anchor => anchor.getAttribute('href')));
-  assert.deepEqual(links, ['', 'courses.html', 'watch.html', 'sermon-notes.html', 'give.html'].map(route => own.route + route));
+  const routes = ['', 'courses.html', 'watch.html', 'sermon-notes.html', 'give.html'];
+  if (own.slug === 'remnant-nation') routes.push('partner-platform.html');
+  assert.deepEqual(links, routes.map(route => own.route + route));
   assert.ok(!(await page.locator('body').innerText()).includes(foreign.name));
 }
 

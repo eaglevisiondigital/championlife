@@ -21,8 +21,8 @@ function node(tag, text, className) {
   return element;
 }
 
-function showCatalog(root, courses) {
-  const title = node('h2', 'Courses');
+function showCatalog(root, courses, heading) {
+  const title = node('h2', heading);
   if (!courses.length) {
     root.replaceChildren(title, node('p', 'No courses are available for this organization.'));
     return;
@@ -46,10 +46,10 @@ function showCatalog(root, courses) {
   root.replaceChildren(title, list);
 }
 
-async function loadGripPage(course, lesson, signal) {
+async function loadGripPage(course, lesson, signal, sourceRoot) {
   // These are the reviewed public lesson templates used by the legacy routes.
   // Course IDs and URL input never choose a different source path.
-  const response = await fetch(`/${gripPage}${lesson ? `-${lesson}` : ''}.html`, {
+  const response = await fetch(`${sourceRoot}${gripPage}${lesson ? `-${lesson}` : ''}.html`, {
     signal, redirect: 'error'
   });
   if (!response.ok) throw new Error('Course page unavailable');
@@ -136,16 +136,19 @@ function gripAuth(client, organizationId, courseId, userId, signal) {
   };
 }
 
-export async function mountPartnerCourses(root, { client, organization, userId, signal }) {
+export async function mountPartnerCourses(root, {
+  client, organization, userId, signal, courseSlug, sourceRoot = '/', heading = 'Courses'
+}) {
   const params = new URLSearchParams(location.search);
   const id = params.get('course');
   const lesson = params.get('lesson');
   root.replaceChildren(node('p', 'Loading courses…'));
   try {
-    const { data: courses, error } = await client.rpc('partner_course_catalog', { p_org: organization.id });
+    const { data, error } = await client.rpc('partner_course_catalog', { p_org: organization.id });
     if (signal?.aborted) return;
-    if (error || !Array.isArray(courses)) throw new Error('Catalog unavailable');
-    if (id === null && lesson === null) return showCatalog(root, courses);
+    if (error || !Array.isArray(data)) throw new Error('Catalog unavailable');
+    const courses = courseSlug ? data.filter(course => course.slug === courseSlug && course.player === 'grip') : data;
+    if (id === null && lesson === null) return showCatalog(root, courses, heading);
 
     const course = courses.find(item => String(item.id) === id);
     if (params.getAll('course').length !== 1 || params.getAll('lesson').length > 1 ||
@@ -154,7 +157,7 @@ export async function mountPartnerCourses(root, { client, organization, userId, 
       throw new Error('Course unavailable');
     }
 
-    const fragment = await loadGripPage(course, lesson, signal);
+    const fragment = await loadGripPage(course, lesson, signal, sourceRoot);
     if (signal?.aborted) return;
     const back = node('a', 'All courses');
     back.href = courseUrl();

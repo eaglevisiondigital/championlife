@@ -55,22 +55,57 @@ await assert.rejects(provisionPreviewTenant({ ...configuredOwner, site: 'locklie
 for (const [slug, name, kind] of [['remnant-nation', 'Remnant Nation', 'church'], ['lockliel', 'LOCKLIEL', 'ministry']]) {
   const site = { ...configuredOwner, site: slug };
   const sitePath = `/tenants/${slug}/`;
+  const actions = [];
+  let failValueSetup = slug === 'remnant-nation';
   await assert.rejects(provisionPreviewTenant(site, serviceKey, (url, options) => {
     assert(!url.includes('/rpc/'));
     return url.endsWith(sitePath) ? new Response('', { status: 404 }) : request(url, options);
   }), /Build and serve the selected tenant/);
-  const result = await provisionPreviewTenant(site, serviceKey, (url, options) => {
+  const requestSite = (url, options) => {
     if (url.endsWith(sitePath)) return new Response(`<body data-tenant-slug="${slug}">`);
     if (!url.includes('/rpc/')) return request(url, options);
     const payload = JSON.parse(options.body);
+    const action = url.split('/').at(-1);
+    actions.push(action);
+    if (action === 'configure_partner_preview_content') {
+      assert.deepEqual(payload, {
+        p_org: organizationId,
+        p_video: 'getting-a-grip-on-the-basics',
+        p_books: [
+          { id: 'how-to-pray-for-our-nation', study: true },
+          { id: 'healed-is-who-you-are', study: true },
+          { id: 'love-is-who-you-are', study: false },
+          { id: 'developing-the-mindset-of-a-champion', study: true }
+        ]
+      });
+      return new Response(null, { status: 204 });
+    }
+    if (action === 'configure_partner_preview_value_adds') {
+      assert.deepEqual(payload, {
+        p_org: organizationId, p_views: ['prayer-zoom', 'prayer-covering', 'fruit-report']
+      });
+      return new Response(null, { status: failValueSetup ? 503 : 204 });
+    }
+    assert.equal(action, 'provision_tenant');
     assert.equal(payload.p_slug, slug);
     assert.equal(payload.p_name, name);
     assert.equal(payload.p_kind, kind);
     assert.equal(payload.p_giving_label, `${name} Quick Giving`);
     assert.equal(payload.p_owner_email, owner.email);
     return Response.json({ organization_id: organizationId, slug, invite_expires_at: '2026-12-05T18:00:00Z' });
-  });
+  };
+  if (failValueSetup) {
+    await assert.rejects(provisionPreviewTenant(site, serviceKey, requestSite), /Partner preview setup failed \(HTTP 503\)/);
+    assert.deepEqual(actions.splice(0), [
+      'provision_tenant', 'configure_partner_preview_content', 'configure_partner_preview_value_adds'
+    ]);
+    failValueSetup = false;
+  }
+  const result = await provisionPreviewTenant(site, serviceKey, requestSite);
   assert.equal(result.slug, slug);
+  assert.deepEqual(actions, slug === 'remnant-nation'
+    ? ['provision_tenant', 'configure_partner_preview_content', 'configure_partner_preview_value_adds']
+    : ['provision_tenant']);
 }
 
 const tick = () => new Promise(resolve => setImmediate(resolve));

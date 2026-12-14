@@ -1,0 +1,36 @@
+.partner-value-add {
+  max-width: 50rem;
+}
+
+.partner-value-add h2 {
+  margin: 0 0 .5rem;
+  font-size: clamp(1.65rem, 4vw, 2.35rem);
+}
+
+.partner-value-add-list {
+  display: grid;
+  gap: .85rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.partner-value-add-card {
+  margin: 0;
+  padding: clamp(1rem, 3vw, 1.5rem);
+  background: #fff;
+  border: 1px solid #d9e0e6;
+  border-inline-start: .25rem solid var(--tenant-accent);
+  border-radius: .65rem;
+}
+
+.partner-value-add-card h3 { margin: 0 0 .65rem; }
+.partner-value-add-card p { margin: 0 0 .85rem; }
+.partner-value-add-card p:last-child { margin-bottom: 0; }
+.partner-value-add-card time { display: inline-block; margin-bottom: .45rem; }
+.partner-value-add-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .75rem 1rem; }
+.partner-value-add-actions a { color: #224f75; text-decoration: underline; }
+.partner-value-add .partner-action { border: 0; font: inherit; font-weight: 700; cursor: pointer; }
+.partner-value-add .partner-action:disabled { opacity: .6; cursor: wait; }
+.partner-value-add [role="status"]:empty { margin: 0; }
+.partner-value-add-report { white-space: pre-wrap; overflow-wrap: anywhere; }
