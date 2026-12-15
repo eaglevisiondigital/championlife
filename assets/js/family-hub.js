@@ -15,8 +15,8 @@
     year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: 'numeric', timeZoneName: 'short'
   });
   const requestedOrganization = new URLSearchParams(location.search).get('organization');
-  const organization = /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(requestedOrganization || '') && requestedOrganization.length <= 100
-    ? requestedOrganization : (window.CHAMPION_LIFE_SUPABASE?.tenantAccountSlug || 'champion-life');
+  const linkedOrganization = /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(requestedOrganization || '') && requestedOrganization.length <= 100
+    ? requestedOrganization : null;
   let generation = 0;
   let viewer = null;
   let signingOut = false;
@@ -189,10 +189,11 @@
     viewer = null;
     clear('Sign in with your own email to view your household and serving information.');
     signIn.hidden = false;
-    if (organization !== 'champion-life') {
-      const next = '/family-hub.html?' + new URLSearchParams({ organization });
-      signIn.href = '/discipleship-login.html?' + new URLSearchParams({ next });
-    }
+    const config = window.CHAMPION_LIFE_SUPABASE;
+    const organization = linkedOrganization || (config?.tenantPreview === true && config.tenantAccountSlug);
+    const next = organization && organization !== 'champion-life'
+      ? '/family-hub.html?' + new URLSearchParams({ organization }) : '/family-hub.html';
+    signIn.href = '/discipleship-login.html?' + new URLSearchParams({ next });
     signOut.hidden = true;
     refreshButton.hidden = true;
   }
@@ -214,6 +215,7 @@
       viewer = session.user.id;
       signOut.hidden = false;
       refreshButton.hidden = false;
+      const organization = linkedOrganization || window.CHAMPION_LIFE_SUPABASE?.tenantAccountSlug || 'champion-life';
       const response = await auth.client.rpc('family_hub', { p_organization: organization });
       if (request !== generation) return;
       const sameSession = (await auth.getSession())?.user?.id === session.user.id;
