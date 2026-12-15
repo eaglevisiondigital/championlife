@@ -73,7 +73,8 @@ export const guestFlowMigrationOrder=[
   '20261204080300_guest_dream_track.sql'
 ];
 export const guestIntakeMigrationOrder=[
-  '20261204130000_guest_intake.sql'
+  '20261204130000_guest_intake.sql',
+  '20261213183406_guest_card_delivery.sql'
 ];
 export const classroomCheckinMigrationOrder=[
   '20261206000100_classroom_checkin.sql',

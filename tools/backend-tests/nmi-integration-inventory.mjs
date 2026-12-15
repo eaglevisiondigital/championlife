@@ -85,6 +85,7 @@ export const serviceNotesCandidateBlobs=Object.freeze({
 });
 const december6ServiceNotesBlob='6d867a6d6c4fbb999e3efc7b806830e6529a5a84';
 const december9ServiceNotesBlob='befe0d4acb2629e38248e4d97e097d8c61655bd4';
+const december13ServiceNotesBlob='0eda6b270ee68293c859fa4479f67d65400e602b';
 const dreamTrackEntryBlobs=Object.freeze({
  'dream-track.html':'0cb8b76c936b0e6644211c006b0c5827126deaaf',
  'dream-track-access.html':'113133abe2a808ba45f6daa8bc1098175d74f0e7',
@@ -207,7 +208,7 @@ export function verifyIntegrationInventory({read,readRevision,files,nmiOrder,mig
  if(currentMain){
   readOutreachCoordinatorCandidate(beforeRound1,{round1:false});
   for(const [name,hash]of Object.entries(serviceNotesCandidateBlobs)){
-   assert([hash,december6ServiceNotesBlob,december9ServiceNotesBlob].includes(blob(beforeGuestFlow(name))),'Service notes candidate file: '+name);
+   assert([hash,december6ServiceNotesBlob,december9ServiceNotesBlob,december13ServiceNotesBlob].includes(blob(beforeGuestFlow(name))),'Service notes candidate file: '+name);
   }
   assert.equal(blob(read(watchLiveDetector)),watchLiveDetectorCandidateBlob,'Watch live detector candidate file: '+watchLiveDetector);
   for(const [name,hash]of Object.entries(basicsWorksheetCandidateBlobs))assert.equal(blob(beforePartnerPlatform(name)),hash,'Basics worksheet candidate file: '+name);
@@ -232,6 +233,13 @@ export function verifyIntegrationInventory({read,readRevision,files,nmiOrder,mig
  }
  if(guestFlowMigrationOrder.length)for(const [name,hash]of Object.entries(guestFlowCandidateBlobs)){
   assert(Object.hasOwn(protectedFiles.files,name),'Guest flow candidate must retain a historical pin: '+name);
+  // The published Dec 12 hours change (#233) followed the guest links.
+  // Check both revisions so the guest suite runs against the deployed tree.
+  if(name==='food.html' && guestIntakeMigrationOrder.includes('20261213183406_guest_card_delivery.sql')){
+   assert.equal(blob(readRevision('fdcf6a78d77af565a7a844f8ae2ada846f556bb5',name)),hash,'Guest links before #233');
+   assert.equal(blob(beforeGuestIntake(name)),'3a789ec3bf0ab7085b8a13f1f605a0ecc3e3bc8a','Published guest links after #233');
+   continue;
+  }
   assert.equal(blob(beforeGuestIntake(name)),hash,'Guest flow candidate file: '+name);
  }
  if(guestIntakeMigrationOrder.length)for(const [name,hash]of Object.entries(guestIntakeCandidateBlobs)){

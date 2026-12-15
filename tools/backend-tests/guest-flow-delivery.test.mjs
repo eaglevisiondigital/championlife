@@ -55,6 +55,7 @@ const setActor = async (id, role = 'authenticated') => {
 
 try {
   await db.exec(read('tools/backend-tests/fixtures/supabase-test-bootstrap.sql'));
+  await db.exec('alter table auth.users add column deleted_at timestamptz, add column banned_until timestamptz');
   await db.exec(read('supabase/bootstrap/automatic-rls.sql'));
   for (const file of readdirSync(new URL('supabase/migrations/', project)).filter(name => name.endsWith('.sql')).sort()) {
     await db.exec(read('supabase/migrations/' + file));
@@ -184,6 +185,90 @@ try {
   const sendFailure = guestDeliverySender(config, async () => { throw new Error('Synthetic network loss'); });
   assert.equal((await sendFailure({ channel: 'sms', destination: '+18505550198' }, { text: 'Test' })).state, 'held');
   assert.equal((await sendFailure({ channel: 'email', destination: 'guest@example.test' }, { text: 'Test' })).state, 'retry');
+
+  // /connection-card uses record_guest_intake, unlike the standalone prayer page.
+  const accessRoster = async () => (await query('select * from public.guest_team_access_roster()')).rows;
+  await setActor(outsider);
+  assert.deepEqual(await accessRoster(), []);
+  await setActor(admin);
+  const access = await accessRoster();
+  assert.deepEqual(access.map(entry => entry.display_name).sort(), ['Danielle Shaffer', 'Roddy Shaffer', 'Tania Deer']);
+  assert.ok(access.every(entry => entry.organization_id === org && entry.active && entry.assignment_id));
+  const setAccess = async active => {
+    for (const entry of access) {
+      const changed = await query(`update public.organization_person_tags set active=$1
+        where organization_id=$2 and person_id=$3 and tag_id=$4 and id=$5 returning active`,
+        [active, org, entry.person_id, entry.tag_id, entry.assignment_id]);
+      assert.deepEqual(changed.rows, [{ active }]);
+    }
+    assert.deepEqual((await accessRoster()).map(entry => entry.active), [active, active, active]);
+  };
+  await setAccess(false);
+  const intake = payload => value('select public.record_guest_intake($1) as value', [payload]);
+  const card = {
+    requestId: randomUUID(), visitNumber: 1, firstName: 'Synthetic', lastName: 'Card',
+    email: 'card@example.test', phone: '850-555-0196', newReturnTokenHash: 'd'.repeat(64),
+    interests: ["I'm New", 'Prayer Request'], wantsPrayer: true, notes: 'Confidential card prayer'
+  };
+  const teamKeys = rosterKey.slice(0, 6).sort();
+  const prayerKeys = ['danielle-shaffer', 'roddy-shaffer', 'tania-deer'];
+  const start = transport.length;
+  await setActor(null, 'service_role');
+  const firstCard = await intake(card);
+  assert.equal(firstCard.issueReturnToken, true);
+  assert.deepEqual(await intake(card), { ...firstCard, replayed: true });
+  assert.equal((await invoke(config.invokeSecret)).status, 200);
+  await setActor(null, 'postgres');
+  assert.equal(await value('select count(*)::int as value from private.guest_registrations where person_id=$1',
+    [firstCard.personId]), 1);
+  assert.deepEqual((await targets(firstCard.registrationId)).map(item => item.recipient_key), teamKeys);
+  assert.deepEqual(await targets(firstCard.prayerRequestId),
+    prayerKeys.map(recipient_key => ({ recipient_key, channel: 'email', state: 'pending' })));
+  assert.deepEqual(transport.slice(start).map(item => item.to[0]).sort(),
+    teamKeys.filter(key => !prayerKeys.includes(key)).map(key => key + '@example.test'));
+
+  // Re-enable through the same guarded update as staff. Pending work must become claimable.
+  await setActor(admin);
+  await setAccess(true);
+  await setActor(null, 'service_role');
+  assert.equal((await invoke(config.invokeSecret)).status, 200);
+  const cardDashboard = () => value('select public.guest_flow_dashboard($1) as value', [org]);
+  await setActor(roster.get('tania-deer'));
+  const board = await cardDashboard();
+  assert.deepEqual(board.guests.filter(item => item.person_id === firstCard.personId).map(item => item.visit_classification), ['first']);
+  assert.ok(board.prayers.some(item => item.id === firstCard.prayerRequestId && item.message === card.notes));
+
+  // A returning browser omits the unchanged prefilled fields, including the email.
+  const returning = {
+    requestId: randomUUID(), visitNumber: 2, returnTokenHash: card.newReturnTokenHash,
+    interests: [], wantsPrayer: false
+  };
+  await setActor(null, 'service_role');
+  const secondCard = await intake(returning);
+  assert.equal(secondCard.personId, firstCard.personId);
+  assert.deepEqual(await intake(returning), { ...secondCard, replayed: true });
+  const repeated = await intake({ ...returning, requestId: randomUUID() });
+  assert.equal(repeated.personId, firstCard.personId);
+  for (let batch = 0; batch < 2; batch++) assert.equal((await invoke(config.invokeSecret)).status, 200);
+  await setActor(roster.get('tania-deer'));
+  const guests = (await cardDashboard()).guests.filter(item => item.email === card.email);
+  assert.deepEqual(guests.map(item => [item.person_id, item.visit_classification]), [[firstCard.personId, 'second']]);
+  await setActor(null, 'postgres');
+  assert.equal(await value('select count(*)::int as value from public.organization_people where organization_id=$1 and email=$2',
+    [org, card.email]), 1);
+  assert.deepEqual(await targets(repeated.registrationId), []);
+  assert.deepEqual(await targets(secondCard.registrationId), [...teamKeys, 'guest'].sort()
+    .map(recipient_key => ({ recipient_key, channel: 'email', state: 'accepted' })));
+  assert.equal(await value('select count(*)::int as value from private.guest_dream_track_invites where person_id=$1',
+    [firstCard.personId]), 1);
+  const cardMail = transport.slice(start);
+  const recipients = subject => cardMail.filter(item => item.subject === subject).flatMap(item => item.to).sort();
+  assert.equal(cardMail.length, teamKeys.length * 2 + prayerKeys.length + 1);
+  assert.ok(cardMail.every(item => item.channel === 'email' && !item.text.includes(card.notes)));
+  assert.deepEqual(recipients('A prayer request was submitted'), prayerKeys.map(key => key + '@example.test'));
+  assert.deepEqual(recipients('A first-time guest registered'), teamKeys.map(key => key + '@example.test'));
+  assert.deepEqual(recipients('A second-time guest checked in'), teamKeys.map(key => key + '@example.test'));
+  assert.deepEqual(recipients('Your second-visit gift and Dream Track'), [card.email]);
   console.log('PASS guest workflow transactional notices, exact routing, mock email/SMS and Dream Track invitation delivery');
 } finally {
   await db.close();

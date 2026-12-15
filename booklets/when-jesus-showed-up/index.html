@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="dark" />
+<link rel="icon" href="data:," />
+<title>When Jesus Showed Up — Sermon Highlights</title>
+<style>
+  :root{
+    --bg:#121110;
+    --bg-soft:#1a1815;
+    --bg-card:#1e1b18;
+    --gold:#c9a86a;
+    --gold-bright:#e3c98a;
+    --gold-dim:#8a744a;
+    --text:#f2ece1;
+    --text-soft:#d8cfbf;
+    --text-muted:#a99f8d;
+    --line:rgba(201,168,106,.28);
+    --line-soft:rgba(201,168,106,.14);
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{
+    margin:0;
+    background:var(--bg);
+    color:var(--text);
+    font-family:Georgia, "Times New Roman", Times, serif;
+    font-size:19px;
+    line-height:1.65;
+    padding-bottom:max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px));
+    -webkit-font-smoothing:antialiased;
+  }
+  .page{
+    max-width:780px;
+    margin:0 auto;
+    padding:28px 22px 56px;
+  }
+
+  /* Header */
+  .meta{
+    text-align:center;
+    color:var(--text-muted);
+    font-size:.82rem;
+    letter-spacing:.14em;
+    text-transform:uppercase;
+    line-height:1.6;
+  }
+  .meta strong{color:var(--gold); font-weight:400;}
+  .ornament{
+    display:flex; align-items:center; gap:14px;
+    margin:22px auto 0; max-width:340px;
+  }
+  .ornament::before,.ornament::after{
+    content:""; flex:1; height:1px; background:var(--line);
+  }
+  .ornament span{color:var(--gold); font-size:1rem; line-height:1;}
+  h1{
+    margin:18px 0 0;
+    text-align:center;
+    font-size:clamp(2.4rem, 8vw, 3.9rem);
+    line-height:1.05;
+    font-weight:700;
+    color:#fff8ea;
+    letter-spacing:-.01em;
+  }
+  .subtitle{
+    text-align:center;
+    margin:14px auto 0;
+    max-width:560px;
+    color:var(--text-soft);
+    font-style:italic;
+    font-size:1.08rem;
+    line-height:1.55;
+  }
+
+  /* Big Idea */
+  .big-idea{
+    margin:32px 0 0;
+    background:var(--bg-card);
+    border:1px solid var(--line);
+    border-top:3px solid var(--gold);
+    padding:26px 26px 24px;
+    text-align:center;
+  }
+  .big-idea-label{
+    color:var(--gold);
+    font-size:.78rem;
+    letter-spacing:.22em;
+    text-transform:uppercase;
+    margin:0 0 12px;
+  }
+  .big-idea p{
+    margin:0;
+    font-size:clamp(1.25rem, 3.6vw, 1.5rem);
+    line-height:1.45;
+    color:#fff6e0;
+  }
+
+  /* Sections */
+  section{margin-top:38px}
+  .section-label{
+    color:var(--gold);
+    font-size:.78rem;
+    letter-spacing:.2em;
+    text-transform:uppercase;
+    margin:0 0 10px;
+  }
+  h2{
+    margin:0;
+    font-size:clamp(1.55rem, 5vw, 2rem);
+    line-height:1.2;
+    color:var(--gold-bright);
+    font-weight:700;
+  }
+  h2 .num{
+    color:var(--gold);
+    margin-right:.35em;
+  }
+  .scripture{
+    display:inline-block;
+    margin-top:10px;
+    padding:6px 12px;
+    border:1px solid var(--line);
+    color:var(--gold-bright);
+    font-size:.92rem;
+    line-height:1.4;
+    background:rgba(201,168,106,.07);
+  }
+  ul{
+    list-style:none;
+    margin:18px 0 0;
+    padding:0;
+  }
+  li{
+    position:relative;
+    padding-left:26px;
+    margin:0 0 14px;
+    color:var(--text-soft);
+  }
+  li::before{
+    content:"";
+    position:absolute;
+    left:2px; top:.62em;
+    width:7px; height:7px;
+    background:var(--gold);
+    transform:rotate(45deg);
+    flex:none;
+  }
+  li strong{color:var(--text); font-weight:700;}
+  li em{color:#efe6d2;}
+  blockquote{
+    margin:18px 0 0;
+    padding:16px 18px;
+    border-left:3px solid var(--gold);
+    background:var(--bg-soft);
+    color:#f5ecd6;
+    font-style:italic;
+    font-size:1.08rem;
+    line-height:1.55;
+  }
+  blockquote cite{
+    display:block; margin-top:8px;
+    font-style:normal; font-size:.88rem; color:var(--text-muted);
+    letter-spacing:.04em;
+  }
+  .divider{
+    height:1px; background:var(--line-soft); margin:40px 0 0; border:0;
+  }
+
+  /* Conclusion */
+  .conclusion{
+    background:var(--bg-soft);
+    border:1px solid var(--line-soft);
+    padding:24px 24px 10px;
+  }
+  .conclusion h2{font-size:1.55rem}
+
+  footer{
+    margin-top:44px;
+    padding-top:22px;
+    border-top:1px solid var(--line);
+    text-align:center;
+    color:var(--text-muted);
+    font-size:.98rem;
+    line-height:1.6;
+  }
+  footer strong{color:var(--gold-bright); font-weight:400;}
+  footer .church{color:var(--text-soft);}
+
+  @media (max-width:560px){
+    body{font-size:18px}
+    .page{padding:22px 18px 48px}
+    .big-idea{padding:22px 18px 20px}
+    .conclusion{padding:20px 18px 6px}
+    li{padding-left:22px}
+  }
+  @media print{
+    body{background:#fff; color:#111}
+    .big-idea,.conclusion,blockquote{background:#fff}
+  }
+</style>
+</head>
+<body>
+<main class="page">
+
+  <p class="meta">Sunday, December 13, 2026 &nbsp;•&nbsp; <strong>Champion Life Church</strong><br>Sermon Highlights</p>
+
+  <div class="ornament" aria-hidden="true"><span>✦</span></div>
+
+  <h1>When Jesus<br>Showed Up</h1>
+  <p class="subtitle">Christmas is not only about a baby in a manger — it is about the moment God showed up in person.</p>
+
+  <div class="big-idea">
+    <p class="big-idea-label">The Big Idea</p>
+    <p>When Jesus showed up, heaven rejoiced and wise men brought their best — because He first gave us His best, we give Him ours.</p>
+  </div>
+
+  <section aria-labelledby="intro-heading">
+    <p class="section-label" id="intro-heading">Introduction</p>
+    <ul>
+      <li>Christmas is not only about a baby in a manger — it is about the moment <strong>God showed up in person</strong>.</li>
+      <li>When Jesus showed up, everything responded: <strong>heaven celebrated</strong>, and <strong>earth brought gifts</strong>.</li>
+    </ul>
+  </section>
+
+  <hr class="divider">
+
+  <section aria-labelledby="p1">
+    <p class="section-label">Point One</p>
+    <h2 id="p1"><span class="num">1.</span>When Jesus Showed Up, the Angels Rejoiced Greatly</h2>
+    <span class="scripture">Luke 2:10–14 (NKJV)</span>
+    <blockquote>
+      “Good tidings of great joy” — a multitude of the heavenly host praising God.
+    </blockquote>
+    <ul>
+      <li>Heaven knew what earth did not yet know — <strong>the Savior had arrived</strong>.</li>
+      <li><strong>Joy is heaven’s response to Jesus.</strong></li>
+      <li>If angels rejoiced at His coming, the church ought to rejoice in His presence.</li>
+    </ul>
+  </section>
+
+  <hr class="divider">
+
+  <section aria-labelledby="p2">
+    <p class="section-label">Point Two</p>
+    <h2 id="p2"><span class="num">2.</span>When Jesus Showed Up, the Wise Men Brought Their Best</h2>
+    <span class="scripture">Matthew 2:1–2, 11 (NKJV)</span>
+    <ul>
+      <li>They came from the East, <strong>fell down and worshiped</strong>, and opened their treasures: <strong>gold, frankincense, and myrrh</strong>.</li>
+      <li>A long, costly journey — likely <strong>800 miles or more</strong> from Babylon or Persia.</li>
+      <li>Their giving matched their revelation of who He is.</li>
+      <li>They did not bring leftovers — they brought <strong>treasures fit for a King</strong>.</li>
+    </ul>
+  </section>
+
+  <hr class="divider">
+
+  <section aria-labelledby="p3">
+    <p class="section-label">Point Three</p>
+    <h2 id="p3"><span class="num">3.</span>He Gave Us His Best — So We Give Him Ours</h2>
+    <span class="scripture">John 3:16 &nbsp;•&nbsp; 2 Corinthians 9:15 (NKJV)</span>
+    <blockquote>
+      “Thanks be to God for His indescribable gift!”
+      <cite>— 2 Corinthians 9:15 (NKJV)</cite>
+    </blockquote>
+    <ul>
+      <li>God gave His <strong>only begotten Son</strong> — heaven’s best, delivered to us.</li>
+      <li>Our offering is not paying Him back — it is <strong>worship answering His gift</strong>.</li>
+      <li>He is the One we give to, and <strong>He is worthy of our best</strong>.</li>
+    </ul>
+  </section>
+
+  <section class="conclusion" aria-labelledby="conc">
+    <p class="section-label">Conclusion</p>
+    <h2 id="conc">Join the Joy. Bring Your Best.</h2>
+    <ul>
+      <li>Today we join the <strong>angels’ joy</strong> and the <strong>wise men’s worship</strong>.</li>
+      <li>He gave us His best; <strong>we deliver our best to Him</strong>.</li>
+    </ul>
+  </section>
+
+  <footer>
+    <strong>Pastor Roddy Shaffer</strong> &nbsp;•&nbsp; <span class="church">Champion Life Church</span><br>
+    Fort Walton Beach, Florida
+  </footer>
+
+</main>
+</body>
+</html>

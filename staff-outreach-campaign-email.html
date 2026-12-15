@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Campaign Email · SowGo</title>
+  <link rel="icon" type="image/png" href="assets/images/sowgo-logo.png">
+  <link rel="stylesheet" href="assets/css/outreach-campaigns.css">
+  <link rel="stylesheet" href="assets/css/staff-portal.css">
+  <link rel="stylesheet" href="assets/css/outreach-campaign-email.css">
+</head>
+<body class="staff-portal">
+  <a class="staff-skip" href="#staff-main">Skip to Workspace</a>
+  <div class="campaign-shell">
+    <aside class="campaign-sidebar" aria-label="Staff Navigation">
+      <a class="campaign-brand" href="/" aria-label="Champion Life Home">
+        <img src="assets/images/sowgo-logo-light.png" alt="SowGo">
+      </a>
+      <nav aria-label="Outreach Staff">
+        <a href="staff-people.html">People &amp; Follow-Up</a>
+        <a href="staff-outreach-registration.html">Registration &amp; Check-In</a>
+        <a href="staff-outreach-campaign-email.html" aria-current="page">Campaign Email</a>
+      </nav>
+      <div class="staff-sidebar-footer">
+        <a href="/">Back to Champion Life</a>
+        <a class="staff-propel-credit" href="https://kingdompropel.com/" target="_blank" rel="noopener noreferrer" aria-label="Powered by Kingdom Propel (opens in new tab)">
+          <span>Powered by</span>
+          <img src="assets/images/propel-logo-header-transparent.png" alt="Propel by Eagle Vision" width="164" height="34">
+        </a>
+      </div>
+    </aside>
+
+    <div class="staff-body">
+      <header class="staff-topbar">
+        <span>SowGo <span class="staff-topbar-divider" aria-hidden="true">/</span> Staff Portal</span>
+        <div id="staff-session" class="staff-session" hidden>
+          <span class="staff-session-identity"><span>Signed In As</span><span id="staff-session-email"></span></span>
+          <button id="staff-logout" type="button">Log Out</button>
+        </div>
+      </header>
+      <p id="staff-session-message" class="staff-session-message" role="status"></p>
+      <main id="staff-main" class="staff-main" tabindex="-1">
+        <div id="outreach-campaign-email">
+          <h1>Campaign Email</h1>
+          <p id="campaign-email-error" class="campaign-email-error" role="alert" hidden></p>
+          <p id="campaign-email-status" class="campaign-email-status" role="status">Loading your workspace…</p>
+          <p id="campaign-email-sign-in" hidden><a class="campaign-button campaign-gold" href="outreach-login.html">Sign In</a></p>
+
+          <div id="campaign-email-workspace" hidden>
+            <label class="campaign-email-campaign" for="campaign-email-campaign">Outreach Campaign</label>
+            <select id="campaign-email-campaign">
+              <option value="">Choose a campaign</option>
+            </select>
+
+            <div id="campaign-email-campaign-content" hidden>
+              <section class="campaign-panel" aria-labelledby="campaign-email-audience-title">
+                <h2 id="campaign-email-audience-title">Recipients</h2>
+                <p id="campaign-email-audience" aria-live="polite"></p>
+              </section>
+
+              <div class="campaign-email-composer">
+                <form id="campaign-email-draft" class="campaign-panel" aria-labelledby="campaign-email-draft-title">
+                  <h2 id="campaign-email-draft-title">Compose</h2>
+                  <label for="campaign-email-subject">Subject</label>
+                  <input id="campaign-email-subject" name="subject" type="text" maxlength="200" required>
+                  <label for="campaign-email-body">Message</label>
+                  <textarea id="campaign-email-body" name="body" rows="12" maxlength="8000" aria-describedby="campaign-email-format" required></textarea>
+                  <p id="campaign-email-format" class="campaign-muted">Use [FIRST NAME] for personalization. When a first name is unavailable, the email uses “friend”. Put HTTPS links on their own lines to display them as buttons.</p>
+                  <button type="submit" id="campaign-email-render">Preview Email</button>
+                </form>
+
+                <section id="campaign-email-preview" class="campaign-panel" aria-labelledby="campaign-email-preview-title" hidden>
+                  <h2 id="campaign-email-preview-title">SowGo Preview</h2>
+                  <p id="campaign-email-preview-subject"></p>
+                  <iframe id="campaign-email-preview-frame" title="Rendered SowGo email" sandbox="" referrerpolicy="no-referrer"></iframe>
+                  <button type="button" id="campaign-email-review" class="campaign-gold" disabled>Review Send</button>
+                </section>
+              </div>
+
+              <section class="campaign-panel" aria-labelledby="campaign-email-history-title">
+                <div class="campaign-email-section-heading">
+                  <h2 id="campaign-email-history-title">Delivery History</h2>
+                  <button type="button" id="campaign-email-refresh">Refresh History</button>
+                </div>
+                <div id="campaign-email-history"></div>
+              </section>
+            </div>
+          </div>
+
+          <dialog id="campaign-email-confirmation" aria-labelledby="campaign-email-confirmation-title" aria-describedby="campaign-email-confirmation-audience">
+            <h2 id="campaign-email-confirmation-title">Confirm Send</h2>
+            <p id="campaign-email-confirmation-audience"></p>
+            <p id="campaign-email-confirmation-subject"></p>
+            <div class="campaign-actions">
+              <button id="campaign-email-cancel" type="button" autofocus>Cancel</button>
+              <button id="campaign-email-send" class="campaign-gold" type="button">Send Email</button>
+            </div>
+          </dialog>
+        </div>
+      </main>
+    </div>
+  </div>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="assets/js/supabase-config.js"></script>
+  <script src="assets/js/champion-life-auth.js"></script>
+  <script src="assets/js/outreach-staff-session.js"></script>
+  <script src="assets/js/outreach-staff-common.js"></script>
+  <script src="assets/js/outreach-campaign-email.js"></script>
+</body>
+</html>

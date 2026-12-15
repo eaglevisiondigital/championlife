@@ -6,6 +6,9 @@
   if (!auth?.client?.auth || !registration) return;
 
   const campaignId = new URLSearchParams(location.search).get('campaign')?.toLowerCase();
+  const hasCampaignId = campaignId && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(campaignId);
+  const email = document.createElement('a');
+  email.textContent = 'Campaign Email';
   const link = document.createElement('a');
   link.textContent = 'Pre-Checklist Submissions';
   const setup = document.createElement('a');
@@ -17,6 +20,7 @@
     generation++;
     link.remove();
     setup.remove();
+    email.remove();
   }
 
   async function refresh() {
@@ -27,10 +31,11 @@
       const user = await auth.getUser();
       if (version !== generation || !user || user.is_anonymous) return;
       const workspaceResult = auth.client.rpc('outreach_prechecklist_workspace', {p_action:'campaigns'});
-      const setupResult = campaignId && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(campaignId)
+      const setupResult = hasCampaignId
         ? auth.client.rpc('outreach_prechecklist_setup', {p_action:'get',p_campaign:campaignId,p_payload:{}})
         : undefined;
-      const [workspace, configuration] = await Promise.allSettled([workspaceResult, setupResult]);
+      const emailResult = auth.client.rpc('outreach_campaign_email_workspace', {p_action:'campaigns'});
+      const [workspace, configuration, campaigns] = await Promise.allSettled([workspaceResult, setupResult, emailResult]);
       if (version !== generation) return;
       const result = workspace.value;
       if (!result?.error && Array.isArray(result?.data?.campaigns)) {
@@ -45,8 +50,14 @@
         setup.href = '/staff-outreach-prechecklist.html?' + new URLSearchParams({campaign:campaignId, setup:'1'});
         (link.isConnected ? link : registration).after(setup);
       }
+      const emailCampaigns = campaigns.value?.data;
+      if (!campaigns.value?.error && Array.isArray(emailCampaigns) && emailCampaigns.length) {
+        const sameCampaign = emailCampaigns.some(row => row.id === campaignId);
+        email.href = '/staff-outreach-campaign-email.html' + (sameCampaign ? '?campaign=' + encodeURIComponent(campaignId) : '');
+        (setup.isConnected ? setup : link.isConnected ? link : registration).after(email);
+      }
     } catch {
-      // Older backends may lack the RPC. Registration still loads independently.
+      // Older backends may lack one of these RPCs. Registration loads independently.
     }
   }
 
