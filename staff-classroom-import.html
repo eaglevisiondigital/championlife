@@ -36,8 +36,9 @@
                 <label>Planning Center CSV <input id="planning-center-file" type="file" accept=".csv,text/csv" required></label>
               </div>
               <p>Include household and child IDs, names, and a household adult with an email address or phone number.</p>
-              <p>If the CSV uses general People columns, include each person's Child flag or Household Relationship.</p>
+              <p>If the CSV uses general People columns, include each person's Child flag or Household Relationship. For households with multiple adults, identify the primary contact. This import uses one adult per household. It uses the adult’s name, email and phone, and does not import adult profile details or child contact information.</p>
               <p>Optional columns include date of birth, grade, allergies, medical notes, emergency note and own treats. Use a pipe between separate allergies.</p>
+              <p>Use a CSV up to 2 MB. Review excluded records and any unmapped columns before confirming. Large files are saved in separate batches, keeping each family together.</p>
               <button id="planning-center-review" type="submit" class="campaign-gold">Run dry run</button>
               <button id="planning-center-apply" type="button" class="campaign-gold" hidden>Confirm import</button>
             </fieldset>

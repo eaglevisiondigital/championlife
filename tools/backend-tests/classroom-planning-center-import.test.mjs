@@ -2,12 +2,13 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
+import { largeExport, mixedExport } from './fixtures/classroom-planning-center-scale.mjs';
 import { localPostgres } from './local-postgres.mjs';
 import { nmiMigrationOrder } from './migration-order.mjs';
 
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
 const parserSource = read('../../assets/js/classroom-checkin-import.js');
-const { planningCenterHouseholds } = await import('data:text/javascript;base64,' + Buffer.from(parserSource).toString('base64'));
+const { planningCenterHouseholds, reviewPlanningCenterRows, planPlanningCenterImport, confirmPlanningCenterImport } = await import('data:text/javascript;base64,' + Buffer.from(parserSource).toString('base64'));
 const file = read('fixtures/classroom-planning-center-synthetic.csv');
 const records = planningCenterHouseholds(file);
 assert.equal(records.length, 3);
@@ -29,6 +30,42 @@ const olderParticipant = planningCenterHouseholds([
   'pc-learning,Synthetic Learning Household,pc-learning-adult,Sample,Guardian,Head of Household,No,guardian-learning@example.test,,',
   'pc-learning,Synthetic Learning Household,pc-learning-participant,Sample,Participant,Child,Yes,,7/1/1987,17'
 ].join('\n'));
+
+const mixed = reviewPlanningCenterRows(mixedExport());
+const counts = {};
+for (const { code, message } of mixed.rejected) {
+  assert(message);
+  counts[code] = (counts[code] || 0) + 1;
+}
+assert.equal(mixed.total, 1666);
+assert.deepEqual(counts, {
+  column_count: 1, invalid_household_id: 1, empty_row: 1, invalid_child_id: 1, invalid_child_name: 1,
+  invalid_birth_date: 2, invalid_flag: 1, invalid_adult_contact: 1, missing_adult: 1,
+  duplicate_child_id: 2, conflicting_role: 1, missing_role: 1, additional_adult: 1, no_child: 1
+});
+assert.deepEqual(mixed.rejected.map(item => item.record), Array.from({ length: 16 }, (_, i) => 1651 + i));
+assert.deepEqual(mixed.accepted.flatMap(entry => entry.records).sort((a, b) => a - b), Array.from({ length: 1650 }, (_, i) => i + 1));
+console.log('PASS synthetic mixed export, 1650 eligible and 16 excluded', counts);
+
+assert.equal(mixed.accepted[0].row.children[0].medical_notes, 'Call, then\ncheck in.');
+const shared = reviewPlanningCenterRows(largeExport().replace('family1099@example.test', 'family599@example.test'));
+assert.deepEqual(shared.rejected.map(row => [row.record, row.code]), [[600, 'shared_contact'], [1100, 'shared_contact']]);
+assert.deepEqual(reviewPlanningCenterRows(file.replace('Avery,North,avery-migration', 'Other,North,avery-migration'))
+  .rejected.map(row => row.code), ['ambiguous_adult', 'ambiguous_adult']);
+const people = reviewPlanningCenterRows([
+  'Household ID,Person ID,First Name,Last Name,Child,Household Primary Contact,Email,Extra',
+  'family,adult1,Morgan,Example,No,No,morgan@example.test,',
+  'family,child1,Casey,Example,Yes,No,,',
+  'family,adult2,River,Example,No,Yes,river@example.test,',
+  'alone,adult3,Charlie,Test,No,Yes,charlie@example.test,',
+  'unknown,unknown1,Taylor,Test,,,,'
+].join('\n'));
+assert.deepEqual(people.accepted[0].records, [2, 3]);
+assert.equal(people.accepted[0].row.adult.email, 'river@example.test');
+assert.deepEqual(people.rejected.map(row => row.code), ['additional_adult', 'no_child', 'missing_role']);
+assert.deepEqual(people.unmapped, ['Extra']);
+assert.throws(() => reviewPlanningCenterRows(file + '"unclosed'), /never closes/);
+await assert.rejects(planPlanningCenterImport(file, async () => { throw { code: '42501' }; }), { code: '42501' });
 
 const db = process.env.TEST_NATIVE_PG === '1' ? await localPostgres() : new PGlite();
 const query = (statement, args) => db.query(statement, args);
@@ -137,6 +174,53 @@ try {
     where p.organization_id = $1 and p.last_name = 'Participant'`, [org]);
   assert.deepEqual(imported, { birth_date: '1987-07-01', grade: '17', relationship: 'child', is_child: true });
   console.log('PASS synthetic Planning Center CSV dry run, atomic import, restricted access, field preservation and duplicate-free retry');
+
+  // Full-size synthetic export. Siblings more than 1,000 records apart must be
+  // reviewed together. This file exceeds both original front-end and RPC caps.
+  const bulk = largeExport();
+  await become(admin);
+  const request = (rows, confirmation) => importCsv(org, rows, confirmation);
+  // One household conflicts with an existing mapped identity. The two
+  // unaffected households can still be reviewed. No split can bypass a
+  // collision within the same household.
+  const conflict = await planPlanningCenterImport(file.replaceAll('avery-migration@example.test', 'new@example.test').replaceAll('+15555550141', ''), request);
+  assert.deepEqual(conflict.rejected.map(({ record, code }) => [record, code]), [
+    [1, 'staff_reconciliation'], [2, 'staff_reconciliation']
+  ]);
+  assert.deepEqual(conflict.batches.flatMap(batch => batch.records), [3, 4, 5]);
+  const summary = review => {
+    const count = field => review.batches.reduce((sum, batch) => sum + batch.result[field], 0);
+    assert.ifError(review.failed);
+    assert.deepEqual(review.rejected, []);
+    assert.equal(new Set(review.batches.flatMap(batch => batch.records)).size, 1666);
+    return ['households_matched', 'households_created', 'children_matched', 'children_created'].map(count);
+  };
+  const first = await planPlanningCenterImport(bulk, request);
+  assert.deepEqual(summary(first), [0, 1100, 0, 1666]);
+  const invalid = await confirmPlanningCenterImport(first, async () => null);
+  assert.match(invalid.failed.message, /did not verify/);
+  assert.equal(invalid.batches.length, 0);
+  const interrupted = await confirmPlanningCenterImport(first, async (rows, token) => {
+    if (token === first.batches[1].result.confirmation) throw { code: '40001' };
+    return { ...first.batches[0].result, confirmation: null };
+  });
+  assert.equal(interrupted.failed.code, '40001');
+  assert.deepEqual(interrupted.batches.map(batch => batch.records), [first.batches[0].records]);
+  assert.deepEqual(summary(await confirmPlanningCenterImport(first, request)), [0, 1100, 0, 1666]);
+  const repeat = await planPlanningCenterImport(bulk, request);
+  assert.deepEqual(summary(repeat), [1100, 0, 1666, 0]);
+  assert.deepEqual(summary(await confirmPlanningCenterImport(repeat, request)), [1100, 0, 1666, 0]);
+  const eligible = await planPlanningCenterImport(mixedExport(), request);
+  assert.deepEqual(eligible.rejected, mixed.rejected);
+  const importedPeople = await confirmPlanningCenterImport(eligible, request);
+  assert.ifError(importedPeople.failed);
+  assert.equal(importedPeople.batches.flatMap(batch => batch.records).length, 1650);
+  assert.equal(importedPeople.batches.reduce((n, batch) => n + batch.result.children_matched, 0), 1100);
+  assert.equal(importedPeople.batches.reduce((n, batch) => n + batch.result.households_matched, 0), 550);
+  await db.exec('reset role');
+  assert.equal(await value("select count(*)::integer as value from private.classroom_planning_children where external_id ~ '^p[0-9]+$'"), 1666);
+  assert.equal(await value("select count(*)::integer as value from private.classroom_planning_households where external_id ~ '^hh[0-9]+$'"), 1100);
+  console.log(`PASS local Planning Center 1666 child rows and 1100 households in ${first.batches.length} batches. All confirmed twice with zero duplicates.`);
 } finally {
   await db.close();
 }

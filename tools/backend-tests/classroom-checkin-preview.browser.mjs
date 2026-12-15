@@ -1110,6 +1110,23 @@ async function verifyImport() {
     await report.getByRole('heading', { name: 'Import complete', exact: true }).waitFor();
     await report.getByText('Households matched 3, created 0.').waitFor();
     await report.getByText('Children matched 5, created 0.').waitFor();
+    const mixed = [
+      'Household ID,Child ID,First Name,Last Name,Parent First Name,Parent Last Name,Parent Email,Birthday',
+      'pc-review,pc-1,Lee,Sample,Avery,Sample,avery-review@example.test,9/1/2020',
+      'pc-review,pc-2,River,Sample,Avery,Sample,avery-review@example.test,2/30/2020',
+      ',,,,,,,'
+    ].join('\r\n');
+    await enabled.locator('#planning-center-file').setInputFiles({
+      name: 'review.csv', mimeType: 'text/csv', buffer: Buffer.from(mixed)
+    });
+    await review.click();
+    await report.getByText('Source records 3. Ready 1. Excluded 2.').waitFor();
+    await report.getByText(/invalid_birth_date.*Records 2\./).waitFor();
+    await report.getByText(/empty_row.*Records 3\./).waitFor();
+    await enabled.getByRole('button', { name: 'Confirm import', exact: true }).click();
+    await report.getByText('Source records 3. Confirmed 1. Excluded 2.').waitFor();
+    await report.getByText(/invalid_birth_date.*Records 2\./).waitFor();
+    await report.getByText(/empty_row.*Records 3\./).waitFor();
     assert(signIns.includes('migration'));
   });
 }
