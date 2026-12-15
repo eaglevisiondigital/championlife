@@ -121,7 +121,10 @@ for(const path of Object.keys(serveTeamsCandidateBlobs)){
  });
 }
 for(const path of Object.keys(guestFlowCandidateBlobs)){
- const label=new RegExp('Guest flow candidate file: '+path);
+ const label=path==='food.html'?/Published guest links after #233/:new RegExp('Guest flow candidate file: '+path);
+ if(path==='food.html')reject({},/Guest links before #233/,{
+  readRevision:(revision,name)=>revision==='fdcf6a78d77af565a7a844f8ae2ada846f556bb5'&&name===path?Buffer.from('changed pre-#233 file'):source.readRevision(revision,name)
+ });
  if(Object.hasOwn(guestIntakeCandidateBlobs,path)){
   reject({},label,{
    readRevision:(revision,name)=>revision===guestIntakeBase&&name===path?Buffer.from('changed pre-guest intake file'):source.readRevision(revision,name)

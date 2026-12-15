@@ -116,10 +116,14 @@ try {
       }
       if (request.method() !== 'GET') return route.abort();
       if (remote) return route.continue();
-      const path = new URL(`.${url.pathname}`, root);
+      // Mirror the two Netlify account rewrites when running on the local fixture.
+      const file = url.pathname === '/discipleship-login.html' ? '/tenant-account-legacy.html'
+        : url.pathname === '/account/champion-life/sign-in' ? '/tenant-account-sign-in.html'
+        : url.pathname;
+      const path = new URL(`.${file}`, root);
       if (!path.href.startsWith(root.href)) return route.abort();
       try {
-        return route.fulfill({ body: await readFile(path), contentType: byteTypes[extname(url.pathname)] || 'application/octet-stream' });
+        return route.fulfill({ body: await readFile(path), contentType: byteTypes[extname(file)] || 'application/octet-stream' });
       } catch {
         return route.fulfill({ status: 404 });
       }
@@ -129,11 +133,12 @@ try {
     page.setDefaultTimeout(8000);
     await page.clock.setFixedTime(evidenceTime);
     await page.goto(`${origin}/discipleship-login.html?${new URLSearchParams({ next })}`);
-    await page.locator('#loginEmail').fill(member.email);
-    await page.locator('#sendCodeBtn').click();
-    await page.locator('#loginCode').waitFor();
-    await page.locator('#loginCode').fill(outbox.get(member.email));
-    await page.locator('#verifyCodeBtn').click();
+    await page.waitForURL(url => url.pathname === '/account/champion-life/sign-in' && url.searchParams.get('next') === next);
+    await page.locator('#sign-in-email').fill(member.email);
+    await page.locator('#email-sign-in button[type="submit"]').click();
+    await page.locator('#sign-in-code').waitFor();
+    await page.locator('#sign-in-code').fill(outbox.get(member.email));
+    await page.locator('#code-sign-in button[type="submit"]').click();
     const expected = new URL(next, origin);
     await page.waitForURL(url => url.pathname === expected.pathname &&
       url.hash === expected.hash && [...expected.searchParams].every(([key, value]) => url.searchParams.get(key) === value));
