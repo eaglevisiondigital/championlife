@@ -317,6 +317,9 @@ async function open(profile, { signIn, geolocation, simulatedCamera = false } = 
   });
   const page = await context.newPage();
   page.setDefaultTimeout(10000);
+  // A hosted sign-in navigates twice and can still be loading the station's
+  // scripts after the auth callback. Give navigation its own network budget.
+  if (hosted) page.setDefaultNavigationTimeout(45000);
   if (signIn) {
     const url = new URL(signIn, origin);
     await page.goto(new URL('/discipleship-login.html?' + new URLSearchParams({ next: url.pathname + url.search }), origin).href);
@@ -1511,8 +1514,15 @@ try {
   block('background geofence push', 'Foreground geofence tested with a simulated location. App-store build and background push unavailable to this harness.');
 } catch (error) {
   proofError = error.message;
+  console.error(error.stack || proofError);
 } finally {
-  await Promise.allSettled([...contexts].map(context => context.close()));
+  // Stop page activity before draining intercepted requests. Closing a context
+  // with route.fetch in flight disposes its request client and masks the result.
+  await Promise.all([...contexts].map(async context => {
+    await Promise.all(context.pages().map(page => page.close()));
+    await context.unrouteAll({ behavior: 'wait' });
+    await context.close();
+  }));
   await browser?.close();
   if (server.listening) await new Promise(done => server.close(done));
   await dbFixture?.close();
