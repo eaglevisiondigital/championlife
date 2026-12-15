@@ -9,7 +9,7 @@ const migration = file => source(`supabase/migrations/${file}`);
 const dbOptions = { extensions: { pgcrypto } };
 const id = n => `76000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const allowedRpcs = new Set([
-  'family_hub', 'guest_team_context', 'partner_platform_context', 'staff_workspace_context', 'shared_platform_context',
+  'family_hub', 'serve_member_context', 'guest_team_context', 'partner_platform_context', 'staff_workspace_context', 'shared_platform_context',
   'classroom_contact_household', 'classroom_account_notices', 'classroom_planning_center_import',
   'classroom_teacher_resources', 'classroom_walkthrough', 'classroom_attendance_summary',
   'classroom_edit_unprinted_arrival', 'classroom_read_queued_review', 'classroom_review_queued_labels',

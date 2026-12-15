@@ -118,3 +118,18 @@ export function withoutClassroomCheckInFiles(manifest) {
   assert.deepEqual(additions.sort(), classroomCheckInFiles, 'Exactly the reviewed Classroom Check-In entries appear once');
   return manifest.filter(file => !classroomCheckInFiles.includes(file));
 }
+
+const serveTeamsFiles = [
+  'assets/css/my-serving.css',
+  'assets/css/serve-teams.css',
+  'assets/js/my-serving.js',
+  'assets/js/serve-teams.js',
+  'my-serving.html',
+  'serve-teams.html'
+];
+
+export function withoutServeTeamsFiles(manifest) {
+  const additions = manifest.filter(file => serveTeamsFiles.includes(file));
+  assert.deepEqual(additions.sort(), serveTeamsFiles, 'Exactly six Serve Teams entries appear once');
+  return manifest.filter(file => !serveTeamsFiles.includes(file));
+}

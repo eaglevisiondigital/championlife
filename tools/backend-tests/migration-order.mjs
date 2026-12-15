@@ -97,9 +97,16 @@ export const classroomCheckinMigrationOrder=[
   '20261210110100_classroom_read_queued_review.sql',
   '20261210121000_classroom_puppet_skits.sql'
 ];
+export const serveTeamsMigrationOrder=[
+  '20261206100000_global_propel_serve_teams.sql',
+  '20261206100100_global_propel_serve_delivery.sql',
+  '20261206102000_global_propel_serve_people.sql',
+  '20261215170157_reconcile_classroom_and_serve_family_hub.sql'
+];
 export const nmiOrder=[...productionOrder,...givingOrder,...integrationOrder,...executionOrder,...gate0Order,...checkoutOrder];
 // NMI fixtures use the exact current-main and candidate inventories.
 export const nmiMigrationOrder=selectIntegrationMigrationOrder({
   ...diskInventory(new URL('../../',import.meta.url)),
-  nmiOrder,currentMainOrder,peopleRound1Order,tenantMigrationOrder,partnerPlatformMigrationOrder,guestFlowMigrationOrder,guestIntakeMigrationOrder,classroomCheckinMigrationOrder
+  nmiOrder,currentMainOrder,peopleRound1Order,tenantMigrationOrder,partnerPlatformMigrationOrder,guestFlowMigrationOrder,guestIntakeMigrationOrder,
+  classroomCheckinMigrationOrder,serveTeamsMigrationOrder
 });

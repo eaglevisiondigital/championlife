@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Serve Teams</title>
+  <link rel="stylesheet" href="assets/css/serve-teams.css">
+</head>
+<body>
+  <a class="serve-skip" href="#serve-main">Skip to schedule</a>
+  <header class="serve-header">
+    <div class="serve-header-content">
+      <p id="serve-organization" class="serve-organization"></p>
+      <nav class="serve-account" aria-label="Account">
+        <a id="serve-my-serving" href="my-serving.html" hidden>My Serving</a>
+        <a id="serve-sign-in" href="discipleship-login.html" hidden>Sign in</a>
+        <button id="serve-sign-out" type="button" hidden>Sign out</button>
+      </nav>
+    </div>
+  </header>
+  <main id="serve-main" class="serve-main" tabindex="-1">
+    <div class="serve-title">
+      <h1 id="serve-title">Serve Teams</h1>
+      <div id="serve-tenant-picker"></div>
+    </div>
+    <p id="serve-status" class="serve-status" role="status">Checking your account…</p>
+    <nav id="serve-sections" class="serve-sections" aria-label="Serve Teams workspace" hidden></nav>
+    <div id="serve-workspace"></div>
+  </main>
+  <dialog id="serve-roster-dialog" class="serve-dialog" aria-labelledby="serve-roster-title">
+    <div class="serve-dialog-actions">
+      <button type="button" id="serve-print" class="serve-primary">Print roster</button>
+      <form method="dialog"><button type="submit">Close</button></form>
+    </div>
+    <div id="serve-print-content"></div>
+  </dialog>
+  <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script defer src="assets/js/supabase-config.js"></script>
+  <script defer src="assets/js/champion-life-auth.js"></script>
+  <script defer src="assets/js/serve-teams.js"></script>
+</body>
+</html>
