@@ -60,8 +60,6 @@ for (const migration of [
  'supabase/migrations/20261203000100_global_propel_people_serving_foundation.sql',
  'supabase/release/dream-track-badge-recognition-forward-candidate.sql',
 ]) {
- if (migration.includes('badge-recognition')) {
- }
  await db.exec(readFileSync(new URL('../../' + migration, import.meta.url), 'utf8'));
 }
 await q(
