@@ -6,7 +6,7 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID as uid } from "node:crypto";
-import { nmiMigrationOrder as migrationOrder } from "./migration-order.mjs";
+import { replayPsqlMigrations } from "./psql-migrations.mjs";
 import {
   f,
   ids,
@@ -149,13 +149,7 @@ try {
     autoRls = autoRls.replaceAll("'postgres'", lit(localOwner));
   }
   sql(autoRls);
-  for (const file of migrationOrder)
-    sql(
-      readFileSync(
-        new URL("../../supabase/migrations/" + file, import.meta.url),
-        "utf8",
-      ),
-    );
+  replayPsqlMigrations(sql);
   sql(
     fixtureSQL +
       `insert into organization_staff_permissions(organization_id,user_id,permission)select '${f.org}',u,k from unnest(array['${f.admin}','${f.reader}']::uuid[])u cross join unnest(private.payment_ops_permissions())k on conflict do nothing;`,
