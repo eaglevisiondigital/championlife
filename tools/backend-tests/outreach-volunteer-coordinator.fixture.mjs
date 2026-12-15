@@ -15,7 +15,6 @@ export async function coordinatorFixture(native=process.env.TEST_NATIVE_PG==='1'
   await db.exec(read('supabase/release/dream-track-v1-forward-candidate.sql'));
   await db.exec(read('supabase/migrations/20261117190320_outreach_volunteer_applications_v1.sql'));
   await db.exec(read('supabase/migrations/20261117191223_outreach_volunteer_review_list_fix.sql'));
-  await db.exec('alter table auth.users add column banned_until timestamptz, add column deleted_at timestamptz');
   const campaign=(await q("select id,organization_id from outreach_campaigns where code='minden_la_2026'")).rows[0];
   await q('update outreach_volunteer_settings set enabled=true where campaign_id=$1',[campaign.id]);
   const as=async(role='postgres')=>db.exec('reset role;set role '+role);

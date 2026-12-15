@@ -36,7 +36,6 @@ const expected = (ids, finance = noFinance, initial = null) => ({
 try {
   await db.exec(read('tools/backend-tests/fixtures/supabase-test-bootstrap.sql'));
   await db.exec(read('supabase/bootstrap/automatic-rls.sql'));
-  await db.exec('alter table auth.users add column deleted_at timestamptz, add column banned_until timestamptz');
   for (const file of nmiMigrationOrder) await db.exec(read(`supabase/migrations/${file}`));
   if (classroomFoundation) await db.exec(readFileSync(classroomFoundation, 'utf8'));
   if (serveTeamsFoundation) await db.exec(readFileSync(serveTeamsFoundation, 'utf8'));

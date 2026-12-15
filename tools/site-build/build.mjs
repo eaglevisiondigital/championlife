@@ -267,9 +267,11 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
     }
     else if (classroomPasswordPreview && file === '_redirects') {
       const redirects = await readFile(path.join(root, file), 'utf8');
-      const lines = redirects.split('\n').filter(line => !/^\/discipleship-login(?:\.html|\/)?\s+\/tenant-account-legacy\.html\s/.test(line));
+      const lines = redirects.split('\n').filter(line => !/^\/(?:discipleship-login|staff-finish-signup)(?:\.html|\/)?\s+\/tenant-account-legacy\.html\s/.test(line));
       await writeFile(destination, ['/discipleship-login /discipleship-login.html 200',
-        '/discipleship-login/ /discipleship-login.html 200', ...lines].join('\n'));
+        '/discipleship-login/ /discipleship-login.html 200',
+        '/staff-finish-signup /staff-finish-signup.html 200',
+        '/staff-finish-signup/ /staff-finish-signup.html 200', ...lines].join('\n'));
     }
     else if (classroomPasswordPreview && file === 'discipleship-login.html') {
       await writeFile(destination, classroomPreviewLogin(await readFile(path.join(root, file), 'utf8')));

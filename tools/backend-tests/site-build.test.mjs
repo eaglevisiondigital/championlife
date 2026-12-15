@@ -128,7 +128,9 @@ const checkInPreview = await readFile(path.join(root, 'dist/staff-classroom-chec
 assert.match(checkInPreview, /id="classroom-sign-in"[^>]+href="staff-finish-signup\.html"/);
 assert.match(await readFile(path.join(root, 'dist/discipleship-login.html'), 'utf8'), /Sign in to Kids Check-In/);
 const kidsRedirects = await readFile(path.join(root, 'dist/_redirects'), 'utf8');
-assert.doesNotMatch(kidsRedirects, /^\/discipleship-login(?:\.html|\/)?\s+\/tenant-account-legacy\.html/m);
+assert.doesNotMatch(kidsRedirects, /^\/(?:discipleship-login|staff-finish-signup)(?:\.html|\/)?\s+\/tenant-account-legacy\.html/m);
+assert.match(kidsRedirects, /^\/staff-finish-signup \/staff-finish-signup\.html 200$/m);
+assert.match(kidsRedirects, /^\/staff-finish-signup\/ \/staff-finish-signup\.html 200$/m);
 const passwordHeaders = await readFile(path.join(root, 'dist/_headers'), 'utf8');
 assert.match(passwordHeaders, /\/staff-finish-signup\.html\n  Cache-Control: no-store\n  Referrer-Policy: no-referrer\n/);
 assert.match(passwordHeaders, /\/staff-finish-signup\n  Cache-Control: no-store\n  Referrer-Policy: no-referrer\n/);

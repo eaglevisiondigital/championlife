@@ -72,7 +72,6 @@ const answers = {
 
 try {
   await db.exec(read('tools/backend-tests/fixtures/supabase-test-bootstrap.sql'));
-  await db.exec('alter table auth.users add column banned_until timestamptz, add column deleted_at timestamptz');
   await db.exec(read('supabase/bootstrap/automatic-rls.sql'));
   for (const migration of outreachOperationalOrder) await db.exec(read(`supabase/migrations/${migration}`));
   await db.exec(read('supabase/release/dream-track-v1-forward-candidate.sql'));

@@ -61,7 +61,6 @@ for (const migration of [
  'supabase/release/dream-track-badge-recognition-forward-candidate.sql',
 ]) {
  if (migration.includes('badge-recognition')) {
-  await db.exec('alter table auth.users add column banned_until timestamptz, add column deleted_at timestamptz');
  }
  await db.exec(readFileSync(new URL('../../' + migration, import.meta.url), 'utf8'));
 }
