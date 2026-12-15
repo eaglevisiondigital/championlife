@@ -11,6 +11,7 @@ on:
       - 'assets/js/staff-finish-signup.js'
       - 'assets/css/*classroom-checkin*'
       - 'supabase/migrations/*classroom*.sql'
+      - 'supabase/release/classroom/**'
       - 'supabase/functions/classroom-*/**'
       - 'tools/backend-tests/*classroom*'
       - 'tools/backend-tests/fixtures/*classroom*'
@@ -34,6 +35,17 @@ jobs:
         with:
           node-version: 22
       - run: npm ci --ignore-scripts --prefix tools/backend-tests
+      - name: Rehearse the Classroom pack on a disposable Unix socket
+        run: |
+          TEST_POSTGRES_BIN="$(pg_config --bindir)" node tools/backend-tests/classroom-release.test.mjs
+          node supabase/release/classroom/build.mjs "$RUNNER_TEMP/classroom-application-pack"
+          node "$RUNNER_TEMP/classroom-application-pack/run.mjs" verify
+      - name: Save the ordered review pack without connecting to a project
+        uses: actions/upload-artifact@v4
+        with:
+          name: classroom-application-pack-${{ github.event.pull_request.head.sha }}
+          path: ${{ runner.temp }}/classroom-application-pack/
+          if-no-files-found: error
       - run: tools/backend-tests/node_modules/.bin/playwright install --with-deps chromium
       - name: Build and verify migrations using disposable synthetic data
         env:
