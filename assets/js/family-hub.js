@@ -14,9 +14,11 @@
   const legacyHome = document.getElementById('family-legacy-home');
   const organizationName = document.getElementById('family-organization-name');
   const legacyOrganization = 'champion-life';
-  const requestedTenant = new URLSearchParams(location.search).get('organization');
+  const scopes = new URLSearchParams(location.search).getAll('organization');
+  const [requestedTenant] = scopes;
+  const validTenant = value => typeof value === 'string' && value.length <= 100 && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value);
   const tenantPreview = window.CHAMPION_LIFE_SUPABASE?.tenantPreview === true;
-  const useTenantContext = tenantPreview || Boolean(requestedTenant);
+  const useTenantContext = tenantPreview || scopes.length > 0;
   if (useTenantContext) {
     document.title = 'Family Hub';
     legacyHome.hidden = true;
@@ -232,7 +234,7 @@
     clear('Sign in with your own email to view your household and serving information.');
     signIn.hidden = false;
     const organization = requestedTenant || (tenantPreview && window.CHAMPION_LIFE_SUPABASE?.tenantAccountSlug);
-    if (organization && organization !== legacyOrganization && organization.length <= 100 && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(organization)) {
+    if (validTenant(organization) && (requestedTenant || organization !== legacyOrganization)) {
       const next = '/family-hub.html?' + new URLSearchParams({ organization });
       signIn.href = '/discipleship-login.html?' + new URLSearchParams({ next });
     }
@@ -247,6 +249,10 @@
     signIn.hidden = true;
     refreshButton.disabled = true;
     try {
+      if (scopes.length > 1 || (scopes.length && !validTenant(requestedTenant))) {
+        status.textContent = 'This Family Hub link is invalid. Open Family Hub from your account.';
+        return;
+      }
       if (!auth) throw new Error('Account service unavailable');
       const session = await auth.getSession();
       if (request !== generation) return;
@@ -258,20 +264,24 @@
       signOut.hidden = false;
       refreshButton.hidden = false;
       let organization = null;
+      let scope = requestedTenant || window.CHAMPION_LIFE_SUPABASE?.tenantAccountSlug;
       if (useTenantContext) {
         const context = await auth.client.rpc('serve_member_context');
         if (request !== generation) return;
-        const choices = !context.error && Array.isArray(context.data) ? context.data : [];
-        // Classroom links use a UUID, while My Serving returns with a tenant slug.
-        const target = requestedTenant || window.CHAMPION_LIFE_SUPABASE?.tenantAccountSlug;
-        organization = target ? choices.find(choice => choice.slug === target || choice.id === target) : choices[0];
-        if (!organization) {
+        const denied = [401, 403].includes(context.status);
+        const choices = !denied && !context.error && Array.isArray(context.data) ? context.data : [];
+        organization = scope ? choices.find(choice => choice.slug === scope || choice.id === scope) : choices[0];
+        // Standalone Classroom has no Serve RPC. Only an explicit link can go
+        // directly to family_hub, which verifies the caller's membership itself.
+        const standalone = requestedTenant && !denied && ['PGRST202', '42883'].includes(context.error?.code);
+        if (organization && validTenant(organization.slug)) {
+          scope = organization.slug;
+        } else if (!standalone) {
           status.textContent = 'Family Hub access requires your own verified account linked to a member record.';
           return;
         }
       }
-      const slug = organization?.slug || window.CHAMPION_LIFE_SUPABASE?.tenantAccountSlug || legacyOrganization;
-      const response = await auth.client.rpc('family_hub', { p_organization: slug });
+      const response = await auth.client.rpc('family_hub', { p_organization: scope || legacyOrganization });
       if (request !== generation) return;
       const sameSession = (await auth.getSession())?.user?.id === session.user.id;
       if (request !== generation) return;
@@ -285,6 +295,8 @@
         return;
       }
       if (response.error || !Array.isArray(response.data)) throw new Error('Family Hub unavailable');
+      const expectedId = organization?.id || (/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(requestedTenant) && requestedTenant);
+      if (expectedId && response.data.some(row => row.organization_id !== expectedId)) throw new Error('Unexpected household scope');
       const householdIds = response.data.filter(household => household.id && household.is_family_manager &&
         household.members.some(member => member.relationship === 'child')).map(household => household.id);
       let allergyHouseholds = [];
@@ -304,9 +316,11 @@
       if (request !== generation) return;
       render(response.data, allergyHouseholds, message);
       if (organization) organizationName.textContent = organization.name;
-      const servingScope = organization ? { org: organization.id } : { organization: slug };
-      myServing.href = `/my-serving.html?${new URLSearchParams(servingScope)}`;
-      myServing.hidden = false;
+      if (response.data.some(row => Array.isArray(row.upcoming_serving))) {
+        const servingScope = organization ? { org: organization.id } : { organization: scope || legacyOrganization };
+        myServing.href = `/my-serving.html?${new URLSearchParams(servingScope)}`;
+        myServing.hidden = false;
+      }
     } catch {
       if (request === generation) {
         output.replaceChildren();
