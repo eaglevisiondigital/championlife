@@ -1,7 +1,8 @@
 import './grip-course.js';
 
 const gripPage = 'getting-a-grip';
-const gripLesson = /^getting-a-grip-([1-9]|1[0-3])\.html$/;
+// Netlify converts the templates' relative .html links to root-relative clean URLs.
+const gripLink = /^\/?getting-a-grip(?:-([1-9]|1[0-3]))?(?:\.html)?$/;
 
 function courseUrl(course, lesson) {
   const url = new URL(location.href);
@@ -70,11 +71,12 @@ async function loadGripPage(course, lesson, signal) {
 
   for (const link of content.querySelectorAll('a[href]')) {
     const href = link.getAttribute('href');
-    const next = gripLesson.exec(href)?.[1];
+    const route = gripLink.exec(href);
+    const next = route?.[1];
     if (next && Number(next) <= course.total_lessons) {
       link.href = courseUrl(course.id, next);
       link.dataset.partnerCourseLesson = next;
-    } else if (href === `${gripPage}.html`) {
+    } else if (route && !next) {
       link.href = courseUrl(course.id);
     } else if (href.startsWith('assets/downloads/grip/')) {
       link.href = `/${href}`;

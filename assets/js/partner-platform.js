@@ -4,6 +4,7 @@ const access = window.PartnerPlatformAccess;
 const views = { courses: 'Courses', watch: 'Watch Live', giving: 'Give' };
 let activeRequest;
 let activeUser;
+let activeOrganization;
 
 function element(tag, text = '', attributes = {}) {
   const node = document.createElement(tag);
@@ -13,6 +14,7 @@ function element(tag, text = '', attributes = {}) {
 }
 
 function unavailable() {
+  activeOrganization = null;
   document.title = 'Page unavailable';
   main.style.removeProperty('--tenant-accent');
   main.replaceChildren(element('h1', 'Page unavailable'));
@@ -35,7 +37,7 @@ function renderWorkspace(organization, view, multiple) {
     main.style.setProperty('--tenant-accent', organization.accent);
   }
   const nav = element('nav', '', { 'aria-label': 'Partner Platform' });
-  const orgId = multiple ? organization.id : '';
+  const orgId = organization.id;
   for (const [key, label] of Object.entries(views)) {
     const linkLabel = key === 'giving' ? organization.giving?.label || label : label;
     const link = element('a', linkLabel, { href: access.url(key, orgId) });
@@ -43,6 +45,7 @@ function renderWorkspace(organization, view, multiple) {
     nav.append(link);
   }
   const header = element('header', '', { class: 'partner-header' });
+  header.dataset.tenantSlug = organization.slug;
   const account = element('div', '', { class: 'partner-account' });
   account.append(element('p', organization.name, { class: 'partner-tenant' }));
   const signOut = element('button', 'Sign out', { type: 'button' });
@@ -72,6 +75,7 @@ async function update() {
   activeRequest?.abort();
   const controller = new AbortController();
   activeRequest = controller;
+  activeOrganization = null;
   const { signal } = controller;
   const params = new URLSearchParams(location.search);
   const view = params.get('view') || 'courses';
@@ -91,13 +95,14 @@ async function update() {
     if (orgId === null && organizations.length > 1) return chooseOrganization(organizations, view);
     const organization = orgId === null ? organizations[0] : organizations.find(org => org.id === orgId);
     if (!organization) return unavailable();
+    activeOrganization = organization.id;
     section = renderWorkspace(organization, view, organizations.length > 1);
     if (view === 'giving') {
       renderGiving(section, organization.giving);
     } else if (view === 'watch') {
       const { mountPartnerWatch } = await import('/worship/watch.mjs');
       if (!signal.aborted) await mountPartnerWatch(section, organization, {
-        shareURL: access.url('watch', orgId), givingURL: organization.giving ? access.url('giving', orgId) : '', signal
+        shareURL: access.url('watch', organization.id), givingURL: organization.giving ? access.url('giving', organization.id) : '', signal
       });
     } else {
       const { mountPartnerCourses } = await import('/assets/js/partner-courses.js');
@@ -110,6 +115,19 @@ async function update() {
   }
 }
 
+// A grant may have changed while the tab was away. Recheck without tearing
+// down the lesson or player for a participant who still has access.
+async function recheck() {
+  const request = activeRequest;
+  if (!request || request.signal.aborted) return;
+  if (!activeOrganization) return update();
+  const context = await access.context(auth).catch(() => null);
+  if (request.signal.aborted) return;
+  if (context?.userId === activeUser && context.organizations.some(org => org.id === activeOrganization)) return;
+  request.abort();
+  unavailable();
+}
+
 auth?.client.auth.onAuthStateChange((event, session) => {
   if (event === 'SIGNED_OUT') {
     activeUser = null;
@@ -120,10 +138,13 @@ auth?.client.auth.onAuthStateChange((event, session) => {
     activeRequest?.abort();
     main.replaceChildren(element('p', 'Checking access…', { role: 'status' }));
     setTimeout(update, 0);
+  } else if (event === 'TOKEN_REFRESHED' || event === 'SIGNED_IN') {
+    setTimeout(recheck, 0);
   } else if (event === 'USER_UPDATED') {
     setTimeout(update, 0);
   }
 });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) void recheck(); });
 window.addEventListener('pagehide', () => {
   activeRequest?.abort();
   unavailable();

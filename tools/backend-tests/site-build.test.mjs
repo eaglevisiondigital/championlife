@@ -137,17 +137,19 @@ const passwordHeaders = await readFile(path.join(root, 'dist/_headers'), 'utf8')
 assert.match(passwordHeaders, /\/staff-finish-signup\.html\n  Cache-Control: no-store\n  Referrer-Policy: no-referrer\n/);
 assert.match(passwordHeaders, /\/staff-finish-signup\n  Cache-Control: no-store\n  Referrer-Policy: no-referrer\n/);
 
-// The combined walkthrough uses intercepted requests and disposable local SQL.
-// Even a copied preview URL must not bind it to the #218 account project.
-const combined = await buildSite({ root, env: {
-  CONTEXT: 'deploy-preview', NETLIFY: 'true', HEAD: 'codex/gp-family-hub-combined-20261215',
-  DEPLOY_PRIME_URL: 'https://deploy-preview-218--championlifechurch.netlify.app',
-} });
-assert.equal(combined.backend, 'blocked');
-assert.equal(await readFile(path.join(root, 'dist', configPath), 'utf8'), blocked);
-assert.equal(await readFile(path.join(root, 'dist/_redirects'), 'utf8'), kidsRedirects);
-assert.equal(await readFile(path.join(root, 'dist/_headers'), 'utf8'), passwordHeaders);
-assert.equal(await readFile(path.join(root, 'dist/staff-classroom-check-in.html'), 'utf8'), checkInPreview);
+// Family Hub and Partner walkthroughs use intercepted requests and disposable local SQL.
+// Even a copied preview URL must not bind either to the #218 account project.
+for (const branch of ['codex/gp-family-hub-combined-20261215', 'codex/gp-partner-proof-20261216']) {
+  const walkthrough = await buildSite({ root, env: {
+    CONTEXT: 'deploy-preview', NETLIFY: 'true', HEAD: branch,
+    DEPLOY_PRIME_URL: 'https://deploy-preview-218--championlifechurch.netlify.app',
+  } });
+  assert.equal(walkthrough.backend, 'blocked');
+  assert.equal(await readFile(path.join(root, 'dist', configPath), 'utf8'), blocked);
+  assert.equal(await readFile(path.join(root, 'dist/_redirects'), 'utf8'), kidsRedirects);
+  assert.equal(await readFile(path.join(root, 'dist/_headers'), 'utf8'), passwordHeaders);
+  assert.equal(await readFile(path.join(root, 'dist/staff-classroom-check-in.html'), 'utf8'), checkInPreview);
+}
 
 // Hostile/unlisted files stay out, invalid manifests and symlinks cannot escape the root.
 const fixture = await mkdtemp(path.join(os.tmpdir(), 'champion-site-build-'));
