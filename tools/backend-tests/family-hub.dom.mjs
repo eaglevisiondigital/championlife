@@ -153,4 +153,90 @@ try {
 } finally {
   window.close();
 }
+
+const org = { id: '76000000-0000-4000-8000-000000000001', slug: 'synthetic-church', name: 'Synthetic Church' };
+const household = { ...managerView[0], organization_id: org.id, id: 'synthetic-household' };
+const missing = { status: 404, error: {code: 'PGRST202'} };
+async function scoped(query, context, verify, hub = {data: [household]}) {
+  const {window: page} = new JSDOM(read('family-hub.html'), {
+    url: 'https://preview.example/family-hub.html?' + query, runScripts: 'outside-only', pretendToBeVisual: true
+  });
+  const calls = [];
+  let session = {user: {id: 'parent'}};
+  page.CHAMPION_LIFE_SUPABASE = {tenantPreview: true, tenantAccountSlug: 'unrelated-default'};
+  page.ChampionLifeAuth = {
+    getSession: async () => session,
+    client: {
+      auth: {onAuthStateChange() {}},
+      rpc: async (name, params) => {
+        calls.push([name, params?.p_organization]);
+        if (name === 'serve_member_context') return context;
+        if (typeof hub === 'function') return hub(() => { session = null; });
+        return hub;
+      }
+    }
+  };
+  try {
+    page.eval(read('assets/js/giving-utils.js'));
+    page.eval(read('assets/js/family-hub.js'));
+    await wait();
+    verify(calls, id => page.document.getElementById('family-' + id));
+  } finally {
+    page.close();
+  }
+}
+
+for (const [scope, error] of [[org.id, missing], [org.slug, {error: {code: '42883'}}]]) {
+  await scoped('organization=' + scope, error, (calls, get) => {
+    check('Kids-only Family Hub accepts the exact requested scope with ' + error.error.code, () => {
+      assert.deepEqual(calls, [['serve_member_context', undefined], ['family_hub', scope]]);
+      assert.match(get('households').textContent, /Second grade/);
+      assert.equal(get('my-serving').hidden, true);
+      assert.equal(new URL(get('classroom-checkin').href).searchParams.get('organization'), org.id);
+    });
+  });
+}
+for (const query of ['organization=', 'organization=bad%2Ftenant', 'organization=org&organization=org', 'organization=' + 'x'.repeat(101)]) {
+  await scoped(query, missing, (calls, get) => {
+    check('ambiguous or malformed tenant is rejected before any RPC', () => {
+      assert.equal(calls.length, 0);
+      assert.equal(get('households').textContent, '');
+      assert.equal(get('sign-in').hidden, true);
+    });
+  });
+}
+for (const context of [{error: {code: '42501'}}, {error: {code: 'PGRST000'}}, {data: []}, {...missing, status: 403}]) {
+  await scoped('organization=' + org.id, context, (calls, get) => {
+    check('context denial, error or missing membership blocks household lookup', () => {
+      assert.deepEqual(calls, [['serve_member_context', undefined]]);
+      assert.equal(get('households').textContent, '');
+    });
+  });
+}
+await scoped('', missing, calls => {
+  check('a missing Serve context never falls through to a default tenant', () => {
+    assert.deepEqual(calls, [['serve_member_context', undefined]]);
+  });
+});
+for (const hub of [{error: {code: '42501'}}, {data: [{...household, organization_id: 'different'}]},
+  expire => { expire(); return {data: [household]}; }]) {
+  await scoped('organization=' + org.id, missing, (calls, get) => {
+    check('denied, mismatched or stale Kids household stays hidden', () => {
+      assert.equal(calls.length, 2);
+      assert.equal(get('households').textContent, '');
+      assert.equal(get('my-serving').hidden, true);
+      assert.equal(get('classroom-checkin').hidden, true);
+    });
+  }, hub);
+}
+await scoped('organization=' + org.id, {data: [org]}, (calls, get) => {
+  check('combined context keeps the tenant name, scoped schedule link and empty serving list', () => {
+    assert.deepEqual(calls, [['serve_member_context', undefined], ['family_hub', org.slug]]);
+    assert.equal(get('organization-name').textContent, org.name);
+    assert.equal(get('my-serving').hidden, false);
+    assert.equal(new URL(get('my-serving').href).searchParams.get('org'), org.id);
+    assert.match(get('households').textContent, /No upcoming serving assignments/);
+  });
+}, {data: [{...household, upcoming_serving: []}]});
+
 console.log(`${count} Family Hub DOM checks passed`);
