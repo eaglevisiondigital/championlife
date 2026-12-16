@@ -1,0 +1,67 @@
+name: Partner Platform preview
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/partner-preview.yml'
+      - 'assets/js/partner-*.js'
+      - 'assets/css/partner-platform.css'
+      - 'config/platform/tenant-preview-sites.json'
+      - 'tools/backend-tests/partner-*.browser.mjs'
+      - 'partner-platform.html'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: partner-preview-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  browser:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      PARTNER_PREVIEW_ORIGIN: https://deploy-preview-${{ github.event.pull_request.number }}--championlifechurch.netlify.app
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts --prefix tools/backend-tests
+      - run: tools/backend-tests/node_modules/.bin/playwright install --with-deps chromium
+      - name: Check deployed scripts and styles against the PR before and after the walkthroughs
+        shell: bash
+        run: |
+          set -euo pipefail
+          check_assets() {
+            local asset
+            for asset in assets/js/{partner-platform,partner-platform-navigation,partner-courses}.js assets/css/partner-platform.css assets/images/lockliel-powered-logo.webp; do
+              curl --proto '=https' -fsS --max-time 15 "$PARTNER_PREVIEW_ORIGIN/$asset?revision=$HEAD_SHA" -o "$RUNNER_TEMP/partner-asset" || return 1
+              cmp "$asset" "$RUNNER_TEMP/partner-asset" || return 1
+            done
+            echo "Verified Partner assets on $PARTNER_PREVIEW_ORIGIN against $HEAD_SHA"
+          }
+          for attempt in {1..36}; do
+            if check_assets; then break; fi
+            if [[ "$attempt" == 36 ]]; then exit 1; fi
+            sleep 5
+          done
+          export EVIDENCE_DIR="$RUNNER_TEMP/partner-evidence"
+          mkdir -p "$EVIDENCE_DIR"
+          node tools/backend-tests/partner-access.browser.mjs | tee "$EVIDENCE_DIR/access.txt"
+          node tools/backend-tests/partner-platform.browser.mjs | tee "$EVIDENCE_DIR/courses.txt"
+          check_assets
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: partner-preview-${{ github.event.pull_request.head.sha }}
+          path: ${{ runner.temp }}/partner-evidence/
+          if-no-files-found: warn
+          retention-days: 14
