@@ -50,9 +50,24 @@ const labelConfiguration = {
   'synthetic-classroom-preview': { labelLogos: logoAssets },
 };
 
+// Ordinary previews use the tenant sign-in routes. Only dedicated Kids
+// previews publish a standalone password page and discipleship login.
+const redirects = await readFile(resolve(dist, '_redirects'), 'utf8');
+const tenantLogin = redirects.includes('/discipleship-login.html /tenant-account-legacy.html 200!');
+const localSignInRoutes = new Map();
+if (tenantLogin) {
+  for (const path of ['/discipleship-login.html', '/account/champion-life/sign-in', '/staff-finish-signup.html']) {
+    const line = redirects.split('\n').find(rule => rule.startsWith(path + ' '));
+    const [, destination, status] = line.trim().split(/\s+/);
+    assert.match(status, /^200!?$/);
+    localSignInRoutes.set(path, destination);
+  }
+}
+
 const server = createServer(async (request, response) => {
   const target = new URL(request.url, 'http://127.0.0.1');
-  const relative = target.pathname.endsWith('/') ? `${target.pathname}index.html` : target.pathname;
+  const relative = localSignInRoutes.get(target.pathname) ??
+    (target.pathname.endsWith('/') ? `${target.pathname}index.html` : target.pathname);
   const path = resolve(dist, '.' + relative);
   if (!['GET', 'HEAD'].includes(request.method) || !path.startsWith(resolve(dist) + sep)) {
     response.writeHead(404).end();
@@ -177,7 +192,8 @@ async function verifyHostedAssets(origin) {
     'assets/js/classroom-checkin-profile.js', 'assets/js/family-hub.js',
     'assets/js/classroom-checkin-import.js', 'assets/js/classroom-checkin-print.js', 'assets/js/classroom-checkin-qr.js',
     roomConfigurationPath, 'assets/js/vendor/qrcode-generator.js',
-    'assets/js/staff-finish-signup.js',
+    ...(tenantLogin ? ['assets/js/tenant-account-sign-in.js', 'assets/js/tenant-account-legacy.js',
+      'assets/js/tenant-account-routing.js'] : ['assets/js/staff-finish-signup.js']),
     ...Object.values(logoAssets).map(path => path.slice(1)),
   ]) {
     const url = new URL('/' + filename, origin);
@@ -185,6 +201,16 @@ async function verifyHostedAssets(origin) {
     assert.equal(response.status, 200, `Immutable preview serves ${filename}`);
     assertServedAsset(Buffer.from(await response.arrayBuffer()), await readFile(resolve(dist, filename)), filename,
       `Preview asset ${filename} from ${origin} matches this candidate`, origin);
+  }
+  if (tenantLogin) {
+    for (const [path, destination] of localSignInRoutes) {
+      const response = await fetch(new URL(path, origin), { redirect: 'error', signal: AbortSignal.timeout(12000) });
+      assert.equal(response.status, 200, `Preview serves ${path}`);
+      const file = destination.slice(1);
+      assertServedAsset(Buffer.from(await response.arrayBuffer()), await readFile(resolve(dist, file)), file,
+        `Preview route ${path} serves ${destination}`, origin);
+    }
+    return;
   }
   const path = '/staff-finish-signup.html';
   const response = await fetch(new URL(path, origin), { redirect: 'error', signal: AbortSignal.timeout(12000) });
@@ -240,7 +266,8 @@ async function open(profile, { signIn, geolocation, simulatedCamera = false } = 
     HTMLMediaElement.prototype.play = async () => {};
   });
   const user = users[profile] ?? null;
-  const session = user && { user, access_token: 'synthetic-' + randomUUID() };
+  // seedPeople inserts a confirmed email for each disposable account.
+  const session = user && { user: { ...user, email_confirmed_at: new Date().toISOString() }, access_token: 'synthetic-' + randomUUID() };
   let requestedOtp = false;
   let verified = Boolean(user && !signIn);
   const headers = { 'Access-Control-Allow-Origin': origin };
@@ -323,10 +350,11 @@ async function open(profile, { signIn, geolocation, simulatedCamera = false } = 
   if (signIn) {
     const url = new URL(signIn, origin);
     await page.goto(new URL('/discipleship-login.html?' + new URLSearchParams({ next: url.pathname + url.search }), origin).href);
-    await page.getByLabel('Email Address').fill(user.email);
-    await page.getByRole('button', { name: 'Send My Sign-In Code' }).click();
-    await page.getByLabel('Sign-In Code').fill(otp);
-    await page.getByRole('button', { name: 'Sign In', exact: true }).click();
+    if (tenantLogin) await page.waitForURL(u => u.pathname === '/account/champion-life/sign-in');
+    await page.getByRole('textbox', { name: /^Email address$/i }).fill(user.email);
+    await page.getByRole('button', { name: tenantLogin ? 'Email me a sign-in code' : 'Send My Sign-In Code', exact: true }).click();
+    await page.getByRole('textbox', { name: /^Sign-in code$/i }).fill(otp);
+    await page.getByRole('button', { name: /^Sign in$/i }).click();
     await page.waitForURL(url.href);
     assert(verified);
   }
@@ -438,7 +466,11 @@ async function regressions() {
   const booklet = await page.getByRole('link', { name: /open the sermon notes directly/i }).getAttribute('href');
   const archive = await page.getByRole('link', { name: /Open Light Be — Part Three/i }).getAttribute('href');
   await launch(page, booklet);
-  // The current December 13 notes are a single document. Exercise page turns on the archived reader.
+  await page.getByRole('heading', { name: 'Be It Unto Me', level: 1, exact: true }).waitFor();
+  await page.getByRole('heading', { name: /Say It Tonight/i }).waitFor();
+  await launch(page, '/sermon-notes.html');
+  const december13 = await page.getByRole('link', { name: 'Open When Jesus Showed Up' }).getAttribute('href');
+  await launch(page, december13);
   await page.getByRole('heading', { name: /When Jesus Showed Up/i, level: 1 }).waitFor();
   await page.getByRole('heading', { name: /Join the Joy/i }).waitFor();
   await launch(page, archive);
@@ -1418,25 +1450,36 @@ async function verifyAllergyRound() {
     await assert.rejects(() => dbFixture.rpc(null, 'classroom_checkin_staff', rosterRequest, 'anon'), { code: '42501' });
   });
 
-  await mark('Allergy 5', 'B had no profile allergy row before or after pre-check, printing, label pickup and matched-code checkout. Watch, sermon notes and Connection Card source files matched the base byte for byte. Served assets matched too, allowing Netlify’s equivalent HTML link and attribute formatting.', async () => {
+  await mark('Allergy 5', 'B had no profile allergy row before or after pre-check, printing, label pickup and matched-code checkout. Watch, sermon notes and Connection Card files matched the base or the exact reviewed December 16 booklet changes. Served assets matched too, allowing Netlify’s equivalent HTML link and attribute formatting.', async () => {
     await noProfile();
     await roster(squad, nameB).locator('[data-state=checked_in]').waitFor();
     await settleCheckout(squad, session.id, nameB, people.parent, receipt.security_code);
     await noProfile();
     const files = [
       'watch.html', 'worship/watch.mjs', 'worship/public-bridge.mjs', 'sermon-notes.html',
-      'booklets/when-jesus-showed-up/index.html', 'booklets/light-be-part-three/index.html',
+      'booklets/be-it-unto-me/index.html', 'booklets/when-jesus-showed-up/index.html', 'booklets/light-be-part-three/index.html',
       'connection-card.html', 'guest-visit-connection-card.html',
       'assets/js/connection-card.js', 'assets/css/connection-card.css',
     ];
+    // Restrict this release to the reviewed bytes, including the original HTML line endings.
+    const bookletHashes = {
+      'booklets/be-it-unto-me/index.html': '36ef5ca08c09d51ec297a0cd570720204d17d85dd362d0a4deff5579b3e2d755',
+      'worship/public-bridge.mjs': '4df821ec832d2d5244c40bc3a2a2445e6939c62a76390509c3c683d797889f6c',
+      'sermon-notes.html': 'df2fea0f0c2adeb2da3aa1ed9b2cebedca8fa569b960d6d6883d49ed52c8016b',
+    };
     for (const file of files) {
-      const baseline = execFileSync('git', ['show', `${base}:${file}`], {
-        cwd: fileURLToPath(new URL('../../', import.meta.url)), maxBuffer: 20 * 1024 * 1024,
-      });
-      assert((await readFile(resolve(dist, file))).equals(baseline), `${file} source matches the base commit byte for byte`);
+      const baseline = await readFile(resolve(dist, file));
+      if (bookletHashes[file]) {
+        assert.equal(createHash('sha256').update(baseline).digest('hex'), bookletHashes[file], `${file} reviewed December 16 source`);
+      } else {
+        const original = execFileSync('git', ['show', `${base}:${file}`], {
+          cwd: fileURLToPath(new URL('../../', import.meta.url)), maxBuffer: 20 * 1024 * 1024,
+        });
+        assert(baseline.equals(original), `${file} source matches the base commit byte for byte`);
+      }
       const response = await fetch(new URL('/' + file, origin), { signal: AbortSignal.timeout(12000) });
       assert.equal(response.status, 200, `Preview serves ${file}`);
-      assertServedAsset(Buffer.from(await response.arrayBuffer()), baseline, file, `${file} matches the base commit`, origin);
+      assertServedAsset(Buffer.from(await response.arrayBuffer()), baseline, file, `${file} matches the reviewed source`, origin);
     }
   });
 
