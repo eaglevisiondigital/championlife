@@ -163,6 +163,11 @@ try {
     assert.equal(await defaultPage.locator('h1').textContent(), own.name);
     const mark = await defaultPage.locator('.tenant-wordmark').evaluate(el => getComputedStyle(el).backgroundImage);
     assert.equal(mark.includes('lockliel-powered-logo.webp'), own.slug === 'lockliel');
+    if (own.slug === 'lockliel') {
+      const logo = await defaultContext.request.get(origin + '/assets/images/lockliel-powered-logo.webp');
+      assert.equal(logo.status(), 200);
+      assert.equal(logo.headers()['content-type'], 'image/webp');
+    }
     const accent = await defaultPage.locator('.tenant-site-nav [aria-current]').evaluate(el => getComputedStyle(el).borderBottomColor);
     assert.equal(accent, 'rgb(0, 123, 255)');
     const trim = await defaultPage.locator('.tenant-site-header').evaluate(el => getComputedStyle(el).borderBottomColor);
