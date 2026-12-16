@@ -41,6 +41,7 @@ export const partnerPlatformCandidateBlobs=Object.freeze({
 });
 export const guestFlowBase='59805ee5570d2561d938465b34a1a65c42cc16bf';
 export const guestFlowCandidateBlobs=Object.freeze({
+ 'assets/js/outreach-people.js':'ffee88020ff3de04aeb0a9a07e263006e44c1170',
  'README-DECISION-CARD.txt':'a1a298add6468bcf8c8243a1d2b1151701244961',
  'decision-card.html':'2471f7bfaf784664f8416589704cea792e8ab5fe',
  'dot.html':'c12b300bf0affd4086231ec56726c331cd3a823d',
@@ -139,7 +140,7 @@ export function readPreUnificationPublicManifest(root){
 export function readOutreachCoordinatorCandidate(read,{round1=true,tenantPreview=false}={}){
  return Object.fromEntries(Object.entries(outreachCoordinatorCandidateBlobs).map(([name,hash])=>{
   const content=read(name);
-  const expected=(tenantPreview?tenantPreviewCandidateBlobs[name]:null)??(round1?peopleRound1CandidateBlobs[name]:null)??hash;
+  const expected=(tenantPreview?(guestFlowCandidateBlobs[name]??tenantPreviewCandidateBlobs[name]):null)??(round1?peopleRound1CandidateBlobs[name]:null)??hash;
   assert.equal(blob(content),expected,'Outreach coordinator candidate file: '+name);
   return [name,content];
  }));

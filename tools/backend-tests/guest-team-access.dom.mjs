@@ -110,3 +110,112 @@ test('a guard rejection or unconfirmed write never displays success', async t =>
     else assert.match(page.app.textContent, /Could not confirm/);
   }
 });
+
+test('access route refuses an organization that does not match the roster', async t => {
+  const state = await open(t, { hash: '&org=other#guest-team-access' });
+  assert.match(state.app.textContent, /unavailable/);
+  assert.doesNotMatch(state.app.textContent, /Returning/);
+  assert.deepEqual(state.buttons(), []);
+  assert.deepEqual(state.writes, []);
+});
+
+const permissions = ['people.read', 'tags.read', 'tags.manage', 'portal.manage'];
+
+async function people(t, options = {}) {
+  const dom = new JSDOM(read('staff-people.html'), {
+    url: 'https://church.example/staff-people.html?org=church', runScripts: 'outside-only'
+  });
+  const { window } = dom;
+  t.after(() => window.close());
+  const state = { user: { id: 'manager' }, calls: [], roster: rows, keys: permissions, ...options };
+  const organizations = [{ id: 'church', slug: 'champion-life' }, { id: 'other', slug: 'sowgo' }];
+  const contacts = ['New', 'Existing', 'Outside'].map(name =>
+    ({ first_name: name, last_name: 'Sample', id: 'id-' + name }));
+  window.CHAMPION_LIFE_SUPABASE = { tenantPreview: state.preview };
+  window.ChampionLifeAuth = {
+    getUser: async () => state.user,
+    getSession: async () => ({ user: state.user }),
+    client: {
+      auth: { onAuthStateChange: callback => { state.authChange = callback; } },
+      rpc: async (name, args) => {
+        state.calls.push(name);
+        if (name === 'staff_workspace_context') return { data: {
+          organizations, grants: organizations.flatMap(org => state.keys.map(permission => ({
+            organization_id: org.id, permission, department_ids: permission === state.scoped ? ['dept'] : null
+          })))
+        }};
+        if (name === 'people_workspace') return { data: args.p_action === 'list' ? contacts :
+          { person: contacts.find(p => p.id === args.p_payload.person_id) } };
+        if (name === 'guest_team_access_roster') return { data: await state.roster, error: state.error };
+        throw Error('Unexpected RPC ' + name);
+      }
+    }
+  };
+  for (const name of ['outreach-staff-common.js', 'outreach-people.js']) window.eval(read('assets/js/' + name));
+  await tick();
+  state.root = window.document.querySelector('#outreach-people');
+  state.link = () => state.root.querySelector('a[href*="#guest-team-access"]');
+  state.click = async (label, index = 0) => {
+    [...state.root.querySelectorAll('button')].filter(button => button.textContent === label)[index].click();
+    await tick();
+  };
+  state.switchOrg = async () => {
+    const select = state.root.querySelector('select');
+    select.value = 'other';
+    select.dispatchEvent(new window.Event('change'));
+    await tick();
+  };
+  return state;
+}
+
+test('People offers roster management separately from guest reading, with per-person status', async t => {
+  const page = await people(t);
+  assert.equal(page.link().getAttribute('href'), 'staff-guests.html?org=church#guest-team-access');
+  assert.ok(!page.calls.includes('guest_team_context'));
+  for (const [index, expected] of [[0, 'Not assigned'], [1, 'Assigned'], [2, null]]) {
+    await page.click('Review Person & Follow-Up', index);
+    assert.equal(page.link()?.parentElement.querySelector('p').textContent ?? null, expected);
+    await page.click('Back to People');
+  }
+  page.keys = ['people.read'];
+  await page.click('Search');
+  assert.equal(page.link(), null);
+});
+
+test('missing or scoped grants, tenant preview, and other organizations never request the roster', async t => {
+  for (const options of [{ preview: true }, { scoped: 'tags.manage' },
+    ...permissions.map(key => ({ keys: permissions.filter(value => value !== key) }))]) {
+    const page = await people(t, options);
+    assert.equal(page.link(), null);
+    assert.ok(!page.calls.includes('guest_team_access_roster'));
+  }
+  const page = await people(t);
+  await page.switchOrg();
+  assert.equal(page.link(), null);
+  assert.equal(page.calls.filter(name => name === 'guest_team_access_roster').length, 1);
+});
+
+test('denied, malformed and wrong-organization responses preserve People without showing access', async t => {
+  for (const options of [{ roster: [] }, { roster: null }, { error: { code: '42501' } },
+    { roster: [{ ...rows[0], active: null }] }, { roster: [{ ...rows[0], organization_id: 'other' }] }]) {
+    const page = await people(t, options);
+    assert.equal(page.link(), null);
+    assert.match(page.root.textContent, /Review Person/);
+  }
+});
+
+test('late roster responses cannot restore a link after sign-out or a tenant switch', async t => {
+  for (const signOut of [true, false]) {
+    let release;
+    const page = await people(t, { roster: new Promise(resolve => { release = resolve; }) });
+    assert.ok(page.calls.includes('guest_team_access_roster'));
+    assert.equal(page.link(), null);
+    if (signOut) {
+      page.user = null;
+      page.authChange('SIGNED_OUT', null);
+    } else await page.switchOrg();
+    release(rows);
+    await tick();
+    assert.equal(page.link(), null);
+  }
+});

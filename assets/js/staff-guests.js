@@ -38,11 +38,13 @@
   // A tag administrator need not have permission to read the guest dashboard.
   // Only the authenticated, read-only roster RPC chooses the people and access tag.
   async function showAccess(current) {
+    const requestedOrg = new URLSearchParams(location.search).get('org');
     const activePage = () => current === revision && app.isConnected && location.hash === accessRoute;
     const denied = () => unavailable('Guest Team Access management is unavailable for this account.');
     async function roster() {
       const { data, error } = await auth.client.rpc('guest_team_access_roster');
       if (error || !Array.isArray(data) || !data.length) return [];
+      if (requestedOrg !== null && !data.every(row => row.organization_id === requestedOrg)) return [];
       return data;
     }
     const rows = await roster();
@@ -62,6 +64,7 @@
         card.append(el('p', 'Guest Team Access assigned'));
         continue;
       }
+      card.append(el('p', 'Not assigned'));
       const button = el('button', 'Assign Guest Team Access to ' + display_name, { type: 'button' });
       card.append(button);
       button.onclick = async () => {
@@ -88,7 +91,7 @@
           if (!activePage() || !button.isConnected) return;
           if (result.status === 401 || result.status === 403 || result.error?.code === '42501') return denied();
           if (result.error || result.data?.active !== true) throw Error('Assignment not confirmed');
-          button.replaceWith(el('p', 'Guest Team Access assigned'));
+          card.replaceChildren(el('h3', display_name), el('p', 'Guest Team Access assigned'));
           status.textContent = 'Guest Team Access assigned to ' + display_name + '.';
         } catch {
           if (activePage()) status.textContent = 'Could not confirm the assignment. Refresh this page before trying again.';
