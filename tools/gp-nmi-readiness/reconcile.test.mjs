@@ -4,21 +4,14 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
-import { nmiMigrationOrder } from '../backend-tests/migration-order.mjs';
-import { paymentsFixtureSQL, ids } from '../backend-tests/payments-fixture.mjs';
-import { cap, network, seed, f, form } from '../backend-tests/nmi-execution-fixture.mjs';
+import { nmiOrder } from '../backend-tests/migration-order.mjs';
+import { cap, network, f } from '../backend-tests/nmi-execution-fixture.mjs';
 import { exportSql, makePlan, reconcile } from './reconcile.mjs';
 
 const backend = new URL('../backend-tests/', import.meta.url);
 const { PGlite } = createRequire(new URL('package.json', backend))('@electric-sql/pglite');
 const id = suffix => '7fd20a07-1839-40fb-a852-3a99dd2cbb' + suffix;
-const org = id('10'), gatewayId = id('1f');
-const replace = new Map([
-  [f.org, org], [f.nmi, gatewayId], [form, id('11')], ['synthetic-merchant', '1376550'],
-  [f.mainRoute, id('21')], [f.youthRoute, id('22')], [ids.outreachRoute, id('24')],
-  [f.mainDest, id('31')], [f.youthDest, id('32')], [ids.outreachDest, id('34')],
-  [f.mainFund, id('41')], [f.youthFund, id('42')], [ids.outreachFund, id('44')],
-]);
+const org=id('10');
 const db = new PGlite();
 const query = (sql, args = []) => db.query(sql, args);
 const role = async (user = '') => {
@@ -39,47 +32,49 @@ const finance = async (user, action, payload) => {
 
 async function bootstrap() {
   for (const file of ['fixtures/supabase-test-bootstrap.sql', '../../supabase/bootstrap/automatic-rls.sql',
-    ...nmiMigrationOrder.map(name => '../../supabase/migrations/' + name)])
+    ...nmiOrder.map(name => '../../supabase/migrations/' + name)])
     await db.exec(await readFile(new URL(file, backend), 'utf8'));
-  let setup = paymentsFixtureSQL + seed;
-  for (const [before, after] of replace) setup = setup.replaceAll(before, after);
-  await db.exec(setup);
-  await query('update private.nmi_giving_forms set min_minor=75, recurring_allowed=false where id=$1', [id('11')]);
-  await query("insert into organization_staff_permissions(organization_id,user_id,permission) values($1,$2,'payments.refund.approve') on conflict do nothing", [org,f.reader]);
-  await query("insert into giving_processor_routes(id,organization_id,gateway_id,label,processor_reference,mid_reference) values($1,$2,$3,'Kids','synthetic-kids','synthetic-mid-kids')",
-    [id('23'), org, gatewayId]);
-  await query("insert into giving_destinations(id,organization_id,purpose,provider,checkout_label,merchant_label,gateway_id,processor_route_id) values($1,$2,'kids','nmi','Kids','Kids Merchant',$3,$4)",
-    [id('33'), org, gatewayId, id('23')]);
-  for (const [fund, destination, label] of [['43','33','kids'],['45','31','online-b'],['46','31','online-c']])
-    await query('insert into giving_funds(id,organization_id,destination_id,name,code,tax_eligible,is_public) values($1,$2,$3,$4,$4,true,true)',
-      [id(fund),org,id(destination),label]);
-  for (const [n, name] of [[2,'youth'],[3,'kids'],[4,'outreach']]) {
-    await query('update giving_processor_routes set mid_reference=$2 where id=$1', [id(20+n),'synthetic-mid-'+name]);
-    await query("insert into private.payments_nmi_routes(organization_id,gateway_id,route_id,processor_id,enabled,verified_at,proof_reference) values($1,$2,$3,$4,true,now(),'SYNTHETIC')",
-      [org,gatewayId,id(20+n),'synthetic-'+name]);
-    await query("insert into private.nmi_giving_route_proofs(organization_id,gateway_id,route_id,enabled,mid_reference,settlement_reference,merchant_reference,public_tokenization_key,verified_at,proof_reference) values($1,$2,$3,true,$4,'synthetic-batch','1376550','unused-fixture',now(),'SYNTHETIC')",
-      [org,gatewayId,id(20+n),'synthetic-mid-'+name]);
-  }
-  for (const n of [42,43,44,45,46]) {
-    await query('update giving_funds set is_public=true where id=$1', [id(n)]);
-    await query('insert into private.nmi_giving_form_funds(organization_id,form_id,fund_id) values($1,$2,$3)', [org,id('11'),id(n)]);
-  }
+  await db.exec(`
+    insert into auth.users(id,email,email_confirmed_at)
+    values(gen_random_uuid(),'gp-item2-audit@example.invalid',now()),
+          ('${f.admin}','fixture-finance@example.invalid',now()),
+          ('${f.reader}','fixture-reviewer@example.invalid',now());
+    insert into public.organizations(id,slug,name,kind)
+    values('4e248565-53a4-4d16-a63a-bbbb88369100','gp-giving-item2-acceptance','SYNTHETIC ancestry','church');
+    insert into private.nmi_giving_forms(id,organization_id,slug,label)
+    values('4e248565-53a4-4d16-a63a-bbbb88369102','4e248565-53a4-4d16-a63a-bbbb88369100','gp-giving-item2','SYNTHETIC ancestry');
+  `);
+  await db.exec(await readFile(new URL('./stage-test.sql',import.meta.url),'utf8'));
+  const routes=Object.fromEntries(['online','youth','kids','sowgo-outreach'].map(code=>[code,{
+    processor_id:'synthetic-'+code, mid_reference:'synthetic-mid-'+code, descriptor:'SYNTHETIC '+code,
+    settlement_reference:'synthetic-'+code,proof_reference:'SYNTHETIC local rehearsal'
+  }]));
+  const staged=await query("select private.gp_stage_test_merchant('1376550',$1,$2) as status",
+    [routes,'PGLITE-NONKEY-FORSQL-MOCKUP']);
+  assert.equal(staged.rows[0].status,'STAGED_HELD');
+  await db.exec(`
+    insert into organization_staff_directory(organization_id,user_id,display_name)
+      values('${org}','${f.admin}','Synthetic initiator'),('${org}','${f.reader}','Synthetic approver');
+    insert into organization_staff_permissions(organization_id,user_id,permission)
+      select '${org}','${f.admin}',k from unnest(array['payments.view','payments.manage','payments.refund.request','payments.refund.execute','finance.read','finance.gifts.read','finance.refunds.manage'])k;
+    insert into organization_staff_permissions(organization_id,user_id,permission)
+      values('${org}','${f.reader}','payments.view'),('${org}','${f.reader}','payments.refund.approve');
+  `);
+  assert.equal((await query("select private.gp_test_window('1376550',true) as status")).rows[0].status,'TEST_OPEN');
+  return routes;
 }
 
 async function exercise() {
-  await bootstrap();
+  const routes=await bootstrap();
   const now = new Date();
   const scope = { mode: 'synthetic_fixture', merchant_id: '1376550',
     start_at: new Date(now.getTime()-60000).toISOString(), end_at: new Date(now.getTime()+120000).toISOString() };
-  const routes = Object.fromEntries(['online','youth','kids','sowgo-outreach'].map((label,i) => {
-    const name = ['main','youth','kids','outreach'][i];
-    return [label, { processor_id:'synthetic-'+name, mid_reference:'synthetic-mid-'+name }];
-  }));
   const plan = makePlan(routes, scope.start_at, scope.end_at, scope.mode);
   assert.throws(() => makePlan(routes, scope.start_at, scope.end_at));
   await assert.rejects(exportSql({ ...plan, start_at: "invalid'" }));
   const gateway = { ...scope, test_mode: true, complete: true, events: [] };
   await role();
+  const pendingRefund=[];
   for (const [i, lines] of plan.checkouts.entries()) {
     const { session_id, legs } = await service('create', { form_id: plan.form_id, request_key: randomUUID(),
       capability_hash: cap, network_hash: network, receipt_email: 'synthetic-' + i + '@example.test',
@@ -89,29 +84,37 @@ async function exercise() {
       const leg_id = legs.find(l => l.fund_id === item.fund_id).id;
       const decline = item.result === 'decline';
       const transaction_id = 'synthetic-txn-' + (gateway.events.length + 1);
-      for (const operation of item.refund_minor === '0' ? ['sale'] : ['sale','refund']) {
-        const refund = operation === 'refund';
-        const payload = { session_id, leg_id, operation, request_key: randomUUID() };
-        if (refund) {
-          const request = await finance(f.admin,'refund_request',{ leg_id, amount_minor: item.refund_minor });
-          await finance(f.reader,'refund_approve',{ id: request.id });
-          Object.assign(payload, { actor_id:f.admin, refund_id:request.id });
-        } else payload.capability_hash = cap;
-        const { id } = await service('prepare', payload);
-        const { lease } = await service('claim', { session_id, id });
-        const handoff = await service('handoff', { session_id, id, lease });
-        assert.equal(handoff.scope.processor_id, item.processor_id);
-        // Record the provider-side event before the result enters the SQL ledger.
-        const amount_minor = refund ? item.refund_minor : item.amount_minor;
-        const event_id = refund ? 'synthetic-refund-' + transaction_id : transaction_id;
-        gateway.events.push({ kind: refund ? 'settled_refund' : decline ? 'decline' : 'settled_sale',
-          event_id, transaction_id, order_id: refund ? null : handoff.order_reference,
-          processor_id: item.processor_id, mid: item.mid, currency: 'USD', amount_minor, posted_at: new Date().toISOString() });
-        await service('complete', { session_id, id, lease, authoritative:true,
-          status: refund ? 'refunded' : decline ? 'failed' : 'settled',
-          ...(decline ? { category:'declined' } : { provider_reference:event_id, amount_minor, processor_id:item.processor_id, currency:'USD' }) });
-      }
+      if(item.refund_minor!=='0') pendingRefund.push({session_id,leg_id,item,transaction_id});
+      const payload={session_id,leg_id,operation:'sale',request_key:randomUUID(),capability_hash:cap};
+      await post(payload,item,transaction_id,decline);
     }
+  }
+  await db.exec('reset role');
+  assert.equal((await query("select private.gp_test_window('1376550',false) as status")).rows[0].status,'HELD');
+  await role();
+  assert.equal((await service('form',{form_id:plan.form_id})).available,false);
+  assert.equal(pendingRefund.length,1);
+  for (const {session_id,leg_id,item,transaction_id} of pendingRefund) {
+    const request = await finance(f.admin,'refund_request',{ leg_id, amount_minor: item.refund_minor });
+    await finance(f.reader,'refund_approve',{ id: request.id });
+    await post({session_id,leg_id,operation:'refund',request_key:randomUUID(),actor_id:f.admin,refund_id:request.id},item,transaction_id,false);
+  }
+  async function post(payload,item,transaction_id,decline) {
+    const {session_id,leg_id}=payload;
+    const refund=payload.operation==='refund';
+    const { id } = await service('prepare', payload);
+    const { lease } = await service('claim', { session_id, id });
+    const handoff = await service('handoff', { session_id, id, lease });
+    assert.equal(handoff.scope.processor_id, item.processor_id);
+    // Record the provider-side event before the result enters the SQL ledger.
+    const amount_minor = refund ? item.refund_minor : item.amount_minor;
+    const event_id = refund ? 'synthetic-refund-' + transaction_id : transaction_id;
+    gateway.events.push({ kind: refund ? 'settled_refund' : decline ? 'decline' : 'settled_sale',
+      event_id, transaction_id, order_id: refund ? null : handoff.order_reference,
+      processor_id: item.processor_id, mid: item.mid, currency: 'USD', amount_minor, posted_at: new Date().toISOString() });
+    await service('complete', { session_id, id, lease, authoritative:true,
+      status: refund ? 'refunded' : decline ? 'failed' : 'settled',
+      ...(decline ? { category:'declined' } : { provider_reference:event_id, amount_minor, processor_id:item.processor_id, currency:'USD' }) });
   }
   await db.exec('reset role');
   const sql = await readFile(new URL('reconcile-ledger.sql', import.meta.url), 'utf8');

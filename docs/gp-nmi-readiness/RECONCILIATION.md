@@ -15,7 +15,7 @@ Use the one-time `nmi-giving` checkout with `public.giving_ledger` and one sale 
 
 **Local result** · Four checkouts, 11 legs, 10 gifts, one decline, one refund. The synthetic gateway and the SQL ledger each showed $251.51 in sales, $12.02 refunded and $239.49 in principal. Both sides matched at $189.36 Online, $0.00 Youth, $13.03 Kids and $37.10 SowGo Outreach. Variance was **$0.00**.
 
-The disposable PGlite run loads the repository migrations, submits synthetic sale results through the NMI service RPC, uses two synthetic finance accounts to request and approve the refund, then runs the same ledger export and comparison as the hosted procedure. Sixteen mismatch cases returned HOLD. Twelve invalid inputs were rejected. The CLI also returned 1 on a one-cent mismatch and 2 on a foreign merchant. No provider, hosted settlement or bank deposit was verified.
+The disposable PGlite run loads the 39 acceptance migrations and the exact held installer. It stages mock routes, opens the test window, submits synthetic results through the NMI service RPC, then closes new charges before the independently approved refund. The same read-only export and comparison run after shutdown. Sixteen mismatch cases returned HOLD. Twelve invalid inputs were rejected. The CLI also returned 1 on a one-cent mismatch and 2 on a foreign merchant. No provider, hosted settlement or bank deposit was verified.
 
 From the repository root, with the locked `tools/backend-tests` dependencies installed, use a new private directory outside the checkout for examples. This prints the report and writes three synthetic files only.
 
@@ -45,7 +45,7 @@ node "$R/reconcile.mjs" "$D/plan.json" "$D/gateway.json" "$D/ledger.json"
    node "$R/reconcile.mjs" --sql "$D/plan.json" > "$D/export.sql"
    ```
 
-3. **Execute the agreed matrix once.** Check held receipts, authenticated webhook deliveries and authoritative transaction lookups independently. For an ambiguous attempt, stop and resolve its order ID by read-only lookup. Never repeat a payment to fill an evidence gap. Execute the refund only with the approved finance workflow against the original Youth transaction. Close the test window and preserve recovery access for unresolved items.
+3. **Execute the agreed matrix once.** Check held receipts, authenticated webhook deliveries and authoritative transaction lookups independently. Close new charges after the sales and verify the form is unavailable before processing the adjustment. For an ambiguous attempt, stop and resolve its order ID by read-only lookup. Never repeat a payment to fill an evidence gap. Execute the refund only with the approved finance workflow against the original Youth transaction. Preserve recovery access for unresolved items.
 
 4. **Collect NMI independently once the UTC interval has closed.** The TEST merchant operator reviews all transaction outcomes and all settlement batches for the interval, across every processor, including unexpected transactions. Normalize only the fields below into `gateway.json`. Preserve IDs as strings. Verify exact posting times, order IDs, processor-to-MID mappings and individual refund postings from the provider. Keep pending captures, voids, unmatched authorizations, unresolved outcomes or incomplete coverage on HOLD. Never infer settlement from an app response or use a cumulative refund amount as posting evidence.
 
