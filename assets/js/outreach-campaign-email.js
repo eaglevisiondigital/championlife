@@ -30,6 +30,9 @@
   let testRecipient;
   let audience;
   let draft;
+  // Keep unsent city-specific copy separate, in memory for this staff session only.
+  const campaignDrafts = new Map();
+  let editingCampaign;
   let sending = false;
   const deliveryReasons = {
     invalid_recipient: 'The recipient address is invalid.',
@@ -66,6 +69,8 @@
     byId('preview-subject').textContent = '';
     reviewButton.disabled = true;
     if (confirmation.open) confirmation.close();
+    byId('confirmation-subject').textContent = '';
+    byId('confirmation-audience').textContent = '';
   }
 
   function hideWorkspace() {
@@ -74,6 +79,8 @@
     audience = null;
     mode = null;
     testRecipient = null;
+    campaignDrafts.clear();
+    editingCampaign = null;
     subject.value = '';
     body.value = '';
     picker.replaceChildren(el('option', 'Choose a campaign', { value: '' }));
@@ -203,6 +210,13 @@
     const version = ++generation;
     audience = null;
     clearPreview();
+    if (editingCampaign) {
+      campaignDrafts.set(editingCampaign, { subject: subject.value, body: body.value });
+    }
+    editingCampaign = campaignId;
+    const saved = campaignDrafts.get(campaignId);
+    subject.value = saved?.subject ?? '';
+    body.value = saved?.body ?? '';
     showError();
     status.textContent = '';
     renderButton.disabled = false;
