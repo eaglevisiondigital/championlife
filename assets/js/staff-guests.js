@@ -35,69 +35,104 @@
     app.replaceChildren(el('p', text, { role: 'alert' }));
   }
 
-  // A tag administrator need not have permission to read the guest dashboard.
-  // Only the authenticated, read-only roster RPC chooses the people and access tag.
-  async function showAccess(current) {
-    const requestedOrg = new URLSearchParams(location.search).get('org');
-    const activePage = () => current === revision && app.isConnected && location.hash === accessRoute;
-    const denied = () => unavailable('Guest Team Access management is unavailable for this account.');
+  // Guest data and access administration have independent permissions.
+  // Only the server roster can supply the people, tag and existing assignments.
+  async function showAccess(current, offerOnly = false) {
+    const search = location.search;
+    const requested = new URLSearchParams(search).getAll('org');
+    const activePage = () => current === revision && app.isConnected && location.search === search &&
+      (offerOnly ? location.hash !== accessRoute : location.hash === accessRoute);
+    const denied = () => unavailable(offerOnly ? undefined : 'Guest Team Access management is unavailable for this account.');
+
     async function roster() {
+      if (window.CHAMPION_LIFE_SUPABASE?.tenantPreview || requested.length > 1) return [];
+      const { data: context, error: contextError } = await auth.client.rpc('staff_workspace_context', {});
+      if (!activePage() || contextError || !Array.isArray(context?.organizations) || !Array.isArray(context.grants)) return [];
+      const org = context.organizations.find(item => item.slug === 'champion-life');
+      if (!org?.id || (requested.length && requested[0] !== org.id)) return [];
+      const required = ['staff.manage', 'people.read', 'tags.read', 'tags.manage', 'portal.manage'];
+      if (!required.every(key => context.grants.some(grant =>
+        grant.organization_id === org.id && grant.permission === key && !grant.department_ids))) return [];
+
       const { data, error } = await auth.client.rpc('guest_team_access_roster');
-      if (error || !Array.isArray(data) || !data.length) return [];
-      if (requestedOrg !== null && !data.every(row => row.organization_id === requestedOrg)) return [];
-      return data;
+      if (error || !Array.isArray(data) || !data.length || !activePage()) return [];
+      if (!data.every(row => row?.organization_id === org.id && row.person_id && row.display_name &&
+        row.tag_id && row.tag_id === data[0].tag_id && typeof row.active === 'boolean' &&
+        (row.assignment_id || (!row.active && row.assignment_id === null)))) return [];
+      if (new Set(data.map(row => row.person_id)).size !== data.length) return [];
+      return (await auth.getUser())?.id === userId ? data : [];
     }
+
     const rows = await roster();
     if (!activePage()) return;
     if (!rows.length) return denied();
+    if (offerOnly) {
+      app.replaceChildren(el('p', 'You can manage Guest Team Access without viewing guest records.'),
+        el('a', 'Manage Guest Team Access', { class: 'campaign-button', href: accessRoute }));
+      return;
+    }
     const panel = el('section', null, { class: 'guest-workspace-section staff-content' });
     const status = el('p', '', { role: 'status' });
+    const cards = el('div');
     panel.append(el('h2', 'Guest Team Access'),
       el('p', 'Champion Life · Assigning this tag grants access to guest details and prayer requests and enables team notifications.'),
-      status);
-    for (const row of rows) {
-      const { organization_id, person_id, tag_id, assignment_id, display_name } = row;
-      const card = el('article', null, { class: 'guest-workspace-card' });
-      card.append(el('h3', display_name));
-      panel.append(card);
-      if (row.active) {
-        card.append(el('p', 'Guest Team Access assigned'));
-        continue;
+      status, cards);
+
+    function render(items) {
+      cards.replaceChildren();
+      for (const row of items) {
+        const action = row.active ? 'Remove Guest Team Access from ' : 'Assign Guest Team Access to ';
+        const button = el('button', action + row.display_name, { type: 'button' });
+        button.onclick = () => change(row, button);
+        const card = el('article', null, { class: 'guest-workspace-card' });
+        card.append(el('h3', row.display_name), el('p', row.active ? 'Guest Team Access assigned' : 'Not assigned'), button);
+        cards.append(card);
       }
-      card.append(el('p', 'Not assigned'));
-      const button = el('button', 'Assign Guest Team Access to ' + display_name, { type: 'button' });
-      card.append(button);
-      button.onclick = async () => {
-        if (!activePage() || !button.isConnected || button.disabled) return;
-        button.disabled = true;
-        status.textContent = 'Checking access…';
-        try {
-          const latest = await roster();
-          const actor = await auth.getUser();
-          if (!activePage() || !button.isConnected) return;
-          if (!latest.length || actor?.id !== userId) return denied();
-          const same = latest.find(item => item.organization_id === organization_id &&
-            item.person_id === person_id && item.tag_id === tag_id && item.display_name === display_name);
-          if (!same || same.active !== false || same.assignment_id !== assignment_id) {
-            status.textContent = 'The roster changed. Refresh this page to review the current assignments.';
-            return;
-          }
-          const tags = auth.client.from('organization_person_tags');
-          const write = assignment_id
-            ? tags.update({ active: true }).eq('id', assignment_id).eq('organization_id', organization_id)
-              .eq('person_id', person_id).eq('tag_id', tag_id).eq('active', false)
-            : tags.insert({ organization_id, person_id, tag_id });
-          const result = await write.select('active').single();
-          if (!activePage() || !button.isConnected) return;
-          if (result.status === 401 || result.status === 403 || result.error?.code === '42501') return denied();
-          if (result.error || result.data?.active !== true) throw Error('Assignment not confirmed');
-          card.replaceChildren(el('h3', display_name), el('p', 'Guest Team Access assigned'));
-          status.textContent = 'Guest Team Access assigned to ' + display_name + '.';
-        } catch {
-          if (activePage()) status.textContent = 'Could not confirm the assignment. Refresh this page before trying again.';
-        }
-      };
     }
+
+    async function change(row, button) {
+      if (!activePage() || !button.isConnected || button.disabled) return;
+      const { organization_id, person_id, tag_id, assignment_id, display_name, active } = row;
+      const nextActive = !active;
+      if (active && !window.confirm('Remove Guest Team Access from ' + display_name +
+        '? This ends access to guest details, prayer requests and future team notifications.')) return;
+      // Serialize edits and retire all controls if the result is uncertain.
+      for (const control of cards.querySelectorAll('button')) control.disabled = true;
+      status.textContent = 'Checking access…';
+      const match = items => items.find(item => item.organization_id === organization_id &&
+        item.person_id === person_id && item.tag_id === tag_id && item.display_name === display_name);
+      try {
+        const latest = await roster();
+        if (!activePage() || !button.isConnected) return;
+        if (!latest.length) return denied();
+        const same = match(latest);
+        if (!same || same.active !== active || same.assignment_id !== assignment_id) {
+          status.textContent = 'The roster changed. Refresh this page to review the current assignments.';
+          return;
+        }
+        const tags = auth.client.from('organization_person_tags');
+        const write = assignment_id
+          ? tags.update({ active: nextActive }).eq('id', assignment_id).eq('organization_id', organization_id)
+            .eq('person_id', person_id).eq('tag_id', tag_id).eq('active', active)
+          : tags.insert({ organization_id, person_id, tag_id });
+        const result = await write.select('active').single();
+        if (!activePage() || !button.isConnected) return;
+        if (result.status === 401 || result.status === 403 || result.error?.code === '42501') return denied();
+        if (result.error || result.data?.active !== nextActive) throw Error('Assignment not confirmed');
+        const refreshed = await roster();
+        if (!activePage() || !button.isConnected) return;
+        if (!refreshed.length) return denied();
+        const saved = match(refreshed);
+        if (!saved || saved.active !== nextActive || (assignment_id && saved.assignment_id !== assignment_id)) {
+          throw Error('Roster did not confirm the change');
+        }
+        render(refreshed);
+        status.textContent = 'Guest Team Access ' + (active ? 'removed from ' : 'assigned to ') + display_name + '.';
+      } catch {
+        if (activePage()) status.textContent = 'Could not confirm the change. Refresh this page before trying again.';
+      }
+    }
+    render(rows);
     app.replaceChildren(panel);
   }
 
@@ -310,10 +345,13 @@
       if (location.hash === accessRoute) return await showAccess(current);
       const result = await auth.client.rpc('guest_team_context');
       if (current !== revision || !app.isConnected) return;
+      if (result.status === 403 || (result.status !== 401 && result.error?.code === '42501')) {
+        return await showAccess(current, true);
+      }
       if (checkDenial(result)) return;
       if (result.error) throw result.error;
       const organizations = result.data;
-      if (!organizations?.length) return unavailable();
+      if (!organizations?.length) return await showAccess(current, true);
       currentLink.hidden = false;
 
       const url = new URL(location.href);

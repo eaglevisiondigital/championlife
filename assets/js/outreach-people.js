@@ -53,7 +53,7 @@
   && (can('people.create')||can('people.update'));
  const canReviewApplications=()=>!tenantPreview&&can('dream_team.application.read')&&can('dream_team.application.manage');
  const canReviewGuestAccess=organization=>!tenantPreview&&organization?.id===org&&
-  organization.slug==='champion-life'&&['people.read','tags.read','tags.manage','portal.manage'].every(can);
+  organization.slug==='champion-life'&&['staff.manage','people.read','tags.read','tags.manage','portal.manage'].every(can);
  // Managers can assign access without being allowed to read guest or prayer data.
  // Only the roster decides who is eligible. People never writes a tag.
  async function showGuestAccess(organization,personId=null){
@@ -65,7 +65,8 @@
    const rows=await request(()=>auth.client.rpc('guest_team_access_roster'),true);
    if(current!==generation||!panel.isConnected||!canReviewGuestAccess(organization))return;
    if(!Array.isArray(rows)||!rows.length||!rows.every(row=>row?.organization_id===org&&
-    row.person_id&&row.tag_id&&typeof row.active==='boolean'))return;
+    row.person_id&&row.tag_id&&row.tag_id===rows[0].tag_id&&typeof row.active==='boolean'))return;
+   if(new Set(rows.map(row=>row.person_id)).size!==rows.length)return;
    if(personId!==null){
     const matches=rows.filter(row=>row.person_id===personId);
     if(matches.length!==1)return;

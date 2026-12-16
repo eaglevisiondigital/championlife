@@ -11,19 +11,31 @@ const makeRow = (name, assignmentId, active) => ({
 });
 const rows = [makeRow('New', null, false), makeRow('Returning', 'old', false), makeRow('Existing', 'current', true)];
 
-async function open(t, { user = { id: 'manager' }, roster = rows, hash = '#guest-team-access' } = {}) {
+const adminKeys = ['staff.manage', 'people.read', 'tags.read', 'tags.manage', 'portal.manage'];
+
+async function open(t, { user = { id: 'manager' }, roster = rows, hash = '#guest-team-access',
+  keys = adminKeys, scoped, preview = false, guestContext = { data: [] } } = {}) {
   const dom = new JSDOM(read('staff-guests.html'), {
     url: 'https://church.example/staff-guests.html?person=untrusted' + hash, runScripts: 'outside-only'
   });
   t.after(() => dom.window.close());
   const { window } = dom;
-  const state = { calls: [], writes: [], roster, result: { data: { active: true } }, user };
+  const state = { calls: [], writes: [], roster, user, keys, confirmations: [] };
+  window.CHAMPION_LIFE_SUPABASE = { tenantPreview: preview };
+  window.confirm = text => { state.confirmations.push(text); return state.confirmRemoval === true; };
   window.ChampionLifeAuth = {
     getUser: async () => state.user,
     client: {
       auth: { onAuthStateChange: callback => { state.authChange = callback; } },
       rpc: async name => {
         state.calls.push(name);
+        if (name === 'guest_team_context') return guestContext;
+        if (name === 'staff_workspace_context') return { data: {
+          organizations: [{ id: 'church', slug: 'champion-life' }],
+          grants: state.keys.map(permission => ({
+            organization_id: 'church', permission, department_ids: scoped === permission ? ['team'] : null
+          }))
+        }};
         return { data: name === 'guest_team_access_roster' ? state.roster : [] };
       },
       from: table => {
@@ -34,7 +46,13 @@ async function open(t, { user = { id: 'manager' }, roster = rows, hash = '#guest
           update(values) { op.update = { ...values }; return this; },
           eq(key, value) { op.filters[key] = value; return this; },
           select(columns) { op.columns = columns; return this; },
-          async single() { return state.result; }
+          async single() {
+            if (state.result) return state.result;
+            const active = op.update?.active ?? true;
+            state.roster = state.roster.map(row => row.person_id === (op.insert || op.filters).person_id
+              ? { ...row, active, assignment_id: row.assignment_id || 'created' } : row);
+            return { data: { active } };
+          }
         };
       }
     }
@@ -48,17 +66,17 @@ async function open(t, { user = { id: 'manager' }, roster = rows, hash = '#guest
 
 test('one explicit click per missing or inactive assignment, never accepts URL targets', async t => {
   const page = await open(t);
-  assert.deepEqual(page.calls, ['guest_team_access_roster']);
+  assert.deepEqual(page.calls, ['staff_workspace_context', 'guest_team_access_roster']);
   assert.deepEqual(page.writes, []);
   assert.deepEqual(page.buttons().map(b => b.textContent), [
-    'Assign Guest Team Access to New', 'Assign Guest Team Access to Returning'
+    'Assign Guest Team Access to New', 'Assign Guest Team Access to Returning', 'Remove Guest Team Access from Existing'
   ]);
-  const [add, restore] = page.buttons();
+  const [add] = page.buttons();
   add.click();
   add.click();
   await tick();
   assert.match(page.app.textContent, /assigned to New/);
-  restore.click();
+  page.buttons()[1].click();
   await tick();
   assert.deepEqual(page.writes, [
     { table: 'organization_person_tags', columns: 'active', filters: {},
@@ -66,12 +84,103 @@ test('one explicit click per missing or inactive assignment, never accepts URL t
     { table: 'organization_person_tags', columns: 'active', update: { active: true },
       filters: { id: 'old', organization_id: 'church', person_id: 'id-Returning', tag_id: 'access', active: false } }
   ]);
-  assert.deepEqual(page.buttons(), []);
+  assert.ok(page.buttons().every(button => button.textContent.startsWith('Remove ')));
+  assert.deepEqual(page.confirmations, []);
+});
+
+test('removal needs confirmation and deactivates just the reviewed assignment before a fresh read', async t => {
+  const page = await open(t);
+  const remove = page.buttons()[2];
+  remove.click();
+  await tick();
+  assert.match(page.confirmations[0], /Remove Guest Team Access from Existing/);
+  assert.deepEqual(page.writes, []);
+  page.confirmRemoval = true;
+  remove.click();
+  remove.click();
+  await tick();
+  assert.deepEqual(page.writes, [
+    { table: 'organization_person_tags', columns: 'active', update: { active: false },
+      filters: { id: 'current', organization_id: 'church', person_id: 'id-Existing', tag_id: 'access', active: true } }
+  ]);
+  assert.equal(page.calls.filter(name => name === 'guest_team_access_roster').length, 3);
+  assert.match(page.app.textContent, /removed from Existing/);
+  assert.equal(page.buttons()[2].textContent, 'Assign Guest Team Access to Existing');
+  page.buttons()[2].click();
+  await tick();
+  assert.equal(page.writes[1].filters.id, 'current');
+  assert.deepEqual(page.writes[1].update, { active: true });
+  assert.match(page.app.textContent, /assigned to Existing/);
+});
+
+test('a stale removal or lost administrator grant cannot change an assignment', async t => {
+  for (const mode of ['assignment', 'state', 'admin', 'account']) {
+    const page = await open(t);
+    page.confirmRemoval = true;
+    if (mode === 'assignment') page.roster = [{ ...rows[2], assignment_id: 'different' }];
+    if (mode === 'state') page.roster = [{ ...rows[2], active: false }];
+    if (mode === 'admin') page.keys = adminKeys.filter(key => key !== 'staff.manage');
+    if (mode === 'account') page.user = { id: 'other' };
+    page.buttons()[2].click();
+    await tick();
+    assert.deepEqual(page.writes, []);
+    assert.doesNotMatch(page.app.textContent, /removed from Existing/);
+  }
+});
+
+test('an unchanged roster after an apparent removal is not reported as success', async t => {
+  const page = await open(t);
+  page.confirmRemoval = true;
+  page.result = { data: { active: false } };
+  page.buttons()[2].click();
+  await tick();
+  assert.doesNotMatch(page.app.textContent, /removed from Existing/);
+  assert.match(page.app.textContent, /Could not confirm/);
+  assert.ok(page.buttons().every(button => button.disabled));
+});
+
+test('untagged admin can open management from the bare guest page without guest data', async t => {
+  const page = await open(t, { hash: '' });
+  const link = page.app.querySelector('a');
+  assert.equal(link.getAttribute('href'), '#guest-team-access');
+  assert.doesNotMatch(page.app.textContent, /Returning/);
+  const window = page.app.ownerDocument.defaultView;
+  const opened = new Promise(resolve => window.addEventListener('hashchange', resolve, { once: true }));
+  link.click();
+  await opened;
+  await tick();
+  assert.equal(page.buttons().length, 3);
+  assert.ok(!page.calls.includes('guest_flow_dashboard'));
+  assert.deepEqual(page.writes, []);
+});
+
+test('forbidden guest reading still allows a separate admin check, expired session does not', async t => {
+  const admin = await open(t, { hash: '', guestContext: { status: 403, error: { code: '42501' } } });
+  assert.equal(admin.app.querySelector('a').getAttribute('href'), '#guest-team-access');
+  assert.ok(!admin.calls.includes('guest_flow_dashboard'));
+  const expired = await open(t, { hash: '', guestContext: { status: 401, error: { code: '42501' } } });
+  assert.deepEqual(expired.calls, ['guest_team_context']);
+  assert.match(expired.app.textContent, /Sign in/);
+});
+
+test('direct management denies missing or scoped admin grants, tenant preview and malformed rows', async t => {
+  for (const options of [{ scoped: 'staff.manage' }, { preview: true },
+    ...adminKeys.map(key => ({ keys: adminKeys.filter(value => value !== key) }))]) {
+    const page = await open(t, options);
+    assert.ok(!page.calls.includes('guest_team_access_roster'));
+    assert.deepEqual(page.buttons(), []);
+    assert.match(page.app.textContent, /unavailable/);
+  }
+  for (const roster of [[{ ...rows[0], active: true }], [rows[0], rows[0]], [{ ...rows[1], active: null }]]) {
+    const page = await open(t, { roster });
+    assert.deepEqual(page.buttons(), []);
+    assert.match(page.app.textContent, /unavailable/);
+  }
 });
 
 test('normal dashboard, signed-out and unauthorized visitors never see roster entries', async t => {
-  const board = await open(t, { hash: '#first-time' });
-  assert.deepEqual(board.calls, ['guest_team_context']);
+  const board = await open(t, { hash: '#first-time', keys: [] });
+  assert.deepEqual(board.calls, ['guest_team_context', 'staff_workspace_context']);
   const signedOut = await open(t, { user: null });
   assert.deepEqual(signedOut.calls, []);
   assert.equal(new URL(signedOut.app.querySelector('a').href).searchParams.get('next'),
@@ -119,7 +228,7 @@ test('access route refuses an organization that does not match the roster', asyn
   assert.deepEqual(state.writes, []);
 });
 
-const permissions = ['people.read', 'tags.read', 'tags.manage', 'portal.manage'];
+const permissions = ['staff.manage', 'people.read', 'tags.read', 'tags.manage', 'portal.manage'];
 
 async function people(t, options = {}) {
   const dom = new JSDOM(read('staff-people.html'), {
