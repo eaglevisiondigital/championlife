@@ -3,6 +3,9 @@
 do $precheck$
 declare
   item text;
+  staff oid := to_regclass('private.classroom_staff_grants');
+  helper oid := to_regprocedure('private.classroom_staff_role(uuid,uuid)');
+  feature constant text := '(classroom|platform_event)';
 begin
   if current_setting('server_version_num')::int < 150000 then
     raise exception 'PostgreSQL 15 or newer required for security_invoker views';
@@ -48,8 +51,8 @@ begin
   end if;
   if exists (
     select from supabase_migrations.schema_migrations h
-    join (values /* inventory */) v(version,name,hash) on h.version=v.version or h.name=v.name
-  ) or exists(select from supabase_migrations.schema_migrations where name like '%classroom%') then
+    join (values /* inventory */) v(version,name,hash,adoption_hash) on h.version=v.version or h.name=v.name
+  ) or exists(select from supabase_migrations.schema_migrations where name ~* feature) then
     raise exception 'Classroom migration history collision. This pack requires 0 of 19 installed.';
   end if;
   -- Migration 06 replaces this shared projection. Refuse to overwrite Serve Teams
@@ -61,14 +64,29 @@ begin
       is distinct from '6a7b9b145eabc6c51c215d2650150aa8f82eff9644c3ebac365e318dce550f9f' then
     raise exception 'Family Hub drift or Serve Teams present. Review the combined migration first.';
   end if;
-  if exists(select from pg_class where relnamespace='private'::regnamespace
-      and relname ~ '^(classroom_|platform_events$|platform_event_registrations$)')
-    or exists(select from pg_proc where pronamespace in ('public'::regnamespace,'private'::regnamespace)
-      and proname ~ '^(classroom_|platform_events$|platform_events_request$)')
-    or exists(select from pg_attribute where attrelid='public.organization_people'::regclass
-      and attname='is_child' and not attisdropped) then
+  -- Only the exact pair and the table's own PK, constraints and implicit types
+  -- are eligible. An overload, namesake in another schema or extra index fails.
+  if exists (select from pg_class c where c.relname ~* feature and c.oid is distinct from staff
+      and not exists (select from pg_index i where i.indrelid = staff and i.indisprimary and i.indexrelid = c.oid))
+    or exists (select from pg_proc where proname ~* feature and oid is distinct from helper)
+    or exists (select from pg_type t where t.typname ~* feature and not exists (
+      select from pg_type row_type where row_type.typrelid = staff and t.oid in (row_type.oid,row_type.typarray)))
+    or exists (select from pg_constraint where conname ~* feature and conrelid is distinct from staff)
+    or exists (select from pg_trigger where tgname ~* feature)
+    or exists (select from pg_event_trigger where evtname ~* feature)
+    or exists (select from pg_extension where extname ~* feature)
+    or exists (select from pg_publication where pubname ~* feature)
+    or exists (select from pg_statistic_ext where stxname ~* feature)
+    or exists (select from pg_policy where polname ~* feature)
+    or exists (select from pg_rewrite where rulename ~* feature)
+    or exists (select from pg_namespace where nspname ~* feature)
+    or exists (select from pg_attribute where attnum > 0 and not attisdropped and
+      (attname ~* feature or (attrelid = 'public.organization_people'::regclass and attname = 'is_child'))) then
     raise exception 'Untracked Classroom or Platform Events objects already exist';
   end if;
 end
 $precheck$;
-select 'Prerequisites satisfied, 0/19 Classroom migrations installed' as precheck;
+/* staff spec */
+select 'Prerequisites satisfied, 0/19 Classroom migrations installed' as precheck,
+  case when to_regclass('private.classroom_staff_grants') is null then 'fresh mode'
+       else 'adoption mode' end as install_mode;
