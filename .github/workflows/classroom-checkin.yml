@@ -35,9 +35,13 @@ jobs:
         with:
           node-version: 22
       - run: npm ci --ignore-scripts --prefix tools/backend-tests
+      - name: Install PostgreSQL 17 for the release rehearsal
+        run: |
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y --no-install-recommends postgresql-17 postgresql-client-17
       - name: Rehearse the Classroom pack on a disposable Unix socket
         run: |
-          TEST_POSTGRES_BIN="$(pg_config --bindir)" node tools/backend-tests/classroom-release.test.mjs
+          TEST_POSTGRES_BIN=/usr/lib/postgresql/17/bin node tools/backend-tests/classroom-release.test.mjs
           node supabase/release/classroom/build.mjs "$RUNNER_TEMP/classroom-application-pack"
           node "$RUNNER_TEMP/classroom-application-pack/run.mjs" verify
       - name: Save the ordered review pack without connecting to a project
