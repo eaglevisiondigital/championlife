@@ -41,7 +41,6 @@ export const partnerPlatformCandidateBlobs=Object.freeze({
 });
 export const guestFlowBase='59805ee5570d2561d938465b34a1a65c42cc16bf';
 export const guestFlowCandidateBlobs=Object.freeze({
- 'assets/js/outreach-people.js':'53212d1585e271914e1e542bf3b655b7e13f347d',
  'README-DECISION-CARD.txt':'a1a298add6468bcf8c8243a1d2b1151701244961',
  'decision-card.html':'2471f7bfaf784664f8416589704cea792e8ab5fe',
  'dot.html':'c12b300bf0affd4086231ec56726c331cd3a823d',
@@ -79,6 +78,17 @@ export const connectionCardCandidateBlobs=Object.freeze({
  'dot.html':'b683b227349a6212b6e677581a05d42cd32ddc03',
  'next-steps.html':'550d5c5cce130a0ffe5ed22a9e9705323ef305e5',
  'tap/index.html':'3328b29398831da37abb68212c31997ce10a4a8b'
+});
+// Serve Teams adds a Person link and profile context to the existing People workspace.
+export const serveTeamsBase='923d74906e073cb91ab113ffe792f3d6504c3563';
+export const serveTeamsCandidateBlobs=Object.freeze({
+ 'assets/js/outreach-people.js':'f61567acdc8066dbf419bf8ac215a954039978c6',
+ 'staff-people.html':'b0df805ca6a18cf2a900edfb6e6d14c413b428ab'
+});
+// Guest Team Access extends the reviewed Serve Teams version of People.
+export const guestAccessBase='56fbec3b3decae196dbbb51c237ced44e527c363';
+export const guestAccessCandidateBlobs=Object.freeze({
+ 'assets/js/outreach-people.js':'78d85b2416fea16404387c69c378502e10e3e50a'
 });
 // Exact owner-requested December 2 notes rollover; historical production pins remain immutable.
 export const serviceNotesCandidateBlobs=Object.freeze({
@@ -137,10 +147,10 @@ export function diskInventory(root){
 export function readPreUnificationPublicManifest(root){
  return JSON.parse(diskInventory(root).readRevision(tenantLoginPhaseABase,'tools/site-build/public-files.json'));
 }
-export function readOutreachCoordinatorCandidate(read,{round1=true,tenantPreview=false}={}){
+export function readOutreachCoordinatorCandidate(read,{round1=true,tenantPreview=false,serveTeams=false}={}){
  return Object.fromEntries(Object.entries(outreachCoordinatorCandidateBlobs).map(([name,hash])=>{
   const content=read(name);
-  const expected=(tenantPreview?(guestFlowCandidateBlobs[name]??tenantPreviewCandidateBlobs[name]):null)??(round1?peopleRound1CandidateBlobs[name]:null)??hash;
+  const expected=(serveTeams?(guestAccessCandidateBlobs[name]??serveTeamsCandidateBlobs[name]):null)??(tenantPreview?tenantPreviewCandidateBlobs[name]:null)??(round1?peopleRound1CandidateBlobs[name]:null)??hash;
   assert.equal(blob(content),expected,'Outreach coordinator candidate file: '+name);
   return [name,content];
  }));
@@ -164,14 +174,14 @@ function combinedComposition(read){
  }
  return combined;
 }
-export function selectIntegrationMigrationOrder({read,readRevision,files,nmiOrder,currentMainOrder=[],peopleRound1Order=[],tenantMigrationOrder=[],partnerPlatformMigrationOrder=[],guestFlowMigrationOrder=[],guestIntakeMigrationOrder=[]}){
+export function selectIntegrationMigrationOrder({read,readRevision,files,nmiOrder,currentMainOrder=[],peopleRound1Order=[],tenantMigrationOrder=[],partnerPlatformMigrationOrder=[],guestFlowMigrationOrder=[],guestIntakeMigrationOrder=[],classroomCheckinMigrationOrder=[],serveTeamsMigrationOrder=[]}){
  const combined=combinedComposition(read);
- const migrationOrder=[...nmiOrder,...currentMainOrder,...peopleRound1Order,...tenantMigrationOrder,...partnerPlatformMigrationOrder,...guestFlowMigrationOrder,...guestIntakeMigrationOrder,...(combined?Object.keys(outreachSQLHashes):[])].sort();
+ const migrationOrder=[...nmiOrder,...currentMainOrder,...peopleRound1Order,...tenantMigrationOrder,...partnerPlatformMigrationOrder,...guestFlowMigrationOrder,...guestIntakeMigrationOrder,...classroomCheckinMigrationOrder,...serveTeamsMigrationOrder,...(combined?Object.keys(outreachSQLHashes):[])].sort();
  // Validate all physical files and hashes before any fixture receives the order.
- verifyIntegrationInventory({read,readRevision,files,nmiOrder,migrationOrder,currentMainOrder,peopleRound1Order,tenantMigrationOrder,partnerPlatformMigrationOrder,guestFlowMigrationOrder,guestIntakeMigrationOrder});
+ verifyIntegrationInventory({read,readRevision,files,nmiOrder,migrationOrder,currentMainOrder,peopleRound1Order,tenantMigrationOrder,partnerPlatformMigrationOrder,guestFlowMigrationOrder,guestIntakeMigrationOrder,classroomCheckinMigrationOrder,serveTeamsMigrationOrder});
  return Object.freeze(migrationOrder);
 }
-export function verifyIntegrationInventory({read,readRevision,files,nmiOrder,migrationOrder,currentMainOrder=[],peopleRound1Order=[],tenantMigrationOrder=[],partnerPlatformMigrationOrder=[],guestFlowMigrationOrder=[],guestIntakeMigrationOrder=[]}){
+export function verifyIntegrationInventory({read,readRevision,files,nmiOrder,migrationOrder,currentMainOrder=[],peopleRound1Order=[],tenantMigrationOrder=[],partnerPlatformMigrationOrder=[],guestFlowMigrationOrder=[],guestIntakeMigrationOrder=[],classroomCheckinMigrationOrder=[],serveTeamsMigrationOrder=[]}){
  const protectedFiles=JSON.parse(read('docs/NMI-CUTOVER-PROTECTED-FILES.json'));
  assert.equal(protectedFiles.production_commit,compositionPins.production,'Protected production base');
  assert.equal(Object.keys(protectedFiles.files).length,449,'All 449 protected paths remain checked');
@@ -182,12 +192,15 @@ export function verifyIntegrationInventory({read,readRevision,files,nmiOrder,mig
  if(currentMain)assert.equal(currentMain.mainCommit,'c50b2eafa66a0de36b643efdb0c263828c6d60e1','Resolved current main pin');
  const combined=combinedComposition(read);
  // A malformed/present identity must fail; only ENOENT selects standalone mode.
- const expected=[...nmiOrder,...currentMainOrder,...peopleRound1Order,...tenantMigrationOrder,...partnerPlatformMigrationOrder,...guestFlowMigrationOrder,...guestIntakeMigrationOrder,...(combined?Object.keys(outreachSQLHashes):[])].sort();
+ const expected=[...nmiOrder,...currentMainOrder,...peopleRound1Order,...tenantMigrationOrder,...partnerPlatformMigrationOrder,...guestFlowMigrationOrder,...guestIntakeMigrationOrder,...classroomCheckinMigrationOrder,...serveTeamsMigrationOrder,...(combined?Object.keys(outreachSQLHashes):[])].sort();
  assert.deepEqual(migrationOrder,expected,'Exact selected migration order');
  assert.deepEqual(files().sort(),expected,'Exact physical SQL inventory');
+ const beforeServeTeams=name=>serveTeamsMigrationOrder.length&&Object.hasOwn(serveTeamsCandidateBlobs,name)
+  ? readRevision(serveTeamsBase,name)
+  : read(name);
  const beforeConnectionCard=name=>guestIntakeMigrationOrder.length&&Object.hasOwn(connectionCardCandidateBlobs,name)
   ? readRevision(connectionCardBase,name)
-  : read(name);
+  : beforeServeTeams(name);
  const beforeTenantLogin=name=>guestIntakeMigrationOrder.length&&Object.hasOwn(tenantLoginCandidateBlobs,name)
   ? readRevision(tenantLoginPhaseABase,name)
   : beforeConnectionCard(name);
@@ -253,7 +266,16 @@ export function verifyIntegrationInventory({read,readRevision,files,nmiOrder,mig
  }
  if(guestIntakeMigrationOrder.length)for(const [name,hash]of Object.entries(connectionCardCandidateBlobs)){
   assert(Object.hasOwn(protectedFiles.files,name),'Connection Card candidate must retain a historical pin: '+name);
-  assert.equal(blob(read(name)),hash,'Connection Card candidate file: '+name);
+  assert.equal(blob(beforeServeTeams(name)),hash,'Connection Card candidate file: '+name);
+ }
+ if(serveTeamsMigrationOrder.length)for(const [name,hash]of Object.entries(serveTeamsCandidateBlobs)){
+  assert(Object.hasOwn(protectedFiles.files,name),'Serve Teams candidate must retain a historical pin: '+name);
+  const beforeGuestAccess=Object.hasOwn(guestAccessCandidateBlobs,name)?readRevision(guestAccessBase,name):read(name);
+  assert.equal(blob(beforeGuestAccess),hash,'Serve Teams candidate file: '+name);
+ }
+ if(serveTeamsMigrationOrder.length)for(const [name,hash]of Object.entries(guestAccessCandidateBlobs)){
+  assert(Object.hasOwn(serveTeamsCandidateBlobs,name),'Guest access candidate must retain a Serve Teams pin: '+name);
+  assert.equal(blob(read(name)),hash,'Guest access candidate file: '+name);
  }
  for(const [name,hash]of Object.entries(protectedFiles.files)){
   // The historical fixture and the reviewed candidate both have pins for these paths.

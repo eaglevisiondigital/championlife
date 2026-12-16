@@ -1,0 +1,48 @@
+name: Family Hub shared household
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/family-hub-combined.yml'
+      - 'assets/js/family-hub.js'
+      - 'assets/js/classroom-checkin-*.js'
+      - 'assets/js/serve-teams.js'
+      - 'assets/js/my-serving.js'
+      - 'family-hub.html'
+      - 'supabase/migrations/**'
+      - 'tools/backend-tests/family-hub*'
+      - 'tools/backend-tests/serve-teams*'
+      - 'tools/backend-tests/migration-order.mjs'
+permissions:
+  contents: read
+
+jobs:
+  shared-household:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts --prefix tools/backend-tests
+      - name: Verify the combined migration inventory and isolated preview build
+        run: |
+          node tools/backend-tests/nmi-integration-inventory.test.mjs
+          node tools/backend-tests/site-build.test.mjs
+      - name: Exercise both features against the same family in disposable PostgreSQL
+        run: |
+          export TEST_NATIVE_PG=1 TEST_POSTGRES_BIN="$(pg_config --bindir)"
+          node --test tools/backend-tests/family-hub-classroom-serve.integration.mjs
+          node tools/backend-tests/family-hub.test.mjs
+          node tools/backend-tests/family-hub.dom.mjs
+          node --test tools/backend-tests/serve-teams.integration.mjs tools/backend-tests/serve-delivery.test.mjs
+      - name: Verify household UI with local synthetic sign-in and mock delivery
+        run: |
+          tools/backend-tests/node_modules/.bin/playwright install --with-deps chromium
+          sdk="$RUNNER_TEMP/supabase-browser-sdk.js"
+          curl --proto '=https' -fsS --max-time 20 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0' -o "$sdk"
+          printf '%s  %s\n' '7e292638db9d08dad58ec85c3f00f7162bf6457f5c31ff3cbbedabf80721bc8d' "$sdk" | sha256sum -c -
+          SUPABASE_SDK_PATH="$sdk" node tools/backend-tests/serve-teams.browser.mjs

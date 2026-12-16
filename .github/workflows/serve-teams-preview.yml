@@ -1,0 +1,155 @@
+name: Serve Teams hosted preview proof
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: serve-teams-preview-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  synthetic-hosted-preview:
+    if: github.head_ref == 'codex/gp-serve-teams-20261206' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 16
+    env:
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts --prefix tools/backend-tests
+      - name: Verify scheduling and delivery with synthetic fixtures
+        run: node --test tools/backend-tests/serve-teams.integration.mjs tools/backend-tests/serve-delivery.test.mjs
+      - run: tools/backend-tests/node_modules/.bin/playwright install --with-deps chromium
+
+      - name: Wait for the exact Netlify preview revision
+        id: ready
+        shell: bash
+        run: |
+          [[ "$PR_NUMBER" =~ ^[1-9][0-9]*$ && "$HEAD_SHA" =~ ^[a-f0-9]{40}$ && "$BASE_SHA" =~ ^[a-f0-9]{40}$ ]]
+          origin="https://deploy-preview-${PR_NUMBER}--championlifechurch.netlify.app"
+          evidence="$RUNNER_TEMP/serve-teams-evidence"
+          mkdir -p "$evidence/email" "$evidence/browser" "$evidence/surfaces"
+          echo "SERVE_UI_ORIGIN=$origin" >> "$GITHUB_ENV"
+          echo "SERVE_EVIDENCE=$evidence" >> "$GITHUB_ENV"
+          for attempt in $(seq 1 36); do
+            if curl --proto '=https' -fsS --max-time 10 \
+              "$origin/serve-email-proof/evidence.json?revision=$HEAD_SHA" -o "$evidence/email/evidence.json" \
+              && jq -e --arg revision "$HEAD_SHA" '.revision == $revision' "$evidence/email/evidence.json" > /dev/null; then
+              echo "Netlify Deploy Preview serves $HEAD_SHA"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo 'The Netlify preview did not serve the expected revision within the proof window.' >&2
+          exit 1
+
+      - name: Capture and check the hosted rendered emails
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        shell: bash
+        run: |
+          email_dir="$SERVE_EVIDENCE/email"
+          jq -e '
+            (.files | length == 3) and
+            ([.files[].html] | sort == ["day-before.html", "request.html", "week-ahead.html"]) and
+            ([.files[].text] | sort == ["day-before.txt", "request.txt", "week-ahead.txt"]) and
+            all(.files[]; .to | endswith("@example.invalid"))
+          ' "$email_dir/evidence.json" > /dev/null
+          for file in index.html request.html request.txt week-ahead.html week-ahead.txt day-before.html day-before.txt; do
+            curl --proto '=https' -fsS --max-time 15 "$SERVE_UI_ORIGIN/serve-email-proof/$file" -o "$email_dir/$file"
+          done
+          grep -Fq 'New serving request' "$email_dir/request.html"
+          grep -Fq 'Week-ahead serving summary' "$email_dir/week-ahead.html"
+          grep -Fq 'Day-before serving reminder' "$email_dir/day-before.html"
+          for file in request.html week-ahead.html day-before.html; do
+            grep -Fq 'Sunday Morning' "$email_dir/$file"
+            grep -Fq '10:00 AM' "$email_dir/$file"
+          done
+
+      - name: Walk the hosted UI with isolated synthetic identities and migrated SQL
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        shell: bash
+        run: |
+          sdk="$RUNNER_TEMP/supabase-browser-sdk.js"
+          curl --proto '=https' -fsS --max-time 20 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0' -o "$sdk"
+          printf '%s  %s\n' '7e292638db9d08dad58ec85c3f00f7162bf6457f5c31ff3cbbedabf80721bc8d' "$sdk" | sha256sum -c -
+          SUPABASE_SDK_PATH="$sdk" EVIDENCE_DIR="$SERVE_EVIDENCE/browser" \
+            node tools/backend-tests/serve-teams.browser.mjs | tee "$SERVE_EVIDENCE/browser/results.txt"
+
+      - name: Compare existing hosted public pages to the PR base build
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        shell: bash
+        run: |
+          base_tree="$RUNNER_TEMP/serve-teams-base"
+          mkdir -p "$base_tree"
+          git archive "$BASE_SHA" | tar -x -C "$base_tree"
+          (cd "$base_tree" && CONTEXT=deploy-preview node tools/site-build/build.mjs)
+          report="$SERVE_EVIDENCE/surfaces/comparison.txt"
+          printf 'Base revision %s\nPreview revision %s\n' "$BASE_SHA" "$HEAD_SHA" > "$report"
+          for page in connection-card.html watch.html sermon-notes.html kids.html; do
+            curl --proto '=https' -fsS --max-time 15 "$SERVE_UI_ORIGIN/$page" -o "$SERVE_EVIDENCE/surfaces/$page"
+          done
+          node tools/backend-tests/serve-teams-preview-surfaces.mjs \
+            "$base_tree/dist" "$SERVE_EVIDENCE/surfaces" "$SERVE_UI_ORIGIN" 2>&1 | tee -a "$report"
+
+      - name: Verify the separate Kids Check-In Deploy Preview from draft PR 218
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        shell: bash
+        env:
+          KIDS_SHA: 3846d6ebf6e18ab192365a80b2d8f25dcfc6ad3c
+          KIDS_ORIGIN: https://6b15e6d427ac471ac5277916--championlifechurch.netlify.app
+          KIDS_BRANCH: codex/gp-kids-checkin-full-build-20261206
+        run: |
+          kids_build="$RUNNER_TEMP/kids-check-in-source"
+          kids_evidence="$SERVE_EVIDENCE/kids-check-in"
+          mkdir -p "$kids_build" "$kids_evidence"
+          if ! git cat-file -e "$KIDS_SHA^{commit}"; then
+            git fetch --no-tags origin "$KIDS_SHA"
+          fi
+          git archive "$KIDS_SHA" | tar -x -C "$kids_build"
+          (cd "$kids_build" && CONTEXT=deploy-preview HEAD="$KIDS_BRANCH" node tools/site-build/build.mjs)
+          report="$kids_evidence/comparison.txt"
+          printf 'Kids Check-In PR #218 revision %s\nNetlify %s\n' "$KIDS_SHA" "$KIDS_ORIGIN" > "$report"
+          for page in kids-check-in.html staff-kids-check-in.html staff-kids-import.html; do
+            curl --proto '=https' -fsS --max-time 15 "$KIDS_ORIGIN/$page" -o "$kids_evidence/$page"
+          done
+          ref=$(jq -er --arg branch "$KIDS_BRANCH" '.branches[$branch] | select(test("^[a-z0-9]{20}$"))' "$kids_build/config/platform/acceptance-targets.json")
+          jq -e --arg ref "$ref" '.denied | index($ref) == null' "$kids_build/config/platform/acceptance-targets.json" > /dev/null
+          curl --proto '=https' -fsS --max-time 15 "$KIDS_ORIGIN/assets/js/supabase-config.js" \
+            | grep -F "\"url\":\"https://$ref.supabase.co\"" > /dev/null
+          printf 'The hosted browser config uses the reviewed isolated project.\n' >> "$report"
+          git diff --exit-code "$BASE_SHA" "$HEAD_SHA" -- kids-check-in.html staff-kids-check-in.html staff-kids-import.html \
+            assets/css/kids-checkin\* assets/js/kids-checkin\* assets/js/vendor/qrcode-generator.js \
+            supabase/migrations/\*gp_kids\* supabase/functions/kids-contact-email-worker
+          printf 'The Serve Teams draft does not edit dedicated Kids Check-In files.\n' >> "$report"
+          node tools/backend-tests/serve-teams-preview-surfaces.mjs \
+            "$kids_build/dist" "$kids_evidence" "$KIDS_ORIGIN" kids-check-in 2>&1 | tee -a "$report"
+
+      - name: Confirm the preview revision remained stable during proof
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        shell: bash
+        run: |
+          curl --proto '=https' -fsS --max-time 15 \
+            "$SERVE_UI_ORIGIN/serve-email-proof/evidence.json?finish=$HEAD_SHA" \
+            | jq -e --arg revision "$HEAD_SHA" '.revision == $revision' > /dev/null
+
+      - name: Upload synthetic hosted-preview evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: serve-teams-hosted-preview-${{ github.event.pull_request.number }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/serve-teams-evidence
+          if-no-files-found: ignore

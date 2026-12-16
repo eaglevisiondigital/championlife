@@ -6,7 +6,7 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID as uid } from "node:crypto";
-import { nmiMigrationOrder as migrationOrder } from "./migration-order.mjs";
+import { replayPsqlMigrations } from "./psql-migrations.mjs";
 import {
   f,
   ids,
@@ -150,13 +150,7 @@ try {
     autoRls = autoRls.replaceAll("'postgres'", lit(localOwner));
   }
   sql(autoRls);
-  for (const file of migrationOrder)
-    sql(
-      readFileSync(
-        new URL("../../supabase/migrations/" + file, import.meta.url),
-        "utf8",
-      ),
-    );
+  replayPsqlMigrations(sql);
   sql(fixtureSQL);sql(seed);
   sql(`create table public.giving_test_barrier(run uuid,worker int,pid int,primary key(run,worker));create policy local_barrier on public.giving_test_barrier for all to authenticated,service_role using(true)with check(true);grant select,insert on giving_test_barrier to authenticated,service_role;
 create function public.giving_test_race(run uuid,n int,service boolean,action text,p jsonb)returns jsonb language plpgsql security invoker as $$declare began numeric;answer jsonb;code text;deadline timestamptz:=clock_timestamp()+interval '20 seconds';begin while(select count(*)from giving_test_barrier b where b.run=giving_test_race.run)<n loop if clock_timestamp()>deadline then raise exception 'Barrier timeout';end if;perform pg_sleep(.01);end loop;began:=extract(epoch from clock_timestamp());begin if service then answer:=nmi_giving_service(action,'${f.org}',p);else answer:=nmi_giving_service(action,'${f.org}',p);end if;exception when unique_violation or check_violation or serialization_failure or raise_exception or sqlstate 'PT409' then get stacked diagnostics code=returned_sqlstate;answer:=jsonb_build_object('safe_conflict',code);end;return jsonb_build_object('pid',pg_backend_pid(),'start',began,'end',extract(epoch from clock_timestamp()),'answer',answer);end$$;grant execute on function giving_test_race(uuid,int,boolean,text,jsonb)to authenticated,service_role;`);

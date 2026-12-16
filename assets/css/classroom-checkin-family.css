@@ -1,0 +1,155 @@
+#classroom-family-main {
+  max-width: 56rem;
+}
+
+#classroom-family-organization-label {
+  display: grid;
+  width: fit-content;
+  gap: .35rem;
+}
+
+#classroom-family-main select,
+.classroom-family-editor input:not([type=checkbox]),
+.classroom-family-editor textarea {
+  min-height: 2.75rem;
+  width: 100%;
+  border: 1px solid var(--family-border);
+  border-radius: .35rem;
+  background: #101214;
+  color: inherit;
+  padding: .52rem .65rem;
+  font: inherit;
+}
+
+.classroom-family-checkin,
+.classroom-family-editor,
+.classroom-family-participant-list {
+  display: grid;
+  gap: .9rem;
+}
+
+.classroom-family-checkin {
+  margin-block: 1rem;
+}
+
+.classroom-family-participant-list {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+}
+
+.classroom-family-checkin label,
+.classroom-family-editor label {
+  display: grid;
+  gap: .3rem;
+}
+
+.classroom-family-editor .classroom-family-checkbox {
+  display: flex;
+  align-items: baseline;
+  gap: .45rem;
+}
+
+.classroom-family-editor textarea {
+  resize: vertical;
+}
+
+.classroom-family-checkin button,
+.classroom-family-editor button {
+  justify-self: start;
+}
+
+.classroom-family-profile {
+  border-top: 1px solid var(--family-border);
+  margin-top: .75rem;
+  padding-top: .65rem;
+}
+
+.classroom-family-profile summary {
+  color: var(--family-gold);
+  cursor: pointer;
+}
+
+.classroom-family-editor {
+  margin-top: .75rem;
+}
+
+.classroom-family-allergy-fields {
+  display: grid;
+  min-width: 0;
+  gap: .65rem;
+  margin: 0;
+  padding: .75rem;
+  border: 1px solid var(--family-border);
+  border-radius: .45rem;
+}
+
+.classroom-family-allergy-fields legend {
+  padding-inline: .25rem;
+  font-weight: 650;
+}
+
+.classroom-family-allergy-fields p,
+.classroom-family-allergy-review p {
+  margin: .1rem 0;
+}
+
+.classroom-family-allergy-review {
+  display: grid;
+  gap: .45rem;
+}
+
+.classroom-family-allergy-actions {
+  display: flex;
+  gap: .5rem;
+  flex-wrap: wrap;
+}
+
+.classroom-family-allergy-review [role=status]:empty {
+  display: none;
+}
+
+#classroom-family-nearby {
+  border: 1px solid var(--family-gold);
+  border-radius: .45rem;
+  margin-top: .75rem;
+  padding: .8rem;
+}
+
+#classroom-family-nearby p {
+  margin-top: 0;
+}
+
+#classroom-family-receipts,
+#classroom-family-notices {
+  margin-top: 1.75rem;
+}
+
+.classroom-family-receipt {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: .75rem 1.25rem;
+  margin-top: .75rem;
+}
+
+.classroom-family-receipt img {
+  display: block;
+  max-width: min(100%, 9rem);
+  height: auto;
+}
+
+.classroom-family-receipt code {
+  display: inline-block;
+  color: var(--family-gold);
+  font: 700 1.35rem ui-monospace, monospace;
+  letter-spacing: .08em;
+}
+
+#classroom-family-location-status:empty {
+  display: none;
+}
+
+@media (max-width: 34rem) {
+  .classroom-family-receipt {
+    grid-template-columns: 1fr;
+  }
+}
