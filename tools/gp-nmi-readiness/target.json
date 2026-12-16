@@ -1,0 +1,12 @@
+{
+  "projectName": "champion-life-nmi-giving-acceptance",
+  "projectRef": "rypmibgtfdynbxcrdtvc",
+  "site": "championlifechurch",
+  "branch": "codex/gp-giving-hosted-prep-20261216",
+  "origin": "https://deploy-preview-237--championlifechurch.netlify.app",
+  "organization": "7fd20a07-1839-40fb-a852-3a99dd2cbb10",
+  "form": "7fd20a07-1839-40fb-a852-3a99dd2cbb11",
+  "gateway": "7fd20a07-1839-40fb-a852-3a99dd2cbb1f",
+  "merchant": "1376550",
+  "mode": "sandbox"
+}
