@@ -1,0 +1,6 @@
+Household ID,Household Name,Child ID,Child First Name,Child Last Name,Date of Birth,Grade,Parent First Name,Parent Last Name,Parent Email,Parent Phone,Allergies,Medical Notes,Emergency Note,Own Treats From Home
+pc-h-1,North Household,pc-p-11,Casey,North,2019-11-05,2,Avery,North,avery-migration@example.test,+15555550141,Peanuts,"Use care, call guardian.","Use the child’s prescribed action plan.",Yes
+pc-h-1,North Household,pc-p-12,Jamie,North,2020-09-02,1,Avery,North,avery-migration@example.test,+15555550141,,,,No
+pc-h-2,River Household,pc-p-21,Charlie,River,2021-02-12,K,Morgan,River,morgan-migration@example.test,+15555550142,,,,
+pc-h-2,River Household,pc-p-22,Ash,River,2022-07-14,Pre-K,Morgan,River,morgan-migration@example.test,+15555550142,,,,
+pc-h-3,Park Household,pc-p-31,Robin,Park,2018-06-15,3,Taylor,Park,taylor-migration@example.test,+15555550143,,,,

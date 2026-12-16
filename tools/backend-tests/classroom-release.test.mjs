@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { localPostgres } from './local-postgres.mjs';
-import { nmiMigrationOrder } from './migration-order.mjs';
+import { nmiMigrationOrder, serveTeamsMigrationOrder } from './migration-order.mjs';
 import { build, order } from '../../supabase/release/classroom/build.mjs';
 import { connection, loadPack, program, sha } from '../../supabase/release/classroom/run.mjs';
 
@@ -88,9 +88,10 @@ async function rehearse(t, db, pack, mode) {
   });
 
   await db.exec(source('tools/backend-tests/fixtures/supabase-test-bootstrap.sql'));
-  await db.exec('alter table auth.users add column deleted_at timestamptz, add column banned_until timestamptz');
   await db.exec(source('supabase/bootstrap/automatic-rls.sql'));
-  for (const file of nmiMigrationOrder) await db.exec(source('supabase/migrations/' + file));
+  // Rehearse the standalone pack before Classroom, Serve Teams and their Family Hub reconciliation.
+  const excluded = new Set([...order, ...serveTeamsMigrationOrder]);
+  for (const file of nmiMigrationOrder.filter(f => !excluded.has(f))) await db.exec(source('supabase/migrations/' + file));
   await db.exec(`
     create schema supabase_migrations;
     create table supabase_migrations.schema_migrations(version text primary key,name text,statements text[]);

@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Classroom Check-In</title>
+  <link rel="stylesheet" href="assets/css/family-hub.css">
+  <link rel="stylesheet" href="assets/css/classroom-checkin-family.css">
+</head>
+<body>
+  <a class="skip-link" href="#classroom-family-main">Skip to check-in</a>
+  <header class="family-header">
+    <a id="classroom-family-hub" href="family-hub.html">Family Hub</a>
+    <button id="classroom-family-sign-out" type="button" hidden>Sign out</button>
+  </header>
+  <main id="classroom-family-main" tabindex="-1">
+    <div class="family-heading">
+      <h1>Classroom Check-In</h1>
+      <button id="classroom-family-refresh" type="button" hidden>Refresh</button>
+    </div>
+    <p id="classroom-family-status" role="status" aria-live="polite">Checking your account…</p>
+    <a id="classroom-family-sign-in" class="family-action" href="discipleship-login.html?next=%2Fclassroom-check-in.html" hidden>Sign in</a>
+    <label id="classroom-family-organization-label" hidden>
+      Organization
+      <select id="classroom-family-organization"></select>
+    </label>
+    <section id="classroom-family-location" class="family-household" aria-labelledby="classroom-family-location-heading" hidden>
+      <h2 id="classroom-family-location-heading">Nearby check-in</h2>
+      <p>Allow location access to get a check-in prompt near campus while this page is open in the foreground. Your device location stays in your browser.</p>
+      <button id="classroom-family-enable-location" type="button">Enable nearby prompts</button>
+      <p id="classroom-family-location-status" role="status"></p>
+      <div id="classroom-family-nearby" aria-live="polite" hidden></div>
+    </section>
+    <div id="classroom-family-households"></div>
+    <section id="classroom-family-receipts" aria-labelledby="classroom-family-receipts-heading" hidden>
+      <h2 id="classroom-family-receipts-heading">Check-in receipts</h2>
+      <div id="classroom-family-receipt-list"></div>
+    </section>
+    <section id="classroom-family-notices" aria-labelledby="classroom-family-notices-heading" hidden>
+      <h2 id="classroom-family-notices-heading">Check-in messages</h2>
+      <div id="classroom-family-notice-list"></div>
+    </section>
+  </main>
+  <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script defer src="assets/js/supabase-config.js"></script>
+  <script defer src="assets/js/champion-life-auth.js"></script>
+  <script defer src="assets/js/vendor/qrcode-generator.js"></script>
+  <script defer src="assets/js/classroom-checkin-qr.js"></script>
+  <script defer src="assets/js/classroom-checkin-profile.js"></script>
+  <script defer src="assets/js/classroom-checkin-family.js"></script>
+</body>
+</html>

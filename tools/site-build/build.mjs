@@ -1,4 +1,5 @@
 import { readFile, writeFile, mkdir, copyFile, rm, lstat } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import vm from 'node:vm';
@@ -86,6 +87,7 @@ const configPath = 'assets/js/supabase-config.js';
 const guestFlowConfigPath = 'assets/js/guest-flow-config.js';
 const tenantPreviewContext = 'tenant-preview';
 const tenantPreviewManifest = 'tenant-preview-files.json';
+const serveProofBranch = 'codex/gp-serve-teams-20261206';
 
 export async function readTenantPreviewAssets(root = repository) {
   const { tenantWatchAssets } = await import('./tenant-watch.mjs');
@@ -156,6 +158,21 @@ export function givingPreviewConfiguration(env,isolated,backend,{NMI_GIVING_ACCE
  return {enabled:true,project:backend.url,origin,siteKey:env.NMI_GIVING_PUBLIC_SITE_KEY};
 }
 
+function classroomPreviewLogin(page) {
+  const destination = "  const next = sanitizeNext(params.has('next') ? params.get('next') : storedNext);";
+  if (!page.includes(destination)) throw new Error('Kids Preview sign-in destination hook is missing.');
+  return page.replace(destination, destination + `
+  if (/^\\/((staff-)?classroom-check-in)(\\.html)?$/.test(new URL(next, location.origin).pathname)) {
+    document.title = 'Sign In · Champion Life Church';
+    document.querySelector('.auth-head .eyebrow').textContent = 'Champion Life Church';
+    document.querySelector('.auth-head h1').textContent = 'Sign in to Kids Check-In';
+    document.querySelector('.auth-head p').textContent = 'Use your Champion Life Church account to continue to Kids Check-In.';
+    const back = document.querySelector('.auth-links a');
+    back.href = next;
+    back.textContent = '← Back to Kids Check-In';
+  }`);
+}
+
 export async function buildSite({ root = repository, env = process.env } = {}) {
   const context = env.CONTEXT || '';
   const tenantPreview = context === tenantPreviewContext;
@@ -169,6 +186,14 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
     JSON.parse(await readFile(path.join(root, 'tools/site-build/public-files.json'), 'utf8'));
   const previewWatchAssets = tenantPreview ? (await import('./tenant-watch.mjs')).tenantWatchAssets : [];
   const branch = env.HEAD || env.BRANCH;
+  // Both walkthroughs compare the same static routes. Only #218 has an Auth binding.
+  const classroomPasswordPreview = context === 'deploy-preview' && [
+    'codex/gp-kids-checkin-full-build-20261206',
+    'codex/gp-family-hub-combined-20261215',
+  ].includes(branch);
+  if (classroomPasswordPreview) {
+    files.push('discipleship-login.html', 'staff-finish-signup.html', 'assets/js/staff-finish-signup.js');
+  }
   if (isolated && branch === 'codex/r2-3-multi-fund-checkout-20261129') {
     const candidateFiles = JSON.parse(await readFile(path.join(root, 'tools/site-build/nmi-preview-files.json'), 'utf8'));
     if (!Array.isArray(candidateFiles)) throw new Error('Invalid NMI preview file manifest.');
@@ -242,6 +267,21 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
     await mkdir(path.dirname(destination), { recursive: true });
     if(giving&&file==='assets/js/nmi-giving-config.js')await writeFile(destination,'// Public dedicated acceptance config only.\nwindow.CHAMPION_NMI_GIVING = '+JSON.stringify(giving)+';\n');
     else if(file==='assets/js/staff-workspace.js')await writeFile(destination,(await readFile(path.join(root,file),'utf8')).replace('/* GATE0_ROUTES */ []',JSON.stringify(files.filter(p=>/^staff-[a-z0-9-]+\.html$/.test(p)))));
+    else if (classroomPasswordPreview && file === 'staff-classroom-check-in.html') {
+      const page = await readFile(path.join(root, file), 'utf8');
+      await writeFile(destination, page.replace('href="discipleship-login.html?next=%2Fstaff-classroom-check-in.html"', 'href="staff-finish-signup.html"'));
+    }
+    else if (classroomPasswordPreview && file === '_redirects') {
+      const redirects = await readFile(path.join(root, file), 'utf8');
+      const lines = redirects.split('\n').filter(line => !/^\/(?:discipleship-login|staff-finish-signup)(?:\.html|\/)?\s+\/tenant-account-legacy\.html\s/.test(line));
+      await writeFile(destination, ['/discipleship-login /discipleship-login.html 200',
+        '/discipleship-login/ /discipleship-login.html 200',
+        '/staff-finish-signup /staff-finish-signup.html 200',
+        '/staff-finish-signup/ /staff-finish-signup.html 200', ...lines].join('\n'));
+    }
+    else if (classroomPasswordPreview && file === 'discipleship-login.html') {
+      await writeFile(destination, classroomPreviewLogin(await readFile(path.join(root, file), 'utf8')));
+    }
     else if(nmi&&file==='assets/js/nmi-config.js')await writeFile(destination,'// Isolated sandbox public key only; never a REST credential.\nwindow.CHAMPION_NMI_SANDBOX = '+JSON.stringify(nmi)+';\n');
     else if ((isolated || tenantPreview) && file === configPath) await writeFile(destination, previewScript(config));
     else if (file === guestFlowConfigPath && guestSiteKey) {
@@ -256,9 +296,30 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
     else await copyFile(path.join(root, file), destination);
   }
   if (tenantPages) await tenantSites.writeTenantPreviewSites(output, tenantPages);
+  if (context === 'deploy-preview' && branch === serveProofBranch && env.NETLIFY === 'true') {
+    const origin = env.DEPLOY_PRIME_URL || '';
+    if (!/^https:\/\/deploy-preview-[1-9]\d*--championlifechurch\.netlify\.app$/.test(origin)) {
+      throw new Error('Serve Teams email proof requires the Netlify Deploy Preview origin.');
+    }
+    execFileSync('npm', ['ci', '--prefix', 'tools/backend-tests', '--include=dev', '--ignore-scripts', '--no-audit', '--no-fund'], {
+      cwd: root, stdio: 'inherit'
+    });
+    execFileSync(process.execPath, ['tools/backend-tests/serve-delivery.test.mjs'], {
+      cwd: root, stdio: 'inherit', env: {
+        ...process.env,
+        TEST_NATIVE_PG: '0',
+        SERVE_EMAIL_PROOF_DIR: path.join(output, 'serve-email-proof'),
+        SERVE_EMAIL_PROOF_ORIGIN: origin,
+        SERVE_EMAIL_PROOF_REVISION: env.COMMIT_REF || ''
+      }
+    });
+  }
   if (isolated || tenantPreview) {
     // Preview pages are not search results; production output remains byte-for-byte.
-    await writeFile(path.join(output, '_headers'), '/*\n  X-Robots-Tag: noindex, nofollow\n/assets/js/supabase-config.js\n  Cache-Control: no-store\n');
+    const passwordHeaders = classroomPasswordPreview
+      ? ['/staff-finish-signup.html', '/staff-finish-signup'].map(route =>
+        `${route}\n  Cache-Control: no-store\n  Referrer-Policy: no-referrer\n`).join('') : '';
+    await writeFile(path.join(output, '_headers'), '/*\n  X-Robots-Tag: noindex, nofollow\n/assets/js/supabase-config.js\n  Cache-Control: no-store\n' + passwordHeaders);
     if(nmi)await writeFile(path.join(output,'_headers'),"/*\n  X-Robots-Tag: noindex, nofollow\n/assets/js/supabase-config.js\n  Cache-Control: no-store\n/assets/js/nmi-config.js\n  Cache-Control: no-store\n/checkout.html\n  Content-Security-Policy: default-src 'self'; script-src 'self' https://cdn.jsdelivr.net https://secure.networkmerchants.com; frame-src https://secure.nmi.com; connect-src 'self' https://bkbmjisprwmkptywtmih.supabase.co https://secure.nmi.com https://secure.networkmerchants.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'\n/checkout\n  Content-Security-Policy: default-src 'self'; script-src 'self' https://cdn.jsdelivr.net https://secure.networkmerchants.com; frame-src https://secure.nmi.com; connect-src 'self' https://bkbmjisprwmkptywtmih.supabase.co https://secure.nmi.com https://secure.networkmerchants.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'\n");
     if(giving){const csp="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net https://secure.networkmerchants.com https://challenges.cloudflare.com; frame-src https://secure.nmi.com https://challenges.cloudflare.com; connect-src 'self' "+giving.project+" https://secure.nmi.com https://secure.networkmerchants.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";const prior=await readFile(path.join(output,'_headers'),'utf8');await writeFile(path.join(output,'_headers'),prior+'\n/assets/js/nmi-giving-config.js\n  Cache-Control: no-store\n/nmi-giving.html\n  Content-Security-Policy: '+csp+'\n/nmi-giving\n  Content-Security-Policy: '+csp+'\n');}
     await writeFile(path.join(output, 'robots.txt'), 'User-agent: *\nDisallow: /\n');

@@ -55,7 +55,6 @@ const setActor = async (id, role = 'authenticated') => {
 
 try {
   await db.exec(read('tools/backend-tests/fixtures/supabase-test-bootstrap.sql'));
-  await db.exec('alter table auth.users add column deleted_at timestamptz, add column banned_until timestamptz');
   await db.exec(read('supabase/bootstrap/automatic-rls.sql'));
   for (const file of readdirSync(new URL('supabase/migrations/', project)).filter(name => name.endsWith('.sql')).sort()) {
     await db.exec(read('supabase/migrations/' + file));
@@ -194,6 +193,12 @@ try {
   const access = await accessRoster();
   assert.deepEqual(access.map(entry => entry.display_name).sort(), ['Danielle Shaffer', 'Roddy Shaffer', 'Tania Deer']);
   assert.ok(access.every(entry => entry.organization_id === org && entry.active && entry.assignment_id));
+  const guestTag = await row(`select t.id, t.name, d.name as department
+    from public.organization_tags t join public.organization_departments d
+      on (d.organization_id, d.id) = (t.organization_id, t.department_id)
+    where t.organization_id = $1 and t.id = $2`, [org, access[0].tag_id]);
+  assert.deepEqual(guestTag, { id: access[0].tag_id, name: 'Guest Team Access', department: 'Connect' });
+  assert.ok(access.every(entry => entry.tag_id === guestTag.id));
   const setAccess = async active => {
     for (const entry of access) {
       const changed = await query(`update public.organization_person_tags set active=$1
@@ -227,16 +232,32 @@ try {
   assert.deepEqual(transport.slice(start).map(item => item.to[0]).sort(),
     teamKeys.filter(key => !prayerKeys.includes(key)).map(key => key + '@example.test'));
 
+  // Exercise the same three synthetic identities on both sides of the single tag change.
+  const cardDashboard = () => value('select public.guest_flow_dashboard($1) as value', [org]);
+  const context = () => value('select public.guest_team_context() as value');
+  for (const key of prayerKeys) {
+    await setActor(roster.get(key));
+    assert.deepEqual(await context(), [], key);
+    await assert.rejects(cardDashboard, { code: '42501' }, key);
+  }
+
   // Re-enable through the same guarded update as staff. Pending work must become claimable.
   await setActor(admin);
   await setAccess(true);
   await setActor(null, 'service_role');
   assert.equal((await invoke(config.invokeSecret)).status, 200);
-  const cardDashboard = () => value('select public.guest_flow_dashboard($1) as value', [org]);
-  await setActor(roster.get('tania-deer'));
-  const board = await cardDashboard();
-  assert.deepEqual(board.guests.filter(item => item.person_id === firstCard.personId).map(item => item.visit_classification), ['first']);
-  assert.ok(board.prayers.some(item => item.id === firstCard.prayerRequestId && item.message === card.notes));
+  await setActor(null, 'postgres');
+  assert.deepEqual(await targets(firstCard.prayerRequestId),
+    prayerKeys.map(recipient_key => ({ recipient_key, channel: 'email', state: 'accepted' })));
+  for (const key of prayerKeys) {
+    await setActor(roster.get(key));
+    assert.deepEqual((await context()).map(item => item.id), [org], key);
+    const board = await cardDashboard();
+    assert.deepEqual(board.guests.filter(item => item.person_id === firstCard.personId).map(item => item.visit_classification), ['first'], key);
+    assert.ok(board.prayers.some(item => item.id === firstCard.prayerRequestId && item.message === card.notes), key);
+    assert.ok(board.notifications.some(item => item.id === firstCard.prayerRequestId && item.kind === 'prayer-request'), key);
+  }
+  console.log('PASS Connect / Guest Team Access gates all three synthetic prayer staff dashboards and mock deliveries');
 
   // A returning browser omits the unchanged prefilled fields, including the email.
   const returning = {

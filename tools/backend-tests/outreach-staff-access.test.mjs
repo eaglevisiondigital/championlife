@@ -39,8 +39,6 @@ async function revoke(subject){await as(owner);const state=await access('get',{u
 const auditCount=()=>admin("select count(*)::int n from public.organization_admin_events where after_state->>'operation'='outreach_coordinator_access'").then(r=>r.rows[0].n);
 try{
  await db.exec(read('tools/backend-tests/fixtures/supabase-test-bootstrap.sql'));
- // The production Auth columns are exercised, rather than omitting ban/delete tests.
- await db.exec('alter table auth.users add column banned_until timestamptz,add column deleted_at timestamptz');
  await db.exec(read('supabase/bootstrap/automatic-rls.sql'));
  for(const file of baseline)await db.exec(read('supabase/migrations/'+file));
  await db.exec(read('supabase/release/dream-track-v1-forward-candidate.sql'));

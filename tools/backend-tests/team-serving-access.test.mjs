@@ -31,7 +31,6 @@ async function makePerson(org, name, user = null) {
 
 try {
   await db.exec(read('tools/backend-tests/fixtures/supabase-test-bootstrap.sql'));
-  await db.exec('alter table auth.users add column banned_until timestamptz, add column deleted_at timestamptz');
   await db.exec(read('supabase/bootstrap/automatic-rls.sql'));
   for (const file of nmiMigrationOrder) {
     await db.exec(read(file, migrations));

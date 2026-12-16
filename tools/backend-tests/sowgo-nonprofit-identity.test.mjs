@@ -35,7 +35,6 @@ const candidate = {
 
 try {
   await load('fixtures/supabase-test-bootstrap.sql');
-  await db.exec('alter table auth.users add column banned_until timestamptz, add column deleted_at timestamptz');
   await load('../../supabase/bootstrap/automatic-rls.sql');
   for (const name of nmiMigrationOrder) await load('../../supabase/migrations/' + name);
   await load('../../supabase/release/sowgo-nonprofit-identity-forward-candidate.sql');

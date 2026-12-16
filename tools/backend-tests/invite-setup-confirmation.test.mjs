@@ -29,9 +29,8 @@ try {
   await load('fixtures/supabase-test-bootstrap.sql');
   await db.exec(`alter table auth.users add column invited_at timestamptz,
     add column encrypted_password text, add column confirmation_sent_at timestamptz,
-    add column last_sign_in_at timestamptz, add column deleted_at timestamptz,
-    add column raw_user_meta_data jsonb, add column raw_app_meta_data jsonb,
-    add column banned_until timestamptz;`);
+    add column last_sign_in_at timestamptz,
+    add column raw_user_meta_data jsonb, add column raw_app_meta_data jsonb;`);
   await load('../../supabase/bootstrap/automatic-rls.sql');
   for (const file of migrationOrder) await load('../../supabase/migrations/' + file);
 
