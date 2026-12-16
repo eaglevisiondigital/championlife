@@ -1,0 +1,7 @@
+do $$
+begin
+  if exists (select 1 from pg_extension where extname = 'pg_cron') then
+    perform cron.schedule('classroom-no-show-expiry', '* * * * *', 'select private.classroom_expire_ended_sessions()');
+  end if;
+end
+$$;
