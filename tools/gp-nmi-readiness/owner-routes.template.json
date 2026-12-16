@@ -1,0 +1,30 @@
+{
+  "online": {
+    "processor_id": "",
+    "mid_reference": "",
+    "settlement_reference": "",
+    "descriptor": "",
+    "proof_reference": ""
+  },
+  "youth": {
+    "processor_id": "",
+    "mid_reference": "",
+    "settlement_reference": "",
+    "descriptor": "",
+    "proof_reference": ""
+  },
+  "kids": {
+    "processor_id": "",
+    "mid_reference": "",
+    "settlement_reference": "",
+    "descriptor": "",
+    "proof_reference": ""
+  },
+  "sowgo-outreach": {
+    "processor_id": "",
+    "mid_reference": "",
+    "settlement_reference": "",
+    "descriptor": "",
+    "proof_reference": ""
+  }
+}

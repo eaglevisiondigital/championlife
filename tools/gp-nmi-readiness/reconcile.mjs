@@ -1,0 +1,275 @@
+// Offline. Reads three allowlisted projections only. Never contacts NMI or Supabase.
+import { readFile } from 'node:fs/promises';
+import { pathToFileURL } from 'node:url';
+
+const prefix = '7fd20a07-1839-40fb-a852-3a99dd2cbb';
+const gatewayId = prefix + '1f', org = prefix + '10', form = prefix + '11';
+const labels = ['online', 'youth', 'kids', 'sowgo-outreach'];
+const merchant = '1376550';
+function requireValue(ok, reason) {
+  if (!ok) throw new Error(reason);
+}
+function fields(row, names, source) {
+  const allowed = names.split(' ');
+  requireValue(row && typeof row === 'object' && !Array.isArray(row) &&
+    Object.keys(row).length === allowed.length && allowed.every(k => Object.hasOwn(row, k)),
+    source + ' has missing or unexpected fields');
+}
+function timestamp(v) {
+  requireValue(typeof v === 'string' && Number.isFinite(Date.parse(v)) &&
+    new Date(v).toISOString() === v, 'Use UTC timestamps with milliseconds and Z');
+  return v;
+}
+function money(v, signed = false) {
+  requireValue(typeof v === 'string' && (signed ? /^-?[1-9]\d{0,12}$/ : /^[1-9]\d{0,12}$/).test(v),
+    'Expected nonzero integer-cent strings');
+  return BigInt(v);
+}
+function index(rows, name) {
+  const records = new Map();
+  for (const row of rows) {
+    requireValue(typeof row.id === 'string' && row.id.length > 0 && !records.has(row.id), name + ' has duplicate or missing IDs');
+    records.set(row.id, row);
+  }
+  return records;
+}
+const total = (rows, predicate) => rows.filter(predicate).reduce((v, x) => v + BigInt(x.amount_minor), 0n);
+const signature = lines => lines.map(line => JSON.stringify([
+  line.fund_id, line.processor_id, line.mid, line.amount_minor, line.result, line.refund_minor,
+])).sort().join('|');
+
+function reference(value, mode) {
+  requireValue(typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$/.test(value) &&
+    !/^\d{13,19}$/.test(value), 'Invalid opaque identifier');
+  if (mode === 'nmi_test') requireValue(!/^(synthetic|mock|fixture|pending|gp_tx_|gp_refund_)/i.test(value),
+    'Fixture or placeholder in TEST evidence');
+}
+
+// This is the per-designation checkout in main. Shared routes still have distinct order IDs.
+export function makePlan(routes, start, end, mode = 'nmi_test') {
+  requireValue(timestamp(start) < timestamp(end), 'Invalid UTC window');
+  fields(routes, labels.join(' '), 'Route proofs');
+  for (const label of labels) {
+    const route = routes[label];
+    const extra = Object.keys(route).length === 2 ? '' : ' descriptor settlement_reference proof_reference';
+    fields(route, 'processor_id mid_reference' + extra, 'Route');
+    reference(route.processor_id, mode);
+    reference(route.mid_reference, mode);
+  }
+  for (const key of ['processor_id','mid_reference'])
+    requireValue(new Set(labels.map(label => routes[label][key])).size === labels.length, 'Four distinct TEST routes required');
+  function line(no, amount, result = 'sale', refund = 0) {
+    const { processor_id, mid_reference } = routes[labels[no - 41] ?? 'online'];
+    return { fund_id: prefix + no, processor_id, mid: mid_reference,
+      amount_minor: String(amount), result, refund_minor: String(refund) };
+  }
+  return { mode, merchant_id: merchant, start_at: start, end_at: end, organization_id: org, form_id: form, checkouts: [
+    [line(41,731)],
+    [line(41,1101), line(42,1202,'sale',1202), line(43,1303), line(44,1404)],
+    [line(41,2104), line(43,75,'decline'), line(44,2306)],
+    [line(41,5000), line(45,5000), line(46,5000)],
+  ] };
+}
+
+export async function exportSql(plan) {
+  requireValue(plan.merchant_id === merchant && plan.organization_id === org && plan.form_id === form &&
+    timestamp(plan.start_at) < timestamp(plan.end_at), 'Wrong target or invalid window');
+  const sql = await readFile(new URL('reconcile-ledger.sql', import.meta.url), 'utf8');
+  // timestamp() accepts only Date.toISOString output, never arbitrary SQL strings.
+  return sql.replace('null::timestamptz', "'" + plan.start_at + "'::timestamptz")
+    .replace('null::timestamptz', "'" + plan.end_at + "'::timestamptz");
+}
+
+export function reconcile(plan, gateway, ledger) {
+  const header = 'mode merchant_id start_at end_at';
+  fields(plan, header + ' organization_id form_id checkouts', 'Plan');
+  fields(gateway, header + ' test_mode complete events', 'Gateway');
+  fields(ledger, 'merchant_id start_at end_at organization_id gateway_id complete sessions legs attempts movements', 'Ledger');
+  requireValue(['synthetic_fixture', 'nmi_test'].includes(plan.mode) && gateway.mode === plan.mode &&
+    gateway.test_mode === true && ledger.gateway_id === gatewayId &&
+    [plan, gateway, ledger].every(x => x.merchant_id === merchant), 'Expected only TEST 1376550 and the designated sandbox gateway');
+  requireValue(plan.organization_id === org && plan.form_id === form && plan.organization_id === ledger.organization_id && gateway.complete === true && ledger.complete === true,
+    'Wrong organization or incomplete exports');
+  requireValue(timestamp(plan.start_at) < timestamp(plan.end_at) &&
+    [gateway, ledger].every(x => x.start_at === plan.start_at && x.end_at === plan.end_at),
+    'The UTC windows differ or are empty');
+  if (plan.mode === 'nmi_test') requireValue(Date.parse(plan.end_at) <= Date.now(), 'The TEST evidence window is still open');
+  const ref = value => reference(value, plan.mode);
+  ref(plan.organization_id);
+  ref(plan.form_id);
+  const { sessions, legs, attempts, movements } = ledger;
+  for (const rows of [plan.checkouts, gateway.events, sessions, legs, attempts, movements])
+    requireValue(Array.isArray(rows), 'Expected arrays for plan and both exports');
+  requireValue(plan.checkouts.length > 0 && gateway.events.length > 0 && legs.length > 0, 'Empty run');
+  for (const lines of plan.checkouts) {
+    requireValue(Array.isArray(lines) && lines.length > 0, 'Missing planned checkout');
+    for (const row of lines) {
+      fields(row, 'fund_id processor_id mid amount_minor result refund_minor', 'Planned designation');
+      [row.fund_id, row.processor_id, row.mid].forEach(ref);
+      const amount = money(row.amount_minor);
+      const refund = row.refund_minor === '0' ? 0n : money(row.refund_minor);
+      requireValue(['sale','decline'].includes(row.result) && refund <= amount &&
+        (row.result === 'sale' || !refund), 'Invalid planned result');
+    }
+  }
+  const issues = [];
+  const check = (ok, message) => { if (!ok) issues.push(message); };
+  // An edited plan must not make a missing checkout or refund disappear from both sources.
+  const planned = plan.checkouts.flat();
+  const routesByLabel = Object.fromEntries(labels.map((label, i) => {
+    const line = planned.find(x => x.fund_id === prefix + (41 + i));
+    return [label, { processor_id: line?.processor_id, mid_reference: line?.mid }];
+  }));
+  const expected = makePlan(routesByLabel, plan.start_at, plan.end_at, plan.mode);
+  check(JSON.stringify(plan.checkouts.map(signature).sort()) === JSON.stringify(expected.checkouts.map(signature).sort()),
+    'Plan differs from the complete four-checkout matrix');
+  const byOrder = new Map(), byRefund = new Map(), eventIds = new Set();
+  const inWindow = at => timestamp(at) >= plan.start_at && at < plan.end_at;
+  for (const [i, row] of gateway.events.entries()) {
+    fields(row, 'kind event_id transaction_id order_id processor_id mid currency amount_minor posted_at', 'Gateway event');
+    requireValue(['settled_sale','settled_refund','decline'].includes(row.kind), 'Pending or unsupported gateway result');
+    requireValue(row.currency === 'USD' && inWindow(row.posted_at), 'Out-of-window or non-USD gateway result');
+    money(row.amount_minor);
+    [row.processor_id, row.mid].forEach(ref);
+    const refund = row.kind === 'settled_refund';
+    if (row.kind !== 'decline' || row.event_id !== null) {
+      [row.event_id, row.transaction_id].forEach(ref);
+      requireValue(!eventIds.has(row.event_id), 'Duplicate gateway event');
+      eventIds.add(row.event_id);
+    }
+    if (refund) {
+      requireValue(row.order_id === null && row.transaction_id !== row.event_id, 'Separate posted refund and original IDs required');
+      byRefund.set(row.event_id, { ...row, row: i + 1 });
+    } else {
+      ref(row.order_id);
+      requireValue(row.event_id === row.transaction_id && !byOrder.has(row.order_id),
+        'Repeated order ID or inconsistent sale ID');
+      byOrder.set(row.order_id, { ...row, row: i + 1 });
+    }
+  }
+  const sessionsById = index(sessions, 'Sessions'), legsById = index(legs, 'Legs');
+  index(movements, 'Ledger entries');
+  index(attempts, 'Attempts');
+  for (const x of movements) {
+    fields(x, 'id session_id leg_id line_id original_id kind fund_id currency amount_minor valid', 'Movement');
+    const l = legsById.get(x.leg_id);
+    check(l && x.valid === true && x.currency === 'USD' && l.session_id === x.session_id && l.fund_id === x.fund_id,
+      'Orphan, wrong route, currency, fund or posting window in ledger');
+    const amount = money(x.amount_minor, true);
+    check((x.kind === 'gift' && amount > 0n) || (x.kind === 'refund' && amount < 0n), 'Unexpected ledger kind or sign');
+  }
+  for (const a of attempts) {
+    fields(a, 'id leg_id operation state amount_minor provider_reference refund_reference confirmed', 'Attempt');
+    check(legsById.has(a.leg_id) && a.confirmed === true && ['sale','refund'].includes(a.operation),
+      'Orphan, unresolved or unsupported operation');
+  }
+  const observed = new Map(sessions.map(s => [s.id, []]));
+  const lineIds = new Set();
+  for (const [i, l] of legs.entries()) {
+    fields(l, 'id session_id currency status amount_minor provider_reference line_id fund_id processor_id mid route_ok', 'Leg');
+    const label = 'Leg ' + (i + 1) + ' ';
+    const amount = money(l.amount_minor);
+    const entries = movements.filter(x => x.leg_id === l.id);
+    const gifts = entries.filter(x => x.kind === 'gift');
+    const refunds = entries.filter(x => x.kind === 'refund');
+    const refunded = -total(refunds, () => true);
+    const ops = attempts.filter(x => x.leg_id === l.id);
+    const sales = ops.filter(x => x.operation === 'sale');
+    const adjustments = ops.filter(x => x.operation === 'refund');
+    const declined = l.status === 'failed';
+    check(sessionsById.has(l.session_id) && l.route_ok === true && l.currency === 'USD' &&
+      l.line_id && !lineIds.has(l.line_id), label + 'has an invalid line, session, route or currency');
+    lineIds.add(l.line_id);
+    check(sales.length === 1 && sales[0].state === (declined ? 'failed' : 'completed') &&
+      sales[0].amount_minor === l.amount_minor && sales[0].provider_reference === l.provider_reference,
+      label + 'requires one matching final sale attempt');
+    const sale = byOrder.get(sales[0]?.id);
+    check(sale && sale.kind === (declined ? 'decline' : 'settled_sale') && sale.amount_minor === l.amount_minor &&
+      sale.processor_id === l.processor_id && sale.mid === l.mid &&
+      (declined && l.provider_reference === null || sale.transaction_id === l.provider_reference),
+      label + 'differs from the gateway order, transaction, amount, route or outcome');
+    if (sale) byOrder.delete(sale.order_id);
+    if (declined) {
+      check(entries.length === 0, label + 'posted despite decline');
+    } else {
+      check(gifts.length === 1 && gifts[0].line_id === l.line_id && gifts[0].amount_minor === l.amount_minor &&
+        gifts[0].original_id === null, label + 'requires one exact gift');
+      check(refunded <= amount && (refunded === 0n ? ['captured','settled'].includes(l.status) :
+        l.status === (refunded === amount ? 'refunded' : 'partially_refunded')), label + 'has inconsistent status or refund total');
+    }
+    const credits = refunds.map(x => (-BigInt(x.amount_minor)).toString()).sort();
+    check(refunds.every(x => gifts[0] && x.original_id === gifts[0].id) &&
+      JSON.stringify(credits) === JSON.stringify(adjustments.map(x => x.amount_minor).sort()),
+      label + 'refund entries do not reverse the original gift exactly');
+    for (const adj of adjustments) {
+      const event = byRefund.get(adj.refund_reference);
+      check(event && sale && event.posted_at >= sale.posted_at && adj.state === 'completed' && adj.refund_reference === adj.provider_reference &&
+        event.transaction_id === l.provider_reference && event.processor_id === l.processor_id && event.mid === l.mid &&
+        event.amount_minor === adj.amount_minor, label + 'has a missing or mismatched posted refund');
+      if (event) byRefund.delete(adj.refund_reference);
+    }
+    observed.get(l.session_id)?.push({ ...l, result: declined ? 'decline' : 'sale', refund_minor: String(refunded) });
+  }
+  for (const row of [...byOrder.values(), ...byRefund.values()]) issues.push('Unmatched gateway row ' + row.row);
+  for (const s of sessions) {
+    fields(s, 'id form_id currency status intended_minor closed', 'Session');
+    const lines = observed.get(s.id);
+    const successes = lines.filter(line => line.result === 'sale').length;
+    check(s.closed === true && s.form_id === plan.form_id && s.currency === 'USD' &&
+      s.intended_minor === String(total(lines, () => true)) &&
+      s.status === (!successes ? 'failed' : successes === lines.length ? 'completed' : 'partially_completed'),
+      'Checkout form, total, coverage or final state differs');
+  }
+  check(JSON.stringify(plan.checkouts.map(signature).sort()) === JSON.stringify([...observed.values()].map(signature).sort()),
+    'Observed allocations, checkout grouping, outcomes or refunds differ from the pre-run plan');
+
+  const totals = (events, rows) => {
+    const sales = total(events, x => x.kind === 'settled_sale');
+    const refunds = total(events, x => x.kind === 'settled_refund');
+    const gifts = total(rows, x => x.kind === 'gift');
+    const reversals = -total(rows, x => x.kind === 'refund');
+    return { gateway_sales: String(sales), ledger_gifts: String(gifts), gateway_refunds: String(refunds),
+      ledger_refunds: String(reversals), gateway_principal: String(sales - refunds), ledger_principal: String(gifts - reversals),
+      difference: String(sales - refunds - gifts + reversals) };
+  };
+  const mids = new Set([...planned, ...gateway.events, ...legs].map(x => x.mid));
+  const routes = [...mids].map((mid, i) => {
+    const subtotal = totals(gateway.events.filter(x => x.mid === mid), movements.filter(x => legsById.get(x.leg_id)?.mid === mid));
+    check(subtotal.gateway_sales === subtotal.ledger_gifts && subtotal.gateway_refunds === subtotal.ledger_refunds,
+      'MID ' + (i + 1) + ' sale or refund totals differ');
+    const fund = planned.find(x => x.mid === mid)?.fund_id;
+    const route = fund ? labels[Number(fund.slice(-2)) - 41] ?? 'online' : 'unplanned';
+    return { mid_number: i + 1, route, ...subtotal };
+  });
+  return { evidence: plan.mode, merchant_id: merchant, start_at: plan.start_at, end_at: plan.end_at,
+    status: issues.length ? 'HOLD' : 'MATCH', currency: 'USD', unit: 'cents', checkouts: sessions.length,
+    legs: legs.length, declines: legs.filter(x => x.status === 'failed').length, ledger_entries: movements.length,
+    totals: totals(gateway.events, movements), routes, issues };
+}
+
+async function readJson(path) {
+  try { return JSON.parse(await readFile(path, 'utf8')); }
+  catch { throw new Error('Unreadable or invalid JSON input'); }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  try {
+    const args = process.argv.slice(2);
+    if (args[0] === '--plan' && args.length === 4) {
+      const routes = await readJson(args[1]);
+      console.log(JSON.stringify(makePlan(routes, args[2], args[3]), null, 2));
+    } else if (args[0] === '--sql' && args.length === 2) {
+      console.log(await exportSql(await readJson(args[1])));
+    } else {
+      requireValue(args.length === 3, 'Usage: node reconcile.mjs plan.json gateway.json ledger.json');
+      const [plan, gateway, data] = await Promise.all(args.map(readJson));
+      const ledger = Array.isArray(data) && data.length === 1 ? data[0]?.ledger : data;
+      const report = reconcile(plan, gateway, ledger);
+      console.log(JSON.stringify(report, null, 2));
+      process.exitCode = report.status === 'MATCH' ? 0 : 1;
+    }
+  } catch (error) {
+    console.error('HOLD. ' + (error instanceof TypeError ? 'Malformed evidence' : error.message));
+    process.exitCode = 2;
+  }
+}

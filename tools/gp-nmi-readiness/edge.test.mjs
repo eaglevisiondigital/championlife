@@ -1,0 +1,83 @@
+// No hosted keys, card data, external requests or provider connections.
+import assert from 'node:assert/strict';
+import {createHmac} from 'node:crypto';
+import {mkdtemp,mkdir,writeFile,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join,dirname} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {names,bundle} from './edge-package.mjs';
+import {runtime,pin,form,gateway,organization,merchant} from './edge/runtime.mjs';
+const tmp=await mkdtemp(join(tmpdir(),'gp-edges-'));
+const url=pin.project+'/functions/v1/nmi-giving';
+const origin=pin.origins[0];
+const ids={organization_id:organization,form_id:form};
+const fixture=new Map([['SUPABASE_URL',pin.project]]);
+const payment='PAYMENTS_7FD20A07183940FBA8523A99DD2CBB1F_SANDBOX_V1';
+const signature='PAYMENTS_7FD20A07183940FBA8523A99DD2CBB1F_SANDBOX_WEBHOOK_V1';
+let calls=[];
+async function mockFetch(path,{body}) {
+  assert.equal(path,pin.project+'/rest/v1/rpc/nmi_giving_service');
+  const {p_org,p_action}=JSON.parse(body);
+  assert.equal(p_org,organization);
+  calls.push(p_action);
+  if(p_action==='form')return Response.json({available:false});
+  if(p_action==='webhook_scope')return Response.json({merchant_reference:merchant});
+  if(p_action==='webhook')return Response.json({duplicate:true});
+  throw Error('Unexpected RPC');
+}
+try{
+  for(const name of names)for(const f of bundle(name).files) {
+    const out=join(tmp,f.name);
+    await mkdir(dirname(out),{recursive:true});await writeFile(out,f.content);
+  }
+  const load=slug=>import(pathToFileURL(join(tmp,slug,'gateway.mjs')));
+  const {createGivingHandler}=await load(names[0]);
+  const {createGivingWebhook}=await load(names[1]);
+  const request=(payload,from=origin,method='POST')=>{
+    const {config,readSecret}=runtime(fixture);
+    return createGivingHandler(config,mockFetch,readSecret)(new Request(url,{method,
+      headers:{Origin:from},body:payload && JSON.stringify(payload)}));
+  };
+  const hook=(body='{}',gw=gateway,sig='')=>{
+    const {config,readSecret}=runtime(fixture,true);
+    return createGivingWebhook(config,mockFetch,readSecret)(new Request(url+'-webhook?organization='+organization+'&gateway='+gw,
+      {method:'POST',body,headers:{'Webhook-Signature':sig}}));
+  };
+  const payload={...ids,action:'form'};
+  assert.equal((await request(payload)).status,503);
+  assert.equal((await request(undefined,origin,'OPTIONS')).status,204);
+  assert.equal((await request(undefined,'https://example.invalid','OPTIONS')).status,503);
+  assert.equal((await hook()).status,503);
+  for(const k of ['SUPABASE_SERVICE_ROLE_KEY','SUPABASE_ANON_KEY',payment,signature,'NMI_GIVING_TURNSTILE_SECRET','NMI_GIVING_NETWORK_PEPPER']){
+    fixture.set(k,'SYNTHETIC LOCAL FIXTURE ONLY - NO CREDENTIALS');
+  }
+  assert.equal(runtime(fixture).readSecret(signature),'');
+  assert.equal(runtime(fixture).readSecret(payment.replace('V1','V2')),'');
+  for(const k of [payment,signature,'NMI_GIVING_TURNSTILE_SECRET','NMI_GIVING_NETWORK_PEPPER']){
+    const copy=new Map(fixture);copy.delete(k);assert.equal(runtime(copy).config.enabled,false);
+  }
+  assert.equal((await request(payload,'https://example.invalid')).status,503);
+  for(const change of [{organization_id:gateway},{form_id:organization},{gateway_id:form},{frequency:'monthly'}]){
+    assert.equal((await request({...payload,...change})).status,409);
+  }
+  assert.equal((await hook('{}',form)).status,409);
+  assert.equal((await hook()).status,409);
+  assert.deepEqual(calls,[]);
+  const result=await request(payload);
+  assert.equal(result.status,200);assert.equal((await result.json()).available,false);
+  const signed=async (id,test)=>{
+    const raw=JSON.stringify({event_id:'fixture',event_type:'transaction.sale.success',
+      event_body:{merchant:{id},transaction_id:'fixture-id',processor_id:'fixture-processor',features:{is_test_mode:test}}});
+    const mac=createHmac('sha256',fixture.get(signature)).update('fixture.'+raw).digest('hex');
+    return hook(raw,gateway,'t=fixture,s='+mac);
+  };
+  assert.equal((await signed('other',true)).status,409);
+  assert.equal((await signed(merchant,false)).status,409);
+  assert.deepEqual(calls,['form']);
+  assert.equal((await signed(merchant,true)).status,200);
+  assert.deepEqual(calls,['form','webhook_scope','webhook']);
+  fixture.set('SUPABASE_URL','https://example.invalid');
+  assert.equal((await request(payload)).status,503);assert.equal((await hook()).status,503);
+  assert.equal(runtime(fixture).readSecret(payment),'');
+  console.log('PASS closed by default, restricted origins, organization, form, gateway, secret names, signed TEST delivery, wrong project and merchant. Mock transport only.');
+} finally {await rm(tmp,{recursive:true,force:true});}

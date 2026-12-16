@@ -169,6 +169,10 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
     JSON.parse(await readFile(path.join(root, 'tools/site-build/public-files.json'), 'utf8'));
   const previewWatchAssets = tenantPreview ? (await import('./tenant-watch.mjs')).tenantWatchAssets : [];
   const branch = env.HEAD || env.BRANCH;
+  if (context === 'deploy-preview' && branch === 'codex/gp-giving-hosted-prep-20261216') {
+    const { buildGivingPreview } = await import('../gp-nmi-readiness/preview.mjs');
+    return buildGivingPreview({root, env, output});
+  }
   if (isolated && branch === 'codex/r2-3-multi-fund-checkout-20261129') {
     const candidateFiles = JSON.parse(await readFile(path.join(root, 'tools/site-build/nmi-preview-files.json'), 'utf8'));
     if (!Array.isArray(candidateFiles)) throw new Error('Invalid NMI preview file manifest.');
