@@ -1,6 +1,7 @@
 # GP Giving on NMI | Hosted acceptance handoff
 
-**16 December 2026 · TEST 1376550 · Checkout held**  
+**16 December 2026 · TEST 1376550 · Checkout held**
+
 [David’s seven-entry checklist](OWNER-KEY-PASS.md) · [Route setup](OWNER-STAGING.md) · [Reconciliation](RECONCILIATION.md) · [Checkout drift](CHECKOUT-DRIFT.md) · [Draft PR #237](https://github.com/eaglevisiondigital/championlife/pull/237)
 
 The database, two Edge Functions and a dedicated Netlify Deploy Preview are installed. There were no hosted transactions. The four TEST processor and MID mappings are still unverified. David needs that nonsecret routing evidence to complete the tokenization step. Separate synthetic finance access and an NMI-confirmed decline case are prerequisites for the full proof. This is a hold on transactions and on production.
