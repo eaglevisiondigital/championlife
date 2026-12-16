@@ -36,6 +36,7 @@
   let sending = false;
   const deliveryReasons = {
     invalid_recipient: 'The recipient address is invalid.',
+    followup_permission_unconfirmed: 'Follow-up permission could not be confirmed for this address.',
     recipient_outside_send_mode: 'The recipient is outside the allowed sending mode.',
     invalid_provider_key: 'The delivery reference is invalid.',
     invalid_message: 'The saved email could not be formatted.',
