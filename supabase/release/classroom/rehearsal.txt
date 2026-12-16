@@ -1,0 +1,122 @@
+GP Kids Check-In  |  Local rehearsal  |  2026-12-16
+Main baseline 5a2bdd478d9e3a00a76a0d60648a353f6abd1563
+Pack inputs from #218 a9fca1df2325a00110907189cd440b495c8a095f
+All 19 SQL inputs, target.sql, connection(), deferred-no-show.txt and grants.sql match that source.
+Two disposable PostgreSQL 17.12 clusters, Unix sockets only. No production application.
+The positive rehearsals substitute an empty target proof on local sockets only.
+Negative target tests execute the original guard in all three modes.
+RPC output columns are signature | authenticated | anon | service_role | body SHA-256.
+Grant digest uses concatenated record_send bytes ordered by organization_id, user_id.
+
+Offline build
+3169c55fb36ce18109188a581ff0f008c01f6752788d6a2605d4a683473298d5  supabase/release/classroom/SHA256SUMS
+README.md: OK
+ADOPTION.md: OK
+run.mjs: OK
+target.sql: OK
+precheck.sql: OK
+staff-spec.sql: OK
+postcheck.sql: OK
+grants.sql: OK
+deferred-no-show.txt: OK
+migrations/20261206000100_classroom_checkin.sql: OK
+migrations/20261206000200_classroom_family.sql: OK
+migrations/20261206000300_classroom_import.sql: OK
+migrations/20261206000400_classroom_contact.sql: OK
+migrations/20261206000500_classroom_events.sql: OK
+migrations/20261207133000_classroom_allergy_alert.sql: OK
+migrations/20261207180000_classroom_family_checkout.sql: OK
+migrations/20261207180100_classroom_tag_policy.sql: OK
+migrations/20261207180200_classroom_email_search.sql: OK
+migrations/20261209110000_classroom_attendance_summary.sql: OK
+migrations/20261209114500_classroom_capacity_and_comparison.sql: OK
+migrations/20261209130000_classroom_teacher_resources.sql: OK
+migrations/20261209140000_classroom_walkthrough_adjustments.sql: OK
+migrations/20261209140100_classroom_pickup_review.sql: OK
+migrations/20261209140200_classroom_profile_scope.sql: OK
+migrations/20261209140300_classroom_preprint_review.sql: OK
+migrations/20261210110000_classroom_immediate_label_review.sql: OK
+migrations/20261210110100_classroom_read_queued_review.sql: OK
+migrations/20261210121000_classroom_puppet_skits.sql: OK
+Verified 19 ordered migrations and release files. No connection opened.
+
+TEST_POSTGRES_BIN="$(pg_config --bindir)" node tools/backend-tests/classroom-release.test.mjs
+
+Node 22.23.5 TAP summary
+1..5
+# tests 35
+# suites 0
+# pass 35
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 7690.403161
+
+Node 24.22.3 complete test output
+✔ 19 byte-identical sources in reviewed order, deferred scheduler, adoption skips both CREATEs (7.518696ms)
+✔ mismatched project, host substitution and connection overrides fail closed (1.439432ms)
+✔ modified migration fails offline verification (15.545292ms)
+▶ fresh installation
+  ✔ psql refuses a wrong target in all three modes before any schema query (46.843973ms)
+  ✔ read-only precheck reports fresh mode and 0/19 (40.723184ms)
+  ✔ --expect-adoption refuses fresh mode before applying anything (56.67689ms)
+  ✔ refuses to switch from fresh to adoption while acquiring the ledger lock (94.592652ms)
+  ✔ rejects either object alone (44.290614ms)
+  ✔ rejects table, constraint, RLS, policy and function drift (339.500371ms)
+  ✔ rejects missing prerequisites, Serve Teams, Family Hub drift and history collisions (8.204932ms)
+  ✔ rejects untracked objects, including overloads and additional indexes (70.721479ms)
+  ✔ failed postcheck rolls back DDL, ledger and Family Hub and preserves the baseline (380.446516ms)
+  ✔ 19/19 applied, 28 private RLS tables, 18 public functions and three RPC ACLs before and after commit (285.460739ms)
+  ✔ --expect-adoption postcheck rejects fresh migration history (12.06607ms)
+  ✔ a repeat application fails before changes (16.333761ms)
+  ✔ postcheck catches missing classroom_checkin_family(text,jsonb,uuid) (5.75188ms)
+  ✔ postcheck catches missing classroom_checkin_staff(uuid,text,jsonb) (3.637575ms)
+  ✔ postcheck catches missing classroom_planning_center_import(uuid,jsonb,text) (3.671432ms)
+  ✔ postcheck catches a substituted final wrapper body (3.576132ms)
+  ✔ postcheck refuses privilege drift, direct reads, disabled RLS or altered history (44.862956ms)
+✔ fresh installation (3780.149892ms)
+ℹ PostgreSQL 17.12 (Debian 17.12-0+deb13u1)
+ℹ Before commit classroom_checkin_family(text,jsonb,uuid)|t|f|f|1f23166d03ebf3e23d555e5ca2787c295551641268a4227ad3f7a81b8a584181
+ℹ Before commit classroom_checkin_staff(uuid,text,jsonb)|t|f|f|8a76a22ef81ae9773c97fd262d85799531f6ffa2eac0c44c590c50e02c3066e6
+ℹ Before commit classroom_planning_center_import(uuid,jsonb,text)|t|f|f|82b75f8c3f5c89ad7f9bac8e491371492085e412c192536c6ee98f3858f863c9
+ℹ Before commit Verified 19/19 migrations, 28 private RLS tables and 18 public function grants|fresh mode
+ℹ Read-only postcheck classroom_checkin_family(text,jsonb,uuid)|t|f|f|1f23166d03ebf3e23d555e5ca2787c295551641268a4227ad3f7a81b8a584181
+ℹ Read-only postcheck classroom_checkin_staff(uuid,text,jsonb)|t|f|f|8a76a22ef81ae9773c97fd262d85799531f6ffa2eac0c44c590c50e02c3066e6
+ℹ Read-only postcheck classroom_planning_center_import(uuid,jsonb,text)|t|f|f|82b75f8c3f5c89ad7f9bac8e491371492085e412c192536c6ee98f3858f863c9
+ℹ Read-only postcheck Verified 19/19 migrations, 28 private RLS tables and 18 public function grants|fresh mode
+ℹ Migration 01 effective SQL SHA-256 72b29f3721b310c9b1b82477197fb28c2999e41d80a5be1d16fd2f5ab1ca76a8
+▶ adoption installation
+  ✔ psql refuses a wrong target in all three modes before any schema query (38.586908ms)
+  ✔ read-only precheck reports adoption mode and 0/19 (41.457642ms)
+  ✔ rejects missing prerequisites, Serve Teams, Family Hub drift and history collisions (9.611638ms)
+  ✔ rejects untracked objects, including overloads and additional indexes (89.906234ms)
+  ✔ rejects privilege drift on either existing object (38.761364ms)
+  ✔ failed postcheck rolls back DDL, ledger and Family Hub and preserves the baseline (298.66026ms)
+  ✔ 19/19 applied, 28 private RLS tables, 18 public functions and three RPC ACLs before and after commit (313.092544ms)
+  ✔ a repeat application fails before changes (23.39281ms)
+  ✔ postcheck catches missing classroom_checkin_family(text,jsonb,uuid) (10.250012ms)
+  ✔ postcheck catches missing classroom_checkin_staff(uuid,text,jsonb) (3.971681ms)
+  ✔ postcheck catches missing classroom_planning_center_import(uuid,jsonb,text) (3.419047ms)
+  ✔ postcheck catches a substituted final wrapper body (3.392285ms)
+  ✔ postcheck refuses privilege drift, direct reads, disabled RLS or altered history (49.746669ms)
+✔ adoption installation (3189.806187ms)
+ℹ PostgreSQL 17.12 (Debian 17.12-0+deb13u1)
+ℹ Before commit classroom_checkin_family(text,jsonb,uuid)|t|f|f|1f23166d03ebf3e23d555e5ca2787c295551641268a4227ad3f7a81b8a584181
+ℹ Before commit classroom_checkin_staff(uuid,text,jsonb)|t|f|f|8a76a22ef81ae9773c97fd262d85799531f6ffa2eac0c44c590c50e02c3066e6
+ℹ Before commit classroom_planning_center_import(uuid,jsonb,text)|t|f|f|82b75f8c3f5c89ad7f9bac8e491371492085e412c192536c6ee98f3858f863c9
+ℹ Before commit Verified 19/19 migrations, 28 private RLS tables and 18 public function grants|adoption mode
+ℹ Read-only postcheck classroom_checkin_family(text,jsonb,uuid)|t|f|f|1f23166d03ebf3e23d555e5ca2787c295551641268a4227ad3f7a81b8a584181
+ℹ Read-only postcheck classroom_checkin_staff(uuid,text,jsonb)|t|f|f|8a76a22ef81ae9773c97fd262d85799531f6ffa2eac0c44c590c50e02c3066e6
+ℹ Read-only postcheck classroom_planning_center_import(uuid,jsonb,text)|t|f|f|82b75f8c3f5c89ad7f9bac8e491371492085e412c192536c6ee98f3858f863c9
+ℹ Read-only postcheck Verified 19/19 migrations, 28 private RLS tables and 18 public function grants|adoption mode
+ℹ Migration 01 effective SQL SHA-256 c1f0fa40ac179bef469bdc16b802889927303118c00744af8484ffbd5f27faa4
+ℹ 5 active grants (4 admin, 1 station), OIDs and tuple identities unchanged. Binary SHA-256 before 44d8e7117c05c54b77eb2226ab88d1e5bbdc0346f1179e9bd0ba803698686a17 after 44d8e7117c05c54b77eb2226ab88d1e5bbdc0346f1179e9bd0ba803698686a17
+ℹ tests 35
+ℹ suites 0
+ℹ pass 35
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 7001.466233

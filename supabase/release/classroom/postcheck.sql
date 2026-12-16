@@ -1,9 +1,11 @@
 -- Run before commit and independently in a read-only transaction. No business
 -- calls, emails or writes. The hashes are pg_proc.prosrc after all 19 migrations.
+/* staff spec */
 do $postcheck$
 declare
   item record;
   routine oid;
+  feature constant text := '(classroom|platform_event)';
 begin
   for item in select * from (values
     ('public.classroom_checkin_family(text,jsonb,uuid)',false,'1f23166d03ebf3e23d555e5ca2787c295551641268a4227ad3f7a81b8a584181'),
@@ -29,25 +31,25 @@ begin
     end if;
   end loop;
   if (select count(*) from pg_proc where pronamespace='public'::regnamespace
-      and proname ~ '^(classroom_|platform_events$)') <> 18 then
+      and proname ~* feature) <> 18 then
     raise exception 'Expected exactly 17 Classroom and 1 Platform Events public functions';
   end if;
   for item in select oid, proname, proname in ('classroom_claim_contact_email','classroom_record_contact_email') as worker
-    from pg_proc where pronamespace='public'::regnamespace and proname ~ '^(classroom_|platform_events$)' loop
+    from pg_proc where pronamespace='public'::regnamespace and proname ~* feature loop
     if has_function_privilege('anon',item.oid,'execute')
       or has_function_privilege('authenticated',item.oid,'execute')=item.worker
       or has_function_privilege('service_role',item.oid,'execute')<>item.worker then
       raise exception 'Unexpected public role access for %', item.proname;
     end if;
   end loop;
-  if (select count(*) from pg_class where relnamespace='private'::regnamespace
-      and relname ~ '^(classroom_|platform_events$|platform_event_registrations$)'
-      and relkind='r' and relrowsecurity) <> 28 then
+  if not (select count(*) = 28 and bool_and(relkind='r' and relrowsecurity)
+      from pg_class where relnamespace='private'::regnamespace
+      and relname ~* feature and relkind in ('r','p','f')) then
     raise exception 'Expected 28 RLS-protected private tables';
   end if;
   if exists(select from pg_class c cross join (values ('anon'),('authenticated'),('service_role')) r(role_name)
       where relnamespace='private'::regnamespace and relkind in ('r','v')
-        and relname ~ '^(classroom_|platform_events$|platform_event_registrations$)'
+        and relname ~* feature
         and has_table_privilege(r.role_name,c.oid,'select,insert,update,delete,truncate')) then
     raise exception 'Direct private Classroom data access detected';
   end if;
@@ -55,9 +57,11 @@ begin
       and tgname in ('guard_person_write','audit_person_write') and tgenabled='O') <> 2 then
     raise exception 'Person guard or audit trigger left disabled';
   end if;
-  if (select count(*) from supabase_migrations.schema_migrations h
-      join (values /* inventory */) v(version,name,hash) using(version,name)
-      where cardinality(h.statements)=1 and encode(sha256(convert_to(h.statements[1],'UTF8')),'hex')=v.hash) <> 19 then
+  if (select count(*) from supabase_migrations.schema_migrations where name ~* feature) <> 19
+    or (select count(*) from supabase_migrations.schema_migrations h
+      join (values /* inventory */) v(version,name,hash,adoption_hash) using(version,name)
+      where cardinality(h.statements)=1
+        and encode(sha256(convert_to(h.statements[1],'UTF8')),'hex') in (v.hash,v.adoption_hash)) <> 19 then
     raise exception 'History does not match all 19 effective SQL files';
   end if;
 end
@@ -68,4 +72,7 @@ select p.oid::regprocedure as verified_rpc, has_function_privilege('authenticate
 from pg_proc p where p.pronamespace='public'::regnamespace
   and p.proname in ('classroom_checkin_family','classroom_checkin_staff','classroom_planning_center_import')
 order by p.proname;
-select 'Verified 19/19 migrations, 28 private RLS tables and 18 public function grants' as postcheck;
+select 'Verified 19/19 migrations, 28 private RLS tables and 18 public function grants' as postcheck,
+  case when encode(sha256(convert_to(statements[1],'UTF8')),'hex') = '/* adoption hash */'
+       then 'adoption mode' else 'fresh mode' end as recorded_mode
+from supabase_migrations.schema_migrations where version='20261206000100';
