@@ -203,3 +203,42 @@ test('staff navigation and both login routes retain the selected campaign', asyn
   assert.equal(destination.searchParams.get('next'), next);
   assert.equal(destination.searchParams.get('brand'), 'sowgo');
 });
+
+test('changing cities isolates draft content and invalidates the previous send review', async t => {
+  const minden = '33333333-3333-4333-8333-333333333333';
+  const h = await workspace(t, {
+    handler: payload => payload.action === 'campaigns' ? Response.json({
+      mode: 'live', campaigns: [{ id: campaign, name: 'Fixture Outreach' }, { id: minden, name: 'Minden' }]
+    }) : undefined
+  });
+  const choose = async id => {
+    h.byId('campaign').value = id;
+    h.byId('campaign').dispatchEvent(new h.w.Event('change'));
+    await tick();
+  };
+  await compose(h);
+  await choose(minden);
+  assert.equal(h.byId('body').value, '');
+  assert.equal(h.byId('subject').value, '');
+  assert.equal(h.byId('confirmation').open, false);
+  assert.equal(h.byId('confirmation-subject').textContent, '');
+  assert.equal(h.byId('confirmation-audience').textContent, '');
+  assert.equal(h.byId('preview-frame').hasAttribute('srcdoc'), false);
+  assert.equal(h.byId('review').disabled, true);
+  assert.match(h.byId('format').textContent, /host church’s own page/);
+  h.byId('body').value = 'Second campaign only';
+  await choose('');
+  assert.equal(h.byId('body').value, '');
+  await choose(campaign);
+  assert.equal(h.byId('subject').value, 'Your free resources');
+  assert.equal(h.byId('body').value, fixtureBody);
+  assert.equal(h.byId('review').disabled, true);
+  await choose(minden);
+  assert.equal(h.byId('body').value, 'Second campaign only');
+  assert.equal(h.w.localStorage.length + h.w.sessionStorage.length, 0);
+  h.byId('send').click();
+  assert.equal(h.calls.some(({ action }) => action === 'send'), false);
+  h.signOut();
+  assert.equal(h.byId('body').value, '');
+  assert.equal(h.byId('workspace').hidden, true);
+});

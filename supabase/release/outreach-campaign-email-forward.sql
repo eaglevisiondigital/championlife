@@ -84,8 +84,12 @@ as $$
       coalesce('person/' || p.human_id, 'user/' || coalesce(p.user_id, d.user_id), 'person/' || p.id) as identity_key,
       lower(btrim(coalesce(nullif(btrim(d.email), ''), p.email))) as email,
       coalesce(nullif(btrim(d.first_name), ''), nullif(btrim(p.first_name), '')) as first_name,
-      (d.id is null or d.consent is distinct from false) as eligible_status
+      -- A linked Person is not an independent Minden opt-in. An existing
+      -- decision card can still supply its own affirmative consent.
+      case when c.code = 'minden_la_2026' then d.consent is true
+        else d.id is null or d.consent is distinct from false end as eligible_status
     from public.outreach_campaign_registrants r
+    join public.outreach_campaigns c on c.id = r.campaign_id
     left join public.outreach_registrations d on d.id = r.legacy_registration_id
     left join public.organization_people p on p.organization_id = r.organization_id and (
       p.id = r.person_id or (r.person_id is null and p.user_id = d.user_id)
@@ -95,8 +99,11 @@ as $$
     union all
 
     select e.id, e.submitted_at, primary_person.identity_key, lower(btrim(e.email)), nullif(btrim(e.first_name), ''),
-      e.status <> 'cancelled'
+      e.status <> 'cancelled' and (
+        c.code <> 'minden_la_2026' or e.consents->'ministry_followup' = 'true'::jsonb
+      )
     from public.outreach_event_registrations e
+    join public.outreach_campaigns c on c.id = e.campaign_id
     left join lateral (
       select coalesce('person/' || p.human_id, 'user/' || p.user_id, 'person/' || p.id) as identity_key
       from public.outreach_event_attendees a
@@ -289,6 +296,21 @@ begin
   where b.id = p_batch_id and b.mode = p_mode;
   if not found then
     raise exception 'Campaign email batch unavailable' using errcode = '42501';
+  end if;
+
+  -- Recheck Minden on resume and retries. Keep the original batch and
+  -- receipt history, but never claim an address that lost eligibility.
+  if p_mode = 'live' and exists (
+    select 1 from public.outreach_campaigns c where c.id = batch.campaign_id and c.code = 'minden_la_2026'
+  ) then
+    update private.outreach_campaign_email_deliveries d
+    set state = 'held', reason = 'followup_permission_unconfirmed', lease = null, updated_at = now_at
+    where d.batch_id = p_batch_id and d.state in ('pending', 'sending')
+      and d.available_at <= now_at and not exists (
+        select 1 from jsonb_to_recordset(
+          private.outreach_campaign_email_audience(batch.campaign_id, p_mode)->'recipients'
+        ) as eligible(email text) where eligible.email = d.email
+      );
   end if;
 
   update private.outreach_campaign_email_deliveries d

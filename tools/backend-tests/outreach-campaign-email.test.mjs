@@ -200,6 +200,74 @@ test('campaign email is staff scoped, snapshots eligible recipients and records 
     ]);
     const cancelledHistory = await workspace('history', campaign, { mode: 'preview', batch_id: liveBatch });
     assert.deepEqual(cancelledHistory, { batches: [] });
+
+    // Minden family preregistration requires media permission. That permission does
+    // not authorize a ministry follow-up, even if a Person is also linked.
+    await asRole(null);
+    const minden = await newCampaign(sowgo, 'minden_la_2026');
+    await query(`insert into public.outreach_campaign_assignments (campaign_id, user_id, role_key, capabilities, reason)
+      values ($1, $2, 'local_coordinator', array['view','registration.view','registration.manage'], 'Minden fixture')`,
+    [minden, staff]);
+    const household = (local, consents, status = 'submitted') => value(`
+      insert into public.outreach_event_registrations
+        (campaign_id, organization_id, request_key, request_snapshot, first_name, last_name, email, phone, source, status, consents)
+      values ($1, $2, gen_random_uuid(), '{}', 'Morgan', 'Fixture', $3, '2055550100', 'public', $4, $5)
+      returning id as value`, [minden, sowgo, local + '@district-mail.org', status, consents]);
+    const mediaOnly = { media: true, ministry_followup: false, marketing: false, communications: false };
+    const optedIn = { ...mediaOnly, ministry_followup: true };
+    const excluded = await household('family', mediaOnly);
+    await household('missing', { media: true, communications: true, marketing: true });
+    await household('malformed', { ministry_followup: 'true' });
+    await household('cancelled', optedIn, 'cancelled');
+    await asRole(null, staff);
+    const profile = await value(`insert into public.organization_people (organization_id, first_name, last_name, email)
+      values ($1, 'Morgan', 'Fixture', 'family@district-mail.org') returning id as value`, [sowgo]);
+    await asRole(null);
+    const registrant = await value(`insert into public.outreach_campaign_registrants (organization_id, campaign_id, person_id)
+      values ($1, $2, $3) returning id as value`, [sowgo, minden, profile]);
+    await query(`insert into public.outreach_event_attendees
+      (campaign_id, registration_id, client_key, first_name, last_name, age, relationship, registrant_id)
+      values ($1, $2, gen_random_uuid(), 'Morgan', 'Fixture', 42, 'self', $3)`, [minden, excluded, registrant]);
+    const prepareMinden = (mode, approved) => workspace('prepare', minden, {
+      ...message, mode, expected_recipient_count: approved.eligible, expected_snapshot: approved.snapshot
+    });
+    await asRole('authenticated', staff);
+    const empty = await workspace('audience', minden, { mode: 'live' });
+    assert.equal(empty.eligible, 0, 'No Minden follow-up without affirmative permission');
+    assert.equal(empty.excluded, 5);
+    await assert.rejects(prepareMinden('live', { ...empty, eligible: 1 }), { code: '40001' });
+    const restricted = await workspace('audience', minden, { mode: 'preview' });
+    assert.equal(restricted.eligible, 1);
+    const testBatch = await prepareMinden('preview', restricted);
+    await asRole('service_role');
+    assert.equal((await claim(testBatch.batch_id, 'preview')).email, 'dt-58@muse.ai');
+    assert.deepEqual(await claim(testBatch.batch_id, 'preview'), { state: 'empty' });
+    await asRole(null);
+    await household('permitted', optedIn);
+    const changed = await household('changed', optedIn);
+    await asRole('authenticated', staff);
+    const approved = await workspace('audience', minden, { mode: 'live' });
+    assert.equal(approved.eligible, 2);
+    await asRole(null);
+    await query('update public.outreach_event_registrations set consents = $2 where id = $1', [changed, mediaOnly]);
+    await asRole('authenticated', staff);
+    await assert.rejects(prepareMinden('live', approved), { code: '40001' });
+    await asRole(null);
+    await query('update public.outreach_event_registrations set consents = $2 where id = $1', [changed, optedIn]);
+    await asRole('authenticated', staff);
+    const { batch_id } = await prepareMinden('live', approved);
+    await asRole(null);
+    await query('update public.outreach_event_registrations set consents = $2 where id = $1', [changed, mediaOnly]);
+    await asRole('service_role');
+    assert.equal((await claim(batch_id, 'live')).email, 'permitted@district-mail.org');
+    assert.deepEqual(await claim(batch_id, 'live'), { state: 'empty' });
+    await asRole('authenticated', staff);
+    const { batches: [checked] } = await workspace('history', minden, { mode: 'live', batch_id });
+    assert.deepEqual(checked.deliveries.map(row => [row.email, row.state, row.reason]), [
+      ['changed@district-mail.org', 'held', 'followup_permission_unconfirmed'],
+      ['permitted@district-mail.org', 'sending', null]
+    ]);
+    assert.deepEqual(await workspace('audience', campaign, { mode: 'live' }), audience);
   } finally {
     await db.close();
   }
