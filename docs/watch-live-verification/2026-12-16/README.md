@@ -14,6 +14,8 @@ Watch had a custom header without the site menu button or a disclosure handler. 
 
 The screenshots in this folder come from a local browser. The menu captures use the scheduled state. Files marked “fixture” use test media, as indicated inside the player. They demonstrate layout only.
 
+For the matching hosted captures, open the Classroom Check-In run for the preview commit and download its `classroom-checkin-proof` artifact. The five pages of `classroom-hosted-watch.pdf` show Watch Only, the open menu, the conversation strip with Scripture, tablet and desktop. This check runs against the immutable Netlify preview with a scheduled broadcast fixture and simulated account transport.
+
 ## Published release and provider evidence
 
 Netlify reported [production deploy 6b2320fbecc291337638d7c6](https://app.netlify.com/projects/championlifechurch/deploys/6b2320fbecc291337638d7c6) ready on [ac99ebf](https://github.com/eaglevisiondigital/championlife/commit/ac99ebfe619d19f2592571257e60993ade01edb0), with *Be It Unto Me* current. [PR 213](https://github.com/eaglevisiondigital/championlife/pull/213) remained an unmerged draft at 70829c9. Its sign-in popup was absent from the released code.
