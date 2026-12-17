@@ -53,6 +53,10 @@ const labelConfiguration = {
 // Ordinary previews use the tenant sign-in routes. Only dedicated Kids
 // previews publish a standalone password page and discipleship login.
 const redirects = await readFile(resolve(dist, '_redirects'), 'utf8');
+const kidsPreview = (await readFile(resolve(dist, 'family-hub.html'), 'utf8')).includes('src="/assets/js/family-kids.js"');
+const kidsFiles = kidsPreview ? ['assets/js/app-shell.js', 'assets/css/app-shell.css',
+  'assets/js/family-kids.js', 'assets/css/family-kids.css', 'assets/js/family-kids-games.js',
+  'assets/css/family-kids-games.css', 'assets/js/family-kids-staff.js', 'assets/css/family-kids-staff.css'] : [];
 const tenantLogin = redirects.includes('/discipleship-login.html /tenant-account-legacy.html 200!');
 const localSignInRoutes = new Map();
 if (tenantLogin) {
@@ -191,7 +195,7 @@ async function verifyHostedAssets(origin) {
     'assets/js/classroom-checkin-staff.js', 'assets/js/classroom-checkin-family.js',
     'assets/js/classroom-checkin-profile.js', 'assets/js/family-hub.js',
     'assets/js/classroom-checkin-import.js', 'assets/js/classroom-checkin-print.js', 'assets/js/classroom-checkin-qr.js',
-    roomConfigurationPath, 'assets/js/vendor/qrcode-generator.js',
+    roomConfigurationPath, 'assets/js/vendor/qrcode-generator.js', ...kidsFiles,
     ...(tenantLogin ? ['assets/js/tenant-account-sign-in.js', 'assets/js/tenant-account-legacy.js',
       'assets/js/tenant-account-routing.js'] : ['assets/js/staff-finish-signup.js']),
     ...Object.values(logoAssets).map(path => path.slice(1)),
@@ -1468,15 +1472,23 @@ async function verifyAllergyRound() {
       'sermon-notes.html': 'df2fea0f0c2adeb2da3aa1ed9b2cebedca8fa569b960d6d6883d49ed52c8016b',
     };
     for (const file of files) {
+      // Keep the source pins byte-exact, including CRLF. Independently verify
+      // the only permitted difference in the Kids preview's generated HTML.
+      const source = await readFile(new URL('../../' + file, import.meta.url));
       const baseline = await readFile(resolve(dist, file));
       if (bookletHashes[file]) {
-        assert.equal(createHash('sha256').update(baseline).digest('hex'), bookletHashes[file], `${file} reviewed December 16 source`);
+        assert.equal(createHash('sha256').update(source).digest('hex'), bookletHashes[file], `${file} reviewed December 16 source`);
       } else {
         const original = execFileSync('git', ['show', `${base}:${file}`], {
           cwd: fileURLToPath(new URL('../../', import.meta.url)), maxBuffer: 20 * 1024 * 1024,
         });
-        assert(baseline.equals(original), `${file} source matches the base commit byte for byte`);
+        assert(source.equals(original), `${file} source matches the base commit byte for byte`);
       }
+      const shell = '<script src="/assets/js/app-shell.js"></script><link rel="stylesheet" href="/assets/css/app-shell.css">';
+      const expected = kidsPreview && file.endsWith('.html')
+        ? Buffer.from(source.toString('utf8').replace(/<meta charset="utf-8"( \/)?>/i, '$&' + shell))
+        : source;
+      assert(baseline.equals(expected), `${file} preview matches pinned bytes and expected header`);
       const response = await fetch(new URL('/' + file, origin), { signal: AbortSignal.timeout(12000) });
       assert.equal(response.status, 200, `Preview serves ${file}`);
       assertServedAsset(Buffer.from(await response.arrayBuffer()), baseline, file, `${file} matches the reviewed source`, origin);

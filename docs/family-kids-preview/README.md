@@ -3,7 +3,7 @@
 **TEST evidence · December 17, 2026**
 [Signed-in phone](signed-in.png) · [Full lesson](champion.png) · [Desktop](desktop.png) · [Weekly setup](staff-editor.png) · [Second church](harbor.png)
 
-The screenshots show the branch's isolated preview build served on the Cloud computer in Chromium with the actual Supabase browser client, hosted Auth, PostgreSQL and REST API on Kids TEST. The test identities and household records are synthetic. The browser exercised real password sign-in and the existing Family Hub session. No test used production credentials, customer data or email delivery.
+The screenshots show the branch's isolated preview build served on the Cloud computer in Chromium with the actual Supabase browser client, hosted Auth, PostgreSQL and REST API on Kids TEST. The test identities and household records are synthetic. The browser exercised real password sign-in and the existing Family Hub session. The Kids tests used no production credentials, customer records or email delivery.
 
 ## Step Zero and deployment scope
 
@@ -23,8 +23,16 @@ The Kids UI and shared web header rules load only for the dedicated Deploy Previ
 | 4. Branded games | Done | The signed-in parent played [Scripture Scramble](scramble-start.png) to [completion](scramble-solved.png) and [Picture Puzzle](puzzle-start.png) to [completion](puzzle-solved.png), then replayed each. Separate tests cover three levels per game. |
 | 5. One native header logo | Unproven | [The embedded page](shell-page.png) showed zero repeated marks. The simulated outer header showed one, and 10 route templates passed the web test. Native GoodBarber builds were not available for on-device verification. |
 | 6. Tenant separation | Done | [Champion Kids](champion.png) and [Harbor Kids](harbor.png) showed distinct content, colors and artwork. Sixteen authenticated cross-church calls covering current, manage, settings and save returned 403 / 42501 with no data. Both direct URL swaps were denied. The database suite also compares parent and child payloads. |
-| 7. Minden | Unproven by this build test | Check [the live registration page](https://championlifefwb.com/outreach-register.html?campaign=minden-2026) separately immediately after each hosted preview deploy. This local build does not test production rendering. |
+| 7. Minden | Unproven end to end | Netlify served [the live registration page](https://championlifefwb.com/outreach-register.html?campaign=minden-2026) with HTTP 200 after the first preview. [Local rendering of the production revision](minden-local-check.png) used the live public configuration, returned the correct host and showed 21 inputs. Direct live rendering was blocked by the Cloud network. |
 | 8. Preview only | Done | The build tests reject missing or mismatched preview configuration. Production and unrelated builds omit the Kids interface. DT's grade and release approval remain pending. |
+
+## Hosted checks
+
+[Draft PR 246](https://github.com/eaglevisiondigital/championlife/pull/246) · [Current preview](https://deploy-preview-246--championlifechurch.netlify.app/family-hub.html) · [First build](https://6b23f90b8e64ed9fcddb4160--championlifechurch.netlify.app/family-hub.html)
+
+The first Netlify preview was ready at 15:00:59 UTC. The immediate direct Minden check hit the Cloud proxy restriction. Netlify recorded a GET for the preview Family Hub with HTTP 200 at 15:01:00 UTC. The exact live Minden URL returned HTTP 200, text/html, at 15:02:03 UTC (Netlify request 01MA28CK2AW1P3QW0JTPCYTZKA). The published deploy stayed at 6b2320fbecc291337638d7c6. Chromium ran the registration page and dependencies from its published source revision ac99ebf with a read-only lookup of the live campaign. It displayed Family Fun Day Registration and Living Word Minden. No submission was attempted. See the PR for subsequent checks.
+
+The original regression check compared protected preview HTML directly with source bytes. The shared header insertion made that check fail on Watch. The updated test still verifies the original source hashes and line endings. For this preview it separately asserts that the built file equals the reviewed bytes plus only the two expected header tags. It also compares the hosted Kids scripts and styles against the local build.
 
 ## Review notes
 
