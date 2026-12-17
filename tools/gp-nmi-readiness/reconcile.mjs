@@ -6,6 +6,14 @@ const prefix = '7fd20a07-1839-40fb-a852-3a99dd2cbb';
 const gatewayId = prefix + '1f', org = prefix + '10', form = prefix + '11';
 const labels = ['online', 'youth', 'kids', 'sowgo-outreach'];
 const merchant = '1376550';
+// Pin DT's two TEST processors independently of both the plan and the exports.
+const church = { processor_id: 'ccprocessora', proof_reference: 'DT-20261217-NMI-1376550-8548094' };
+const outreach = { processor_id: 'ccprocessorb', proof_reference: 'DT-20261217-NMI-1376550-8548095' };
+const pinned = { online: church, youth: church, kids: church, 'sowgo-outreach': outreach };
+const processorIds = [church.processor_id, outreach.processor_id];
+const funds = new Map([...labels, 'online-b', 'online-c'].map((name, i) => [
+  prefix + (41 + i), { name, designation: labels[i] ?? 'online' },
+]));
 function requireValue(ok, reason) {
   if (!ok) throw new Error(reason);
 }
@@ -35,7 +43,7 @@ function index(rows, name) {
 }
 const total = (rows, predicate) => rows.filter(predicate).reduce((v, x) => v + BigInt(x.amount_minor), 0n);
 const signature = lines => lines.map(line => JSON.stringify([
-  line.fund_id, line.processor_id, line.mid, line.amount_minor, line.result, line.refund_minor,
+  line.fund_id, line.processor_id, line.proof_reference, line.amount_minor, line.result, line.refund_minor,
 ])).sort().join('|');
 
 function reference(value, mode) {
@@ -47,20 +55,18 @@ function reference(value, mode) {
 
 // This is the per-designation checkout in main. Shared routes still have distinct order IDs.
 export function makePlan(routes, start, end, mode = 'nmi_test') {
+  requireValue(['synthetic_fixture','nmi_test'].includes(mode), 'Invalid plan mode');
   requireValue(timestamp(start) < timestamp(end), 'Invalid UTC window');
   fields(routes, labels.join(' '), 'Route proofs');
   for (const label of labels) {
     const route = routes[label];
-    const extra = Object.keys(route).length === 2 ? '' : ' descriptor settlement_reference proof_reference';
-    fields(route, 'processor_id mid_reference' + extra, 'Route');
-    reference(route.processor_id, mode);
-    reference(route.mid_reference, mode);
+    fields(route, 'processor_id proof_reference', 'Route');
+    requireValue(route.processor_id === pinned[label].processor_id &&
+      route.proof_reference === pinned[label].proof_reference, 'Wrong TEST processor or proof for ' + label);
   }
-  for (const key of ['processor_id','mid_reference'])
-    requireValue(new Set(labels.map(label => routes[label][key])).size === labels.length, 'Four distinct TEST routes required');
   function line(no, amount, result = 'sale', refund = 0) {
-    const { processor_id, mid_reference } = routes[labels[no - 41] ?? 'online'];
-    return { fund_id: prefix + no, processor_id, mid: mid_reference,
+    const fund_id = prefix + no;
+    return { fund_id, ...pinned[funds.get(fund_id).designation],
       amount_minor: String(amount), result, refund_minor: String(refund) };
   }
   return { mode, merchant_id: merchant, start_at: start, end_at: end, organization_id: org, form_id: form, checkouts: [
@@ -104,8 +110,8 @@ export function reconcile(plan, gateway, ledger) {
   for (const lines of plan.checkouts) {
     requireValue(Array.isArray(lines) && lines.length > 0, 'Missing planned checkout');
     for (const row of lines) {
-      fields(row, 'fund_id processor_id mid amount_minor result refund_minor', 'Planned designation');
-      [row.fund_id, row.processor_id, row.mid].forEach(ref);
+      fields(row, 'fund_id processor_id proof_reference amount_minor result refund_minor', 'Planned designation');
+      [row.fund_id, row.processor_id, row.proof_reference].forEach(ref);
       const amount = money(row.amount_minor);
       const refund = row.refund_minor === '0' ? 0n : money(row.refund_minor);
       requireValue(['sale','decline'].includes(row.result) && refund <= amount &&
@@ -115,22 +121,18 @@ export function reconcile(plan, gateway, ledger) {
   const issues = [];
   const check = (ok, message) => { if (!ok) issues.push(message); };
   // An edited plan must not make a missing checkout or refund disappear from both sources.
-  const planned = plan.checkouts.flat();
-  const routesByLabel = Object.fromEntries(labels.map((label, i) => {
-    const line = planned.find(x => x.fund_id === prefix + (41 + i));
-    return [label, { processor_id: line?.processor_id, mid_reference: line?.mid }];
-  }));
-  const expected = makePlan(routesByLabel, plan.start_at, plan.end_at, plan.mode);
+  const expected = makePlan(pinned, plan.start_at, plan.end_at, plan.mode);
   check(JSON.stringify(plan.checkouts.map(signature).sort()) === JSON.stringify(expected.checkouts.map(signature).sort()),
     'Plan differs from the complete four-checkout matrix');
   const byOrder = new Map(), byRefund = new Map(), eventIds = new Set();
   const inWindow = at => timestamp(at) >= plan.start_at && at < plan.end_at;
   for (const [i, row] of gateway.events.entries()) {
-    fields(row, 'kind event_id transaction_id order_id processor_id mid currency amount_minor posted_at', 'Gateway event');
+    fields(row, 'kind event_id transaction_id order_id processor_id currency amount_minor posted_at', 'Gateway event');
     requireValue(['settled_sale','settled_refund','decline'].includes(row.kind), 'Pending or unsupported gateway result');
     requireValue(row.currency === 'USD' && inWindow(row.posted_at), 'Out-of-window or non-USD gateway result');
     money(row.amount_minor);
-    [row.processor_id, row.mid].forEach(ref);
+    ref(row.processor_id);
+    check(processorIds.includes(row.processor_id), 'Unexpected TEST processor at gateway row ' + (i + 1));
     const refund = row.kind === 'settled_refund';
     if (row.kind !== 'decline' || row.event_id !== null) {
       [row.event_id, row.transaction_id].forEach(ref);
@@ -165,9 +167,15 @@ export function reconcile(plan, gateway, ledger) {
   }
   const observed = new Map(sessions.map(s => [s.id, []]));
   const lineIds = new Set();
+  // NMI has transaction and order IDs, not GP fund IDs. Allocate only after
+  // matching each order and refund; never group equal amounts on a processor.
+  const assigned = [];
   for (const [i, l] of legs.entries()) {
-    fields(l, 'id session_id currency status amount_minor provider_reference line_id fund_id processor_id mid route_ok', 'Leg');
+    fields(l, 'id session_id currency status amount_minor provider_reference line_id fund_id processor_id proof_reference route_ok', 'Leg');
     const label = 'Leg ' + (i + 1) + ' ';
+    const binding = pinned[funds.get(l.fund_id)?.designation];
+    check(binding && l.processor_id === binding.processor_id && l.proof_reference === binding.proof_reference,
+      label + 'does not match its TEST designation binding');
     const amount = money(l.amount_minor);
     const entries = movements.filter(x => x.leg_id === l.id);
     const gifts = entries.filter(x => x.kind === 'gift');
@@ -184,10 +192,11 @@ export function reconcile(plan, gateway, ledger) {
       sales[0].amount_minor === l.amount_minor && sales[0].provider_reference === l.provider_reference,
       label + 'requires one matching final sale attempt');
     const sale = byOrder.get(sales[0]?.id);
-    check(sale && sale.kind === (declined ? 'decline' : 'settled_sale') && sale.amount_minor === l.amount_minor &&
-      sale.processor_id === l.processor_id && sale.mid === l.mid &&
-      (declined && l.provider_reference === null || sale.transaction_id === l.provider_reference),
-      label + 'differs from the gateway order, transaction, amount, route or outcome');
+    const saleMatches = sale && sale.kind === (declined ? 'decline' : 'settled_sale') &&
+      sale.amount_minor === l.amount_minor && sale.processor_id === l.processor_id &&
+      (declined && l.provider_reference === null || sale.transaction_id === l.provider_reference);
+    check(saleMatches, label + 'differs from the gateway order, transaction, amount, route or outcome');
+    if (saleMatches) assigned.push({ ...sale, fund_id: l.fund_id });
     if (sale) byOrder.delete(sale.order_id);
     if (declined) {
       check(entries.length === 0, label + 'posted despite decline');
@@ -198,14 +207,17 @@ export function reconcile(plan, gateway, ledger) {
         l.status === (refunded === amount ? 'refunded' : 'partially_refunded')), label + 'has inconsistent status or refund total');
     }
     const credits = refunds.map(x => (-BigInt(x.amount_minor)).toString()).sort();
-    check(refunds.every(x => gifts[0] && x.original_id === gifts[0].id) &&
+    check(refunds.every(x => gifts[0] && x.original_id === gifts[0].id && x.line_id === null) &&
       JSON.stringify(credits) === JSON.stringify(adjustments.map(x => x.amount_minor).sort()),
       label + 'refund entries do not reverse the original gift exactly');
     for (const adj of adjustments) {
       const event = byRefund.get(adj.refund_reference);
-      check(event && sale && event.posted_at >= sale.posted_at && adj.state === 'completed' && adj.refund_reference === adj.provider_reference &&
-        event.transaction_id === l.provider_reference && event.processor_id === l.processor_id && event.mid === l.mid &&
-        event.amount_minor === adj.amount_minor, label + 'has a missing or mismatched posted refund');
+      const refundMatches = event && saleMatches && !declined && event.posted_at >= sale.posted_at &&
+        adj.state === 'completed' && adj.refund_reference === adj.provider_reference &&
+        event.transaction_id === l.provider_reference && event.processor_id === l.processor_id &&
+        event.amount_minor === adj.amount_minor;
+      check(refundMatches, label + 'has a missing or mismatched posted refund');
+      if (refundMatches) assigned.push({ ...event, fund_id: l.fund_id });
       if (event) byRefund.delete(adj.refund_reference);
     }
     observed.get(l.session_id)?.push({ ...l, result: declined ? 'decline' : 'sale', refund_minor: String(refunded) });
@@ -232,19 +244,31 @@ export function reconcile(plan, gateway, ledger) {
       ledger_refunds: String(reversals), gateway_principal: String(sales - refunds), ledger_principal: String(gifts - reversals),
       difference: String(sales - refunds - gifts + reversals) };
   };
-  const mids = new Set([...planned, ...gateway.events, ...legs].map(x => x.mid));
-  const routes = [...mids].map((mid, i) => {
-    const subtotal = totals(gateway.events.filter(x => x.mid === mid), movements.filter(x => legsById.get(x.leg_id)?.mid === mid));
+  const summarize = (name, events, rows) => {
+    const subtotal = totals(events, rows);
     check(subtotal.gateway_sales === subtotal.ledger_gifts && subtotal.gateway_refunds === subtotal.ledger_refunds,
-      'MID ' + (i + 1) + ' sale or refund totals differ');
-    const fund = planned.find(x => x.mid === mid)?.fund_id;
-    const route = fund ? labels[Number(fund.slice(-2)) - 41] ?? 'online' : 'unplanned';
-    return { mid_number: i + 1, route, ...subtotal };
+      name + ' sale or refund totals differ');
+    return { name, sales: events.filter(x => x.kind === 'settled_sale').length,
+      declines: events.filter(x => x.kind === 'decline').length, refunds: events.filter(x => x.kind === 'settled_refund').length,
+      ...subtotal };
+  };
+  const processors = processorIds.map(processor_id => summarize(processor_id,
+    gateway.events.filter(x => x.processor_id === processor_id),
+    movements.filter(x => legsById.get(x.leg_id)?.processor_id === processor_id)));
+  const designations = labels.map(name => {
+    const member = row => funds.get(row.fund_id)?.designation === name;
+    return { ...summarize(name, assigned.filter(member), movements.filter(member)),
+      processor_id: pinned[name].processor_id };
   });
+  const byFund = [...funds].map(([id, {name}]) => summarize(name,
+    assigned.filter(x => x.fund_id === id), movements.filter(x => x.fund_id === id)));
+  check(assigned.length === gateway.events.length, 'Gateway events could not all be assigned to unique designation legs');
   return { evidence: plan.mode, merchant_id: merchant, start_at: plan.start_at, end_at: plan.end_at,
     status: issues.length ? 'HOLD' : 'MATCH', currency: 'USD', unit: 'cents', checkouts: sessions.length,
     legs: legs.length, declines: legs.filter(x => x.status === 'failed').length, ledger_entries: movements.length,
-    totals: totals(gateway.events, movements), routes, issues };
+    // A void is outside this matrix and prevents MATCH. Only a matching complete window proves zero.
+    voids: issues.length ? null : 0,
+    totals: totals(gateway.events, movements), processors, designations, funds: byFund, issues };
 }
 
 async function readJson(path) {

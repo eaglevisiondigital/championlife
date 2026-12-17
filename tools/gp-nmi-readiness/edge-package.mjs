@@ -4,6 +4,15 @@ import {createHash} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
 const read = path => readFileSync(new URL(path,import.meta.url),'utf8');
 const functions = '../../supabase/functions/';
+// Apply the TEST duplicate window only to the order-bound sale/authorization branch.
+// Both acceptance bundles carry the same adapter. Leave the shared source untouched.
+export function acceptanceAdapter(source) {
+  const anchor='...(p.order_reference ? {order_details:{order_id:reference(p.order_reference)},dup_seconds:900}:{}),';
+  if(!source.includes(anchor) || source.split('dup_seconds').length!==2) {
+    throw Error('Review changed NMI duplicate window');
+  }
+  return source.replace(anchor,anchor.replace('dup_seconds:900','dup_seconds:1200'));
+}
 export const names=['nmi-giving','nmi-giving-webhook'];
 export function bundle(name) {
   if(!names.includes(name)) throw Error('Unexpected acceptance function');
@@ -22,7 +31,11 @@ export function bundle(name) {
     {name:entrypoint_path,content:read(receiver?'edge/receiver.ts':'edge/donor.ts')},
     {name:name+'/runtime.mjs',content:read('edge/runtime.mjs')},
     {name:name+'/gateway.mjs',content:gateway},
-    ...paths.map(p=>({name:'_shared/payments/'+p,content:read(functions+'_shared/payments/'+p)}))
+    ...paths.map(p=>{
+      const name='_shared/payments/'+p;
+      const source=read(functions+name);
+      return {name,content:p==='nmi.mjs'?acceptanceAdapter(source):source};
+    })
   ];
   return {name,files,entrypoint_path,verify_jwt:false};
 }

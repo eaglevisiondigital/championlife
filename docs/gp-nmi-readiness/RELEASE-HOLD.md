@@ -2,9 +2,11 @@
 
 **HOLD.** Keep [#237](https://github.com/eaglevisiondigital/championlife/pull/237) draft and unmerged. GiveHub continues to handle public giving and existing recurring gifts. David alone can authorize a switch. The acceptance preview, its credentials and its synthetic routes must never be promoted to production.
 
+The [round 2 TEST plan](ROUND-2.md) uses four logical destinations on two existing processors in permanent TEST merchant **1376550**. It cannot prove four distinct MIDs or settlement destinations. Follow [held staging](OWNER-STAGING.md) and [David’s seven entries](OWNER-KEY-PASS.md). Keep checkout closed until DT confirms the completed pass and the [hosted prerequisites](HOSTED-PREP.md#after-the-key-pass) are met.
+
 ## Frozen source and offline evidence
 
-The comparison used clean Git archives of the incoming PR head `87171ed` and both round 1 main revisions. It covers the existing code shared with main. The PR's acceptance wrappers and any later guard changes require separate review.
+The comparison used clean Git archives of the incoming PR head `87171ed` and both round 1 main revisions. It covers the existing code shared with main. It predates the late-webhook guard, shared TEST processors and 1,200-second duplicate window. Review the acceptance-only changes separately and repeat the comparison at any future release revision.
 
 | Check | Against both `56fbec3` and `ac99ebf` |
 | --- | --- |
@@ -24,7 +26,7 @@ For each main revision, the local site builder and #237's builder both ran with 
 
 ## Release procedure for a separately authorized window
 
-1. Require all four TEST routes verified, DT's confirmation of the owner key pass, [hosted proof and reconciliation](RECONCILIATION.md), and Finance sign-off. Include delivered receipt evidence, void and refund history, the decline, webhook replay safety and correct MID settlement. A held receipt or local rehearsal leaves the gate closed.
+1. Require the four TEST destinations verified against both processors, DT’s confirmation of the owner key pass, [hosted proof and reconciliation](RECONCILIATION.md), and Finance sign-off. Include delivered receipt evidence, void and refund history, the decline and webhook replay safety. Require independent Finance evidence of the intended MID and settlement destination for each production route. A held receipt or local rehearsal leaves the gate closed.
 2. Freeze the reviewed candidate and current main SHAs, exact file manifest, migration and function hashes, nonsecret route matrix, active Netlify production deploy ID and rollback target. Recheck before release. Stop on drift, unresolved conflicts or concurrent publication. Rebuild on current main and rerun CI, the byte comparison and isolated release rehearsal. Require an explicit, reviewed list of public link changes. Keep unrelated routes and registration files identical.
 3. Complete the live Minden check below. Under separate production authorization, install only reviewed production changes with new charges disabled. Verify recovery, shutdown, webhook, receipt and recurring controls and each approved route. Keep legacy GiveHub schedules intact. Require a separate authorization for any controlled live transaction and reconcile every result before public routing changes.
 4. Only after David's explicit switch decision for the frozen revision may the release operator publish the approved change. Confirm the actual deploy ID, public links, registration and payment health immediately. Record the UTC window, approvals, redacted evidence and all exceptions.

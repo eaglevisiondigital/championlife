@@ -13,10 +13,7 @@ const org = '7fd20a07-1839-40fb-a852-3a99dd2cbb10';
 const form_id = '7fd20a07-1839-40fb-a852-3a99dd2cbb11';
 const gateway = '7fd20a07-1839-40fb-a852-3a99dd2cbb1f';
 const merchant = '1376550';
-const routes = Object.fromEntries(['online','youth','kids','sowgo-outreach'].map(code => [code, {
-  processor_id: 'fixture-'+code, mid_reference: 'mock-mid-'+code, descriptor: 'MOCK '+code,
-  settlement_reference: 'mock-settlement-'+code, proof_reference: 'fixture-proof-'+code
-}]));
+const routes = JSON.parse(read('./owner-routes.template.json'));
 const stage = (data=routes, id=merchant, marker='PGLITE-NONKEY-FORSQL-MOCKUP') =>
   scalar('select private.gp_stage_test_merchant($1,$2,$3)', [id,data,marker]);
 const setWindow = (open, id=merchant) => scalar('select private.gp_test_window($1,$2)',[id,open]);
@@ -45,6 +42,9 @@ try {
   `);
   const prior = await priorState();
   await db.exec(sql);
+  await db.exec(read('./late-webhook.sql'));
+  await db.exec(read('./test-bindings.sql'));
+  await db.exec(read('./shared-test.sql'));
   const flags = () => scalar(`select jsonb_build_array(
     (select count(*) from public.giving_processor_routes where organization_id=$1 and active),
     (select count(*) from public.giving_destinations where organization_id=$1 and active),
@@ -60,7 +60,8 @@ try {
   assert.equal((await form()).available,false);
   assert.equal(await scalar('select count(*)::int from private.nmi_giving_route_proofs where gateway_id=$1',[gateway]),0);
   for (const role of ['anon','authenticated','service_role']) {
-    for (const fn of ['private.gp_test_window(text,boolean)','private.gp_stage_test_merchant(text,jsonb,text)']) {
+    for (const fn of ['private.gp_test_window(text,boolean)','private.gp_stage_test_merchant(text,jsonb,text)',
+      'private.gp_test_layout_ok(boolean,boolean)','private.gp_test_bindings_ok(text,jsonb,boolean)','private.gp_test_manifest()']) {
       assert.equal(await scalar("select has_function_privilege($1,$2,'execute')",[role,fn]),false);
     }
   }
@@ -69,23 +70,32 @@ try {
   await assert.rejects(stage(routes,'wrong'),/held TEST/);
   await assert.rejects(stage(routes,merchant,null),/tokenization/);
   await assert.rejects(stage(routes,merchant,'invalid'),/tokenization/);
-  await assert.rejects(stage({...routes,kids:undefined}),/four TEST/);
-  await assert.rejects(stage({...routes,extra:routes.kids}),/four TEST/);
-  await assert.rejects(stage({...routes,youth:routes.online}),/distinct TEST/);
-  for(const invalid of [{processor_id:null},{proof_reference:''},{settlement_reference:'PENDING'},
-    {descriptor:' '},{mid_reference:13},{extra:'field'}]) {
-    await assert.rejects(stage({...routes,online:{...routes.online,...invalid}}),/Invalid proof/);
+  for (const invalid of [{...routes,kids:undefined},{...routes,extra:routes.online},
+    {...routes,youth:routes['sowgo-outreach']}, {...routes,online:{...routes.online,mid_reference:null}},
+    {...routes,kids:{...routes.kids,proof_reference:routes['sowgo-outreach'].proof_reference}}]) {
+    await assert.rejects(stage(invalid),/held TEST/);
   }
   assert.equal(await stage(),'STAGED_HELD');
   assert.deepEqual(await flags(),off);
   assert.equal((await form()).available,false);
-  await db.query("update public.giving_processor_routes set mid_reference='changed' where gateway_id=$1 and provider_route_key='kids'",[gateway]);
-  await assert.rejects(setWindow(true),/incomplete/);
-  assert.deepEqual(await flags(),off);
-  assert.equal(await stage(),'STAGED_HELD');
+  await assert.rejects(stage(),/held TEST/);
+  assert.equal(await scalar(`select count(*)::int from private.nmi_giving_route_proofs
+    where gateway_id=$1 and mid_reference is null and settlement_reference is null and not enabled`,[gateway]),2);
+  for (const drift of [
+    "update public.giving_destinations set processor_route_id='7fd20a07-1839-40fb-a852-3a99dd2cbb24' where gateway_id=$1 and purpose='kids'",
+    "update private.payments_nmi_routes set proof_reference=null where gateway_id=$1",
+    "update private.nmi_giving_route_proofs set public_tokenization_key=upper(substr(public_tokenization_key,1,22))||'OTHER' where gateway_id=$1 and route_id::text like '%21'",
+    "update public.giving_processor_routes set active=true where gateway_id=$1 and provider_route_key='youth'"
+  ]) {
+    await db.exec('begin');
+    await db.query(drift,[gateway]);
+    await assert.rejects(setWindow(true),/incomplete/);
+    await db.exec('rollback');
+    assert.deepEqual(await flags(),off);
+  }
   assert.equal(await setWindow(true),'TEST_OPEN');
   await assert.rejects(stage(),/held TEST/);
-  assert.deepEqual(await flags(),[4,4,6,1,4,4,1,1]);
+  assert.deepEqual(await flags(),[2,4,6,1,2,2,1,1]);
   const view = await form();
   assert.equal(view.available,true);
   assert.equal(view.recurring_allowed,false);
@@ -120,7 +130,15 @@ try {
   assert.equal(status.status,'partial');
   assert.equal(status.receipt.total_minor,'500');
   assert.equal(await scalar('select count(*)::int from public.giving_ledger where session_id=$1',[session_id]),5);
+  // A repeated successful cart still holds beyond the previous 900-second boundary.
+  await db.query("update private.nmi_giving_checkouts set created_at=now()-interval '1100 seconds' where session_id=$1",[session_id]);
+  await assert.rejects(service('create',{...request,request_key:randomUUID()}),/Existing payment/);
+  await db.exec('begin');
+  await db.query("update private.nmi_giving_checkouts set created_at=now()-interval '1201 seconds' where session_id=$1",[session_id]);
+  assert.notEqual((await service('create',{...request,request_key:randomUUID()})).session_id,session_id);
+  await db.exec('rollback');
   assert.equal(await setWindow(false),'HELD');
+  assert.equal(await scalar('select count(*)::int from public.giving_processor_routes where gateway_id=$1 and private.nmi_giving_recovery_route_ok(organization_id,id)',[gateway]),2);
   assert.deepEqual(await flags(),off);
   assert.equal((await form()).available,false);
   await assert.rejects(service('create',{...request,request_key:randomUUID()}),/Giving unavailable/);
@@ -129,5 +147,5 @@ try {
   assert.equal(await scalar('select count(*)::int from auth.users'),1);
   assert.equal(await scalar('select count(*)::int from public.giving_configuration_events where organization_id=$1',[org]),18);
   assert.equal(await scalar('select auth.uid()'),null);
-  console.log('PASS 39 migrations, initial hold, permissions, invalid inputs, drift, staging, supervised form, 6 legs on 4 routes, isolated decline, 5 ledger gifts, shutdown, original form untouched. Local PGlite only.');
+  console.log('PASS 39 migrations, initial hold, permissions, invalid inputs, drift, staging, supervised form, 6 legs on 4 destinations and 2 processors, 1200s duplicate hold, isolated decline, 5 ledger gifts, shutdown, original form untouched. Local PGlite only.');
 } finally { await db.close(); }

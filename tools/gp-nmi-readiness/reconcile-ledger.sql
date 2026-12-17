@@ -10,7 +10,19 @@ with bounds as (
   where a.gateway_id='7fd20a07-1839-40fb-a852-3a99dd2cbb1f'
     and a.organization_id='7fd20a07-1839-40fb-a852-3a99dd2cbb10'
     and g.provider='nmi' and g.environment='sandbox' and a.environment='sandbox'
-    and a.merchant_reference='1376550' and b.start_at < b.end_at
+    and a.merchant_reference='1376550' and g.nonsecret_account_reference=a.merchant_reference
+    and not a.enabled and a.last_verified_at is not null and b.start_at < b.end_at
+), bindings as (
+  -- The six fund IDs keep their own frozen destinations, even when two
+  -- destinations share the same processor. Bind both route ID and proof.
+  select ('7fd20a07-1839-40fb-a852-3a99dd2cbb'||fund)::uuid as fund_id,
+    '7fd20a07-1839-40fb-a852-3a99dd2cbb'||dest as destination,
+    ('7fd20a07-1839-40fb-a852-3a99dd2cbb'||route)::uuid as route_id,
+    case when route=21 then 'ccprocessora' else 'ccprocessorb' end as processor_id,
+    case when route=21 then 'DT-20261217-NMI-1376550-8548094'
+         else 'DT-20261217-NMI-1376550-8548095' end as proof_reference
+  from (values (41,31,21),(42,32,21),(43,33,21),(44,34,24),(45,31,21),(46,31,21))
+    as routes(fund,dest,route)
 ), sessions as (
   select s.id, c.form_id, s.currency, s.status, s.intended_minor::text,
     (c.frequency='once' and s.completed_at>=t.start_at and s.completed_at<t.end_at) as closed
@@ -19,38 +31,60 @@ with bounds as (
   where s.source='nmi_sandbox' and s.created_at>=t.start_at and s.created_at<t.end_at
 ), legs as (
   select l.id, l.session_id, l.currency, l.status, l.amount_minor::text, l.provider_reference,
-    ln.id as line_id, ln.fund_id, r.processor_id, p.mid_reference as mid,
+    ln.id as line_id, ln.fund_id, r.processor_id, p.proof_reference,
     (l.route_snapshot->>'gateway_id'=t.gateway_id::text and l.route_snapshot->>'environment'='sandbox'
       and l.route_snapshot->>'provider'='nmi' and l.route_snapshot->>'fund_id'=ln.fund_id::text
+      and l.route_snapshot->>'destination_id'=b.destination and l.route_snapshot->>'external_processor_id'=b.processor_id
+      and l.route_snapshot->>'processor_revision'=gr.revision::text
+      and l.route_snapshot->>'nmi_route_proof'=private.nmi_giving_route_fingerprint(t.organization_id,r.route_id)
       and ln.amount_minor=l.amount_minor and ln.route_snapshot=l.route_snapshot
-      and p.merchant_reference=t.merchant_reference and p.mid_reference=gr.mid_reference
+      and ln.payment_purpose='charitable_contribution'
+      and p.merchant_reference=t.merchant_reference and p.proof_reference=b.proof_reference
+      and r.proof_reference=b.proof_reference and r.route_id=b.route_id and r.processor_id=b.processor_id
+      and d.processor_route_id=r.route_id and not d.active
+      and gr.environment='sandbox' and gr.external_processor_id=r.processor_id
+      and gr.processor_reference=r.processor_id and gr.currency='USD'
+      and not p.enabled and not r.enabled and not gr.active
       and p.verified_at is not null and r.verified_at is not null) as route_ok
   from target t join public.giving_transaction_legs l on l.organization_id=t.organization_id
   join sessions s on s.id=l.session_id
   left join public.giving_session_lines ln on ln.leg_id=l.id and ln.session_id=l.session_id
+  left join bindings b on b.fund_id=ln.fund_id
+  left join public.giving_destinations d on d.id::text=b.destination and d.gateway_id=t.gateway_id and d.organization_id=t.organization_id
   left join private.payments_nmi_routes r on r.gateway_id=t.gateway_id and r.organization_id=t.organization_id
     and r.route_id::text=l.route_snapshot->>'processor_route_id'
-  left join private.nmi_giving_route_proofs p on p.route_id=r.route_id and p.gateway_id=r.gateway_id
-  left join public.giving_processor_routes gr on gr.id=r.route_id and gr.gateway_id=r.gateway_id
+  left join private.nmi_giving_route_proofs p on p.route_id=r.route_id and p.gateway_id=r.gateway_id and p.organization_id=t.organization_id
+  left join public.giving_processor_routes gr on gr.id=r.route_id and gr.gateway_id=r.gateway_id and gr.organization_id=t.organization_id
 ), attempts as (
   select a.id, x.leg_id, x.operation, a.state, x.amount_minor::text, a.provider_reference,
     fo.provider_reference as refund_reference,
     exists (
       select 1 from private.nmi_giving_results res
       join private.nmi_giving_attempts observed on observed.id=res.attempt_id
+      join private.payments_operations observed_op on observed_op.id=observed.id
       where (observed.id=a.id or observed.parent_attempt_id=a.id)
+        and observed_op.leg_id=x.leg_id and observed_op.gateway_id=t.gateway_id and observed.session_id=a.session_id
+        and a.created_at>=t.start_at and a.created_at<t.end_at and res.created_at>=t.start_at and res.created_at<t.end_at
         and res.authoritative and res.organization_id=t.organization_id
         and res.provider_reference is not distinct from a.provider_reference
-        and ((a.state='failed' and res.status='failed') or
+        and ((x.operation='sale' and a.state='failed' and res.status='failed'
+              and (res.processor_id is null or res.processor_id=l.processor_id)
+              and (res.amount_minor is null or res.amount_minor=x.amount_minor)
+              and (res.currency is null or res.currency='USD')) or
           (res.amount_minor=x.amount_minor and res.currency='USD'
            and res.processor_id=l.processor_id and
            ((x.operation='sale' and res.status in ('captured','settled')) or
-            (x.operation='refund' and res.status='refunded'))))
+            (x.operation='refund' and res.status='refunded' and adjustment.status='recorded'
+              and adjustment.amount_minor=x.amount_minor and approval.approved_by<>approval.requested_by
+              and approval.approved_at<=fo.recorded_at and fo.recorded_at>=t.start_at and fo.recorded_at<t.end_at))))
     ) as confirmed
   from target t join private.nmi_giving_attempts a on a.organization_id=t.organization_id
   join private.payments_operations x on x.id=a.id
   join legs l on l.id=x.leg_id and l.session_id=a.session_id
   left join public.giving_refund_outcomes fo on fo.refund_id=x.refund_id and fo.gateway_id=t.gateway_id
+  left join public.giving_refunds adjustment on adjustment.id=fo.refund_id and adjustment.leg_id=l.id
+    and adjustment.organization_id=t.organization_id and adjustment.kind='refund'
+  left join private.payment_ops_approvals approval on approval.refund_id=adjustment.id and approval.organization_id=t.organization_id
   where x.gateway_id=t.gateway_id and (x.operation<>'transaction' or a.state not in ('completed','failed'))
 ), movements as (
   select g.id, g.session_id, g.leg_id, g.line_id, g.original_id, g.kind, g.fund_id,
@@ -67,8 +101,11 @@ select jsonb_build_object(
   'start_at', to_char(t.start_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
   'end_at', to_char(t.end_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
   'complete', not exists (
-    select 1 from private.nmi_giving_attempts a where a.organization_id=t.organization_id
-    and a.created_at>=t.start_at and a.created_at<t.end_at and a.session_id not in (select id from sessions)
+    select 1 from private.nmi_giving_attempts a join private.payments_operations x on x.id=a.id
+    left join legs l on l.id=x.leg_id and l.session_id=a.session_id
+    where a.organization_id=t.organization_id
+      and ((a.created_at>=t.start_at and a.created_at<t.end_at) or a.session_id in (select id from sessions))
+      and (l.id is null or x.gateway_id<>t.gateway_id or a.created_at<t.start_at or a.created_at>=t.end_at)
   ),
   'sessions', coalesce((select jsonb_agg(s order by s.id) from sessions s),'[]'),
   'legs', coalesce((select jsonb_agg(l order by l.id) from legs l),'[]'),

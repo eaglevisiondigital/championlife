@@ -1,23 +1,44 @@
-# GP Giving • TEST transaction reconciliation
+# GP Giving · TEST transaction reconciliation
 
-**Local rehearsal passed. Hosted evidence is still pending.** The comparator reads three private JSON files. It has no network client, credentials or payment actions. The SQL export is a single read-only query for `champion-life-nmi-giving-acceptance` (`rypmibgtfdynbxcrdtvc`), TEST merchant **1376550** and platform gateway `7fd20a07-1839-40fb-a852-3a99dd2cbb1f`.
+**Local rehearsal passed. Hosted proof is pending DT’s confirmation of David’s key pass.** The offline comparator reads three private JSON files. The ledger export is a single read-only query for `champion-life-nmi-giving-acceptance` (`rypmibgtfdynbxcrdtvc`), TEST merchant **1376550** and platform gateway `7fd20a07-1839-40fb-a852-3a99dd2cbb1f`.
 
-Use the one-time `nmi-giving` checkout with `public.giving_ledger` and one sale per designation. This rehearsal was built against main `5a2bdd4`. The prior readiness commit was unavailable for comparison. The older grouped-sale GP draft uses a different ledger and is incompatible with these checks.
+## Approved TEST routes
+
+The [route file](../../tools/gp-nmi-readiness/owner-routes.template.json) contains four designations. Each has exactly `processor_id` and `proof_reference`. Keep the two TEST processor records separate. No MID, descriptor or settlement account is inferred.
+
+| Designation | TEST processor | Proof reference |
+| --- | --- | --- |
+| Online, including Online B and C | `ccprocessora` | `DT-20261217-NMI-1376550-8548094` |
+| Youth | `ccprocessora` | `DT-20261217-NMI-1376550-8548094` |
+| Kids | `ccprocessora` | `DT-20261217-NMI-1376550-8548094` |
+| SowGo Outreach | `ccprocessorb` | `DT-20261217-NMI-1376550-8548095` |
+
+Use the one-time `nmi-giving` checkout. Every line gets its own order ID and sale attempt, including the three equal Online gifts. Every successful sale needs its own NMI transaction ID and one matching immutable gift in `public.giving_ledger`. Keep any separate authorization/void exercise outside this four-checkout interval and reconcile that exercise separately. An unexpected authorization or void in this interval blocks a match.
 
 ## Rehearsed plan
 
-| Checkout | Designations and expected result | Gross gifts |
-| --- | --- | ---: |
-| 1 | Online $7.31 | $7.31 |
-| 2 | Online $11.01, Youth $12.02, Kids $13.03, SowGo Outreach $14.04. After settlement, reverse only Youth in full under separate approval. | $50.10 |
-| 3 | Online $21.04 and SowGo Outreach $23.06 settle. Kids $0.75 declines and posts nothing. | $44.10 |
-| 4 | Online, Online B and Online C, $50.00 each on the Online MID. Three distinct sale IDs. | $150.00 |
+| Checkout | Lines | Sales | Refunds | Voids | Principal |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 1 | Online $7.31 | $7.31 | $0.00 | $0.00 | $7.31 |
+| 2 | Online $11.01, Youth $12.02, Kids $13.03, SowGo Outreach $14.04. Reverse Youth alone after settlement and separate approval. | $50.10 | $12.02 | $0.00 | $38.08 |
+| 3 | Online $21.04 and SowGo Outreach $23.06 settle. Kids $0.75 declines and posts nothing. | $44.10 | $0.00 | $0.00 | $44.10 |
+| 4 | Online, Online B and Online C at $50.00 each | $150.00 | $0.00 | $0.00 | $150.00 |
+| **Total** | **11 legs, 10 gifts, one decline** | **$251.51** | **$12.02** | **$0.00** | **$239.49** |
 
-**Local result** · Four checkouts, 11 legs, 10 gifts, one decline, one refund. The synthetic gateway and the SQL ledger each showed $251.51 in sales, $12.02 refunded and $239.49 in principal. Both sides matched at $189.36 Online, $0.00 Youth, $13.03 Kids and $37.10 SowGo Outreach. Variance was **$0.00**.
+The synthetic gateway and local ledger matched with **$0.00 variance**. The two groupings below describe the same activity. Do not add them together.
 
-The disposable PGlite run loads the 39 acceptance migrations and the exact held installer. It stages mock routes, opens the test window, submits synthetic results through the NMI service RPC, then closes new charges before the independently approved refund. The same read-only export and comparison run after shutdown. Sixteen mismatch cases returned HOLD. Twelve invalid inputs were rejected. The CLI also returned 1 on a one-cent mismatch and 2 on a foreign merchant. No provider, hosted settlement or bank deposit was verified.
+| Group | Sales | Refunds | Voids | Principal |
+| --- | ---: | ---: | ---: | ---: |
+| Online including B and C | $189.36 | $0.00 | $0.00 | $189.36 |
+| Youth | $12.02 | $12.02 | $0.00 | $0.00 |
+| Kids | $13.03 | $0.00 | $0.00 | $13.03 |
+| SowGo Outreach | $37.10 | $0.00 | $0.00 | $37.10 |
+| Processor A | $214.41 | $12.02 | $0.00 | $202.39 |
+| Processor B | $37.10 | $0.00 | $0.00 | $37.10 |
 
-From the repository root, with the locked `tools/backend-tests` dependencies installed, use a new private directory outside the checkout for examples. This prints the report and writes three synthetic files only.
+The disposable PGlite test loads the 39 acceptance migrations, held installer, late-webhook guard, local-only bindings fixture and shared-processor migration. It opens only the local simulated window and closes new charges before the independently approved refund. It checks 21 discrepancy cases, 17 invalid inputs, route drift and separate approval. No hosted system or provider receives these transactions.
+
+Run locally from the repository root with locked `tools/backend-tests` dependencies and a new private directory outside the checkout. The optional `--fixtures` argument writes synthetic examples only.
 
 ```sh
 umask 077
@@ -27,13 +48,13 @@ node "$R/reconcile.test.mjs" --fixtures "$D"
 node "$R/reconcile.mjs" "$D/plan.json" "$D/gateway.json" "$D/ledger.json"
 ```
 
-## Run after the owner pass
+## Hosted procedure after DT confirms the owner pass
 
-1. **Freeze the run before charging.** Verify the candidate SHA, preview origin, dedicated project ref and TEST mode in merchant 1376550. Check the four distinct processor and MID proofs against the staged routes. Use only synthetic donor identities, NMI-hosted TEST details and a reviewed scenario for the Kids decline. The amount alone does not force a decline. Confirm separate synthetic finance access for the Youth request, approval and execution. If this access or the decline scenario is missing, keep the affected case pending.
+1. **Freeze the run before charging.** Verify the candidate SHA, preview origin, acceptance project and both processor records. Use Eagle Vision partner access to confirm permanent TEST mode in merchant 1376550 before each transaction. Use synthetic donor identities and NMI-hosted TEST details. Confirm separate finance actors for the Youth adjustment and an approved Kids decline scenario. The amount alone does not force a decline. Hold the affected case if these prerequisites are missing.
 
-   Reserve an otherwise idle UTC interval, start inclusive and end exclusive, wide enough for both postings and settlement including the refund. Keep new payments enabled only for the supervised test window. Preserve the run reference, interval, candidate SHA and source evidence privately. A settlement crossing the boundary requires documented review and fresh exports from **both** sources.
+   Reserve an otherwise idle UTC interval, start inclusive and end exclusive, covering all postings and settlement including the refund. Keep the run reference, interval, candidate SHA and source evidence private. Review any activity crossing the boundary and re-export both sources together.
 
-2. **Generate the expected plan and SQL.** From the repository root, use a separate private directory for this run. Save the nonsecret route object from parameter 2 of `private.gp_stage_test_merchant` as `routes.json`. Alternatively supply only `processor_id` and `mid_reference` on each of `online`, `youth`, `kids` and `sowgo-outreach`. Never supply the other function arguments, any key, card fields, donor data, a raw report or a webhook payload. Replace the example dates with the agreed interval.
+2. **Generate the plan and SQL.** Use the exact nonsecret `owner-routes.template.json` from the [owner staging procedure](OWNER-STAGING.md). Exclude every key, card field, donor detail, raw report and webhook payload. Replace the example dates with the agreed interval.
 
    ```sh
    umask 077
@@ -41,25 +62,25 @@ node "$R/reconcile.mjs" "$D/plan.json" "$D/gateway.json" "$D/ledger.json"
    D=../gp-test-run
    START=2026-12-17T00:00:00.000Z
    END=2026-12-21T00:00:00.000Z
-   node "$R/reconcile.mjs" --plan "$D/routes.json" "$START" "$END" > "$D/plan.json" &&
+   node "$R/reconcile.mjs" --plan "$R/owner-routes.template.json" "$START" "$END" > "$D/plan.json" &&
    node "$R/reconcile.mjs" --sql "$D/plan.json" > "$D/export.sql"
    ```
 
-3. **Execute the agreed matrix once.** Check held receipts, authenticated webhook deliveries and authoritative transaction lookups independently. Close new charges after the sales and verify the form is unavailable before processing the adjustment. For an ambiguous attempt, stop and resolve its order ID by read-only lookup. Never repeat a payment to fill an evidence gap. Execute the refund only with the approved finance workflow against the original Youth transaction. Preserve recovery access for unresolved items.
+3. **Execute the agreed matrix once.** Verify tokenization, actual receipt delivery and sending logs, authenticated webhook deliveries and authoritative lookups independently. Close new charges and verify the form is unavailable before the refund. Resolve any ambiguous order by read-only lookup. Never repeat a payment to fill an evidence gap. Execute only the separately approved refund on the original Youth transaction.
 
-4. **Collect NMI independently once the UTC interval has closed.** The TEST merchant operator reviews all transaction outcomes and all settlement batches for the interval, across every processor, including unexpected transactions. Normalize only the fields below into `gateway.json`. Preserve IDs as strings. Verify exact posting times, order IDs, processor-to-MID mappings and individual refund postings from the provider. Keep pending captures, voids, unmatched authorizations, unresolved outcomes or incomplete coverage on HOLD. Never infer settlement from an app response or use a cumulative refund amount as posting evidence.
+4. **Collect NMI evidence independently after the interval closes.** Through Eagle Vision partner access, review all TEST outcomes and settlement batches across both processors, including any unexpected activity. Normalize only the fields below into `gateway.json`. Preserve IDs as strings. Use the actual processor, posting time, NMI order ID and provider transaction references. GP fund IDs and DT proof references belong to the GP side only. Pending captures, unmatched authorizations, voids, unresolved items or incomplete coverage mean HOLD. A cumulative refund amount cannot establish the individual posting.
 
    | Item | Required representation |
    | --- | --- |
    | Header | `mode` = `nmi_test`, `merchant_id` = `"1376550"`, `test_mode` = true, `start_at` and `end_at` identical to the plan, `complete` = true only after reviewing all activity, `events` = array |
-   | Every event | `kind`, `event_id`, `transaction_id`, `order_id`, `processor_id`, `mid`, `currency` = `USD`, `amount_minor` = positive integer-cent string, `posted_at` = UTC timestamp with three fractional digits and Z |
-   | `settled_sale` | `event_id` and `transaction_id` both equal the provider sale ID. `order_id` is the NMI order ID, which the checkout set to the sale attempt UUID. |
-   | `decline` | Use the original order ID and decline time. Preserve a provider-assigned transaction ID in both ID fields. Use JSON null for both only if no ID was assigned. |
-   | `settled_refund` | `event_id` is the refund’s own posting ID. `transaction_id` is the original sale ID. Set `order_id` to JSON null. |
+   | Every event | `kind`, `event_id`, `transaction_id`, `order_id`, `processor_id`, `currency` = `USD`, `amount_minor` = positive integer-cent string, `posted_at` = UTC timestamp with three fractional digits and Z |
+   | `settled_sale` | `event_id` and `transaction_id` equal the provider sale ID. `order_id` equals the original sale attempt UUID. |
+   | `decline` | Use the original order ID and decline time. Preserve any assigned transaction ID in both ID fields. Use JSON null for both only when NMI assigned none. |
+   | `settled_refund` | `event_id` is the refund posting ID. `transaction_id` is the original sale ID. Set `order_id` to JSON null. |
 
-5. **Collect GP independently.** An authorized acceptance operator runs `export.sql` in the [acceptance SQL editor](https://supabase.com/dashboard/project/rypmibgtfdynbxcrdtvc/sql/new) after checking the project header. Save the single `ledger` JSON object or the full one-row JSON array to `ledger.json`. Zero rows, truncation or an incomplete flag mean HOLD. No service credential or direct table grant is needed by the comparator.
+5. **Collect GP independently.** Run `export.sql` in the [acceptance SQL editor](https://supabase.com/dashboard/project/rypmibgtfdynbxcrdtvc/sql/new) after verifying the project and closed TEST window. Save the single `ledger` JSON object or the full one-row JSON array to `ledger.json`. Zero rows, truncation or an incomplete flag mean HOLD.
 
-6. **Compare and retain the result privately.** Reuse the shell variables above.
+6. **Compare privately.** Reuse the shell variables above.
 
    ```sh
    node "$R/reconcile.mjs" "$D/plan.json" "$D/gateway.json" "$D/ledger.json" > "$D/report.json"
@@ -67,6 +88,6 @@ node "$R/reconcile.mjs" "$D/plan.json" "$D/gateway.json" "$D/ledger.json"
    printf 'Reconciliation exit %s\n' "$result"
    ```
 
-   **0** means every supplied event, allocation, checkout and per-MID principal matched. **1** means a discrepancy. **2** means wrong scope, invalid evidence or an incomplete input. Both nonzero results require investigation. Report row numbers are one-based in the input arrays. File the outcome with the private run record. Never print processor IDs, transaction references, donor information or credential values in a public report.
+   Exit **0** means the supplied evidence matches. Exit **1** means a discrepancy. Exit **2** means invalid scope, evidence or completeness. Investigate both nonzero results. Row numbers are one-based. Keep the report and supporting evidence private.
 
-The comparator checks the NMI order against the original platform sale attempt, transaction identity, route, exact currency and cents, authoritative outcome and one immutable gift per successful designation. It checks no posting on decline, negative refund entries against their original gift, and each approved refund outcome against its own NMI posting and original sale. Per-MID subtotals and the planned checkout groups catch offsetting errors and omissions. A matched principal report leaves processor fees, deposits, provider evidence authenticity and any eventual production decision to separate reviews.
+The comparator matches each order and refund individually before assigning gateway activity to funds. It checks the frozen route, the approved processor and proof, the original transaction identity, USD cents, approval and outcome, gift and reversal links, and zero posting on decline. The report groups the matched transactions by six funds, four designations and two processors. A match covers the supplied transaction evidence only. Provider authenticity, fees, deposits, delivery and the production decision require separate review.

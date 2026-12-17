@@ -1,11 +1,11 @@
 // No hosted keys, card data, external requests or provider connections.
 import assert from 'node:assert/strict';
 import {createHmac} from 'node:crypto';
-import {mkdtemp,mkdir,writeFile,rm} from 'node:fs/promises';
+import {mkdtemp,mkdir,readFile,writeFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,dirname} from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {names,bundle} from './edge-package.mjs';
+import {names,bundle,acceptanceAdapter} from './edge-package.mjs';
 import {runtime,pin,form,gateway,organization,merchant} from './edge/runtime.mjs';
 const tmp=await mkdtemp(join(tmpdir(),'gp-edges-'));
 const url=pin.project+'/functions/v1/nmi-giving';
@@ -26,9 +26,19 @@ async function mockFetch(path,{body}) {
   throw Error('Unexpected RPC');
 }
 try{
-  for(const name of names)for(const f of bundle(name).files) {
-    const out=join(tmp,f.name);
-    await mkdir(dirname(out),{recursive:true});await writeFile(out,f.content);
+  const adapterPath='_shared/payments/nmi.mjs';
+  const shared=await readFile(new URL('../../supabase/functions/'+adapterPath,import.meta.url),'utf8');
+  for(const changed of [shared.replace('dup_seconds:900','dup_seconds:901'),shared+shared]){
+    assert.throws(()=>acceptanceAdapter(changed),/Review changed NMI duplicate window/);
+  }
+  for(const name of names) {
+    const {files}=bundle(name);
+    assert.deepEqual(files.filter(f=>f.name===adapterPath).map(f=>f.content),
+      [shared.replace('dup_seconds:900','dup_seconds:1200')]);
+    for(const f of files){
+      const out=join(tmp,f.name);
+      await mkdir(dirname(out),{recursive:true});await writeFile(out,f.content);
+    }
   }
   const load=slug=>import(pathToFileURL(join(tmp,slug,'gateway.mjs')));
   const {createGivingHandler}=await load(names[0]);
@@ -51,6 +61,29 @@ try{
   for(const k of ['SUPABASE_SERVICE_ROLE_KEY','SUPABASE_ANON_KEY',payment,signature,'NMI_GIVING_TURNSTILE_SECRET','NMI_GIVING_NETWORK_PEPPER']){
     fixture.set(k,'SYNTHETIC LOCAL FIXTURE ONLY - NO CREDENTIALS');
   }
+  // Exercise the actual assembled adapter shared by both functions, with transport mocked.
+  const {createNmiAdapter}=await import(pathToFileURL(join(tmp,adapterPath)));
+  const {config,readSecret}=runtime(fixture);
+  const scope={organization_id:organization,gateway_id:gateway,environment:'sandbox',provider:'nmi',
+    secret_version:1,route_verified:true,processor_id:'fixture-processor',currency:'USD'};
+  const sent=[];
+  const adapter=createNmiAdapter({config:{...config,organization_id:organization,gateway_id:gateway},
+    scope,readSecret,fetcher:async (path,init)=>{
+      sent.push([path,JSON.parse(init.body)]);
+      return Response.json({response:'1',id:'fixture-id',processor_id:scope.processor_id,amount:'1.00'});
+    }});
+  const charge={amount_minor:'100',method:{payment_token:'fixture-token'}};
+  for(const [operation,endpoint] of [['sale','sale'],['authorize','auth']]){
+    await adapter[operation]({...charge,order_reference:'fixture-order'});
+    await adapter[operation](charge);
+    const path='https://sandbox.nmi.com/api/v5/payments/'+endpoint;
+    const body={amount:1,currency:'USD',processor_id:scope.processor_id,payment_details:charge.method,customer_receipt:false};
+    assert.deepEqual(sent.splice(0),[
+      [path,{...body,order_details:{order_id:'fixture-order'},dup_seconds:1200}],
+      [path,body]
+    ]);
+  }
+  console.log('PASS both TEST adapters use 1200 seconds for order-bound sales and authorizations only. Mock transport.');
   assert.equal(runtime(fixture).readSecret(signature),'');
   assert.equal(runtime(fixture).readSecret(payment.replace('V1','V2')),'');
   for(const k of [payment,signature,'NMI_GIVING_TURNSTILE_SECRET','NMI_GIVING_NETWORK_PEPPER']){

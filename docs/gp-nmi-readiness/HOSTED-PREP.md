@@ -1,12 +1,16 @@
 # GP Giving on NMI | Hosted acceptance handoff
 
-**16 December 2026 · TEST 1376550 · Checkout held**
+**17 December 2026 · Permanent TEST 1376550 · Checkout held**
 
-[David’s seven-entry checklist](OWNER-KEY-PASS.md) · [Route setup](OWNER-STAGING.md) · [Reconciliation](RECONCILIATION.md) · [Checkout drift](CHECKOUT-DRIFT.md) · [Draft PR #237](https://github.com/eaglevisiondigital/championlife/pull/237)
+[David’s seven-entry checklist](OWNER-KEY-PASS.md) · [Held preflight and staging](OWNER-STAGING.md) · [Reconciliation](RECONCILIATION.md) · [Round 2 evidence](ROUND-2.md) · [Draft PR #237](https://github.com/eaglevisiondigital/championlife/pull/237)
 
-The database, two Edge Functions and a dedicated Netlify Deploy Preview are installed. There were no hosted transactions. The four TEST processor and MID mappings are still unverified. David needs that nonsecret routing evidence to complete the tokenization step. Separate synthetic finance access and an NMI-confirmed decline case are prerequisites for the full proof. This is a hold on transactions and on production.
+DT confirmed two existing TEST processors through Eagle Vision partner access. Online (including B and C), Youth and Kids use `ccprocessora`. SowGo Outreach uses `ccprocessorb`. The portal provides no MID, settlement or descriptor fields. Four distinct MIDs and settlement destinations remain unproven. Keep those fields empty.
 
-## Evidence
+Require read-back of the four held destinations, the updated staging and window checks, and the 1,200-second duplicate setting before the owner handoff. Use the current checklist and helper together. Never rerun the original installation or upload the local fixture to acceptance. Stop after key entry until DT confirms that David completed all seven entries. No checkout, transaction or delivery is authorized by this document.
+
+## Historical installation evidence · 16 December 2026
+
+These observations predate the late-webhook guard and the shared TEST routing update. Use [round 2](ROUND-2.md) for the current routing requirements and subsequent checks.
 
 | Surface | Verified state |
 |---|---|
@@ -21,7 +25,7 @@ The database, two Edge Functions and a dedicated Netlify Deploy Preview are inst
 | [Netlify Deploy Preview #237](https://deploy-preview-237--championlifechurch.netlify.app/) | [Deployment 6b227e4af99f6e686b18c9c6](https://app.netlify.com/projects/championlifechurch/deploys/6b227e4af99f6e686b18c9c6) recorded ready for [fc3ed14](https://github.com/eaglevisiondigital/championlife/commit/fc3ed149014eacb4d535dcde41d7e4b5cc1e9541), context `deploy-preview`, review 237, `published_at=null`. Netlify reported both generated pages, header processing and no redirects, consistent with the held build. Production deploy ID was unchanged. Netlify also packages the site's existing four functions and one edge function. None was used for payment acceptance. |
 | Browser evidence | Cloud outbound policy denied direct requests to this new preview hostname. No grant was applied. Netlify deployment metadata and GitHub status were checked independently. Exact-branch Chromium checks were offline with intercepted requests. The served page and owner-keyed browser behavior still need a first-hand check. |
 
-The application commit passed [NMI integration](https://github.com/eaglevisiondigital/championlife/actions/runs/49792274460), [shared Gate 0](https://github.com/eaglevisiondigital/championlife/actions/runs/49792274590) and [Outreach isolation](https://github.com/eaglevisiondigital/championlife/actions/runs/49792274650). The later rehearsal and handoff files do not change the deployed application code.
+The original application commit passed [NMI integration](https://github.com/eaglevisiondigital/championlife/actions/runs/49792274460), [shared Gate 0](https://github.com/eaglevisiondigital/championlife/actions/runs/49792274590) and [Outreach isolation](https://github.com/eaglevisiondigital/championlife/actions/runs/49792274650).
 
 **Scope of comparison.** GitHub could not resolve `codex/gp-nmi-readiness-20261215` or `9f6d0c5`. The task upload contained the order only. The exact prior manifest, setup signature, test sequence and eight-item result cannot be independently reproduced. This package continues the multi-designation code in main `5a2bdd478d9e3a00a76a0d60648a353f6abd1563`, verified against merged PR #180. It uses the order’s exact platform gateway. The synthetic organization and form IDs, four-route model, owner helper and proof matrix are this branch’s implementation. If the earlier package resurfaces, compare its identifiers, routing and acceptance cases before using its instructions. PR #188’s grouped-sale configuration was excluded. Only the independently byte-matched v9 webhook reader was reused from that lineage.
 
@@ -36,39 +40,39 @@ The application commit passed [NMI integration](https://github.com/eaglevisiondi
 | Platform gateway and NMI merchant | `7fd20a07-1839-40fb-a852-3a99dd2cbb1f` · **1376550** |
 | [Netlify build](../../tools/gp-nmi-readiness/preview.mjs) | The branch build supplies the backend URL and origin directly. Both public inputs must pass format checks to replace the inert page. The owner verifies project ownership. No global site values were changed. Other contexts follow the existing builder. |
 | [Edge runtime](../../tools/gp-nmi-readiness/edge/runtime.mjs) | Exact project, origin and scoped v1 credential names. Recovery requires the TEST payment binding, webhook additionally requires the signing binding, and new requests require both plus Turnstile and the pepper. A separate database window controls actual availability. Shared environment flags cannot open this fixture. |
-| Boundaries | Sandbox REST and Query endpoints only. One operation per designation, including three Online designations sharing one processor. No provider schedules. No receipt delivery. Production routes, GiveHub and live merchant access are outside the test. |
+| Boundaries | Sandbox REST and Query endpoints only. One operation per designation, even on a shared processor. No provider schedules. The original package holds receipts. Production routes, GiveHub and live merchant access are outside the test. |
 
-Supabase deployment hashes for the reviewed [offline Edge package](../../tools/gp-nmi-readiness/edge-package.mjs)
+Historical Supabase deployment hashes from 16 December 2026. Use a new source comparison for the updated [Edge package](../../tools/gp-nmi-readiness/edge-package.mjs).
 
 - **v8** `b9ac4c1c2479727b315650a0d0ceb954ecd75f64b102e51699166c0c7d358398`
 - **v10** `6313eacaf110b1e54c891b14dc88b6c111061aa0a26fcb774b185b577d8e584e`
 
 ## After the key pass
 
-1. **Confirm the held binding.** Require the owner’s `STAGED_HELD`, the seven completed entries, four matching reviewed proofs and no open form. Rebuild only #237 and check [preview status](https://deploy-preview-237--championlifechurch.netlify.app/preview-status.json) against the approved branch head. Run `node tools/gp-nmi-readiness/preflight.mjs bound` with curl 7.84+ on PATH. Require 200 sandbox form unavailable, 409 unsigned webhook and correct origin handling. This verifies the guards without making a payment. It cannot validate private credentials.
-2. **Freeze the test plan.** Confirm the TEST merchant’s REST v5, Query, hosted component and signing support, the four processor-to-MID proofs, the approved Kids decline method, and the independent synthetic finance initiator/executor and approver. Confirm access to [Operations](https://deploy-preview-237--championlifechurch.netlify.app/staff-payment-operations.html) and [execution](https://deploy-preview-237--championlifechurch.netlify.app/staff-nmi-execution.html?organization=7fd20a07-1839-40fb-a852-3a99dd2cbb10) through authorized test sessions. There are no grants on the new organization yet. Use only isolated users and least privilege. Agree on the UTC interval, then generate the frozen plan and read-only export SQL using [steps 1–2](RECONCILIATION.md#run-after-the-owner-pass).
-3. **Open a supervised TEST window only after those checks.** The owner runs the following in the [acceptance SQL editor](https://supabase.com/dashboard/project/rypmibgtfdynbxcrdtvc/sql/new), confirms `TEST_OPEN`, then runs `node tools/gp-nmi-readiness/preflight.mjs open`. Require six exact USD designations and no recurring option. Check a genuine signed TEST delivery and the merchant’s delivery status. Validate Turnstile and the hosted component on the [exact checkout](https://deploy-preview-237--championlifechurch.netlify.app/nmi-giving.html?organization=7fd20a07-1839-40fb-a852-3a99dd2cbb10&form=7fd20a07-1839-40fb-a852-3a99dd2cbb11). Confirm test mode, gateway 1376550 and USD before any submission. Use only synthetic donor contact details. Type approved TEST card data only inside the hosted fields.
+1. **Confirm the held binding.** Require DT’s explicit confirmation of the seven entries, the owner’s `STAGED_HELD`, four destinations matching the two TEST processors, two disabled key proofs and a closed form. Check [preview status](https://deploy-preview-237--championlifechurch.netlify.app/preview-status.json) against the approved #237 head. Run `node tools/gp-nmi-readiness/preflight.mjs bound` with curl 7.84+ on PATH. Require 200 sandbox form unavailable, 409 unsigned webhook and correct origin handling. This verifies the guards without making a payment. It cannot validate private credentials.
+2. **Freeze the test plan.** Confirm TEST support for REST v5, Query, hosted fields and signing, an approved Kids decline method, and independent synthetic finance initiator/executor and approver access. Confirm [Operations](https://deploy-preview-237--championlifechurch.netlify.app/staff-payment-operations.html) and [execution](https://deploy-preview-237--championlifechurch.netlify.app/staff-nmi-execution.html?organization=7fd20a07-1839-40fb-a852-3a99dd2cbb10) through authorized test sessions. Use only isolated users and least privilege. Agree on the UTC interval, then generate the frozen plan and read-only export SQL using [Reconciliation](RECONCILIATION.md).
+3. **Open a supervised TEST window only after those checks.** The owner runs the following in the [acceptance SQL editor](https://supabase.com/dashboard/project/rypmibgtfdynbxcrdtvc/sql/new), confirms `TEST_OPEN`, then runs `node tools/gp-nmi-readiness/preflight.mjs open`. Require six USD funds across the four destinations and no recurring option. Check a genuine signed TEST delivery and the merchant’s delivery status. Validate Turnstile and the hosted component on the [exact checkout](https://deploy-preview-237--championlifechurch.netlify.app/nmi-giving.html?organization=7fd20a07-1839-40fb-a852-3a99dd2cbb10&form=7fd20a07-1839-40fb-a852-3a99dd2cbb11). Through Eagle Vision partner access, confirm visible TEST mode, gateway 1376550 and USD before each transaction. Use only synthetic donor contact details. Type approved TEST card data only inside the hosted fields.
 
    ```sql
    select private.gp_test_window('1376550', true);
    ```
 
-4. **Run the four checkouts once.** Follow the [exact amounts and expected outcomes](RECONCILIATION.md#rehearsed-plan). Verify authoritative Query results, signed webhook handling and duplicate suppression, one ledger gift per successful designation, no gift for the decline, and held receipts. A timeout, unexpected decline, route difference or missing evidence requires review. Never resubmit an ambiguous attempt.
-5. **Close new charges immediately after the sales or on any failed check.** Run the statement below in the same acceptance project. Require `HELD`, then repeat the `bound` preflight. Keep recovery and signing bindings intact. For a settled Youth sale use a separate approved refund request for exactly $12.02 against the original transaction. Confirm a single negative posting, refund identifier and settlement. A failed or unavailable refund remains outstanding.
+4. **Run the four checkouts once.** Follow the [exact amounts and expected outcomes](RECONCILIATION.md). Verify one tokenization per checkout, a separate transaction per designation, authoritative Query results, signed webhook handling, duplicate suppression, one ledger gift per success and none for the decline. Record a delivered receipt only with sending-log evidence. A held receipt leaves that proof outstanding. A timeout, unexpected decline, route difference or missing evidence requires review. Never resubmit an ambiguous attempt.
+5. **Close new charges immediately after the sales or on any failed check.** Run the statement below in the same acceptance project. Require `HELD`, then repeat the `bound` preflight. Keep recovery and signing bindings intact. For the settled Youth sale use a separate approved refund request against the original transaction as specified in the plan. Confirm a single negative posting, refund identifier and settlement. A failed or unavailable refund remains outstanding.
 
    ```sql
    select private.gp_test_window('1376550', false);
    ```
 
-6. **Reconcile after settlement and window close.** Collect independent merchant transactions and GP ledger exports covering the same half-open UTC window. Run [the comparator](RECONCILIATION.md#run-after-the-owner-pass) and retain the redacted report. Require exact reference-level matches and zero variance per MID and overall. Report any exception and keep the hold. Fees, deposits and any production decision require independent Finance review and David’s separate authorization.
+6. **Reconcile after settlement and window close.** Collect independent TEST transaction and GP ledger exports covering the same half-open UTC window. Run [the comparator](RECONCILIATION.md) and retain the redacted report. Require exact reference matches and zero variance by designation, TEST processor and overall. Use a separate UTC interval for the authorization and void. Preserve both references and verify zero ledger postings. Report charges, refunds and voids with every total. Keep exceptions open. This test cannot establish bank deposits or separate MID settlement.
 
 ## Synthetic finance access
 
 The local initiator/executor had `payments.view`, `payments.manage`, `payments.refund.request`, `payments.refund.execute`, `finance.read`, `finance.gifts.read` and `finance.refunds.manage`. A different local approver had `payments.view` and `payments.refund.approve`. These permissions passed the refund workflow with the test window closed. Use approved, verified acceptance identities scoped only to the synthetic organization through the platform’s normal access process. Never copy the local Auth fixtures to the hosted database. Revoke temporary privileges when work concludes.
 
-## Repeatable proof before entry
+## Offline checks
 
-Run from the reviewed repository root with the locked backend test dependencies. The first five checks run offline. The last check contacts only the acceptance functions. No key input is needed.
+Run from the reviewed repository root with the locked backend test dependencies. These checks use synthetic inputs. They cannot confirm hosted state or release the owner gate.
 
 ```sh
 node tools/gp-nmi-readiness/stage-test.test.mjs
@@ -76,7 +80,7 @@ node tools/gp-nmi-readiness/owner-stage.test.mjs
 node tools/gp-nmi-readiness/edge.test.mjs
 node tools/gp-nmi-readiness/preview.test.mjs
 node tools/gp-nmi-readiness/reconcile.test.mjs
-node tools/gp-nmi-readiness/preflight.mjs held
+node tools/gp-nmi-readiness/late-webhook.test.mjs
 ```
 
-The local rehearsal matched **$251.51 gross − $12.02 refunded = $239.49 principal** across 11 legs, including one decline. Sixteen discrepancy cases held and twelve malformed or off-scope inputs were refused. Hosted settlement remains untested.
+Use the current [reconciliation plan](RECONCILIATION.md) for the complete rehearsal history and proof limits.
