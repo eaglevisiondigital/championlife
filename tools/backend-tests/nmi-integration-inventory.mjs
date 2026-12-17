@@ -101,6 +101,13 @@ const dreamTrackEntryBlobs=Object.freeze({
 // The Watch live detector candidate keeps its historical production pin.
 const watchLiveDetector='netlify/functions/youtube-live.js';
 const watchLiveDetectorCandidateBlob='eed9f11c2cf11dcfc24c38afea57d16f661ccc80';
+// Watch changes two protected files after the Partner Platform and account releases.
+// Confirm their original pins against production and require exact new bytes as well.
+export const watchAdjustmentsBase='ac99ebfe619d19f2592571257e60993ade01edb0';
+const watchAdjustmentBlobs=Object.freeze({
+ 'watch.html':'0fa52e8673fe29a97ca58889081747821c0c04b4',
+ 'netlify.toml':'ec4be9def77176ea704436c318fba555da717f01'
+});
 // Exact owner-requested Basics worksheet integration; historical production pins remain immutable.
 export const basicsWorksheetCandidateBlobs=Object.freeze({
  'assets/css/grip-course.css':'64d04e9553ca928820146d9fee64fde0a0283f3d',
@@ -191,6 +198,12 @@ export function verifyIntegrationInventory({read,readRevision,files,nmiOrder,mig
  const expected=[...nmiOrder,...currentMainOrder,...peopleRound1Order,...tenantMigrationOrder,...partnerPlatformMigrationOrder,...guestFlowMigrationOrder,...guestIntakeMigrationOrder,...classroomCheckinMigrationOrder,...serveTeamsMigrationOrder,...(combined?Object.keys(outreachSQLHashes):[])].sort();
  assert.deepEqual(migrationOrder,expected,'Exact selected migration order');
  assert.deepEqual(files().sort(),expected,'Exact physical SQL inventory');
+ const checkCandidate=(name,hash,content,label)=>{
+  if(Object.hasOwn(watchAdjustmentBlobs,name)){
+   assert.equal(blob(readRevision(watchAdjustmentsBase,name)),hash,'Pre-adjustment Watch file: '+name);
+   assert.equal(blob(content),watchAdjustmentBlobs[name],label+name);
+  }else assert.equal(blob(content),hash,label+name);
+ };
  const beforeServeTeams=name=>serveTeamsMigrationOrder.length&&Object.hasOwn(serveTeamsCandidateBlobs,name)
   ? readRevision(serveTeamsBase,name)
   : read(name);
@@ -239,7 +252,7 @@ export function verifyIntegrationInventory({read,readRevision,files,nmiOrder,mig
  }
  if(partnerPlatformMigrationOrder.length)for(const [name,hash]of Object.entries(partnerPlatformCandidateBlobs)){
   assert(Object.hasOwn(protectedFiles.files,name),'Partner Platform candidate must retain a historical pin: '+name);
-  assert.equal(blob(beforeGuestFlow(name)),hash,'Partner Platform candidate file: '+name);
+  checkCandidate(name,hash,beforeGuestFlow(name),'Partner Platform candidate file: ');
  }
  if(guestFlowMigrationOrder.length)for(const [name,hash]of Object.entries(guestFlowCandidateBlobs)){
   assert(Object.hasOwn(protectedFiles.files,name),'Guest flow candidate must retain a historical pin: '+name);
@@ -258,7 +271,7 @@ export function verifyIntegrationInventory({read,readRevision,files,nmiOrder,mig
  }
  if(guestIntakeMigrationOrder.length)for(const [name,hash]of Object.entries(tenantLoginCandidateBlobs)){
   assert(Object.hasOwn(protectedFiles.files,name),'Tenant login candidate must retain a historical pin: '+name);
-  assert.equal(blob(beforeConnectionCard(name)),hash,'Tenant login candidate file: '+name);
+  checkCandidate(name,hash,beforeConnectionCard(name),'Tenant login candidate file: ');
  }
  if(guestIntakeMigrationOrder.length)for(const [name,hash]of Object.entries(connectionCardCandidateBlobs)){
   assert(Object.hasOwn(protectedFiles.files,name),'Connection Card candidate must retain a historical pin: '+name);
