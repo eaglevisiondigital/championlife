@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import vm from 'node:vm';
+import { kidsBranch, kidsAssets, kidsPage, hubDependencies } from './family-kids.mjs';
 
 const repository = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 // Explicit reviewed Watch modules and public-domain Scripture; no general JSON/module publication.
@@ -186,6 +187,12 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
     JSON.parse(await readFile(path.join(root, 'tools/site-build/public-files.json'), 'utf8'));
   const previewWatchAssets = tenantPreview ? (await import('./tenant-watch.mjs')).tenantWatchAssets : [];
   const branch = env.HEAD || env.BRANCH;
+  const kidsPreview = (context === 'deploy-preview' && branch === kidsBranch) ||
+    (tenantPreview && env.KIDS_PREVIEW === 'true');
+  if (kidsPreview) {
+    files.push(...kidsAssets);
+    if (tenantPreview) files.push(...hubDependencies.filter(file => !files.includes(file)));
+  }
   // Both walkthroughs compare the same static routes. Only #218 has an Auth binding.
   const classroomPasswordPreview = context === 'deploy-preview' && [
     'codex/gp-kids-checkin-full-build-20261206',
@@ -230,7 +237,16 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
       const deploy = targets.previewBuilds?.[branch];
       let previewUrl = env.CHAMPION_PREVIEW_SUPABASE_URL;
       let publishableKey = env.CHAMPION_PREVIEW_SUPABASE_PUBLISHABLE_KEY;
-      if (deploy) {
+      if (kidsPreview && env.NETLIFY === 'true') {
+        // Share only the existing Kids TEST browser key. Never honor an
+        // arbitrary branch URL or fall back to a production credential.
+        const source = 'codex/gp-kids-checkin-full-build-20261206';
+        const match = /^https:\/\/deploy-preview-([1-9]\d*)--championlifechurch\.netlify\.app$/.exec(env.DEPLOY_PRIME_URL || '');
+        const valid = ref === 'eoaewbocjejdiljemoht' && targets.branches[source] === ref &&
+          match && (!env.REVIEW_ID || env.REVIEW_ID === match[1]);
+        previewUrl = valid ? url : null;
+        publishableKey = valid ? targets.previewBuilds?.[source]?.publishableKey : null;
+      } else if (deploy) {
         const matchesDeploy = context === 'deploy-preview' && env.NETLIFY === 'true' &&
           deploy.origin && env.DEPLOY_PRIME_URL === deploy.origin;
         previewUrl = matchesDeploy ? url : null;
@@ -245,6 +261,7 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
       }
     }
   }
+  if (kidsPreview && config) config.familyKidsPreview = true;
   // Check the dedicated widget before replacing any output. Never substitute a
   // different form's key when Guest Flow has no configuration.
   let guestSiteKey;
@@ -267,6 +284,9 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
     await mkdir(path.dirname(destination), { recursive: true });
     if(giving&&file==='assets/js/nmi-giving-config.js')await writeFile(destination,'// Public dedicated acceptance config only.\nwindow.CHAMPION_NMI_GIVING = '+JSON.stringify(giving)+';\n');
     else if(file==='assets/js/staff-workspace.js')await writeFile(destination,(await readFile(path.join(root,file),'utf8')).replace('/* GATE0_ROUTES */ []',JSON.stringify(files.filter(p=>/^staff-[a-z0-9-]+\.html$/.test(p)))));
+    else if (kidsPreview && file === 'family-hub.html') {
+      await writeFile(destination, kidsPage(await readFile(path.join(root, file), 'utf8')));
+    }
     else if (classroomPasswordPreview && file === 'staff-classroom-check-in.html') {
       const page = await readFile(path.join(root, file), 'utf8');
       await writeFile(destination, page.replace('href="discipleship-login.html?next=%2Fstaff-classroom-check-in.html"', 'href="staff-finish-signup.html"'));
@@ -296,6 +316,10 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
     else await copyFile(path.join(root, file), destination);
   }
   if (tenantPages) await tenantSites.writeTenantPreviewSites(output, tenantPages);
+  if ((isolated || tenantPreview) && files.includes('assets/js/app-shell.js')) {
+    const { applyAppShell } = await import('./app-shell.mjs');
+    await applyAppShell(output, [...files, ...(tenantPages?.keys() ?? [])]);
+  }
   if (context === 'deploy-preview' && branch === serveProofBranch && env.NETLIFY === 'true') {
     const origin = env.DEPLOY_PRIME_URL || '';
     if (!/^https:\/\/deploy-preview-[1-9]\d*--championlifechurch\.netlify\.app$/.test(origin)) {

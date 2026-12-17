@@ -31,6 +31,7 @@
           /^\/outreach-(?:partner|giving)(?:\.html)?\/?$/i.test(decodedPath)) return homePath;
       // Local multi-tenant preview serves these two pre-existing staff entry destinations.
       if (window.CHAMPION_LIFE_SUPABASE?.tenantPreview &&
+          !(window.CHAMPION_LIFE_SUPABASE.familyKidsPreview && decodedPath === '/family-hub.html') &&
           ![homePath, '/staff-people.html', '/tenant-owner-invite.html'].includes(decodedPath)) return homePath;
       return result;
     } catch {

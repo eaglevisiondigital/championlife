@@ -1,0 +1,30 @@
+/* Keep the shell's mark. Never hide the whole header, account controls, class
+   content, printed room labels, or the footer's separate platform credit. */
+html[data-app-shell="goodbarber"] :is(
+  [data-page-logo], [data-kids-logo], #family-legacy-home img,
+  header .brand img, header.brand > a > img, header .tap-brand img,
+  .account-home-header img, .sign-in-header img, .worship-header > a > img,
+  .trip-header > a > img, .prechecklist-brand img, #registration-logo,
+  .campaign-brand img, .staff-brand img, .staff-inline-brand img,
+  .acceptance-login > img, .manage-brand > img, .dashboard-brand-left img,
+  header > img.crown, .dot-logo img, .hero-mobile-logo, .tap-mark
+) {
+  display: none !important;
+}
+
+/* Image-only home links remain visible, labelled and keyboard accessible. */
+html[data-app-shell="goodbarber"] :is(
+  #family-legacy-home, header a.brand, header.brand > a, header .tap-brand,
+  .worship-header > a, .trip-header > a, a.campaign-brand:not(#people-workspace-brand),
+  a.staff-brand, a.dot-logo
+)::before {
+  content: "Home";
+}
+html[lang|="es"][data-app-shell="goodbarber"] header a.brand::before {
+  content: "Inicio";
+}
+html[data-app-shell="goodbarber"] #people-workspace-brand:has(#people-workspace-name[hidden])::before {
+  content: "Home";
+}
+
+html[data-family-tenant] :is(#sign-in-logo, #finish-logo, #family-legacy-home) { display: none !important; }
