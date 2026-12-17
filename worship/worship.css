@@ -423,8 +423,13 @@ html:has(.worship){scroll-behavior:auto}
 .worship #broadcast-state { letter-spacing: .02em; padding-inline: 3px; }
 @media (min-width: 361px) and (max-width: 980px) {
   .worship .provider-picker {
-    grid-template-columns: 1fr 1.1fr 1fr minmax(76px, 20%);
+    grid-template-columns: 1fr 1.1fr 1fr minmax(min-content, 20%);
     gap: 6px;
   }
-  .worship .provider-picker button { font-size: 13px; }
+  /* Fit each word even when system fonts are wider than the default. */
+  .worship .video-stage .provider-picker button, .worship #broadcast-state {
+    min-width: min-content;
+    overflow-wrap: normal;
+  }
+  .worship .video-stage .provider-picker button { font-size: 13px; }
 }

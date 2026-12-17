@@ -470,6 +470,13 @@ async function watchLayout() {
   assert.equal(await menu.getAttribute('aria-expanded'), 'false');
   assert((await header.boundingBox()).height <= 74);
   assert(await page.locator('#conversation-panel').isHidden());
+  const badge = page.locator('#broadcast-state');
+  await badge.filter({ hasText: /^SCHEDULED$/ }).waitFor();
+  assert(await badge.evaluate(node => {
+    const label = document.createRange();
+    label.selectNodeContents(node);
+    return label.getClientRects().length === 1 && node.scrollWidth <= node.clientWidth;
+  }), 'The phone status should fit on one line.');
   await capture('Phone · 390 × 844 · Watch Only');
   await menu.click();
   assert.equal(await links.count(), 9);
@@ -1532,7 +1539,7 @@ async function verifyAllergyRound() {
     const reviewedHashes = {
       'watch.html': '3d2ca0cd3c066d29d3148f6b28a14da65a4afbee9c14e5c3291ed2e3d3b5d1af',
       'worship/watch.mjs': '7ccb2a8e9a63a41fe5e7e70622c9afdf2807acc97db2b0b1cd6b8cb8b90df732',
-      'worship/worship.css': 'e97d516129f13a596328578d7b3873918ca7d6fcaa41580e5ef596b320f54c06',
+      'worship/worship.css': '284ec066658a6c528e6be12eb03265124ce295c91db9ec192cc13b9dfc382c70',
       'worship/youtube-composer.mjs': '88e165e2a0799140fde6431a1f09ff900d28af579969e4a30e6540e0323bb35c',
       'booklets/be-it-unto-me/index.html': '36ef5ca08c09d51ec297a0cd570720204d17d85dd362d0a4deff5579b3e2d755',
       'worship/public-bridge.mjs': '4df821ec832d2d5244c40bc3a2a2445e6939c62a76390509c3c683d797889f6c',
