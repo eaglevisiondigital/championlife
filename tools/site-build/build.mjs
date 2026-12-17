@@ -80,6 +80,7 @@ const watchPublicAssets = new Set([
   "worship/scripture/ZEC.json",
   "worship/scripture/ZEP.json",
   "worship/scripture/index.json",
+  "worship/youtube-composer.mjs",
   "worship/watch.mjs"
 ]);
 
@@ -266,6 +267,13 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
     const destination = path.join(output, file);
     await mkdir(path.dirname(destination), { recursive: true });
     if(giving&&file==='assets/js/nmi-giving-config.js')await writeFile(destination,'// Public dedicated acceptance config only.\nwindow.CHAMPION_NMI_GIVING = '+JSON.stringify(giving)+';\n');
+    else if (file === 'watch.html' && env.WATCH_YOUTUBE_CLIENT_ID) {
+      // A registered web client ID is public. Never inject API keys or client secrets.
+      const id = env.WATCH_YOUTUBE_CLIENT_ID;
+      if (!/^\d+-[\w-]+\.apps\.googleusercontent\.com$/.test(id)) throw Error('Invalid Watch web client ID.');
+      const page = await readFile(path.join(root, file), 'utf8');
+      await writeFile(destination, page.replace('data-youtube-client-id=""', `data-youtube-client-id="${id}"`));
+    }
     else if(file==='assets/js/staff-workspace.js')await writeFile(destination,(await readFile(path.join(root,file),'utf8')).replace('/* GATE0_ROUTES */ []',JSON.stringify(files.filter(p=>/^staff-[a-z0-9-]+\.html$/.test(p)))));
     else if (classroomPasswordPreview && file === 'staff-classroom-check-in.html') {
       const page = await readFile(path.join(root, file), 'utf8');

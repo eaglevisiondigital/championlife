@@ -258,3 +258,178 @@ html:has(.worship){scroll-behavior:auto}
 .facebook-mobile-handoff a{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:12px 18px;border-radius:7px;background:#d3ad4f;color:#111;font-size:14px;font-weight:700;text-decoration:none;}
 .facebook-mobile-handoff a:focus-visible{outline:3px solid #fff;outline-offset:3px;}
 .facebook-mobile-handoff .facebook-mobile-note{font-size:12px;color:#c9c9c9;}
+
+/* The public Watch header uses the site menu breakpoint without fixing the header over the player. */
+@media (max-width: 980px) {
+  .worship-header { position: relative; align-items: center; flex-wrap: nowrap; }
+  .worship-header .menu-btn { width: 44px; height: 44px; font-size: 1.7rem; line-height: 1; }
+  .worship-header .menu-btn[aria-expanded="false"] + nav { display: none; }
+  .worship .worship-header nav {
+    position: absolute;
+    inset: 100% 0 auto;
+    z-index: 40;
+    max-width: none;
+    max-height: calc(100vh - 72px);
+    max-height: calc(100dvh - 72px);
+    overflow-y: auto;
+    flex-flow: column nowrap;
+    align-items: flex-start;
+    justify-content: flex-start;
+    padding: 12px 4vw 20px;
+    background: #101010;
+    border-top: 1px solid var(--line);
+    font-size: 1rem;
+    font-weight: 700;
+  }
+  .worship-header nav a:not(.worship-give) { width: 100%; }
+}
+
+/* The compact conversation lives in the sticky stage, outside the media shell. */
+.worship #floating-chat {
+  display: none;
+  position: fixed;
+  right: max(16px, env(safe-area-inset-right));
+  bottom: max(18px, env(safe-area-inset-bottom));
+  z-index: 34;
+  align-items: center;
+  gap: 7px;
+  min-height: 46px;
+  padding: 10px 18px;
+  border: 1px solid #e6c46c;
+  border-radius: 24px;
+  background: var(--gold);
+  color: #111;
+  font-weight: 700;
+  box-shadow: 0 3px 16px #0005;
+}
+.worship #floating-chat.in-view { display: inline-flex; }
+.worship:has(.worship-header [aria-expanded=true]) #floating-chat { display: none; }
+.worship .chat-heading, .worship .chat-actions, #youtube-composer form, #chat-draft, #member-dialog > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.worship .chat-heading, #member-dialog > div { justify-content: space-between; }
+.worship .chat-heading h3 { margin: 0; font-size: 16px; color: #e6cb84; }
+.worship .chat-actions { flex-wrap: wrap; }
+.worship .chat-actions > :is(button,a), #member-access button, #chat-copy, #youtube-composer [data-send] {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 7px 12px;
+  border: 1px solid #887e67;
+  border-radius: 7px;
+  color: #f0d890;
+  background: #1b1b1b;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+.worship #close-chat {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  font: 26px/1 system-ui, sans-serif;
+  color: #fff;
+}
+.worship #close-chat:hover { background: #292929; }
+.worship .video-stage > #conversation-panel {
+  background: #111;
+  border-top: 1px solid #403b31;
+  padding: 0 12px 10px;
+  color: #eee;
+  max-height: min(192px, 34dvh);
+  overflow-y: auto;
+}
+.video-stage > #conversation-panel #chat-help,
+#youtube-composer [data-status] {
+  margin: 0 0 8px;
+  font-size: 13px;
+  line-height: 1.35;
+  color: #ddd;
+}
+.video-stage > #conversation-panel .chat-actions > :is(a,button) { font-size: 13px; padding-inline: 9px; }
+.video-stage > #conversation-panel .chat-actions a:first-of-type,
+#youtube-composer [data-send] { background: var(--gold); color: #111; }
+#youtube-composer input, #chat-draft input {
+  min-width: 0;
+  flex: 1;
+  font: inherit;
+  font-size: 16px;
+  height: 44px;
+  padding: 8px;
+  border: 1px solid #bda764;
+  border-radius: 7px;
+  background: #fcfbf8;
+  color: #111;
+}
+#youtube-composer .chat-actions { margin-top: 6px; }
+#youtube-composer [data-status] { flex: 1; min-width: 100px; margin: 0; }
+#youtube-composer:not([hidden]) ~ .chat-actions { margin-top: 6px; }
+#member-access { padding: 0 var(--watch-control-gutter) 6px; }
+#member-dialog {
+  width: min(94vw, 570px);
+  padding: 0;
+  border: 1px solid #887e67;
+  color: white;
+  background: #111;
+  border-radius: 14px;
+}
+#member-dialog::backdrop { background: #000a; }
+#member-dialog > div { padding: 10px 14px; }
+#member-dialog a { font-size: 14px; color: #f0d890; }
+#member-dialog iframe { display: block; width: 100%; height: min(68dvh, 650px); border: none; }
+.worship-workspace[data-compact-split=true][data-chat-layout=compact] .left-workspace:has(#conversation-panel:not([hidden])) {
+  overflow-y: auto;
+}
+.worship-workspace[data-compact-split=true] .left-workspace:has(#conversation-panel:not([hidden])) > :is(.native-conversation,.video-support) {
+  flex: none;
+  overflow: visible;
+}
+@media (min-width: 981px) and (max-width: 1299px) {
+  .worship .worship-workspace[data-chat-layout=beside] {
+    grid-template-columns: minmax(630px, 1.7fr) minmax(0, 1fr);
+    gap: 14px;
+    padding-inline: 2vw;
+  }
+  .worship [data-chat-layout=beside] .left-workspace {
+    display: grid;
+    grid-template-columns: minmax(356px, 1fr) minmax(256px, .72fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 0 10px;
+  }
+  [data-chat-layout=beside] .native-conversation {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    max-height: calc(100dvh - 44px);
+  }
+  [data-chat-layout=beside] .video-support, [data-chat-layout=beside] .worship-notebook { min-width: 0; }
+}
+/* The desktop video column is as narrow as a phone beside the chat. */
+@media (min-width: 981px) {
+  .worship [data-chat-layout=beside] .provider-picker {
+    padding-inline: 10px;
+    gap: 6px;
+    grid-template-columns: 1fr 1.1fr 1fr minmax(76px, 18%);
+  }
+  .worship [data-chat-layout=beside] .provider-picker button { font-size: 13px; }
+  .worship [data-chat-layout=beside] .native-conversation { padding: 12px; }
+}
+
+#chat-draft { margin-bottom: 6px; }
+.worship #broadcast-state { letter-spacing: .02em; padding-inline: 3px; }
+@media (min-width: 361px) and (max-width: 980px) {
+  .worship .provider-picker {
+    grid-template-columns: 1fr 1.1fr 1fr minmax(min-content, 20%);
+    gap: 6px;
+  }
+  /* Fit each word even when system fonts are wider than the default. */
+  .worship .video-stage .provider-picker button, .worship #broadcast-state {
+    min-width: min-content;
+    overflow-wrap: normal;
+  }
+  .worship .video-stage .provider-picker button { font-size: 13px; }
+}

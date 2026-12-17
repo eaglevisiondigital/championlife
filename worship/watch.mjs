@@ -1,5 +1,6 @@
 import {facebookVideo,resourceURL,worshipKind,videoId} from './core.mjs';
 import {publicWatchConfig,publicSchedule as scheduled,serviceKind,inFallbackWindow,discoveryReceipt,bookletFor} from './public-bridge.mjs';
+import {createYouTubeComposer} from './youtube-composer.mjs';
 import {mountBible} from './bible.mjs';
 import {mountSchedule} from './config.mjs';
 import {conversationPlan,desktopChatEnvironment,playerWidthLimit} from './engagement.mjs';
@@ -99,7 +100,7 @@ const selectedFor = provider => provider==='facebook' ? exactFacebook : exactYou
 let fallback=false,bookletSelection=null,bookletKey=null;
 let admitted={},receipts={},session=null,resource=null,resourceRevision=null,provider=config.channelId||exactYouTube||!config.facebookPage?'youtube':'facebook',viewerMode='watch-only',mountedKey=null,blockedKey=null,mediaGeneration=0,apiPromise=null;
 let youtube=$('worship-player'),facebook=$('facebook-player'),boundaryTimer,pollTimer,expiryTimer,request=0,contextKey=null,active=true,blockedMessage='';
-let youtubeAPI=null,facebookMount=null,facebookSDKPromise=null,facebookPlayer=null;
+let youtubeAPI=null;
 const youtubeFrameTemplate=youtube.cloneNode(false);
 const dismissed=new Set();
 const providerAvailable = provider => provider==='youtube' ? Boolean(config.channelId || exactYouTube) : Boolean(config.facebookPage);
@@ -121,45 +122,10 @@ function viewportGeometry(){
  $('viewport-help').hidden=height>=stage+96;
 }
 
-function frameFor(p){return p==='youtube'?youtube:(facebookMount||facebook);}
-function loadFacebookSDK(){
- if(window.FB?.XFBML?.parse)return Promise.resolve(window.FB);
- if(facebookSDKPromise)return facebookSDKPromise;
- facebookSDKPromise=new Promise((resolve,reject)=>{
-  if(!document.getElementById('fb-root')){const root=document.createElement('div');root.id='fb-root';document.body.prepend(root);}
-  const existing=document.getElementById('facebook-jssdk');
-  if(existing){existing.addEventListener('load',()=>window.FB?.XFBML?.parse?resolve(window.FB):reject(Error('Facebook SDK did not initialize')), {once:true});existing.addEventListener('error',()=>reject(Error('Facebook SDK failed to load')),{once:true});return;}
-  const script=document.createElement('script');script.id='facebook-jssdk';script.async=true;script.defer=true;script.crossOrigin='anonymous';
-  script.src='https://connect.facebook.net/en_US/sdk.js#xfbml=1&version=v27.0';
-  script.onload=()=>window.FB?.XFBML?.parse?resolve(window.FB):reject(Error('Facebook SDK did not expose XFBML'));
-  script.onerror=()=>reject(Error('Facebook SDK failed to load'));document.head.append(script);
- });
- return facebookSDKPromise;
-}
-function mountFacebookSDK(r,key,g){
- const shell=$('player-shell'),mount=document.createElement('div');mount.id='watch-facebook-video';mount.className='fb-video';
- mount.dataset.href=r.url;mount.dataset.width=String(Math.max(220,Math.min(500,shell.clientWidth)));
- mount.dataset.allowfullscreen='true';mount.dataset.autoplay='false';mount.dataset.showText='false';mount.dataset.lazy='false';
- mount.setAttribute('aria-label','Facebook broadcast');
- const fallback=document.createElement('div');fallback.className='fb-xfbml-parse-ignore';const quote=document.createElement('blockquote');quote.setAttribute('cite',r.url);
- const link=document.createElement('a');link.href=r.url;link.target='_blank';link.rel='noopener noreferrer';link.textContent='Open the broadcast on Facebook';quote.append(link);fallback.append(quote);mount.append(fallback);
- facebookMount=mount;shell.append(mount);mount.hidden=false;
- void loadFacebookSDK().then(FB=>{
-  if(!active||provider!=='facebook'||mountedKey!==key||g!==mediaGeneration||facebookMount!==mount)return;
-  FB.Event.subscribe('xfbml.ready',msg=>{
-   if(msg?.type!=='video'||msg.id!==mount.id)return;
-   facebookPlayer=msg.instance;
-   try{facebookPlayer.subscribe('startedPlaying',()=>{if(active&&provider==='facebook'&&mountedKey===key)$('broadcast-state').textContent='PLAYING';});}catch{}
-   try{facebookPlayer.subscribe('error',()=>{if(active&&provider==='facebook'&&mountedKey===key)$('facebook-recovery-status').textContent='Facebook reported a player error. Use the player controls to retry.';});}catch{}
-  });
-  FB.XFBML.parse(shell);
- }).catch(()=>{
-  if(!active||provider!=='facebook'||mountedKey!==key||g!==mediaGeneration)return;
-  mount.textContent='Facebook’s player could not initialize. Refresh the page and try again.';
-  const link=document.createElement('a');link.href=r.url;link.target='_blank';link.rel='noopener noreferrer';link.textContent='Open the original Facebook video';mount.append(link);
- });
-}
-function retireConversation(){const chat=$('conversation-frame');if(chat.getAttribute('src')&&chat.getAttribute('src')!=='about:blank')chat.src='about:blank';chat.dataset.target='';chat.hidden=true;$('conversation-scroll').hidden=true;}
+// Use Meta's supported iframe on every public viewport. The Watch CSP disallows
+// connect.facebook.net, so the SDK could never initialize on phones.
+function frameFor(p){return p==='youtube'?youtube:facebook;}
+function retireConversation(){signInTarget=null;const chat=$('conversation-frame');if(chat.getAttribute('src')&&chat.getAttribute('src')!=='about:blank')chat.src='about:blank';chat.dataset.target='';chat.hidden=true;$('conversation-scroll').hidden=true;}
 function releaseYouTube({player,frame}){
  const current=frame===youtube,parent=frame.parentNode,next=frame.nextSibling,blank=current?youtubeFrameTemplate.cloneNode(false):null;
  if(blank){blank.removeAttribute('src');blank.hidden=true;}
@@ -172,7 +138,7 @@ function releaseYouTube({player,frame}){
   youtube=blank;
  }
 }
-function stopPlayback(){retireConversation();mediaGeneration++;const retired=youtubeAPI;youtubeAPI=null;if(retired)releaseYouTube(retired);for(const f of [youtube,facebook]){if(f.getAttribute('src')&&f.getAttribute('src')!=='about:blank')f.src='about:blank';f.hidden=true;}if(facebookMount){facebookMount.remove();facebookMount=null;}facebookPlayer=null;$('facebook-mobile-handoff').hidden=true;mountedKey=null;}
+function stopPlayback(){retireConversation();mediaGeneration++;const retired=youtubeAPI;youtubeAPI=null;if(retired)releaseYouTube(retired);for(const f of [youtube,facebook]){if(f.getAttribute('src')&&f.getAttribute('src')!=='about:blank')f.src='about:blank';f.hidden=true;}$('facebook-mobile-handoff').hidden=true;mountedKey=null;}
 function playerError(p,key,g,code=null){
  if(!active||provider!==p||mountedKey!==key||g!==mediaGeneration)return;
  blockedKey=key;
@@ -193,16 +159,16 @@ function mountMedia(r){
  const p=provider,key=p+':'+r.identity;if(key===mountedKey)return;
  if(p==='facebook')$('facebook-recovery-status').textContent='';
  stopPlayback();const g=mediaGeneration;mountedKey=key;admitted[provider]=Object.freeze({...r});
- if(p==='facebook'&&!desktopChatEnvironment()){facebook.hidden=true;mountFacebookSDK(r,key,g);return;}
  const old=frameFor(provider),frame=old.cloneNode(false);old.replaceWith(frame);if(provider==='youtube')youtube=frame;else facebook=frame;
- frame.title=provider==='youtube'?'YouTube Broadcast Player':'Facebook Broadcast Player';frame.addEventListener('error',()=>playerError(p,key,g));frame.src=provider==='youtube'?(r.channelFallback?`https://www.youtube.com/embed/live_stream?channel=${encodeURIComponent(config.channelId)}&playsinline=1&rel=0`:`https://www.youtube.com/embed/${r.videoId}?playsinline=1&rel=0${config.partner?'':'&enablejsapi=1&origin='+encodeURIComponent(location.origin)}`):'https://www.facebook.com/plugins/video.php?href='+encodeURIComponent(r.url)+'&show_text=false&width='+Math.max(220,Math.min(500,$('player-shell').clientWidth));
+ frame.title=provider==='youtube'?'YouTube Broadcast Player':'Facebook Broadcast Player';frame.addEventListener('error',()=>playerError(p,key,g));frame.src=provider==='youtube'?(r.channelFallback?`https://www.youtube.com/embed/live_stream?channel=${encodeURIComponent(config.channelId)}&playsinline=1&rel=0`:`https://www.youtube.com/embed/${r.videoId}?playsinline=1&rel=0${config.partner?'':'&enablejsapi=1&origin='+encodeURIComponent(location.origin)}`):'https://www.facebook.com/plugins/video.php?href='+encodeURIComponent(r.url)+'&show_text=false&allowfullscreen=true&width='+Math.max(220,$('player-shell').clientWidth);
  if(!config.partner&&provider==='youtube'&&!r.channelFallback)connectYouTube(frame,key,g);
 }
 for(const p of ['youtube','facebook'])$('provider-'+p).onclick=()=>{if(provider===p)return;stopPlayback();provider=p;for(const n of ['youtube','facebook'])$('provider-'+n).setAttribute('aria-pressed',String(n===p));paint();};
 // User-requested recovery only. A cross-origin frame load cannot prove playback.
 $('reload-facebook').onclick=()=>{
  const current=admitted.facebook;
- if(!active||provider!=='facebook'||!current||mountedKey!=='facebook:'+current.identity)return;
+ if(!active||provider!=='facebook'||!current||current.identity!==exactFacebook?.identity)return;
+ blockedKey=null;
  stopPlayback();mountMedia(current);paint();
  $('facebook-recovery-status').textContent='The Facebook player was reloaded. Facebook controls playback and sign-in. Your notes and Bible remain here.';
 };
@@ -226,36 +192,153 @@ function renderResource(r){
 $('dismiss-notes').onclick=()=>{dismissed.add(`${session?.id}:${resourceRevision}`);$('resource-prompt').hidden=true;};
 $('open-notes').onclick=()=>{$('pastor-content').scrollIntoView({block:'nearest',behavior:'auto'});$('resource-prompt').hidden=true;};
 $('copy-notes').onclick=async()=>{try{await navigator.clipboard.writeText($('guest-notes').value);$('guest-status').textContent='Copied. Keep your notes somewhere private.';}catch{$('guest-status').textContent='Copy is unavailable. Select and copy your notes before leaving.';}};
+const stage=workspace.querySelector('.video-stage');
+const viewing=workspace.querySelector('.native-conversation');
+const panel=$('conversation-panel'),chat=$('conversation-frame'),floating=$('floating-chat');
+const composer=!config.partner && createYouTubeComposer({
+ root:$('youtube-composer'),clientId:workspace.dataset.youtubeClientId
+});
+let signInTarget=null;
+const draft=$('chat-draft-text');
+$('chat-copy').onclick=async()=>{
+ if(!draft.value.trim()){draft.focus();return;}
+ const value=draft.value,video=draft.dataset.video;
+ try{
+  await navigator.clipboard.writeText(value);
+  if(video===draft.dataset.video&&value===draft.value)$('chat-help').textContent='Copied. Paste and send in YouTube chat.';
+ }catch{
+  if(video!==draft.dataset.video)return;
+  draft.select();
+  $('chat-help').textContent='Copy the selected draft, then paste and send on YouTube.';
+ }
+};
+function reloadChat(){
+ // Do not touch playback, notes or the detector when retrying the chat frame.
+ if(viewerMode==='participate'&&chat.dataset.target)chat.src=chat.dataset.target;
+}
+$('reload-chat').onclick=reloadChat;
+$('youtube-sign-in').onclick=event=>{
+ if(event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
+ // A user gesture is needed in Safari. Sever the opener before leaving this
+ // origin. If the popup is blocked, the original new-tab link still works.
+ const popup=window.open('about:blank','_blank','popup,width=520,height=720');
+ if(!popup)return;
+ try{
+  popup.opener=null;
+  popup.location.replace(event.currentTarget.href);
+  event.preventDefault();
+  signInTarget=chat.dataset.target||null;
+ }catch{popup.close();}
+};
+listen(window,'focus',()=>{
+ const target=signInTarget;
+ signInTarget=null;
+ if(target&&target===chat.dataset.target)reloadChat();
+});
+
 function conversations(now){
+ const participating=viewerMode==='participate';
+ const compact=!config.partner&&(innerWidth<=600||!desktopChatEnvironment());
  const selected=selectedFor(provider);
  const receipt=receipts[provider]||(config.partner&&selected?{...selected,state:'candidate'}:null);
  const current=admitted[provider],retained=current&&mountedKey===provider+':'+current.identity?current:null;
- const plan=conversationPlan({provider,receipt,admitted:retained,host:location.hostname,desktop:desktopChatEnvironment(),viewerMode,playerSupported:$('player-shell').clientWidth>=356,config,now,selectedState:'selected'});
- $('conversation-panel').hidden=viewerMode!=='participate';
- const accountName=config.accountName;
- $('viewing-mode-help').textContent=viewerMode==='participate'
-  ? 'Your browser may recognize your existing platform sign-in. If it does not, open the original conversation and sign in there.'+(accountName?' '+accountName+' is not needed to comment.':'')
-  : 'Watch an eligible public broadcast without joining the conversation.'+(accountName?' No '+accountName+' account is needed to watch.':'');
- $('conversation-title').textContent=plan.title;$('chat-help').textContent=plan.help;
- const y=$('youtube-chat-link'),f=$('facebook-chat-link'),link=provider==='youtube'?y:f;y.hidden=true;f.hidden=true;
+ const plan=conversationPlan({provider,receipt,admitted:retained||(provider==='facebook'?exactFacebook:null),host:location.hostname,
+  desktop:!compact&&desktopChatEnvironment(),viewerMode,playerSupported:$('player-shell').clientWidth>=356,config,now,selectedState:'selected'});
+ const isYouTube=provider==='youtube';
  const providerLink=providerAvailable(provider)?plan.href:null;
- bindLink(link,providerLink);link.textContent=(plan.exactBroadcast?'Open The Original '+(provider==='youtube'?'YouTube':'Facebook')+' Conversation':'Open The '+(provider==='youtube'?'YouTube Channel':'Facebook Page'))+' (New Tab) ↗';
+ const parent=compact?stage:viewing;
+ if(panel.parentElement!==parent)parent.append(panel);
+ panel.hidden=!participating;
+ floating.hidden=!compact||participating||!providerLink;
+ workspace.dataset.chatLayout=compact?'compact':participating?'beside':'closed';
+ $('viewing-mode-help').textContent=participating
+  ? 'Use your '+(isYouTube?'YouTube':'Facebook')+' account to comment.'
+  : 'Watch an eligible public broadcast without joining the conversation.'+(config.accountName?' No '+config.accountName+' account is needed to watch.':'');
+ $('conversation-title').textContent=plan.title;
+ const link=$(provider+'-chat-link');
+ $(isYouTube?'facebook-chat-link':'youtube-chat-link').hidden=true;
+ bindLink(link,providerLink);
+ link.textContent=isYouTube?(plan.exactBroadcast?'Open YouTube chat':'YouTube channel')
+  :plan.exactBroadcast?'Facebook comments':'Facebook page';
+ const signIn=$('youtube-sign-in');
+ const signInURL=new URL('https://www.youtube.com/signin');
+ signInURL.searchParams.set('next',plan.href);
+ const eligible=compact&&participating&&isYouTube&&receipt?.state==='live'&&
+  receipt.checkedAt<=now&&now-receipt.checkedAt<90000&&receipt.videoId===retained?.videoId;
+ if(composer)composer.update(eligible?receipt.videoId:null);
+ const inline=eligible&&!$('youtube-composer').hidden;
+ bindLink(signIn,participating&&isYouTube&&providerLink&&!inline?signInURL.href:null);
+ $('reload-chat').hidden=!plan.iframeURL;
+ // Without a registered OAuth client, provide an explicitly manual handoff.
+ // Drafts never leave this page unless the viewer chooses Copy.
+ const draftVideo=eligible&&!inline?receipt.videoId:'';
+ if(draft.dataset.video!==draftVideo){
+  draft.value='';
+  draft.dataset.video=draftVideo;
+ }
+ $('chat-draft').hidden=!draftVideo;
+ $('chat-help').textContent=draftVideo?'YouTube doesn’t embed mobile chat. Paste and send on YouTube.':!isYouTube
+  ? (plan.exactBroadcast?'Comment on the selected Facebook video. Watch stays open.':'Find the service on Facebook to join the conversation.')
+  : inline?'':compact
+   ? (plan.exactBroadcast?'YouTube opens live chat in its app or a new tab. Sign in there to post.':'YouTube doesn’t embed mobile chat. Open the live service there.')
+   : plan.iframeURL?'Sign in, then return here. If YouTube still asks you to sign in, post in the YouTube window.':plan.help;
+ $('chat-help').hidden=inline;
  bindLink($('open-broadcast'),providerLink);$('open-broadcast').textContent='Open '+(provider==='youtube'?'YouTube':'Facebook')+' '+(plan.exactBroadcast?'Broadcast':provider==='youtube'?'Channel':'Page')+' (New\u00a0Tab)\u00a0↗';
- $('facebook-recovery').hidden=provider!=='facebook'||!providerLink;$('facebook-recovery').open=provider==='facebook'&&!!providerLink;
+ $('facebook-recovery').hidden=provider!=='facebook'||!providerLink;
+ const canRetry=provider==='facebook'&&!!exactFacebook&&!!admitted.facebook&&!config.partner&&$('player-shell').clientWidth>=220;
+ $('reload-facebook').hidden=$('reload-facebook').disabled=!canRetry;
  bindLink($('facebook-recovery-link'),provider==='facebook'?providerLink:null);
- const chat=$('conversation-frame'),scroll=$('conversation-scroll');chat.dataset.support=plan.mode;scroll.setAttribute('aria-label',plan.title+' Scroll Area');
+ const scroll=$('conversation-scroll');chat.dataset.support=plan.mode;scroll.setAttribute('aria-label',plan.title+' Scroll Area');
  bindLink($('tv-platform-link'),providerLink);$('tv-platform-link').textContent=(plan.exactBroadcast?'Open This Broadcast In ':'Open The Channel On ')+(provider==='youtube'?'YouTube':'Facebook')+' (New Tab)';
  $('tv-provider-help').textContent=!plan.exactBroadcast?'An exact broadcast is not available yet. Open the selected channel to find its current broadcast and available TV options.':provider==='youtube'?'Open the original broadcast to see the viewing and TV controls offered by YouTube on your device. This website does not establish or verify a casting connection.':'Facebook TV options depend on your device. Open the original broadcast to see available controls, or use compatible device screen mirroring. This page cannot confirm a TV connection.';
  if(plan.iframeURL){if(chat.dataset.target!==plan.iframeURL){chat.src=plan.iframeURL;chat.dataset.target=plan.iframeURL;}chat.hidden=false;scroll.hidden=false;}
  else retireConversation();
 }
-// Viewing preference is local memory only; it does not inspect provider identity or remount media/notes.
-for(const [id,mode]of [['watch-only','watch-only'],['watch-participate','participate']])$(id).onclick=()=>{
- if(!active||viewerMode===mode)return;viewerMode=mode;
+// Only the conversation changes. Leave the player and its audio untouched.
+function setViewerMode(mode) {
+ if(!active||viewerMode===mode)return;
+ signInTarget=null;
+ viewerMode=mode;
  $('watch-only').setAttribute('aria-pressed',String(mode==='watch-only'));
  $('watch-participate').setAttribute('aria-pressed',String(mode==='participate'));
  conversations(Date.now());
+ viewportGeometry();
+}
+$('watch-only').onclick=()=>setViewerMode('watch-only');
+$('watch-participate').onclick=()=>setViewerMode('participate');
+floating.onclick=()=>{
+ setViewerMode('participate');
+ $('close-chat').focus({preventScroll:true});
 };
+$('close-chat').onclick=()=>{
+ setViewerMode('watch-only');
+ (floating.hidden?$('watch-only'):floating).focus({preventScroll:true});
+};
+if(!config.partner){
+ const dialog=$('member-dialog');
+ $('member-access').hidden=false;
+ $('member-open').onclick=()=>{
+  // Use the canonical member flow, separate from both streaming identities.
+  const frame=document.createElement('iframe');
+  frame.title='Champion Life member sign-in';
+  frame.src=$('member-link').href;
+  dialog.append(frame);
+  dialog.showModal();
+ };
+ $('member-close').onclick=()=>dialog.close();
+ dialog.onclose=()=>{
+  dialog.querySelector('iframe')?.remove();
+  $('member-open').focus({preventScroll:true});
+ };
+ const visible=new IntersectionObserver(([entry])=>{
+  floating.classList.toggle('in-view',entry.isIntersecting);
+ });
+ visible.observe(stage);
+ lifetime.signal.addEventListener('abort',()=>visible.disconnect(),{once:true});
+ const resize=new ResizeObserver(viewportGeometry);
+ resize.observe(stage);
+ lifetime.signal.addEventListener('abort',()=>resize.disconnect(),{once:true});
+}
 function paint(){
  if(!active)return;viewportGeometry();clearTimeout(boundaryTimer);const now=Date.now(),schedule=scheduled(config,now),r=receipts[provider];let state=schedule.state;
  if(r&&now-r.checkedAt<90000)state=['live','completed'].includes(r.state)?r.state:(schedule.state==='pre-live'?'pre-live':r.state);else if(r)state=schedule.state==='pre-live'?'pre-live':'unavailable';
@@ -346,10 +429,12 @@ function dispose(){
  active=false;
  request++;
  lifetime.abort();
+ if(composer)composer.dispose();
  signal?.removeEventListener('abort',dispose);
  clearTimeout(boundaryTimer);
  clearTimeout(pollTimer);
  clearTimeout(expiryTimer);
+ draft.value='';
  $('guest-notes').value='';
  stopPlayback();
  if(config.partner){
@@ -408,6 +493,30 @@ function renderBooklet(kind){
 }
 }
 
+function mountWatchMenu(button) {
+  if (!button) return;
+  const isOpen = () => button.getAttribute('aria-expanded') === 'true';
+  const setOpen = open => {
+    button.setAttribute('aria-expanded', String(open));
+    button.setAttribute('aria-label', open ? 'Close menu' : 'Open menu');
+  };
+  button.addEventListener('click', () => setOpen(!isOpen()));
+  document.addEventListener('click', event => {
+    if (isOpen() && !button.contains(event.target)) setOpen(false);
+  });
+  document.addEventListener('focusin', event => {
+    if (isOpen() && !button.parentElement.contains(event.target)) setOpen(false);
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && isOpen()) {
+      setOpen(false);
+      button.focus();
+    }
+  });
+  window.matchMedia?.('(max-width: 980px)').addEventListener?.('change', () => setOpen(false));
+}
+
 if(document.querySelector('body.worship > main > #worship-workspace')){
+  mountWatchMenu(document.querySelector('.worship-header .menu-btn'));
   mountWatch(document,publicWatchConfig,{givingURL:'/giving-portal'});
 }

@@ -330,7 +330,7 @@ async function open(profile, { signIn, geolocation, simulatedCamera = false } = 
       return route.fulfill({ status: reply.status, headers: Object.fromEntries(reply.headers), body: Buffer.from(await reply.arrayBuffer()) });
     }
     if (target.origin === origin && ['/api/youtube-live', '/.netlify/functions/youtube-live'].includes(target.pathname)) {
-      return json({ isLive: false, videoId: null });
+      return json({ live: false, videoId: null });
     }
     if (target.origin !== origin || !isStatic(target.pathname) || !['GET', 'HEAD'].includes(request.method())) return route.abort();
     let next = target;
@@ -446,6 +446,79 @@ async function settleCheckout(page, session, child, pickup, code) {
   await row.locator('[data-state=checked_out]').waitFor();
   assert.equal((await staff('volunteer', 'roster', at(stations.classroom, session)))
     .find(item => item.name === child).checked_out_by, users.volunteer.id);
+}
+
+// Reuse this suite's static preview and isolated Auth transport. No tokens,
+// provider requests, real accounts or household data appear in these captures.
+async function watchLayout() {
+  const page = await open();
+  const environment = hosted ? 'hosted' : 'local';
+  const shots = [];
+  const capture = async name => {
+    if (!artifact) return;
+    const data = await page.screenshot({ animations: 'disabled' });
+    shots.push({ name, image: data.toString('base64') });
+  };
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.clock.setFixedTime(new Date('2026-12-17T03:32:00Z'));
+  await launch(page, '/watch.html');
+  await page.locator('#bible-passage').getByText(/In the beginning was the Word/i).waitFor();
+  const header = page.locator('.worship-header');
+  const menu = header.getByRole('button');
+  const links = header.locator('nav a:visible');
+  assert.equal(await links.count(), 0);
+  assert.equal(await menu.getAttribute('aria-expanded'), 'false');
+  assert((await header.boundingBox()).height <= 74);
+  assert(await page.locator('#conversation-panel').isHidden());
+  const badge = page.locator('#broadcast-state');
+  await badge.filter({ hasText: /^SCHEDULED$/ }).waitFor();
+  assert(await badge.evaluate(node => {
+    const label = document.createRange();
+    label.selectNodeContents(node);
+    return label.getClientRects().length === 1 && node.scrollWidth <= node.clientWidth;
+  }), 'The phone status should fit on one line.');
+  await capture('Phone · 390 × 844 · Watch Only');
+  await menu.click();
+  assert.equal(await links.count(), 9);
+  await capture('Phone · all nine links');
+  await page.keyboard.press('Escape');
+  assert.equal(await links.count(), 0);
+  await page.locator('#floating-chat').click();
+  await page.locator('#bible').evaluate(node => node.scrollIntoView({ block: 'start' }));
+  const strip = await page.locator('#conversation-panel').boundingBox();
+  const player = await page.locator('#player-shell').boundingBox();
+  assert(Math.abs(strip.y - player.y - player.height) <= 2 && strip.height <= 192);
+  await capture('Phone · conversation and Scripture');
+  await page.locator('#close-chat').click();
+  await page.locator('#guest-notes').fill('Test note');
+  await page.locator('#member-open').press('Enter');
+  if (tenantLogin) await page.frameLocator('#member-dialog iframe').locator('#sign-in-email').waitFor();
+  await page.locator('#member-close').click();
+  assert.equal(await page.locator('#guest-notes').inputValue(), 'Test note');
+  await page.locator('#guest-notes').clear();
+  for (const [width, height] of [[768, 1024], [1440, 900]]) {
+    await page.setViewportSize({ width, height });
+    await page.evaluate(() => { document.activeElement.blur(); window.scrollTo(0, 0); });
+    assert.equal(await links.count(), width > 980 ? 9 : 0);
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await capture(width > 980 ? 'Desktop · 1440 × 900' : 'Tablet · 768 × 1024');
+  }
+  await page.close();
+  if (!artifact) return;
+  // Keep screen pixels and viewport proportions in the existing review PDF artifacts.
+  const report = await browser.newPage();
+  try {
+    const pages = shots.map(({ name, image }) => `<section><h1>${name}</h1>
+      <p>${origin}/watch · Chromium · Scheduled broadcast fixture · No live provider</p>
+      <img src="data:image/png;base64,${image}"></section>`);
+    await report.setContent(`<!doctype html><meta charset="utf-8"><style>
+      @page { size: A4; margin: 12mm; } body {margin:0; font: 12px system-ui; color:#222}
+      h1 {font-size:20px} img {display:block; max-width:100%; max-height:235mm; margin:auto}
+      section + section {break-before:page}
+    </style>${pages.join('')}`);
+    await report.pdf({ path: resolve(dirname(artifact), `classroom-${environment}-watch.pdf`),
+      preferCSSPageSize: true, printBackground: true });
+  } finally { await report.close(); }
 }
 
 async function regressions() {
@@ -1450,27 +1523,32 @@ async function verifyAllergyRound() {
     await assert.rejects(() => dbFixture.rpc(null, 'classroom_checkin_staff', rosterRequest, 'anon'), { code: '42501' });
   });
 
-  await mark('Allergy 5', 'B had no profile allergy row before or after pre-check, printing, label pickup and matched-code checkout. Watch, sermon notes and Connection Card files matched the base or the exact reviewed December 16 booklet changes. Served assets matched too, allowing Netlify’s equivalent HTML link and attribute formatting.', async () => {
+  await mark('Allergy 5', 'B had no profile allergy row before or after pre-check, printing, label pickup and matched-code checkout. Watch, sermon notes and Connection Card files matched the base or the exact reviewed December 16 booklet and Watch changes. Served assets matched too, allowing Netlify’s equivalent HTML link and attribute formatting.', async () => {
     await noProfile();
     await roster(squad, nameB).locator('[data-state=checked_in]').waitFor();
     await settleCheckout(squad, session.id, nameB, people.parent, receipt.security_code);
     await noProfile();
     const files = [
-      'watch.html', 'worship/watch.mjs', 'worship/public-bridge.mjs', 'sermon-notes.html',
+      'watch.html', 'worship/watch.mjs', 'worship/worship.css', 'worship/youtube-composer.mjs',
+      'worship/public-bridge.mjs', 'sermon-notes.html',
       'booklets/be-it-unto-me/index.html', 'booklets/when-jesus-showed-up/index.html', 'booklets/light-be-part-three/index.html',
       'connection-card.html', 'guest-visit-connection-card.html',
       'assets/js/connection-card.js', 'assets/css/connection-card.css',
     ];
     // Restrict this release to the reviewed bytes, including the original HTML line endings.
-    const bookletHashes = {
+    const reviewedHashes = {
+      'watch.html': '3d2ca0cd3c066d29d3148f6b28a14da65a4afbee9c14e5c3291ed2e3d3b5d1af',
+      'worship/watch.mjs': '7ccb2a8e9a63a41fe5e7e70622c9afdf2807acc97db2b0b1cd6b8cb8b90df732',
+      'worship/worship.css': '284ec066658a6c528e6be12eb03265124ce295c91db9ec192cc13b9dfc382c70',
+      'worship/youtube-composer.mjs': '88e165e2a0799140fde6431a1f09ff900d28af579969e4a30e6540e0323bb35c',
       'booklets/be-it-unto-me/index.html': '36ef5ca08c09d51ec297a0cd570720204d17d85dd362d0a4deff5579b3e2d755',
       'worship/public-bridge.mjs': '4df821ec832d2d5244c40bc3a2a2445e6939c62a76390509c3c683d797889f6c',
       'sermon-notes.html': 'df2fea0f0c2adeb2da3aa1ed9b2cebedca8fa569b960d6d6883d49ed52c8016b',
     };
     for (const file of files) {
       const baseline = await readFile(resolve(dist, file));
-      if (bookletHashes[file]) {
-        assert.equal(createHash('sha256').update(baseline).digest('hex'), bookletHashes[file], `${file} reviewed December 16 source`);
+      if (reviewedHashes[file]) {
+        assert.equal(createHash('sha256').update(baseline).digest('hex'), reviewedHashes[file], `${file} reviewed December 16 source`);
       } else {
         const original = execFileSync('git', ['show', `${base}:${file}`], {
           cwd: fileURLToPath(new URL('../../', import.meta.url)), maxBuffer: 20 * 1024 * 1024,
@@ -1541,6 +1619,7 @@ try {
   await mark('25 disposable migration replay', 'Reproduced the old branch’s missing automatic RLS prerequisite, then verified the canonical bootstrap clears the first historical migration error.', verifyPreviewMigrationPrerequisite);
   dbFixture = await createClassroomPreviewFixture();
   browser = await chromium.launch(process.env.TEST_CHROMIUM_BIN ? { executablePath: process.env.TEST_CHROMIUM_BIN } : {});
+  await mark('Watch layout', 'Phone menu, sticky conversation, notes, member dialog and Bible. Tablet and desktop headers. Synthetic Auth and scheduled broadcast.', watchLayout);
   await verifyStaffAndParents();
   await verifyRoomAssignments();
   await verifyApprovedClassroomArtwork();

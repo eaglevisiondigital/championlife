@@ -1,14 +1,61 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>LIVE Worship | Champion Life</title><link rel="stylesheet" href="/assets/css/styles.css"><link rel="stylesheet" href="/assets/css/grip-course.css"><link rel="stylesheet" href="/worship/worship.css"></head><body class="worship"><header class="worship-header"><a href="/"><img src="/assets/images/logo-gold.png" alt="Champion Life Church"></a><nav aria-label="Worship Navigation"><a href="/index.html">Home</a><a href="/about.html">About</a><a href="/watch.html">Watch</a><a href="/ministries.html">Ministries</a><a href="/outreach.html">Outreach</a><a href="/events.html">Events</a><a href="/next-steps.html">Next Steps</a><a href="#gatherings">Gatherings</a><a class="worship-give" href="/give.html">Give</a></nav></header><main><div class="intro"><span class="eyebrow">CHAMPION LIFE ONLINE</span><h1>A Place To Worship.<br><em>A Word To Carry With You.</em></h1><p>Gather with us. Open your heart. Make room for what God is speaking.</p></div>
-<div id="worship-workspace" class="grip-workspace worship-workspace" data-layout="worship">
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>LIVE Worship | Champion Life</title><link rel="stylesheet" href="/assets/css/styles.css"><link rel="stylesheet" href="/assets/css/grip-course.css"><link rel="stylesheet" href="/worship/worship.css"></head><body class="worship"><header class="worship-header"><a href="/"><img src="/assets/images/logo-gold.png" alt="Champion Life Church"></a><button type="button" class="menu-btn" aria-controls="worship-navigation" aria-expanded="false" aria-label="Open menu">☰</button><nav id="worship-navigation" aria-label="Worship Navigation"><a href="/index.html">Home</a><a href="/about.html">About</a><a href="/watch.html">Watch</a><a href="/ministries.html">Ministries</a><a href="/outreach.html">Outreach</a><a href="/events.html">Events</a><a href="/next-steps.html">Next Steps</a><a href="#gatherings">Gatherings</a><a class="worship-give" href="/give.html">Give</a></nav></header><main><div class="intro"><span class="eyebrow">CHAMPION LIFE ONLINE</span><h1>A Place To Worship.<br><em>A Word To Carry With You.</em></h1><p>Gather with us. Open your heart. Make room for what God is speaking.</p></div>
+<div id="worship-workspace" data-youtube-client-id="" class="grip-workspace worship-workspace" data-layout="worship">
 <section class="grip-video-panel left-workspace" aria-label="Worship Viewing Workspace">
  <div class="video-stage"><div class="provider-picker" role="group" aria-label="Broadcast Platform"><button id="provider-youtube" type="button" aria-pressed="true">YouTube</button><button id="provider-facebook" type="button" aria-pressed="false">Facebook</button><button id="watch-tv" type="button" aria-expanded="false" aria-controls="tv-guidance">TV Options</button><span id="broadcast-state" role="status">SCHEDULED</span></div>
  <div class="grip-video-shell" id="player-shell"><div id="waiting-design"><img id="waiting-image" alt="" hidden><div class="waiting-copy"><span id="waiting-label">YOU BELONG HERE</span><strong id="waiting-title">Let’s Gather.</strong><span id="waiting-detail">Worship. The Word. A life of faith.</span></div></div><iframe id="worship-player" title="YouTube Broadcast" hidden allow="autoplay; encrypted-media; fullscreen; picture-in-picture" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe><iframe id="facebook-player" title="Facebook Broadcast" hidden allow="autoplay; encrypted-media; fullscreen; picture-in-picture" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
  <div id="facebook-mobile-handoff" class="facebook-mobile-handoff" hidden><span class="eyebrow">WATCH ON FACEBOOK</span><h2>Continue to the live service</h2><p>Facebook’s embedded player can show a blank screen on some phones. Open this exact service video in the Facebook app, or continue in your browser if the app is unavailable.</p><a id="facebook-mobile-link" target="_blank" rel="noopener noreferrer">Open Live Service in Facebook ↗</a><p class="facebook-mobile-note">Your browser may ask you to sign in to Facebook.</p></div></div></div>
-<section class="native-conversation" aria-label="Viewing Options"><div class="viewing-mode-picker" role="group" aria-label="Viewing Mode" aria-describedby="viewing-mode-help"><button id="watch-only" type="button" aria-pressed="true" aria-controls="conversation-panel">Watch Only</button><button id="watch-participate" type="button" aria-pressed="false" aria-controls="conversation-panel">Watch &amp; Participate</button></div><p id="viewing-mode-help" role="status">Watch an eligible public broadcast without joining the conversation.</p><div id="conversation-panel" hidden><h3 id="conversation-title">YouTube Live Chat</h3><div id="conversation-scroll" class="conversation-scroll" role="region" aria-label="YouTube Live Chat Scroll Area" tabindex="0" hidden><iframe id="conversation-frame" title="Official YouTube Live Chat For This Broadcast" hidden referrerpolicy="strict-origin-when-cross-origin"></iframe></div><p id="chat-help" role="status">The original conversation opens on the selected platform.</p><a class="native-conversation-link" id="youtube-chat-link" target="_blank" rel="noopener noreferrer">Open The YouTube Channel (New Tab) ↗</a><a class="native-conversation-link" id="facebook-chat-link" target="_blank" rel="noopener noreferrer" hidden>Open The Facebook Page (New Tab) ↗</a></div></section>
- <div class="video-support"><details id="facebook-recovery" class="video-details" hidden><summary>Watch On The Original Facebook Page</summary><p>Facebook playback in this page is unavailable on some iPhones. Open the original page to find the broadcast; your temporary notes and Bible remain here. Facebook may request its own sign-in.</p><button id="reload-facebook" type="button" hidden disabled>Reload Facebook Video</button><p id="facebook-recovery-status" role="status"></p><a id="facebook-recovery-link" class="native-conversation-link" target="_blank" rel="noopener noreferrer">Open On Facebook (New Tab) ↗</a></details><div class="grip-video-meta"><h2 id="gathering-name">Our Next Gathering</h2><p id="broadcast-message">Checking broadcast availability…</p></div>
+<button id="floating-chat" type="button" aria-controls="conversation-panel" hidden>
+   <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 3h16a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H9l-6 4v-4a2 2 0 0 1-1-2V5a2 2 0 0 1 2-2Z"/></svg> Chat
+ </button>
+ <section class="native-conversation" aria-label="Viewing Options">
+  <div class="viewing-mode-picker" role="group" aria-label="Viewing Mode" aria-describedby="viewing-mode-help">
+   <button id="watch-only" type="button" aria-pressed="true" aria-controls="conversation-panel">Watch Only</button>
+   <button id="watch-participate" type="button" aria-pressed="false" aria-controls="conversation-panel">Watch &amp; Participate</button>
+  </div>
+  <p id="viewing-mode-help" role="status">Watch an eligible public broadcast without joining the conversation.</p>
+  <section id="conversation-panel" aria-labelledby="conversation-title" hidden>
+   <div class="chat-heading">
+    <h3 id="conversation-title">YouTube Live Chat</h3>
+    <button id="close-chat" aria-label="Close chat" type="button">×</button>
+   </div>
+   <div id="conversation-scroll" class="conversation-scroll" role="region" aria-label="YouTube Live Chat Scroll Area" tabindex="0" hidden>
+    <iframe id="conversation-frame" title="Official YouTube Live Chat For This Broadcast" hidden referrerpolicy="strict-origin-when-cross-origin"></iframe>
+   </div>
+   <div id="youtube-composer" hidden>
+    <form>
+     <input name="message" type="text" aria-label="Public YouTube message" placeholder="Message YouTube chat" maxlength="200" autocomplete="off" required disabled>
+     <button type="submit" data-send disabled>Send</button>
+    </form>
+    <div class="chat-actions">
+     <button type="button" data-sign-in disabled>Sign in with Google</button>
+     <button type="button" data-disconnect hidden>Disconnect here</button>
+     <span data-status role="status"></span>
+    </div>
+   </div>
+   <div id="chat-draft" hidden>
+    <input type="text" aria-label="Draft for YouTube" id="chat-draft-text" placeholder="Draft for YouTube" maxlength="200" autocomplete="off">
+    <button type="button" id="chat-copy">Copy draft</button>
+   </div>
+   <p id="chat-help" role="status">The original conversation opens on the selected platform.</p>
+   <div class="chat-actions">
+    <a class="native-conversation-link" id="youtube-chat-link" target="_blank" rel="noopener noreferrer">Open YouTube</a>
+    <a class="native-conversation-link" id="facebook-chat-link" target="_blank" rel="noopener noreferrer" hidden>Open Facebook</a>
+    <a class="native-conversation-link" id="youtube-sign-in" target="_blank" rel="noopener noreferrer" hidden>YouTube sign-in</a>
+    <button id="reload-chat" type="button" hidden>Reload chat</button>
+   </div>
+  </section>
+ </section>
+ <div class="video-support"><details id="facebook-recovery" class="video-details" hidden><summary>Facebook playback options</summary><p>If the player is blank, reload it or open the video on Facebook. Your notes stay here.</p><button id="reload-facebook" type="button" hidden disabled>Reload Facebook Video</button><p id="facebook-recovery-status" role="status"></p><a id="facebook-recovery-link" class="native-conversation-link" target="_blank" rel="noopener noreferrer">Open On Facebook (New Tab) ↗</a></details><div class="grip-video-meta"><h2 id="gathering-name">Our Next Gathering</h2><p id="broadcast-message">Checking broadcast availability…</p></div>
  <div class="grip-video-tools"><button class="btn" id="fullscreen" type="button">Full Screen</button><button class="btn" id="share" type="button">Share Gathering</button><a class="btn outline" id="open-broadcast" aria-describedby="broadcast-message" target="_blank" rel="noopener noreferrer">Open YouTube Channel (New&nbsp;Tab)&nbsp;↗</a><a class="btn gold" data-watch-giving hidden>Worship Through Giving</a></div>
 
  <p id="viewport-help" class="viewport-help" role="status" hidden>This viewport is very short. Dismiss the keyboard if open, enlarge the window, or use supported Picture-in-Picture or TV options to reach every control.</p><details class="video-details" id="tv-guidance"><summary>Watch On TV / Screen Sharing</summary><p id="tv-provider-help"></p><a id="tv-platform-link" class="native-conversation-link" target="_blank" rel="noopener noreferrer">Open This Broadcast In YouTube (New Tab)</a><p>On compatible Apple devices, use the provider’s AirPlay control when offered, or device screen mirroring. Available controls depend on your device, app and TV.</p><p>Keep this workspace open for your booklet, notes and Bible. Screen sharing can show what is on your screen, including notes; choose the video or provider app when privacy matters.</p><a href="https://support.google.com/youtube/answer/7640706" target="_blank" rel="noopener noreferrer">YouTube TV And Casting Help ↗</a></details>
+ <div id="member-access" hidden>
+  <button type="button" id="member-open" aria-haspopup="dialog">Member sign-in</button>
+  <dialog id="member-dialog" aria-label="My Champion Life">
+   <div><a href="/account/champion-life/sign-in" id="member-link" target="_blank" rel="noopener noreferrer">Sign-in page (new tab)</a>
+    <button type="button" id="member-close" autofocus>Back to Watch</button></div>
+  </dialog>
+ </div>
  <nav class="support-links" aria-label="Ministry Resources" hidden></nav>
  <div id="soul-fuel-slot" data-soul-fuel-slot="held" hidden><div data-soul-fuel-quick-giving></div><div data-soul-fuel-alert-panel></div></div><p class="pip-help">Picture-in-Picture is available through supported browser or player controls.</p></div>
 </section>
