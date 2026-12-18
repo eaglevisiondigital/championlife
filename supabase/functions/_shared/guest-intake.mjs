@@ -5,7 +5,7 @@ const interests = [
 
 const fieldLimits = {
   firstName: 100, lastName: 100, email: 320, phone: 40, street: 240,
-  city: 100, state: 100, zip: 24, gender: 6, notes: 5000, localArea: 11
+  city: 100, state: 100, zip: 24, gender: 6, notes: 5000, localArea: 11, spouseName: 100
 };
 const requestIdPattern = /^[a-f\d]{8}-[a-f\d]{4}-4[a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\d]{12}$/i;
 const tokenPattern = /^[a-f\d]{64}$/;
@@ -54,6 +54,23 @@ function normalizedSubmission(input) {
     return { error: 'Please enter a valid email address.' };
   }
   if (!['', 'Male', 'Female'].includes(payload.gender) || !['', 'Yes', 'No', 'Moving Here'].includes(payload.localArea)) return null;
+
+  payload.spouseName = payload.spouseName.replace(/\s+/g, ' ');
+  if (payload.spouseName && !payload.spouseName.includes(' ')) {
+    return { error: "Please enter your spouse's first and last name." };
+  }
+  const { kids = [], attendedClassToday = false } = input;
+  if (!Array.isArray(kids) || kids.length > 20 || typeof attendedClassToday !== 'boolean') return null;
+  payload.attendedClassToday = attendedClassToday;
+  payload.kids = [];
+  for (const kid of kids) {
+    const { firstName, age } = kid ?? {};
+    if (typeof firstName !== 'string' || !firstName.trim() || firstName.trim().length > fieldLimits.firstName ||
+        firstName.includes('\0') || !Number.isInteger(age) || age < 0 || age > 120) {
+      return { error: 'Please enter a first name and a whole-number age from 0 to 120 for each child.' };
+    }
+    payload.kids.push({ firstName: firstName.trim(), age });
+  }
 
   const selected = input.interests ?? [];
   if (!Array.isArray(selected) || selected.length > interests.length || selected.some(item => !interests.includes(item))) return null;
@@ -162,13 +179,19 @@ export async function handleGuestIntake(request, {
       }
     }
     const newReturnToken = payload.visitNumber === 1 ? await deriveReturnToken(key, payload.requestId) : '';
-    const { ok, result } = await callRpc(backend, 'record_guest_intake', { p_payload: {
+    // A database without the family migration would silently ignore the new answers.
+    const rpc = payload.spouseName || payload.kids.length || payload.attendedClassToday
+      ? 'record_guest_card_family' : 'record_guest_intake';
+    const { ok, result } = await callRpc(backend, rpc, { p_payload: {
       ...payload,
       returnTokenHash: returnTokenHash || null,
       newReturnTokenHash: newReturnToken ? await hashToken(newReturnToken) : null
     } });
 
     if (!ok) {
+      if (result?.code === '42501' && result?.message === 'Guest family verification required') {
+        return guestIntakeError(403, 'family_verification', 'Please ask the guest team for help recording your family.');
+      }
       if (result?.code === '42501' && result?.message === 'Guest match required') {
         return guestIntakeError(404, 'guest_not_matched', 'We could not match your guest record. Please check your name and contact details or ask the guest team for help.');
       }
