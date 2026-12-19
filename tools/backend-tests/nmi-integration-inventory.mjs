@@ -85,6 +85,11 @@ export const serveTeamsCandidateBlobs=Object.freeze({
  'assets/js/outreach-people.js':'f61567acdc8066dbf419bf8ac215a954039978c6',
  'staff-people.html':'b0df805ca6a18cf2a900edfb6e6d14c413b428ab'
 });
+// Guest Team Access extends the reviewed Serve Teams version of People.
+export const guestAccessBase='56fbec3b3decae196dbbb51c237ced44e527c363';
+export const guestAccessCandidateBlobs=Object.freeze({
+ 'assets/js/outreach-people.js':'78d85b2416fea16404387c69c378502e10e3e50a'
+});
 // Exact owner-requested December 2 notes rollover; historical production pins remain immutable.
 export const serviceNotesCandidateBlobs=Object.freeze({
  'sermon-notes.html':'9ea4bc86bb247371f28f5bb23b26bab675fe8319'
@@ -146,7 +151,7 @@ export function readPreUnificationPublicManifest(root){
 export function readOutreachCoordinatorCandidate(read,{round1=true,tenantPreview=false,serveTeams=false}={}){
  return Object.fromEntries(Object.entries(outreachCoordinatorCandidateBlobs).map(([name,hash])=>{
   const content=read(name);
-  const expected=(serveTeams?serveTeamsCandidateBlobs[name]:null)??(tenantPreview?tenantPreviewCandidateBlobs[name]:null)??(round1?peopleRound1CandidateBlobs[name]:null)??hash;
+  const expected=(serveTeams?(guestAccessCandidateBlobs[name]??serveTeamsCandidateBlobs[name]):null)??(tenantPreview?tenantPreviewCandidateBlobs[name]:null)??(round1?peopleRound1CandidateBlobs[name]:null)??hash;
   assert.equal(blob(content),expected,'Outreach coordinator candidate file: '+name);
   return [name,content];
  }));
@@ -266,7 +271,12 @@ export function verifyIntegrationInventory({read,readRevision,files,nmiOrder,mig
  }
  if(serveTeamsMigrationOrder.length)for(const [name,hash]of Object.entries(serveTeamsCandidateBlobs)){
   assert(Object.hasOwn(protectedFiles.files,name),'Serve Teams candidate must retain a historical pin: '+name);
-  assert.equal(blob(read(name)),hash,'Serve Teams candidate file: '+name);
+  const beforeGuestAccess=Object.hasOwn(guestAccessCandidateBlobs,name)?readRevision(guestAccessBase,name):read(name);
+  assert.equal(blob(beforeGuestAccess),hash,'Serve Teams candidate file: '+name);
+ }
+ if(serveTeamsMigrationOrder.length)for(const [name,hash]of Object.entries(guestAccessCandidateBlobs)){
+  assert(Object.hasOwn(serveTeamsCandidateBlobs,name),'Guest access candidate must retain a Serve Teams pin: '+name);
+  assert.equal(blob(read(name)),hash,'Guest access candidate file: '+name);
  }
  for(const [name,hash]of Object.entries(protectedFiles.files)){
   // The historical fixture and the reviewed candidate both have pins for these paths.
