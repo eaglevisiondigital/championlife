@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { JSDOM } from 'jsdom';
 import { withoutServeTeamsFiles } from './people-round-1-public-files.mjs';
 import { buildSite, previewConfiguration, previewScript } from '../site-build/build.mjs';
+import { kidsAssets, kidsPage } from '../site-build/family-kids.mjs';
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const configPath = 'assets/js/supabase-config.js';
 const source = await readFile(path.join(root, configPath), 'utf8');
@@ -43,8 +44,9 @@ for (const cfg of [null, previewConfiguration(valid, production),previewConfigur
   dom.window.close();
 }
 
-// Existing production files remain byte-identical. New shell receives only the reviewed route inventory.
+// The only production transforms are the staff route list and the Kids section in Family Hub.
 const manifest = JSON.parse(await readFile(path.join(root, 'tools/site-build/public-files.json')));
+const standardPreview = manifest.filter(file => !kidsAssets.includes(file));
 withoutServeTeamsFiles(manifest);
 const peopleRoutes = ['family-hub.html', 'member-intake.html', 'staff-member-intake.html', 'staff-serving.html'];
 const classroomRoutes = ['classroom-check-in.html', 'staff-classroom-check-in.html', 'staff-classroom-import.html'];
@@ -88,7 +90,13 @@ forms.window.close();
 await buildSite({ root, env: { CONTEXT: 'production', ...minimal } });
 for (const file of manifest) {
  const bytes=await readFile(path.join(root,file));
- const expected=file==='assets/js/staff-workspace.js'?Buffer.from(bytes.toString().replace('/* GATE0_ROUTES */ []',JSON.stringify(manifest.filter(p=>/^staff-[a-z0-9-]+\.html$/.test(p))))):bytes;
+ let expected = bytes;
+ if (file === 'assets/js/staff-workspace.js') {
+   expected = Buffer.from(bytes.toString().replace('/* GATE0_ROUTES */ []', JSON.stringify(manifest.filter(p => /^staff-[a-z0-9-]+\.html$/.test(p)))));
+ } else if (file === 'family-hub.html') {
+   const shell = '<script src="/assets/js/app-shell.js"></script><link rel="stylesheet" href="/assets/css/app-shell.css">';
+   expected = Buffer.from(kidsPage(bytes.toString()).replace('<meta charset="utf-8">', '$&' + shell));
+ }
  assert.deepEqual(await readFile(path.join(root,'dist',file)),expected,file);
 }
 async function inventory(dir, prefix = '') {
@@ -102,7 +110,7 @@ async function inventory(dir, prefix = '') {
 }
 assert.deepEqual(await inventory(path.join(root, 'dist')), [...manifest].sort());
 await buildSite({ root, env: { CONTEXT: 'deploy-preview' } });
-assert.deepEqual(await inventory(path.join(root, 'dist')), [...manifest, '_headers', 'robots.txt'].sort());
+assert.deepEqual(await inventory(path.join(root, 'dist')), [...standardPreview, '_headers', 'robots.txt'].sort());
 const blocked = await readFile(path.join(root, 'dist', configPath), 'utf8');
 assert(!blocked.includes(production.url));
 assert(!blocked.includes(production.publishableKey));
@@ -124,7 +132,7 @@ const kidsPreview = await buildSite({ root, env: {
 assert.equal(kidsPreview.backend, 'isolated-preview');
 assert.match(await readFile(path.join(root, 'dist', configPath), 'utf8'), /https:\/\/eoaewbocjejdiljemoht\.supabase\.co/);
 assert.deepEqual(await inventory(path.join(root, 'dist')), [
-  ...manifest, '_headers', 'robots.txt', 'discipleship-login.html', 'staff-finish-signup.html', 'assets/js/staff-finish-signup.js',
+  ...standardPreview, '_headers', 'robots.txt', 'discipleship-login.html', 'staff-finish-signup.html', 'assets/js/staff-finish-signup.js',
 ].sort());
 const checkInPreview = await readFile(path.join(root, 'dist/staff-classroom-check-in.html'), 'utf8');
 assert.match(checkInPreview, /id="classroom-sign-in"[^>]+href="staff-finish-signup\.html"/);

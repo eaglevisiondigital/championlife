@@ -51,6 +51,12 @@ jobs:
           path: ${{ runner.temp }}/classroom-application-pack/
           if-no-files-found: error
       - run: tools/backend-tests/node_modules/.bin/playwright install --with-deps chromium
+      - name: Check production Family Hub packaging and rehearse the Kids packet on a disposable database
+        env:
+          TEST_POSTGRES_BIN: /usr/lib/postgresql/17/bin
+        run: |
+          node tools/backend-tests/family-kids-build.test.mjs
+          node --test tools/backend-tests/family-kids-release.test.mjs tools/backend-tests/family-kids.integration.mjs
       - name: Build and verify migrations using disposable synthetic data
         env:
           CONTEXT: deploy-preview
@@ -105,6 +111,13 @@ jobs:
           done
           echo 'Netlify did not provide a ready Deploy Preview for this commit.' >&2
           exit 1
+      - name: Verify the live Minden redirect and registration form without submitting
+        if: github.event.pull_request.number == 246
+        id: minden
+        continue-on-error: true
+        env:
+          MINDEN_CAPTURE: ${{ runner.temp }}/classroom-minden.png
+        run: node tools/backend-tests/family-kids-minden-readonly.mjs
       - name: Exercise the deployed pages with synthetic accounts and disposable SQL
         env:
           CLASSROOM_PREVIEW_URL: ${{ steps.preview.outputs.url }}
@@ -120,6 +133,10 @@ jobs:
           path: |
             ${{ runner.temp }}/classroom-*.json
             ${{ runner.temp }}/classroom-*.pdf
+            ${{ runner.temp }}/classroom-*.png
+      - name: Require the Minden check when requested
+        if: always() && steps.minden.outcome == 'failure'
+        run: exit 1
       - name: Require the local browser run to pass
         if: always() && steps.local-browser.outcome == 'failure'
         run: exit 1

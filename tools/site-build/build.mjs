@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import vm from 'node:vm';
+import { kidsBranch, kidsAssets, kidsPage, hubDependencies } from './family-kids.mjs';
 
 const repository = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 // Explicit reviewed Watch modules and public-domain Scripture; no general JSON/module publication.
@@ -182,10 +183,23 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
     throw new Error('Unrecognized deployment context; refusing to publish.');
   }
   const output = tenantPreview ? path.join(root, '.supabase', 'tenant-preview') : path.join(root, 'dist');
-  const files = tenantPreview ? await readTenantPreviewAssets(root) :
+  let files = tenantPreview ? await readTenantPreviewAssets(root) :
     JSON.parse(await readFile(path.join(root, 'tools/site-build/public-files.json'), 'utf8'));
+  if (!Array.isArray(files)) throw new Error('Invalid public file manifest.');
   const previewWatchAssets = tenantPreview ? (await import('./tenant-watch.mjs')).tenantWatchAssets : [];
   const branch = env.HEAD || env.BRANCH;
+  const kidsPreview = (context === 'deploy-preview' && branch === kidsBranch) ||
+    (tenantPreview && env.KIDS_PREVIEW === 'true');
+  const kidsProduction = context === 'production' && files.includes('family-hub.html');
+  if (tenantPreview && kidsPreview) {
+    files.push(...kidsAssets, ...hubDependencies.filter(file => !files.includes(file)));
+  } else if (!kidsProduction && !kidsPreview) {
+    // Other previews share the production manifest, but must not gain the Kids UI or shell.
+    files = files.filter(file => !kidsAssets.includes(file));
+  }
+  if ((kidsProduction || kidsPreview) && ![...kidsAssets, ...hubDependencies].every(file => files.includes(file))) {
+    throw new Error('Missing Family Hub Kids manifest entry.');
+  }
   // Both walkthroughs compare the same static routes. Only #218 has an Auth binding.
   const classroomPasswordPreview = context === 'deploy-preview' && [
     'codex/gp-kids-checkin-full-build-20261206',
@@ -199,7 +213,7 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
     if (!Array.isArray(candidateFiles)) throw new Error('Invalid NMI preview file manifest.');
     files.push(...candidateFiles);
   }
-  if (!Array.isArray(files) || new Set(files).size !== files.length || !files.includes(configPath)) {
+  if (new Set(files).size !== files.length || !files.includes(configPath)) {
     throw new Error('Invalid public file manifest.');
   }
   // Validate every entry and path component before copying; never follow symlinks.
@@ -230,7 +244,16 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
       const deploy = targets.previewBuilds?.[branch];
       let previewUrl = env.CHAMPION_PREVIEW_SUPABASE_URL;
       let publishableKey = env.CHAMPION_PREVIEW_SUPABASE_PUBLISHABLE_KEY;
-      if (deploy) {
+      if (kidsPreview && env.NETLIFY === 'true') {
+        // Share only the existing Kids TEST browser key. Never honor an
+        // arbitrary branch URL or fall back to a production credential.
+        const source = 'codex/gp-kids-checkin-full-build-20261206';
+        const match = /^https:\/\/deploy-preview-([1-9]\d*)--championlifechurch\.netlify\.app$/.exec(env.DEPLOY_PRIME_URL || '');
+        const valid = ref === 'eoaewbocjejdiljemoht' && targets.branches[source] === ref &&
+          match && (!env.REVIEW_ID || env.REVIEW_ID === match[1]);
+        previewUrl = valid ? url : null;
+        publishableKey = valid ? targets.previewBuilds?.[source]?.publishableKey : null;
+      } else if (deploy) {
         const matchesDeploy = context === 'deploy-preview' && env.NETLIFY === 'true' &&
           deploy.origin && env.DEPLOY_PRIME_URL === deploy.origin;
         previewUrl = matchesDeploy ? url : null;
@@ -245,6 +268,7 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
       }
     }
   }
+  if (kidsPreview && config) config.familyKidsPreview = true;
   // Check the dedicated widget before replacing any output. Never substitute a
   // different form's key when Guest Flow has no configuration.
   let guestSiteKey;
@@ -267,6 +291,9 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
     await mkdir(path.dirname(destination), { recursive: true });
     if(giving&&file==='assets/js/nmi-giving-config.js')await writeFile(destination,'// Public dedicated acceptance config only.\nwindow.CHAMPION_NMI_GIVING = '+JSON.stringify(giving)+';\n');
     else if(file==='assets/js/staff-workspace.js')await writeFile(destination,(await readFile(path.join(root,file),'utf8')).replace('/* GATE0_ROUTES */ []',JSON.stringify(files.filter(p=>/^staff-[a-z0-9-]+\.html$/.test(p)))));
+    else if ((kidsProduction || kidsPreview) && file === 'family-hub.html') {
+      await writeFile(destination, kidsPage(await readFile(path.join(root, file), 'utf8')));
+    }
     else if (classroomPasswordPreview && file === 'staff-classroom-check-in.html') {
       const page = await readFile(path.join(root, file), 'utf8');
       await writeFile(destination, page.replace('href="discipleship-login.html?next=%2Fstaff-classroom-check-in.html"', 'href="staff-finish-signup.html"'));
@@ -296,6 +323,11 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
     else await copyFile(path.join(root, file), destination);
   }
   if (tenantPages) await tenantSites.writeTenantPreviewSites(output, tenantPages);
+  if (kidsProduction || kidsPreview) {
+    const { applyAppShell } = await import('./app-shell.mjs');
+    // Keep production registration, giving and all other pages byte-identical.
+    await applyAppShell(output, kidsProduction ? ['family-hub.html'] : [...files, ...(tenantPages?.keys() ?? [])]);
+  }
   if (context === 'deploy-preview' && branch === serveProofBranch && env.NETLIFY === 'true') {
     const origin = env.DEPLOY_PRIME_URL || '';
     if (!/^https:\/\/deploy-preview-[1-9]\d*--championlifechurch\.netlify\.app$/.test(origin)) {

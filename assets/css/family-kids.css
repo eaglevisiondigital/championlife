@@ -1,0 +1,94 @@
+#family-kids {
+  --kids-light: color-mix(in srgb, var(--kids-color) 37%, white);
+  --kids-line: color-mix(in srgb, var(--kids-color) 35%, #464d54);
+  margin-block: 1rem 1.75rem;
+  overflow-wrap: anywhere;
+}
+.fk-view { display: grid; gap: 1rem; grid-template-columns: minmax(0, 1fr); }
+.fk-heading, .fk-label, .fk-intro, .fk-link {
+  display: flex;
+  align-items: center;
+  gap: .65rem;
+}
+.fk-heading { flex-wrap: wrap; }
+.fk-heading h2 { margin-right: auto; font-size: clamp(1.45rem, 4vw, 1.9rem); letter-spacing: -.03em; }
+.fk-view svg {
+  flex: none;
+  width: 1.35rem;
+  height: 1.35rem;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  fill: none;
+}
+.fk-view p, .fk-view blockquote { margin: 0; white-space: pre-line; }
+.fk-columns, .fk-spotlight { display: grid; grid-template-columns: minmax(0, 1.42fr) minmax(0, 1fr); gap: 1rem; }
+.fk-panel, .fk-lesson {
+  padding: clamp(1.1rem, 3vw, 1.75rem);
+  border-radius: .85rem;
+  border: 1px solid #3b4146;
+  background-color: #191d21;
+  min-width: 0;
+}
+.fk-label { font-size: 1.15rem; font-weight: 750; margin-bottom: .9rem; }
+.fk-label svg { color: var(--kids-light); }
+.fk-lesson {
+  color: white;
+  background-color: #123f62;
+  background-image: radial-gradient(ellipse at 100% 0%, #ffffff13 0 24%, transparent 24.3% 33%, #ffffff09 33.3% 45%, transparent 45.3%),
+    linear-gradient(115deg, color-mix(in srgb, var(--kids-color) 54%, #071226), color-mix(in srgb, var(--kids-color) 72%, #09162a));
+  border-color: var(--kids-line);
+}
+.fk-lesson .fk-label { flex-wrap: wrap; margin-bottom: 1.35rem; }
+.fk-lesson .fk-label svg { color: white; }
+.fk-label span { margin-left: auto; font-size: .86rem; font-weight: 600; }
+.fk-intro { gap: clamp(.7rem, 2vw, 1.3rem); margin-bottom: 1rem; }
+.fk-intro img { width: clamp(4.3rem, 11vw, 6.8rem); height: auto; background: white; padding: .4rem; border-radius: .7rem; }
+.fk-series { font-size: .87rem; font-weight: 650; }
+.fk-intro h3 { margin-top: .3rem; font-size: clamp(1.55rem, 3.6vw, 2.35rem); line-height: 1.08; letter-spacing: -.035em; }
+.fk-lesson > p:last-child { line-height: 1.6; }
+.fk-daily { background: #242118; border-color: #625438; display: flex; flex-direction: column; }
+.fk-daily .fk-label, .fk-daily svg { color: var(--family-gold); }
+.fk-daily blockquote { margin-block: auto; }
+.fk-daily blockquote p { font: 500 clamp(1.42rem, 2.2vw, 1.8rem)/1.35 Georgia, serif; color: #fff7e5; }
+.fk-view cite { display: block; margin-top: .65rem; color: var(--family-muted); font: 650 .9rem/1.45 system-ui, sans-serif; }
+.fk-daily cite { color: var(--family-gold); }
+.fk-take-home h4 { color: var(--kids-light); margin-block: 1.35rem .5rem; font-size: 1rem; }
+.fk-take-home blockquote { border-left: .2rem solid var(--kids-light); padding-left: 1rem; }
+.fk-take-home ol { padding-left: 1.4rem; margin: 0; }
+.fk-take-home li { padding-left: .3rem; margin-top: .4rem; }
+.fk-take-home li::marker { font-weight: bold; color: var(--kids-light); }
+.fk-side { display: grid; gap: 1rem; align-content: start; }
+.fk-link {
+  width: 100%;
+  min-height: 3.35rem;
+  padding: .8rem 1rem;
+  justify-content: space-between;
+  font: 650 1rem/1.35 system-ui, sans-serif;
+  background: #262c31;
+  border-radius: .65rem;
+  border: 1px solid #3e484e;
+  color: #f5f4ef;
+  text-align: left;
+  text-decoration: none;
+}
+.fk-link small { display: block; color: var(--family-muted); font-weight: 500; margin-top: .25rem; }
+.fk-link svg { color: var(--kids-light); width: 1.15rem; }
+.fk-link:hover { border-color: var(--kids-light); }
+.fk-link + .fk-link { margin-top: .65rem; }
+@media (max-width: 46rem) {
+  .fk-columns, .fk-spotlight { grid-template-columns: minmax(0, 1fr); }
+  .fk-view, .fk-columns, .fk-spotlight, .fk-side { gap: .8rem; }
+  .fk-lesson .fk-label { margin-bottom: 1rem; }
+  .fk-label { font-size: 1.08rem; }
+  .fk-lesson .fk-label span { font-size: .78rem; }
+}
+
+@media (max-width: 32rem) {
+  .family-header { gap: .45rem; padding-block: .6rem; }
+  .family-header :is(.family-action, button) { padding-inline: .6rem; font-size: .87rem; }
+  .family-header #family-legacy-home img { width: clamp(6rem, 31vw, 8rem); height: 2.75rem; }
+  .family-header #family-organization-name { flex: 1 1 5rem; overflow-wrap: anywhere; }
+  .family-heading h1 { letter-spacing: -.04em; }
+}

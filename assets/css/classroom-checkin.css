@@ -20,6 +20,7 @@
 .classroom-staff .classroom-card > form { margin-top: .8rem; }
 .classroom-staff .classroom-participant { display: grid; grid-template-columns: minmax(0, 1fr) minmax(9rem, 1fr); gap: .65rem; align-items: center; margin-top: .6rem; }
 .classroom-staff .classroom-roster-layout { display: grid; gap: 1rem; }
+.classroom-staff .classroom-checked-in-count { color: #bde6c8; font-size: 1.25rem; font-variant-numeric: tabular-nums; }
 .classroom-staff .classroom-roster-room { margin-top: 1rem; }
 .classroom-staff .classroom-allergy-roster .classroom-card .classroom-inline { margin-top: .5rem; }
 .classroom-staff .classroom-row-heading { display: flex; justify-content: space-between; flex-wrap: wrap; align-items: baseline; gap: .5rem; }
