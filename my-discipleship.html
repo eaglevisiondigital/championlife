@@ -110,6 +110,8 @@
   try{
     const outreach=auth.getOutreachRegistration ? await auth.getOutreachRegistration('st_lucia_2026') : null;
     const data=await auth.getDashboard();
+try{await auth.getOutreachRegistration('minden_la_2026');}catch(_e){}
+    
     const profile=data?.profile||{};
     if(outreach) document.getElementById('stLuciaResources')?.classList.add('show');
     const name=((profile.first_name||'')+' '+(profile.last_name||'')).trim() || 'Champion Life Learner';
