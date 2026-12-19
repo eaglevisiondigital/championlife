@@ -88,6 +88,7 @@ test('malformed family answers cannot trigger a partial card submission', async 
   for (const fields of [
     { spouseName: 'Taylor' }, { spouseName: 3 }, { spouseName: 'T ' + 'a'.repeat(99) },
     { kids: child }, { kids: Array(21).fill(child) }, { kids: [null] },
+    { kids: [child, { firstName: ' test ', age: 6 }] },
     ...['', ' ', 'a'.repeat(101), 'A\0B', undefined].map(firstName => ({ kids: [{ ...child, firstName }] })),
     ...[-1, 121, 0.5, '6', null, undefined].map(age => ({ kids: [{ ...child, age }] })),
     { attendedClassToday: 'false' }, { attendedClassToday: 1 }
@@ -105,7 +106,7 @@ test('new answers never fall back to a database that ignores them, and family co
   };
   for (const fields of [
     { spouseName: 'Taylor Family' }, { attendedClassToday: true },
-    { kids: Array.from({ length: 20 }, (_, i) => ({ firstName: 'TEST ' + i, age: 120 - i })) }
+    { kids: Array.from({ length: 20 }, (_, i) => ({ firstName: 'TEST', age: 120 - i })) }
   ]) {
     const response = await handleGuestIntake(request({ ...sample, ...fields }), { ...backend, fetcher });
     assert.equal(response.status, 503);
@@ -245,6 +246,10 @@ test('PR #201 and #214 can use the existing binding only for the pinned preview 
       : Response.json({ registrationId: 'internal-registration', issueReturnToken: true });
   });
 
+  // The unbuilt PR 247 adapter is closed even if another preview has a valid backend.
+  const familyOrigin = 'https://deploy-preview-247--championlifechurch.netlify.app';
+  assert.equal((await submit(sample, familyOrigin)).status, 503);
+  assert.equal(fetcher.mock.callCount(), 0);
   const first = await submit(proofGuest);
   assert.equal(first.status, 200);
   const headers = { Cookie: first.headers.get('set-cookie').split(';')[0] };

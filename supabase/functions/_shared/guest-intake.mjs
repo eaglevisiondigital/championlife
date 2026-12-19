@@ -63,13 +63,18 @@ function normalizedSubmission(input) {
   if (!Array.isArray(kids) || kids.length > 20 || typeof attendedClassToday !== 'boolean') return null;
   payload.attendedClassToday = attendedClassToday;
   payload.kids = [];
+  const seenChildren = new Set();
   for (const kid of kids) {
     const { firstName, age } = kid ?? {};
     if (typeof firstName !== 'string' || !firstName.trim() || firstName.trim().length > fieldLimits.firstName ||
         firstName.includes('\0') || !Number.isInteger(age) || age < 0 || age > 120) {
       return { error: 'Please enter a first name and a whole-number age from 0 to 120 for each child.' };
     }
-    payload.kids.push({ firstName: firstName.trim(), age });
+    const name = firstName.trim();
+    const key = `${age}:${name.toLowerCase()}`;
+    if (seenChildren.has(key)) return { error: 'Please check for a repeated child name and age, or ask the guest team for help.' };
+    seenChildren.add(key);
+    payload.kids.push({ firstName: name, age });
   }
 
   const selected = input.interests ?? [];
