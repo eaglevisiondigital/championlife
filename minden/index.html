@@ -118,10 +118,10 @@
               <label for="minden-decision">Today I am... *</label>
               <select id="minden-decision" name="decision" required>
                 <option value="" selected>Select one</option>
-                <option value="Giving my life to Jesus">Giving my life to Jesus</option>
-                <option value="Rededicating my life to Jesus">Rededicating my life to Jesus</option>
-                <option value="Wanting to know more about Jesus">Wanting to know more about Jesus</option>
-                <option value="Requesting prayer">Requesting prayer</option>
+                <option value="salvation">Giving my life to Jesus</option>
+                <option value="rededication">Rededicating my life to Jesus</option>
+                <option value="learn_more">Wanting to know more about Jesus</option>
+                <option value="prayer_followup">Requesting prayer</option>
               </select>
             </div>
             <div class="dec-field full">
@@ -176,13 +176,13 @@
         const { error: registrationError } = await auth.client.from('outreach_registrations').insert(payload);
         if (registrationError) throw registrationError;
         const email = payload.email;
-        const account = auth ? await auth.getOrCreateDecisionAccount({ email, firstName: payload.first_name, lastName: payload.last_name, phone: payload.phone, source: payload.source }) : { ok: false };
+    let signInSent = true; try { const { error: authError } = await auth.client.auth.signInWithOtp({ email, options: { shouldCreateUser: true, emailRedirectTo: location.origin + '/discipleship-login.html' } }); if (authError) signInSent = false; } catch (_e) { signInSent = false; }
         localStorage.setItem('championlife-minden-registered', 'yes');
         localStorage.setItem('championlife-minden-email', email);
         showMessage('success', 'Thank you - you are registered. We sent you a secure sign-in link and your next-step resources.');
         card.classList.add('registered');
         const accountNote = document.getElementById('mindenDecisionAccountNote');
-        if (accountNote) { accountNote.style.display = 'block'; accountNote.textContent = account && account.ok ? 'We also sent a secure Champion Life sign-in email to ' + email + '. Use it to open the free King Kind digital book and continue your free discipleship.' : 'Your decision is saved. A team member will send your free discipleship and King Kind book link shortly.'; }
+        if (accountNote) { accountNote.style.display = 'block'; accountNote.textContent = signInSent ? 'We also sent a secure Champion Life sign-in email to ' + email + '. Use it to open the free King Kind digital book and continue your free discipleship.' : 'Your decision is saved. A team member will send your free discipleship and King Kind book link shortly.'; }
       } catch (err) {
         console.error(err);
         showMessage('error', 'We could not save your decision. Please check your connection and try again, or ask a volunteer for help.');
