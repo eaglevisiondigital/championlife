@@ -188,6 +188,7 @@
     card.append(el('h3', name, { id: focusId, tabindex: '-1' }));
     rowText(card, [guest.email, guest.phone].filter(Boolean).join(' · '));
     rowText(card, [visitLabels[guest.visit_classification], displayDate(guest.last_visit_on)].filter(Boolean).join(' · '));
+    if (guest.last_class_on) rowText(card, `Attended a class · ${displayDate(guest.last_class_on)}`);
     const { controls, message, action, followUp } = cardActions(card, name, guest.person_id, focusId);
     const checkbox = el('input', null, { type: 'checkbox' });
     checkbox.checked = Boolean(guest.gift_received);
