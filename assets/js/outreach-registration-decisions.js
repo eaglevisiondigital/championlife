@@ -1,0 +1,100 @@
+// Decisions and discipleship on the campaign staff view.
+//
+// Loaded by staff-outreach-registration.html after the registration staff
+// script. It adds this campaign's decision sign-ups to the Campaign Totals
+// (beside the registration totals) and as a "Decisions & Discipleship"
+// section, using the outreach_registration_decisions RPC. That RPC uses
+// the same registration.view gate as the registrations in this view, so
+// the coordinators who can open the campaign view see it with no new
+// grants. It never changes the registrations list: if the decisions
+// request fails or returns nothing usable, this script does nothing.
+(() => {
+  'use strict';
+  const root = document.getElementById('outreach-registration-staff');
+  if (!root) return;
+  const campaign = new URLSearchParams(location.search).get('campaign');
+  if (!campaign) return;
+  const labels = { salvation: 'Salvation', rededication: 'Rededication', prayer_followup: 'Prayer follow-up', learn_more: 'Learn more' };
+  let cached = null;
+  let fetching = null;
+  let busy = false;
+  function client() { return window.ChampionLifeAuth && window.ChampionLifeAuth.client; }
+  async function load() {
+    if (cached) return cached;
+    if (fetching) return fetching;
+    fetching = (async () => {
+      const c = client();
+      if (!c) { fetching = null; return null; }
+      const result = await c.rpc('outreach_registration_decisions', { p_campaign: campaign });
+      if (result.error || !result.data) { fetching = null; return null; }
+      cached = result.data;
+      return cached;
+    })();
+    return fetching;
+  }
+  function el(tag, text, attrs) {
+    const node = document.createElement(tag);
+    if (text != null) node.textContent = text;
+    if (attrs) for (const key of Object.keys(attrs)) node.setAttribute(key, attrs[key]);
+    return node;
+  }
+  function needsRender() {
+    const cardsRow = root.querySelector('.registration-summary-cards');
+    if (!cardsRow) return false;
+    if (root.querySelector('[data-decisions-section]')) return false;
+    if (cardsRow.querySelector('[data-decision-stat]')) return false;
+    return true;
+  }
+  function progressText(d, total) {
+    if (!d.started) return 'Started Get A Grip: Not yet';
+    let text = 'Started Get A Grip: Yes - ' + d.lessons_completed + ' of ' + total + ' lessons completed';
+    if (d.completed) text += ' - Completed';
+    else if (d.current_lesson) text += ' (Lesson ' + d.current_lesson + ' in progress)';
+    return text;
+  }
+  async function render() {
+    if (busy || !needsRender()) return;
+    busy = true;
+    try {
+      const data = await load();
+      if (!data || !needsRender()) return;
+      const cardsRow = root.querySelector('.registration-summary-cards');
+      const totals = data.totals || {};
+      const total = data.total_lessons || 13;
+      const stats = [
+        [totals.total_decisions || 0, 'Decision Sign-Ups', 'decision_signups'],
+        [totals.started || 0, 'Started Discipleship', 'discipleship_started'],
+        [totals.completed || 0, 'Completed Discipleship', 'discipleship_completed'],
+      ];
+      for (const [value, label, metric] of stats) {
+        const card = el('div', null, { class: 'campaign-stat', 'data-metric': metric, 'data-decision-stat': '' });
+        card.append(el('span', label), el('strong', String(value)));
+        cardsRow.append(card);
+      }
+      const section = el('section', null, { class: 'campaign-panel', 'data-decisions-section': '' });
+      section.append(el('h2', 'Decisions & Discipleship'));
+      section.append(el('p', 'Decision sign-ups for this campaign, with Get A Grip discipleship progress.'));
+      const decisions = Array.isArray(data.decisions) ? data.decisions : [];
+      if (!decisions.length) section.append(el('p', 'No decision sign-ups yet for this campaign.'));
+      for (const d of decisions) {
+        const card = el('div', null, { class: 'decision-card' });
+        card.append(el('h3', d.name || 'Decision'));
+        card.append(el('p', 'Decision: ' + (labels[d.decision] || d.decision || '-')));
+        if (d.phone) card.append(el('p', 'Phone: ' + d.phone));
+        if (d.email) card.append(el('p', 'Email: ' + d.email));
+        if (d.prayer_request) card.append(el('p', 'Prayer request: ' + d.prayer_request));
+        if (d.created_at) card.append(el('p', 'Date: ' + new Date(d.created_at).toLocaleDateString('en-US')));
+        card.append(el('p', progressText(d, total)));
+        section.append(card);
+      }
+      root.append(section);
+    } catch (e) {
+      // Decisions are an addition to the staff view; never break it.
+    } finally {
+      busy = false;
+    }
+  }
+  const observer = new MutationObserver(() => { render(); });
+  observer.observe(root, { childList: true, subtree: true });
+  render();
+})();
