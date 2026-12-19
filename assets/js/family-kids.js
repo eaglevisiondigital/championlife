@@ -2,7 +2,8 @@
   'use strict';
 
   const root = document.getElementById('family-kids');
-  if (!root || !window.CHAMPION_LIFE_SUPABASE?.familyKidsPreview) return;
+  // Only production and opted-in previews include this section. Blocked previews have no config.
+  if (!root || !window.CHAMPION_LIFE_SUPABASE) return;
   const engine = window.FamilyKidsGames;
   const day = 86400000;
   const date = value => Date.parse(value + 'T00:00:00Z');

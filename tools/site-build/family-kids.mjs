@@ -1,5 +1,4 @@
-// The existing Hub is the only entry point. Explicitly opt in on TEST builds.
-// No changes to the production file manifest or production login redirects.
+// The existing Hub is the only entry point. TEST builds still require an explicit opt-in.
 export const kidsBranch = 'codex/gp-kids-family-hub-20261216';
 
 export const kidsAssets = [

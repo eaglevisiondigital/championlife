@@ -183,15 +183,22 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
     throw new Error('Unrecognized deployment context; refusing to publish.');
   }
   const output = tenantPreview ? path.join(root, '.supabase', 'tenant-preview') : path.join(root, 'dist');
-  const files = tenantPreview ? await readTenantPreviewAssets(root) :
+  let files = tenantPreview ? await readTenantPreviewAssets(root) :
     JSON.parse(await readFile(path.join(root, 'tools/site-build/public-files.json'), 'utf8'));
+  if (!Array.isArray(files)) throw new Error('Invalid public file manifest.');
   const previewWatchAssets = tenantPreview ? (await import('./tenant-watch.mjs')).tenantWatchAssets : [];
   const branch = env.HEAD || env.BRANCH;
   const kidsPreview = (context === 'deploy-preview' && branch === kidsBranch) ||
     (tenantPreview && env.KIDS_PREVIEW === 'true');
-  if (kidsPreview) {
-    files.push(...kidsAssets);
-    if (tenantPreview) files.push(...hubDependencies.filter(file => !files.includes(file)));
+  const kidsProduction = context === 'production' && files.includes('family-hub.html');
+  if (tenantPreview && kidsPreview) {
+    files.push(...kidsAssets, ...hubDependencies.filter(file => !files.includes(file)));
+  } else if (!kidsProduction && !kidsPreview) {
+    // Other previews share the production manifest, but must not gain the Kids UI or shell.
+    files = files.filter(file => !kidsAssets.includes(file));
+  }
+  if ((kidsProduction || kidsPreview) && ![...kidsAssets, ...hubDependencies].every(file => files.includes(file))) {
+    throw new Error('Missing Family Hub Kids manifest entry.');
   }
   // Both walkthroughs compare the same static routes. Only #218 has an Auth binding.
   const classroomPasswordPreview = context === 'deploy-preview' && [
@@ -206,7 +213,7 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
     if (!Array.isArray(candidateFiles)) throw new Error('Invalid NMI preview file manifest.');
     files.push(...candidateFiles);
   }
-  if (!Array.isArray(files) || new Set(files).size !== files.length || !files.includes(configPath)) {
+  if (new Set(files).size !== files.length || !files.includes(configPath)) {
     throw new Error('Invalid public file manifest.');
   }
   // Validate every entry and path component before copying; never follow symlinks.
@@ -284,7 +291,7 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
     await mkdir(path.dirname(destination), { recursive: true });
     if(giving&&file==='assets/js/nmi-giving-config.js')await writeFile(destination,'// Public dedicated acceptance config only.\nwindow.CHAMPION_NMI_GIVING = '+JSON.stringify(giving)+';\n');
     else if(file==='assets/js/staff-workspace.js')await writeFile(destination,(await readFile(path.join(root,file),'utf8')).replace('/* GATE0_ROUTES */ []',JSON.stringify(files.filter(p=>/^staff-[a-z0-9-]+\.html$/.test(p)))));
-    else if (kidsPreview && file === 'family-hub.html') {
+    else if ((kidsProduction || kidsPreview) && file === 'family-hub.html') {
       await writeFile(destination, kidsPage(await readFile(path.join(root, file), 'utf8')));
     }
     else if (classroomPasswordPreview && file === 'staff-classroom-check-in.html') {
@@ -316,9 +323,10 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
     else await copyFile(path.join(root, file), destination);
   }
   if (tenantPages) await tenantSites.writeTenantPreviewSites(output, tenantPages);
-  if ((isolated || tenantPreview) && files.includes('assets/js/app-shell.js')) {
+  if (kidsProduction || kidsPreview) {
     const { applyAppShell } = await import('./app-shell.mjs');
-    await applyAppShell(output, [...files, ...(tenantPages?.keys() ?? [])]);
+    // Keep production registration, giving and all other pages byte-identical.
+    await applyAppShell(output, kidsProduction ? ['family-hub.html'] : [...files, ...(tenantPages?.keys() ?? [])]);
   }
   if (context === 'deploy-preview' && branch === serveProofBranch && env.NETLIFY === 'true') {
     const origin = env.DEPLOY_PRIME_URL || '';
