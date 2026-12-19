@@ -1,6 +1,6 @@
 // Disposable read overlays exercise fail-closed guards without changing source files.
 import assert from 'node:assert/strict';
-import {diskInventory,verifyIntegrationInventory,compositionPins,outreachPageHashes,outreachSQLHashes,outreachCoordinatorCandidateBlobs,serviceNotesCandidateBlobs,basicsWorksheetCandidateBlobs,sowgoAdvanceCandidateBlobs,peopleRound1Base,peopleRound1CandidateBlobs,selectIntegrationMigrationOrder,tenantPreviewBase,tenantPreviewCandidateBlobs,partnerPlatformBase,partnerPlatformCandidateBlobs,guestFlowBase,guestFlowCandidateBlobs,guestIntakeBase,guestIntakeCandidateBlobs,tenantLoginPhaseABase,tenantLoginCandidateBlobs,connectionCardBase,connectionCardCandidateBlobs,serveTeamsBase,serveTeamsCandidateBlobs} from './nmi-integration-inventory.mjs';
+import {diskInventory,verifyIntegrationInventory,compositionPins,outreachPageHashes,outreachSQLHashes,outreachCoordinatorCandidateBlobs,serviceNotesCandidateBlobs,basicsWorksheetCandidateBlobs,sowgoAdvanceCandidateBlobs,peopleRound1Base,peopleRound1CandidateBlobs,selectIntegrationMigrationOrder,tenantPreviewBase,tenantPreviewCandidateBlobs,partnerPlatformBase,partnerPlatformCandidateBlobs,guestFlowBase,guestFlowCandidateBlobs,guestIntakeBase,guestIntakeCandidateBlobs,tenantLoginPhaseABase,tenantLoginCandidateBlobs,connectionCardBase,connectionCardCandidateBlobs,serveTeamsBase,serveTeamsCandidateBlobs,guestAccessBase,guestAccessCandidateBlobs} from './nmi-integration-inventory.mjs';
 import {nmiOrder,nmiMigrationOrder as migrationOrder,currentMainOrder,peopleRound1Order,tenantMigrationOrder,partnerPlatformMigrationOrder,guestFlowMigrationOrder,guestIntakeMigrationOrder,classroomCheckinMigrationOrder,serveTeamsMigrationOrder} from './migration-order.mjs';
 const root=new URL('../../',import.meta.url),source=diskInventory(root);
 const base={...source,nmiOrder,migrationOrder,currentMainOrder,peopleRound1Order,tenantMigrationOrder,partnerPlatformMigrationOrder,guestFlowMigrationOrder,guestIntakeMigrationOrder,classroomCheckinMigrationOrder,serveTeamsMigrationOrder};
@@ -27,11 +27,12 @@ reject({},/Exact selected migration order/,{migrationOrder:[...migrationOrder].r
 reject({'about.html':'changed protected page'},/Protected production file: about.html/);
 if(currentMainOrder.length){
  for(const path of Object.keys(outreachCoordinatorCandidateBlobs)){
-  const label=Object.hasOwn(serveTeamsCandidateBlobs,path)?'Serve Teams candidate file: '
+  const label=Object.hasOwn(guestAccessCandidateBlobs,path)?'Guest access candidate file: '
+   :Object.hasOwn(serveTeamsCandidateBlobs,path)?'Serve Teams candidate file: '
    :Object.hasOwn(tenantPreviewCandidateBlobs,path)?'Tenant preview candidate file: ':'Outreach coordinator candidate file: ';
   reject({[path]:'changed candidate file'},new RegExp(label+path));
   reject({},new RegExp('Protected production file: '+path),{
-   readRevision:(revision,name)=>revision!==peopleRound1Base&&revision!==tenantPreviewBase&&revision!==serveTeamsBase&&name===path?Buffer.from('changed historical file'):source.readRevision(revision,name)
+   readRevision:(revision,name)=>revision!==peopleRound1Base&&revision!==tenantPreviewBase&&revision!==serveTeamsBase&&revision!==guestAccessBase&&name===path?Buffer.from('changed historical file'):source.readRevision(revision,name)
   });
  }
  console.log('PASS historical Outreach pins and both reviewed coordinator candidate pins');
@@ -114,18 +115,26 @@ for(const path of Object.keys(connectionCardCandidateBlobs)){
 for(const file of guestIntakeMigrationOrder)reject({},/Exact physical SQL inventory/,{files:()=>source.files().filter(x=>x!==file)});
 for(const file of [...classroomCheckinMigrationOrder,...serveTeamsMigrationOrder])reject({},/Exact physical SQL inventory/,{files:()=>source.files().filter(x=>x!==file)});
 for(const path of Object.keys(serveTeamsCandidateBlobs)){
- reject({[path]:'changed Serve Teams candidate'},new RegExp('Serve Teams candidate file: '+path));
+ const serveLabel=new RegExp('Serve Teams candidate file: '+path);
+ if(Object.hasOwn(guestAccessCandidateBlobs,path)){
+  reject({[path]:'changed Guest Team Access candidate'},new RegExp('Guest access candidate file: '+path));
+  reject({},serveLabel,{
+   readRevision:(revision,name)=>revision===guestAccessBase&&name===path?Buffer.from('changed pre-Guest Team Access file'):source.readRevision(revision,name)
+  });
+ }else reject({[path]:'changed Serve Teams candidate'},serveLabel);
  const previousLabel=Object.hasOwn(guestFlowCandidateBlobs,path)?'Guest flow candidate file: ':'Tenant preview candidate file: ';
  reject({},new RegExp(previousLabel+path),{
   readRevision:(revision,name)=>revision===serveTeamsBase&&name===path?Buffer.from('changed pre-Serve Teams file'):source.readRevision(revision,name)
  });
 }
 for(const path of Object.keys(guestFlowCandidateBlobs)){
- const label=path==='food.html'?/Published guest links after #233/:new RegExp('Guest flow candidate file: '+path);
- if(path==='food.html')reject({},/Guest links before #233/,{
-  readRevision:(revision,name)=>revision==='fdcf6a78d77af565a7a844f8ae2ada846f556bb5'&&name===path?Buffer.from('changed pre-#233 file'):source.readRevision(revision,name)
- });
- if(Object.hasOwn(guestIntakeCandidateBlobs,path)){
+ const label=new RegExp('Guest flow candidate file: '+path);
+ if(path==='food.html'&&guestIntakeMigrationOrder.includes('20261213183406_guest_card_delivery.sql')){
+  reject({[path]:'changed published guest links'},/Published guest links after #233/);
+  reject({},/Guest links before #233/,{
+   readRevision:(revision,name)=>revision==='fdcf6a78d77af565a7a844f8ae2ada846f556bb5'&&name===path?Buffer.from('changed prior guest links'):source.readRevision(revision,name)
+  });
+ }else if(Object.hasOwn(guestIntakeCandidateBlobs,path)){
   reject({},label,{
    readRevision:(revision,name)=>revision===guestIntakeBase&&name===path?Buffer.from('changed pre-guest intake file'):source.readRevision(revision,name)
   });
