@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
+import { existsSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { dirname, extname, resolve, sep } from 'node:path';
@@ -50,11 +51,11 @@ const labelConfiguration = {
   'synthetic-classroom-preview': { labelLogos: logoAssets },
 };
 
-// Ordinary previews use the tenant sign-in routes. Only dedicated Kids
-// previews publish a standalone password page and discipleship login.
+// The Kids preview adds the shell site-wide. Production uses it only in the Hub.
 const redirects = await readFile(resolve(dist, '_redirects'), 'utf8');
-const kidsPreview = (await readFile(resolve(dist, 'family-hub.html'), 'utf8')).includes('src="/assets/js/family-kids.js"');
-const kidsFiles = kidsPreview ? ['assets/js/app-shell.js', 'assets/css/app-shell.css',
+const kidsEnabled = (await readFile(resolve(dist, 'family-hub.html'), 'utf8')).includes('src="/assets/js/family-kids.js"');
+const kidsPreview = kidsEnabled && (Boolean(hosted) || existsSync(resolve(dist, '_headers')));
+const kidsFiles = kidsEnabled ? ['assets/js/app-shell.js', 'assets/css/app-shell.css',
   'assets/js/family-kids.js', 'assets/css/family-kids.css', 'assets/js/family-kids-games.js',
   'assets/css/family-kids-games.css', 'assets/js/family-kids-staff.js', 'assets/css/family-kids-staff.css'] : [];
 const tenantLogin = redirects.includes('/discipleship-login.html /tenant-account-legacy.html 200!');
@@ -245,9 +246,10 @@ const signIns = [];
 const apiRequests = [];
 const apiErrors = [];
 
-async function open(profile, { signIn, geolocation, simulatedCamera = false } = {}) {
+async function open(profile, { signIn, geolocation, simulatedCamera = false, tablet = false } = {}) {
   const context = await browser.newContext({
-    serviceWorkers: 'block', viewport: simulatedCamera ? { width: 1024, height: 768 } : { width: 1350, height: 900 },
+    serviceWorkers: 'block', hasTouch: tablet,
+    viewport: simulatedCamera || tablet ? { width: 1024, height: 768 } : { width: 1350, height: 900 },
     ...(geolocation ? { geolocation, permissions: ['geolocation'] } : {}),
   });
   contexts.add(context);
@@ -488,6 +490,140 @@ async function regressions() {
   await page.getByRole('heading', { name: 'Outreach Registration', exact: true }).waitFor();
 }
 
+async function assertNoFamilyCount(page) {
+  // Named participants may show their own status. Never expose an attendance total,
+  // including below the fold, in accessible labels or in a collapsed staff panel.
+  const aggregate = /\d+\s*(?:(?:kids?|children|participants?)\s+)?(?:checked[ -]in|present|check-ins)\b|(?:checked[ -]in|check-ins|occupancy)\s*(?:count|total)?\s*[:=]?\s*\d+/i;
+  const body = page.locator('body');
+  assert.doesNotMatch(await body.innerText(), aggregate);
+  assert.doesNotMatch(await body.ariaSnapshot(), aggregate);
+  assert.equal(await page.locator('.classroom-checked-in-count, #classroom-roster, #attendance-board, #sunday-report').count(), 0);
+  assert.deepEqual(apiRequests.filter(row => ['parent', 'pilot'].includes(row.profile) &&
+    ['classroom_attendance_summary', 'classroom_checkin_staff', 'classroom_teacher_resources'].includes(row.name)), []);
+}
+
+async function assertRoomCount(page, expected) {
+  const room = page.locator('#classroom-roster');
+  // A check-in on another station reaches this tablet on the next roster poll.
+  await room.locator('.classroom-checked-in-count').filter({ hasText: new RegExp('^' + expected + ' checked in$') }).waitFor();
+  assert.equal(await room.locator('[data-state=checked_in]').count(), expected);
+}
+
+// The existing CI evidence artifact includes classroom-*.json and PDFs.
+const tabletCaptures = {};
+async function captureTablet(page, name, mask = []) {
+  if (!artifact) return;
+  const prefix = hosted ? 'classroom-hosted-' : 'classroom-local-';
+  const file = prefix + name + '.png';
+  const png = await page.screenshot({ fullPage: true, animations: 'disabled', mask, maskColor: '#43566b' });
+  await writeFile(resolve(dirname(artifact), file), png);
+  tabletCaptures[file] = png.toString('base64');
+  // Provide a directly viewable copy in the existing classroom-*.pdf artifact.
+  // Print the captured pixels, not the page's separate label-print stylesheet.
+  const copy = await browser.newPage();
+  try {
+    await copy.setContent('<style>@page{margin:0}body{margin:0}img{display:block}</style>' +
+      '<img src="data:image/png;base64,' + tabletCaptures[file] + '">');
+    const size = await copy.locator('img').evaluate(async img => {
+      await img.decode();
+      return { width: img.naturalWidth, height: img.naturalHeight };
+    });
+    await copy.pdf({ path: resolve(dirname(artifact), prefix + name + '.pdf'), ...size, printBackground: true });
+  } finally {
+    await copy.close();
+  }
+  await writeFile(resolve(dirname(artifact), prefix + 'captures.json'), JSON.stringify({
+    frontend: origin, immutableFrontend: hosted, data: 'Synthetic accounts and disposable PGlite',
+    viewport: page.viewportSize(), encoding: 'base64', captures: tabletCaptures,
+  }, null, 2) + '\n');
+}
+
+async function verifyTabletCounts() {
+  if (kidsEnabled) {
+    const kids = (p_action, p_payload = {}) => dbFixture.rpc('administrator', 'family_kids', { p_organization: organization, p_action, p_payload });
+    const week = {
+      starts_on: (await kids('manage')).today, published: true, series: 'Synthetic series', unit: '1',
+      title: 'A week of kindness', summary: 'Help a friend.', recap: 'Small acts matter.', activity: 'Make a card.',
+      questions: ['Who helped you?', 'How can you help?'], games: ['scramble'],
+      verses: [{ reference: 'John 11:35', translation: 'KJV', text: 'Jesus wept.' },
+        { reference: '1 Thessalonians 5:16', translation: 'KJV', text: 'Rejoice evermore.' }],
+      playlists: [{ name: 'Elementary', url: 'https://open.spotify.com/playlist/0123456789abcdefghijkl' }],
+    };
+    await kids('save', week);
+    // Disposable PGlite only. No sample curriculum goes into the release SQL.
+    await dbFixture.db.query(`
+      insert into private.family_kids_weeks(organization_id,starts_on,published,content)
+        select id,(now() at time zone 'America/Chicago')::date,true,private.family_kids_content($1::jsonb,true)
+        from public.organizations where slug='champion-life' and kind='church'
+    `, [JSON.stringify({ ...week, series: 'Everyday faith', title: 'Kindness in action' })]);
+  }
+  await assert.rejects(() => dbFixture.rpc('parent', 'classroom_attendance_summary', {
+    p_organization: organization, p_station: stations.classroom, p_session: sessions.service,
+  }), { code: '42501' });
+  const familyPage = await open('parent', { tablet: true });
+  await launch(familyPage, path(parentPage, { organization }));
+  const receipt = familyPage.locator('#classroom-family-receipts');
+  for (const child of ['Sage', 'Sky']) {
+    await receipt.getByText(child + ' Migration · Elementary · Checked in · Present', { exact: true }).waitFor();
+  }
+  await assertNoFamilyCount(familyPage);
+  await captureTablet(familyPage, 'family-check-in', [receipt.locator('code, img')]);
+  await familyPage.locator('#classroom-family-hub').click();
+  await familyPage.locator('#family-households').getByText('Migration Household', { exact: true }).waitFor();
+  if (kidsEnabled) await familyPage.locator('#family-kids .fk-lesson').getByText('A week of kindness').waitFor();
+  await assertNoFamilyCount(familyPage);
+  await captureTablet(familyPage, 'family-hub');
+  await familyPage.close();
+
+  const classroom = await open('volunteer', { tablet: true });
+  await launch(classroom, selectedStation(stations.classroom, sessions.service));
+  await assertRoomCount(classroom, 2);
+  await captureTablet(classroom, 'staff-roster');
+
+  // The roster must still count the selected room when the campus report is offline.
+  await classroom.route('**/rest/v1/rpc/classroom_attendance_summary', route => route.fulfill({
+    status: 503, json: { code: 'P0001', message: 'Synthetic report outage' }, headers: { 'Access-Control-Allow-Origin': origin },
+  }));
+  await launch(classroom, selectedStation(stations.classroom, sessions.service));
+  const room = classroom.locator('#classroom-roster');
+  await room.getByText('Synthetic report outage').waitFor();
+  await assertRoomCount(classroom, 2);
+  await classroom.close();
+}
+
+async function verifyPilotLesson() {
+  const page = await open('pilot', { tablet: true, signIn: '/family-hub.html' });
+  await page.locator('#family-households').getByText('Parker family', { exact: true }).waitFor();
+  await page.locator('#family-kids .fk-lesson').getByText('Kindness in action').waitFor();
+  assert.match(await page.locator('#family-kids').innerText(), /Champion Kids/i);
+  assert.equal(await page.locator('#family-sign-out').isVisible(), true);
+  assert.equal(await page.getByRole('button', { name: 'Weekly setup' }).count(), 0);
+  await assertNoFamilyCount(page);
+  await captureTablet(page, 'champion-life-hub');
+  await page.close();
+}
+
+async function verifyTeacherCount() {
+  const assignment = p_action => dbFixture.rpc('administrator', 'classroom_teacher_resources', {
+    p_action, p_payload: { organization_id: organization, room_id: rooms.elementary, person_id: people.volunteer, role: 'teacher' },
+  });
+  await assignment('assign');
+  try {
+    const teacher = await open('volunteer', { tablet: true });
+    const { rows: [service] } = await dbFixture.db.query(
+      'select private.classroom_campus_local_date(organization_id,campus_id,starts_at)::text as day from private.classroom_sessions where id=$1',
+      [sessions.service]);
+    await launch(teacher, path(staffPage, { teacher: '1', class: rooms.elementary }));
+    await teacher.getByLabel('Service date').fill(service.day);
+    await teacher.locator('.classroom-checked-in-count').filter({ hasText: /^2 checked in$/ }).waitFor();
+    assert.equal(await teacher.getByRole('cell', { name: 'Present', exact: true }).count(), 2);
+    await captureTablet(teacher, 'teacher-roster');
+    await teacher.close();
+  } finally {
+    await assignment('unassign');
+  }
+}
+
 async function verifyStaffAndParents() {
   const desk = await open('volunteer', { signIn: selectedStation(stations.desk, sessions.service) });
   const room = await open('volunteer');
@@ -524,6 +660,8 @@ async function verifyStaffAndParents() {
     await card.getByRole('button', { name: 'Check in selected participants', exact: true }).click();
     await confirmCheckIn(desk);
     await roster(room, 'Sage Migration').locator('[data-state=checked_in]').waitFor();
+    await assertRoomCount(room, 2);
+    assert.equal(await desk.locator('.classroom-checked-in-count').count(), 0);
     const pass = (await parent('context')).receipts.find(item => item.session_id === sessions.service);
     assert.equal(pass.participants.length, 2);
     receipt = pass;
@@ -534,6 +672,8 @@ async function verifyStaffAndParents() {
     receipt = (await parent('context')).receipts.find(item => item.session_id === sessions.service) ||
       await staff('volunteer', 'check_in', at(stations.desk, sessions.service, family(order([people.child, people.sibling], rooms.elementary))));
   }
+  await mark('Tablet count visibility', 'With two checked-in children, the parent receipt and Family Hub had no attendance count. The classroom roster showed 2 checked in even without the campus report.', verifyTabletCounts);
+  await mark('Teacher count visibility', 'The assigned teacher’s tablet showed 2 checked in for the selected classroom and date.', verifyTeacherCount);
   await mark('1 family creation', 'The New Family button beside Search opened the inline form above results and focused Household name. The volunteer created a guardian and child, then verified the household and allergy confirmation timestamp.', async () => {
     const creation = await open('volunteer');
     await launch(creation, selectedStation(stations.desk, sessions.service));
@@ -680,8 +820,12 @@ async function verifyStaffAndParents() {
     assert.equal(receipt.participants.length, 2);
     const linked = await dbFixture.db.query(`select participant_id from private.classroom_attendance where organization_id=$1 and receipt_id=$2`, [organization, receipt.id]);
     assert.deepEqual(linked.rows.map(row => row.participant_id).sort(), [people.child, people.sibling].sort());
+    // The new household's Kai is also checked in to this room.
+    await assertRoomCount(room, 3);
     await settleCheckout(room, sessions.service, 'Sage Migration', people.trusted, receipt.security_code);
+    await assertRoomCount(room, 2);
     await settleCheckout(room, sessions.service, 'Sky Migration', people.parent, receipt.scan_token);
+    await assertRoomCount(room, 1);
     assert.match(await child.innerText(), /Checked in:.*Synthetic volunteer.*Checked out:.*Synthetic volunteer/s);
     const rotated = await parent('precheck', parentOrder(sessions.arrival, [people.child], rooms.elementary, 'arrival'));
     assert.notEqual(rotated.security_code, receipt.security_code, 'A new check-in issues a new security code');
@@ -741,6 +885,8 @@ async function verifyStaffAndParents() {
     await panel.getByRole('img', { name: 'Check-in security QR code' }).first().waitFor();
     assert.match(await panel.locator('code').first().innerText(), /^[0-9A-F]{8}$/);
     await roster(room, 'Sky Migration').locator('[data-state=prechecked]').waitFor();
+    await assertRoomCount(room, 0);
+    await assertNoFamilyCount(viewer);
   });
 
   await mark(18, 'The active desk reviewed the queued app labels and the arrival QR before printing. Both produced browser PDFs, and attendance remained expected until label pickup was confirmed.', async () => {
@@ -788,6 +934,7 @@ async function verifyStaffAndParents() {
     `, [sessions.noShow]);
     await launch(room, selectedStation(stations.preK, sessions.noShow));
     await roster(room, 'Drew Migration').locator('[data-state=no_show]').waitFor();
+    await assertRoomCount(room, 0);
   });
 
   await mark([13, 14, 20], 'Family manager saw the stale allergy note while check-in still worked, saved a revised parent note, and a new confirmation timestamp was read back.', async () => {
@@ -1554,6 +1701,7 @@ try {
   dbFixture = await createClassroomPreviewFixture();
   browser = await chromium.launch(process.env.TEST_CHROMIUM_BIN ? { executablePath: process.env.TEST_CHROMIUM_BIN } : {});
   await verifyStaffAndParents();
+  if (kidsEnabled) await mark('Champion Life weekly lesson', 'The named pilot parent signed in with the test code, saw Champion Kids and the published week, with no attendance total or staff editor.', verifyPilotLesson);
   await verifyRoomAssignments();
   await verifyApprovedClassroomArtwork();
   await verifyTenantClassrooms();

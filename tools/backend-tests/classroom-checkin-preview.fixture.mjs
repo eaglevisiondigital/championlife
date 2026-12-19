@@ -9,7 +9,7 @@ const migration = file => source(`supabase/migrations/${file}`);
 const dbOptions = { extensions: { pgcrypto } };
 const id = n => `76000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const allowedRpcs = new Set([
-  'family_hub', 'serve_member_context', 'guest_team_context', 'partner_platform_context', 'staff_workspace_context', 'shared_platform_context',
+  'family_hub', 'family_kids', 'serve_member_context', 'guest_team_context', 'partner_platform_context', 'staff_workspace_context', 'shared_platform_context',
   'classroom_contact_household', 'classroom_account_notices', 'classroom_planning_center_import',
   'classroom_teacher_resources', 'classroom_walkthrough', 'classroom_attendance_summary',
   'classroom_edit_unprinted_arrival', 'classroom_read_queued_review', 'classroom_review_queued_labels',
@@ -25,6 +25,7 @@ export const users = {
   parent: { id: id(13), email: 'classroom-preview-parent@example.test' },
   ordinary: { id: id(14), email: 'classroom-preview-ordinary@example.test' },
   migration: { id: id(15), email: 'classroom-preview-migration@example.test' },
+  pilot: { id: id(17), email: 'champion-life-test-parent@example.test' },
   foreignAdmin: { id: id(16), email: 'classroom-preview-foreign-admin@example.test' },
 };
 export const household = id(20);
@@ -79,6 +80,25 @@ async function seedPeople(db) {
     alter table public.households disable trigger user;
     alter table public.household_members disable trigger user;
   `);
+  // Seed the migration's home tenant separately from the classroom test tenant.
+  // The browser must resolve this household through a verified pilot identity.
+  const { rows: [home] } = await db.query("select id from public.organizations where slug='champion-life' and kind='church'");
+  const pilotParent = id(91), pilotChild = id(92), pilotHousehold = id(93);
+  await db.query('insert into private.people(id) values ($1), ($2)', [pilotParent, pilotChild]);
+  await db.query(`
+    insert into public.organization_people(id,organization_id,human_id,user_id,first_name,last_name,email,is_child)
+      values ($1,$3,$1,$4,'Jamie','Parker',$5,false), ($2,$3,$2,null,'Sam','Parker',null,true)
+  `, [pilotParent, pilotChild, home.id, users.pilot.id, users.pilot.email]);
+  await db.query(`
+    insert into public.portal_account_links(organization_id,person_id,user_id,verification_note)
+      values ($1,$2,$3,'Synthetic pilot parent')
+  `, [home.id, pilotParent, users.pilot.id]);
+  await db.query("insert into public.households(id,organization_id,name) values ($1,$2,'Parker family')", [pilotHousehold, home.id]);
+  await db.query(`
+    insert into public.household_members(organization_id,household_id,person_id,relationship,is_family_manager,family_manager_slot)
+      values ($1,$2,$3,'adult',true,1), ($1,$2,$4,'child',false,null)
+  `, [home.id, pilotHousehold, pilotParent, pilotChild]);
+
   const entries = [
     ['parent', 'Avery', 'Migration', users.parent.email, '+12025550101'],
     ['volunteer', 'Robin', 'Volunteer', users.volunteer.email, null],
