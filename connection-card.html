@@ -55,6 +55,11 @@
                 <span>Last Name</span>
                 <input type="text" name="lastName" autocomplete="family-name" required>
               </label>
+              <label class="connection-card-wide" hidden>
+                <span>Spouse's Name</span>
+                <input type="text" name="spouseName" autocomplete="off" maxlength="100" disabled
+                       placeholder="First and last name" pattern=".*\S +\S.*" title="Enter your spouse's first and last name.">
+              </label>
               <label>
                 <span>Email Address</span>
                 <input type="email" name="email" autocomplete="email" placeholder="your@email.com">
@@ -86,6 +91,27 @@
                   </div>
                 </div>
               </fieldset>
+              <fieldset class="connection-card-wide">
+                <legend>Children (optional)</legend>
+                <div id="connection-card-children"></div>
+                <template id="connection-card-child-template">
+                  <div class="connection-card-child" role="group">
+                    <label>
+                      <span>First Name</span>
+                      <input type="text" name="childFirstName" maxlength="100" autocomplete="off">
+                    </label>
+                    <label>
+                      <span>Age</span>
+                      <input type="number" name="childAge" min="0" max="120" step="1" inputmode="numeric" autocomplete="off">
+                    </label>
+                    <button type="button" title="Remove child">×</button>
+                  </div>
+                </template>
+                <button type="button" id="connection-card-add-child">Add another child</button>
+              </fieldset>
+              <label class="connection-card-wide connection-card-class">
+                <input type="checkbox" name="attendedClassToday"> I attended a class today
+              </label>
               <fieldset class="connection-card-wide">
                 <legend>I'm interested in:</legend>
                 <div class="connection-card-grid connection-card-interests">
