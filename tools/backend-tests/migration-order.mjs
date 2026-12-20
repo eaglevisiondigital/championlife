@@ -103,10 +103,13 @@ export const serveTeamsMigrationOrder=[
   '20261206102000_global_propel_serve_people.sql',
   '20261215170157_reconcile_classroom_and_serve_family_hub.sql'
 ];
+export const familyKidsMigrationOrder=[
+  '20261217133400_family_hub_kids.sql'
+];
 export const nmiOrder=[...productionOrder,...givingOrder,...integrationOrder,...executionOrder,...gate0Order,...checkoutOrder];
 // NMI fixtures use the exact current-main and candidate inventories.
 export const nmiMigrationOrder=selectIntegrationMigrationOrder({
   ...diskInventory(new URL('../../',import.meta.url)),
   nmiOrder,currentMainOrder,peopleRound1Order,tenantMigrationOrder,partnerPlatformMigrationOrder,guestFlowMigrationOrder,guestIntakeMigrationOrder,
-  classroomCheckinMigrationOrder,serveTeamsMigrationOrder
+  classroomCheckinMigrationOrder,serveTeamsMigrationOrder,familyKidsMigrationOrder
 });

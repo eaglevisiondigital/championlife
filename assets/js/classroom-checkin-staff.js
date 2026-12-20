@@ -313,9 +313,19 @@
     }[participant.status] || participant.status;
   }
 
+  // Count only the authorized room roster, independently of the campus report.
+  function renderRoomCounts(target, rows) {
+    const count = status => rows.filter(row => row.status === status).length;
+    target.replaceChildren(
+      el('strong', `${count('checked_in')} checked in`, { class: 'classroom-checked-in-count' }),
+      ` · ${count('checked_out')} picked up · ${count('prechecked')} expected`
+    );
+  }
+
   function renderStation(container) {
     const allergyAccess = state.configuration.role === 'allergy_roster';
     const volunteer = state.station.mode === 'volunteer';
+    const classroom = state.station.mode === 'classroom';
     const roster = panel(volunteer && !allergyAccess ? 'Attendance & security' : 'Classroom roster');
     const reportActions = el('div', null, { class: 'classroom-actions' });
     const reportStatus = feedback();
@@ -349,10 +359,10 @@
       container.append(search, familyCheckout(refresh), ...arrivalPanels, roster, allergies.section);
     }
     else container.append(roster, allergies.section, ...work.panels);
-    const roomCount = el('p', '', { role: 'status' });
+    const roomCount = el('p', null, { role: 'status', 'aria-atomic': 'true' });
     const board = panel('Attendance board');
     const report = panel('Sunday at a glance');
-    if (!volunteer) {
+    if (classroom) {
       roster.id = 'classroom-roster';
       board.id = 'attendance-board';
       report.id = 'sunday-report';
@@ -360,7 +370,7 @@
       const navigation = el('nav', null, { class: 'classroom-actions', 'aria-label': 'Classroom views' });
       navigation.append(...sections.map(section => el('a', section.querySelector('h2').textContent,
         { href: '#' + section.id })));
-      roster.insertBefore(roomCount, list);
+      roster.insertBefore(roomCount, rosterStaff);
       container.prepend(navigation);
       container.append(board, report);
       const room = state.configuration.rooms.find(item => item.id === state.station.room_id);
@@ -410,17 +420,18 @@
         const signature = JSON.stringify(rows);
         if (signature !== state.rosterSignature) {
           state.rosterSignature = signature;
+          if (classroom) renderRoomCounts(roomCount, rows);
           renderRoster(list, rows, refresh, volunteer ? work.openArrival : null);
         }
         if (volunteer) await work.refreshQueue();
-        else {
+        else if (classroom) {
           roomStaff = await walkthrough('room_staff', atStation());
           if (scope !== state.scope) return;
           rosterStaff.textContent = staffingText(roomStaff[state.station.room_id]);
           const summary = await rpc('classroom_attendance_summary', {
             p_organization: state.organization.id, p_station: state.station.id, p_session: state.session.id
           });
-          if (scope === state.scope) renderAttendanceSummary(roomCount, board, report, summary, roomStaff);
+          if (scope === state.scope) renderAttendanceSummary(board, report, summary, roomStaff);
         }
       } catch (error) {
         if (scope === state.scope) {
@@ -438,11 +449,10 @@
     state.timers.push(setInterval(refresh, 4000));
   }
 
-  function renderAttendanceSummary(roomCount, board, report, summary, roomStaff = {}) {
+  function renderAttendanceSummary(board, report, summary, roomStaff = {}) {
     const signature = JSON.stringify([summary, roomStaff]);
     if (board.dataset.summary === signature) return;
     board.dataset.summary = signature;
-    roomCount.textContent = `${summary.room?.checked_in ?? 0} checked in · ${summary.room?.picked_up ?? 0} picked up · ${summary.room?.expected ?? 0} expected`;
     const roomRows = summary.rooms.map(room => [
       room.name, room.checked_in, room.picked_up, room.expected, roomCapacity(room), staffingText(roomStaff[room.id])
     ]);
@@ -1908,10 +1918,13 @@
         if (key === 'roster') {
           if (options.roster === true) {
             const rows = await resourceCall('roster', payload);
-            if (request === revision) content.append(rows.length
+            if (request !== revision) return;
+            const counts = el('p', null, { role: 'status', 'aria-atomic': 'true' });
+            renderRoomCounts(counts, rows);
+            content.append(counts, rows.length
               ? attendanceTable(['Participant', 'Status'], rows.map(row => [row.name, statusName(row)]))
               : el('p', 'No attendance recorded for this date.'));
-            if (rows.length && request === revision) {
+            if (rows.length) {
               const people = await walkthroughForRoom('teacher_profiles', payload);
               if (request === revision) for (const person of people) {
                 content.append(profileForRoom(payload.organization_id, person.household_id, person.id, person.name, person.is_child));

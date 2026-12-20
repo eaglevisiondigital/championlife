@@ -2,6 +2,7 @@
   'use strict';
 
   const auth = window.ChampionLifeAuth;
+  const kids = window.FamilyKids;
   const profile = window.ClassroomCheckinProfile;
   const output = document.getElementById('family-households');
   const status = document.getElementById('family-status');
@@ -39,8 +40,9 @@
     return node;
   }
 
-  function clear(message = '') {
+  function clear(message = '', preserveEditor = false) {
     generation++;
+    kids?.clear(preserveEditor);
     output.replaceChildren();
     status.textContent = message;
     intake.hidden = true;
@@ -240,10 +242,13 @@
     refreshButton.hidden = true;
   }
 
-  async function refresh({ message } = {}) {
+  async function refresh({ message, resumeEditor = false } = {}) {
     if (pageHidden || signingOut) return;
-    clear('Checking your account…');
+    clear('Checking your account…', resumeEditor);
     const request = generation;
+    const openKids = (scope, staffOnly = false) => kids?.load({
+      scope, auth, staffOnly, userId: viewer, current: () => request === generation, refresh
+    });
     signIn.hidden = true;
     refreshButton.disabled = true;
     try {
@@ -265,7 +270,17 @@
         // Classroom links use a UUID, while My Serving returns with a tenant slug.
         const target = requestedTenant || window.CHAMPION_LIFE_SUPABASE?.tenantAccountSlug;
         organization = target ? choices.find(choice => choice.slug === target || choice.id === target) : choices[0];
+        // Older TEST installations can have Family Hub before Serve Teams.
+        // Resolve an explicit church only through an authorized Kids lookup.
+        if (!organization && kids && target && context.error?.code === 'PGRST202') {
+          organization = await kids.resolve(auth, target, viewer);
+          if (request !== generation) return;
+        }
         if (!organization) {
+          // A staff-only editor may not have a linked household. The Kids RPC
+          // independently verifies membership and never grants household access.
+          if (target && await openKids(target, true)) return;
+          if (request !== generation) return;
           status.textContent = 'Family Hub access requires your own verified account linked to a member record.';
           return;
         }
@@ -280,6 +295,8 @@
         return;
       }
       if (response.error?.code === '42501' || [401, 403].includes(response.status)) {
+        if (await openKids(slug, true)) return;
+        if (request !== generation) return;
         status.textContent = 'Family Hub access requires your own verified account linked to a member record.';
         intake.hidden = useTenantContext;
         return;
@@ -307,6 +324,7 @@
       const servingScope = organization ? { org: organization.id } : { organization: slug };
       myServing.href = `/my-serving.html?${new URLSearchParams(servingScope)}`;
       myServing.hidden = false;
+      void openKids(slug);
     } catch {
       if (request === generation) {
         output.replaceChildren();
@@ -343,8 +361,8 @@
   });
   document.addEventListener('visibilitychange', () => {
     pageHidden = document.visibilityState === 'hidden';
-    if (pageHidden) clear();
-    else refresh();
+    if (pageHidden) clear('', true);
+    else refresh({resumeEditor: true});
   });
   window.addEventListener('pagehide', () => {
     pageHidden = true;
