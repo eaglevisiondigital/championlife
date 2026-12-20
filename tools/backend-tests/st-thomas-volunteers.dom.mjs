@@ -17,7 +17,7 @@ const signup = {
 };
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
-async function workspace(t, selected = '') {
+async function workspace(t, selected = '', wrongScope = '') {
   const dom = new JSDOM(html, {
     url: 'https://example.test/staff-outreach-volunteers.html' + selected, runScripts: 'outside-only'
   });
@@ -41,9 +41,10 @@ async function workspace(t, selected = '') {
       ...signup, campaign_code: 'other', confirmation_state: 'pending',
       confirmation: { state: 'pending', attempts: 1 }, travel_choice: 'ride_with_team'
     };
+    row.campaign_id = wrongScope === 'detail' ? 'foreign' : campaign?.id;
     const data = {
       campaigns, detail: row, review: { saved: true },
-      list: { name: campaign?.name, campaign_code: row.campaign_code, received: 1, applications: [row] }
+      list: { campaign_id: wrongScope === 'list' ? 'foreign' : campaign?.id, name: campaign?.name, campaign_code: row.campaign_code, received: 1, applications: [row] }
     };
     return { ok: true, json: async () => data[action] };
   };
@@ -62,7 +63,7 @@ async function workspace(t, selected = '') {
     picker.dispatchEvent(new w.Event('change'));
     await tick();
   }
-  return { root, picker, calls, click, select };
+  return { root, picker, calls, click, select, current: () => new URL(w.location.href).searchParams.get('campaign') };
 }
 
 function assertMission(root) {
@@ -94,12 +95,14 @@ test('selected St Thomas campaign displays an individual signup and keeps staff 
 });
 
 test('switching campaigns clears mission fields and restores other volunteer controls', async t => {
-  const { root, picker, select, click } = await workspace(t);
+  const { root, picker, select, click, current } = await workspace(t);
   assert.deepEqual([...picker.options].map(o => o.textContent), ['Choose a Campaign', ...campaigns.map(c => c.name)]);
   assert.equal(root.querySelector('article'), null);
   await select(campaigns[0].id);
+  assert.equal(current(), campaigns[0].id);
   assertMission(root);
   await select(campaigns[1].id);
+  assert.equal(current(), campaigns[1].id);
   assert.match(root.textContent, /Confirmation: Pending/);
   assert.match(root.textContent, /Team approval/);
   await click('Review Application');
@@ -107,5 +110,16 @@ test('switching campaigns clears mission fields and restores other volunteer con
   assert.match(root.textContent, /Confirmation Delivery/);
   assert.doesNotMatch(root.closest('main').textContent, /deposit acknowledged|signup type/i);
   await select('');
+  assert.equal(current(), null);
   assert.equal(root.querySelector('dl'), null);
 });
+
+for (const action of ['list', 'detail']) {
+  test('refuses a ' + action + ' result from another campaign', async t => {
+    const { root, click } = await workspace(t, '?campaign=synthetic-mission', action);
+    if (action === 'detail') await click('Review Application');
+    assert.match(root.textContent, /do not match the selected campaign/);
+    assert.doesNotMatch(root.textContent, /Demo|Guest|DEMO-01|demo@example.test/);
+    assert.equal(root.querySelector('article'), null);
+  });
+}

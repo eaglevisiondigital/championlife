@@ -1,7 +1,11 @@
 (() => {
  'use strict';const root=document.getElementById('staff-volunteers'),auth=window.ChampionLifeAuth,cfg=window.CHAMPION_LIFE_SUPABASE;if(!root)return;
  const el=(tag,text,attrs={})=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;for(const[k,v]of Object.entries(attrs))n.setAttribute(k,v);return n};let generation=0,user,status,content,offset=0,campaign=null,canControlIntake=false;
- const selectedCampaign=new URLSearchParams(location.search).get('campaign');
+ function matchesSelection(data,id){
+  if(campaign && data?.campaign_id===campaign && (id===undefined || data.id===id))return true;
+  status.textContent='The results do not match the selected campaign. Refresh and try again.';
+  return false;
+ }
  const summary=document.querySelector('.staff-page-heading h1 + p');
  const defaultSummary=summary?.textContent;
  function campaignSummary(mission){
@@ -28,7 +32,7 @@
   const g=++generation;
   content.replaceChildren();status.textContent='Loading…';
   const data=await rpc('list',{offset});
-  if(g!==generation)return;
+  if(g!==generation || !matchesSelection(data))return;
   status.textContent='';
   const mission=data.campaign_code==='st_thomas_2027';
   campaignSummary(mission);
@@ -59,7 +63,7 @@
   const g=++generation;
   content.replaceChildren();status.textContent='Loading…';
   const a=await rpc('detail',{id});
-  if(g!==generation)return;
+  if(g!==generation || !matchesSelection(a,id))return;
   status.textContent='';
   const mission=a.campaign_code==='st_thomas_2027';
   campaignSummary(mission);
@@ -117,7 +121,14 @@
     if(id){try{await list()}catch(error){showError(error,generation)}return}
     generation++;content.replaceChildren();status.textContent='Choose a campaign to review applications.';
    }
-   picker.addEventListener('change',()=>selectCampaign(picker.value));
+   picker.addEventListener('change',()=>{
+    const url=new URL(location.href);
+    if(picker.value)url.searchParams.set('campaign',picker.value);
+    else url.searchParams.delete('campaign');
+    history.replaceState(history.state,'',url);
+    selectCampaign(picker.value);
+   });
+   const selectedCampaign=new URLSearchParams(location.search).get('campaign');
    if(selectedCampaign!==null&&!campaigns.some(item=>item.id===selectedCampaign)){
     status.textContent='The requested volunteer campaign is unavailable for your access.';return;
    }
