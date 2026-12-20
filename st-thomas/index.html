@@ -91,7 +91,7 @@
             <input name="phone" type="tel" autocomplete="tel" maxlength="40" required>
           </label>
           <label>Email address
-            <input name="email" type="email" autocomplete="email" maxlength="320" pattern=".+@.+\..+" required>
+            <input name="email" type="email" autocomplete="email" maxlength="254" pattern=".+@.+\..+" required>
           </label>
         </div>
         <fieldset>
@@ -123,6 +123,8 @@
   const button = form.querySelector('button');
   const error = document.querySelector('#error');
   const confirmation = document.querySelector('#confirmation');
+  const fullName = form.elements.full_name;
+  fullName.addEventListener('input', () => fullName.setCustomValidity(''));
   const phone = form.elements.phone;
   phone.addEventListener('input', () => phone.setCustomValidity(''));
   form.addEventListener('submit', async event => {
@@ -135,6 +137,11 @@
     if (!form.reportValidity()) return;
     const fields = new FormData(form);
     const [first, ...rest] = fields.get('full_name').trim().split(/\s+/);
+    if (!rest.length || first.length > 100 || rest.join(' ').length > 100) {
+      fullName.setCustomValidity('Enter your first and last name, up to 100 characters each.');
+      fullName.reportValidity();
+      return;
+    }
     const caption = button.textContent;
     button.disabled = true;
     button.textContent = 'Saving your signup...';
@@ -150,9 +157,12 @@
         deposit_acknowledged: fields.has('deposit_acknowledged'),
         consent: false
       });
-      if (result.error || !result.status || result.status >= 300) throw Error('Save failed');
-    } catch {
-      error.textContent = 'We couldn’t confirm your signup. Please check your connection and try again.';
+      if (result.error) throw result.error;
+      if (!result.status || result.status >= 300) throw Error('Save failed');
+    } catch (failure) {
+      error.textContent = failure?.code === '23505'
+        ? 'A signup with this name and email already exists. Contact the church to update it.'
+        : 'We couldn’t confirm your signup. Please check your connection and try again.';
       error.hidden = false;
       button.textContent = caption;
       button.disabled = false;
