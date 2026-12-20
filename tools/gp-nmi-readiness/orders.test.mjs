@@ -1,0 +1,294 @@
+// Acceptance assembly + real migrations and service RPC in disposable PGlite.
+// All HTTP traffic is in-memory, including simulated Turnstile, sale and Query.
+import assert from 'node:assert/strict';
+import { createHmac, randomBytes, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { nmiOrder } from '../backend-tests/migration-order.mjs';
+import { bundle } from './edge-package.mjs';
+import { pin, organization, form, merchant, gateway, runtime } from './edge/runtime.mjs';
+
+const {PGlite} = createRequire(new URL('../backend-tests/package.json',import.meta.url))('@electric-sql/pglite');
+const db = new PGlite();
+const temp = await mkdtemp(join(process.cwd(),'.local-giving-test-'));
+const read = path => readFileSync(new URL(path,import.meta.url),'utf8');
+const scalar = async (sql,args=[]) => Object.values((await db.query(sql,args)).rows[0])[0];
+const origin = pin.origins[0];
+const routes = JSON.parse(read('owner-routes.template.json'));
+const env = new Map([['SUPABASE_URL',pin.project]]);
+for (const key of ['SUPABASE_SERVICE_ROLE_KEY','SUPABASE_ANON_KEY','NMI_GIVING_TURNSTILE_SECRET',
+  'NMI_GIVING_NETWORK_PEPPER','PAYMENTS_7FD20A07183940FBA8523A99DD2CBB1F_SANDBOX_V1',
+  'PAYMENTS_7FD20A07183940FBA8523A99DD2CBB1F_SANDBOX_WEBHOOK_V1']) {
+  env.set(key,'SYNTHETIC_LOCAL_PLACEHOLDER_NO_CREDENTIALS');
+}
+const sales = [];
+const lookups = [];
+const transportErrors = [];
+const withheld = /fixture-token-|fixture-vault-|SYNTHETIC_LOCAL_PLACEHOLDER|fixture-turnstile|customer_reference|vault_reference/;
+let handler, lastSqlError, failure, client=0;
+
+async function service(body) {
+  const {p_action,p_org,p_payload} = JSON.parse(body);
+  assert.equal(p_org,organization);
+  assert.doesNotMatch(body,/fixture-token-|fixture-turnstile|payment_token|challenge_token/);
+  await db.exec('set role service_role');
+  try {
+    return Response.json(await scalar('select public.nmi_giving_service($1,$2,$3)',[p_action,p_org,p_payload]));
+  } catch (error) {
+    lastSqlError = p_action+': '+error.message;
+    return Response.json({}, {status:409});
+  } finally { await db.exec('reset role'); }
+}
+
+async function transport(url,{body,method}) {
+  try {
+    assert.equal(method,'POST');
+    if(url===pin.project+'/rest/v1/rpc/nmi_giving_service') return await service(body);
+    if(url==='https://challenges.cloudflare.com/turnstile/v0/siteverify') {
+      assert.equal(body.get('response'),'fixture-turnstile');
+      return Response.json({success:true,hostname:new URL(origin).hostname,action:'nmi_giving'});
+    }
+    if(url==='https://sandbox.nmi.com/api/v5/payments/sale') {
+      const sent=JSON.parse(body);
+      const id='fixture-sale-'+(sales.length+1);
+      const customer=sent.customer_vault?.add_customer ? 'fixture-vault-'+id : undefined;
+      sales.push({sent,id,customer});
+      if(failure==='decline' || (failure==='second-decline' && sent.payment_details.customer_vault_id))
+        return Response.json({response:'2',response_code:'200'});
+      return Response.json({response:'1',id,processor_id:sent.processor_id,currency:sent.currency,
+        amount:sent.amount.toFixed(2),customer_vault_id:failure==='missing-vault'?undefined:customer});
+    }
+    if(url==='https://sandbox.nmi.com/api/query.php') {
+      const {id,sent}=sales.find(s=>s.id===body.get('transaction_id'));
+      const order=failure==='wrong-order' ? 'different-order' : sent.order_details.order_id;
+      lookups.push(id);
+      // Withdraw the simulated permission immediately after the first sale.
+      // The next claim must consult the current approval before dispatch.
+      if(failure==='revoked') await db.exec('delete from private.gp_test_vault_permissions');
+      return new Response('<nm_response><transaction><transaction_id>'+id+'</transaction_id>'+
+        '<order_id>'+order+'</order_id><processor_id>'+sent.processor_id+'</processor_id>'+
+        '<amount>'+sent.amount.toFixed(2)+'</amount><currency>'+sent.currency+'</currency>'+
+        '<condition>complete</condition></transaction></nm_response>');
+    }
+    throw Error('Unexpected external request');
+  } catch(error) {
+    // The real handler masks failures. Surface transport assertions to the test.
+    transportErrors.push(error);
+    throw error;
+  }
+}
+
+async function request(payload,expected=200) {
+  lastSqlError=undefined;
+  const res=await handler(new Request(pin.project+'/functions/v1/nmi-giving',{
+    method:'POST',headers:{Origin:origin,'Content-Type':'application/json','CF-Connecting-IP':'192.0.2.'+client},
+    body:JSON.stringify({organization_id:organization,...payload})
+  }));
+  if(transportErrors.length) throw transportErrors[0];
+  const text=await res.text();
+  assert.doesNotMatch(text,withheld);
+  if(payload.capability) assert.ok(!text.includes(payload.capability));
+  assert.equal(res.headers.get('Access-Control-Allow-Origin'),origin);
+  assert.ok([expected].flat().includes(res.status),payload.action+' gave HTTP '+res.status+' '+(lastSqlError||''));
+  return JSON.parse(text);
+}
+
+async function checkout(currency,lines,frequency='once') {
+  client++;
+  const capability=randomBytes(32).toString('hex');
+  const view=await request({action:'create',form_id:form,currency,frequency,lines,capability,
+    request_key:randomUUID(),challenge_token:'fixture-turnstile',receipt_email:'synthetic@example.invalid'});
+  assert.equal(view.currency,currency);
+  assert.equal(view.legs.length,lines.length);
+  assert.ok(view.legs.every(l=>l.merchant_reference===merchant));
+  const first=view.legs.find(l=>l.fund_id===lines[0].fund_id);
+  const auth={session_id:view.session_id,capability};
+  const payload={...auth,action:'execute',operation:'sale',leg_id:first.id,request_key:randomUUID(),
+    payment_token:'fixture-token-'+randomUUID(),save_method:lines.length>1 || frequency==='monthly'};
+  return {view,auth,payload,lines,currency,frequency};
+}
+
+const ledgerCount = id => scalar('select count(*)::int from public.giving_ledger where session_id=$1',[id]);
+async function success({view,auth,payload,lines,currency,frequency}) {
+  assert.equal(view.order_ready,true);
+  const before=sales.length, queried=lookups.length;
+  const result=await request(payload);
+  assert.equal(result.session_id,view.session_id);
+  assert.equal(result.status,'success',lastSqlError);
+  assert.equal(result.receipt.currency,currency);
+  assert.equal(result.receipt.delivery,'held');
+  assert.equal(result.receipt.total_minor,String(lines.reduce((sum,l)=>sum+Number(l.amount_minor),0)));
+  assert.equal(result.legs.length,lines.length);
+  assert.equal(await ledgerCount(view.session_id),lines.length);
+  const legs=sales.slice(before);
+  assert.equal(legs.length,lines.length);
+  assert.deepEqual(lookups.slice(queried),legs.map(l=>l.id));
+  assert.equal(new Set(legs.map(l=>l.sent.order_details.order_id)).size,lines.length);
+  assert.equal(legs.filter(l=>l.sent.payment_details.payment_token).length,1);
+  assert.deepEqual(legs[0].sent.payment_details,{payment_token:payload.payment_token});
+  assert.equal(Boolean(legs[0].customer),payload.save_method);
+  const persisted=(await db.query(`select l.id, l.provider_reference, l.currency, l.amount_minor::text,
+      l.route_snapshot->>'external_processor_id' as processor, ln.fund_id, a.id as attempt
+    from public.giving_transaction_legs l join public.giving_session_lines ln on l.id=ln.leg_id
+    join private.payments_operations x on x.leg_id=l.id and x.operation='sale'
+    join private.nmi_giving_attempts a on a.id=x.id and a.session_id=l.session_id
+    where l.session_id=$1 and l.status='settled' and a.state='completed' and l.organization_id=$2`,
+    [view.session_id,organization])).rows;
+  assert.equal(persisted.length,lines.length);
+  for(const [idx,{id,sent}] of legs.entries()) {
+    const leg=persisted.find(l=>l.provider_reference===id);
+    const line=lines.find(l=>l.fund_id===leg.fund_id);
+    assert.equal(sent.order_details.order_id,leg.attempt);
+    assert.equal(sent.dup_seconds,1200);
+    assert.equal(sent.customer_receipt,false);
+    assert.equal(sent.processor_id,leg.fund_id.endsWith('44')?routes['sowgo-outreach'].processor_id:routes.online.processor_id);
+    assert.equal(leg.processor,sent.processor_id);
+    assert.equal(leg.currency,currency);
+    assert.equal(sent.currency,currency);
+    assert.equal(leg.amount_minor,line.amount_minor);
+    assert.equal(sent.amount,Number(line.amount_minor)/100);
+    assert.equal(result.legs.find(l=>l.id===leg.id).fund_id,leg.fund_id);
+    if(idx>0) {
+      assert.deepEqual(sent.payment_details,{customer_vault_id:legs[0].customer});
+      assert.equal(sent.customer_vault,undefined);
+      assert.equal(sent.cit_mit.initial_transaction_id,legs[0].id);
+      assert.equal(sent.cit_mit.initiated_by,'customer');
+    }
+  }
+  const replay=await request(payload);
+  assert.equal(replay.session_id,view.session_id);
+  assert.equal(replay.status,'success');
+  assert.equal(sales.length,before+lines.length);
+  assert.equal(await ledgerCount(view.session_id),lines.length);
+  const activeBindings=()=>scalar('select count(*)::int from private.nmi_giving_vault_bindings where session_id=$1 and active',[view.session_id]);
+  assert.equal(await activeBindings(),frequency==='monthly'?1:0);
+  if(frequency==='monthly') {
+    const [schedule]=result.recurring;
+    assert.equal(schedule.status,'active');
+    assert.equal(schedule.fund_id,lines[0].fund_id);
+    assert.equal(schedule.currency,currency);
+    assert.equal(schedule.amount_minor,lines[0].amount_minor);
+    assert.ok(Date.parse(schedule.next_run_at)>Date.now());
+    await request({...auth,action:'execute',operation:'recurring_cancel',request_key:randomUUID(),
+      capability:randomBytes(32).toString('hex'),leg_id:payload.leg_id,instruction_id:schedule.id},409);
+    assert.equal(await activeBindings(),1);
+    const cancel=await request({...auth,action:'execute',operation:'recurring_cancel',request_key:randomUUID(),
+      leg_id:payload.leg_id,instruction_id:schedule.id});
+    assert.equal(cancel.recurring[0].status,'cancelled');
+    assert.equal(cancel.recurring[0].next_run_at,null);
+    assert.equal(await activeBindings(),0);
+    assert.equal(sales.length,before+lines.length);
+  }
+}
+
+try {
+  for(const file of [...bundle('nmi-giving').files,...bundle('nmi-giving-webhook').files]) {
+    const out=join(temp,file.name);
+    await mkdir(dirname(out),{recursive:true});
+    await writeFile(out,file.content);
+  }
+  const {createGivingHandler}=await import(pathToFileURL(join(temp,'nmi-giving/gateway.mjs')));
+  const {createGivingWebhook}=await import(pathToFileURL(join(temp,'nmi-giving-webhook/gateway.mjs')));
+  const hook=runtime(env,true);
+  const receiver=createGivingWebhook(hook.config,transport,hook.readSecret);
+  const {config,readSecret}=runtime(env);
+  handler=createGivingHandler(config,transport,readSecret);
+  await db.exec(read('../backend-tests/fixtures/supabase-test-bootstrap.sql'));
+  await db.exec(read('../../supabase/bootstrap/automatic-rls.sql'));
+  for(const name of nmiOrder) await db.exec(read('../../supabase/migrations/'+name));
+  await db.exec(`
+    insert into auth.users(id,email,email_confirmed_at) values(gen_random_uuid(),'gp-item2-audit@example.invalid',now());
+    insert into public.organizations(id,slug,name,kind)
+      values('4e248565-53a4-4d16-a63a-bbbb88369100','gp-giving-item2-acceptance','SYNTHETIC ancestry','church');
+    insert into private.nmi_giving_forms(id,organization_id,slug,label)
+      values('4e248565-53a4-4d16-a63a-bbbb88369102','4e248565-53a4-4d16-a63a-bbbb88369100','gp-giving-item2','SYNTHETIC ancestry');
+  `);
+  for(const name of ['stage-test','late-webhook','test-bindings','shared-test','test-currencies','monthly','orders']) {
+    await db.exec(read(name+'.sql'));
+  }
+  assert.equal(await scalar('select private.gp_stage_test_merchant($1,$2,$3)',[merchant,routes,'PGLITE-NONKEY-FORSQL-MOCKUP']),'STAGED_HELD');
+  const showForm=()=>request({action:'form',form_id:form});
+  assert.equal((await showForm()).available,false);
+  assert.equal(await scalar("select private.gp_test_window('1376550',true)"),'TEST_OPEN');
+  const page=await showForm();
+  assert.deepEqual(page.currencies,['USD','CAD']);
+  assert.equal(page.monthly_allowed,true);
+  const line=(label,minor)=>({fund_id:page.funds.find(f=>f.label===label).id,amount_minor:String(minor)});
+  const multi=minor=>[line('Online',minor),line('Youth',minor+1),line('SowGo Outreach',minor+2)];
+  const blocked=await checkout('USD',multi(130));
+  assert.equal(blocked.view.order_ready,false);
+  await request(blocked.payload,409);
+  assert.match(lastSqlError,/cross-processor vault permission held/);
+  assert.equal(sales.length,0);
+  assert.equal(await ledgerCount(blocked.view.session_id),0);
+  // This evidence marker only exists during this disposable, offline PGlite run.
+  await db.exec("insert into private.gp_test_vault_permissions(proof_reference) values ('SIMULATED-PARTNER-CONFIRMATION')");
+  await request({...blocked.payload,save_method:false},409);
+  await request({...blocked.payload,capability:randomBytes(32).toString('hex')},409);
+  await request({...blocked.payload,leg_id:randomUUID()},409);
+  assert.equal(sales.length,0);
+  assert.equal(await scalar('select count(*)::int from private.nmi_giving_attempts where session_id=$1',[blocked.view.session_id]),0);
+  for(const currency of page.currencies) {
+    await success(await checkout(currency,[line('Youth',141)]));
+    await success(await checkout(currency,multi(150)));
+    await success(await checkout(currency,[line('SowGo Outreach',162)],'monthly'));
+  }
+  // Signed events trigger independent Query read-back. An order mismatch
+  // must stay under review even when every other field is correct.
+  for(const correct of [false,true]) {
+    const {payload,view}=await checkout('CAD',[line('Kids',correct?221:222)]);
+    failure='wrong-order';
+    assert.equal((await request(payload)).status,'pending');
+    assert.equal(await ledgerCount(view.session_id),0);
+    const {id,sent}=sales.at(-1);
+    const raw=JSON.stringify({event_id:randomUUID(),event_type:'transaction.sale.success',
+      event_body:{merchant:{id:merchant},transaction_id:id,processor_id:sent.processor_id,features:{is_test_mode:true}}});
+    const signature=createHmac('sha256',env.get('PAYMENTS_7FD20A07183940FBA8523A99DD2CBB1F_SANDBOX_WEBHOOK_V1'))
+      .update('fixture.'+raw).digest('hex');
+    if(correct) failure=undefined;
+    const before=lookups.length;
+    for(const duplicate of [false,true]) {
+      const res=await receiver(new Request(pin.project+'/functions/v1/nmi-giving-webhook?organization='+organization+'&gateway='+gateway,
+        {method:'POST',body:raw,headers:{'Webhook-Signature':'t=fixture,s='+signature}}));
+      if(transportErrors.length) throw transportErrors[0];
+      assert.equal(res.status,200,lastSqlError);
+      assert.deepEqual(await res.json(),{accepted:true,duplicate});
+      assert.deepEqual(lookups.slice(before),[id]);
+      assert.equal(await ledgerCount(view.session_id),correct?1:0);
+      assert.equal(await scalar('select status from public.giving_transaction_legs where session_id=$1',[view.session_id]),
+        correct?'settled':'created');
+    }
+    failure=undefined;
+  }
+  console.log('PASS signed webhook matched original attempt, rejected a mismatched order, suppressed duplicate lookup.');
+  for(const [i,scenario] of ['decline','wrong-order','missing-vault','second-decline','revoked'].entries()) {
+    const order=await checkout('USD',multi(170+10*i));
+    failure=scenario;
+    const before=sales.length;
+    await request(order.payload,scenario==='revoked'?409:200);
+    const sent=scenario==='second-decline'?2:1;
+    assert.equal(sales.length,before+sent,scenario);
+    assert.equal(await ledgerCount(order.view.session_id),['decline','wrong-order'].includes(scenario)?0:1);
+    const replay=await request(order.payload);
+    assert.equal(replay.status,({decline:'declined','wrong-order':'pending','missing-vault':'partial',
+      'second-decline':'partial',revoked:'pending'})[scenario]);
+    assert.equal(sales.length,before+sent,scenario+' replay');
+    failure=undefined;
+  }
+  const lines=[line('Kids',210)];
+  const decline=await checkout('CAD',lines);
+  failure='decline';
+  assert.equal((await request(decline.payload)).status,'declined');
+  assert.equal(await ledgerCount(decline.view.session_id),0);
+  failure=undefined;
+  await success(await checkout('CAD',lines));
+  assert.equal(await scalar("select private.gp_test_window('1376550',false)"),'HELD');
+  assert.equal((await showForm()).available,false);
+  console.log('PASS local assembly and PGlite. USD/CAD, monthly cancellation, one token, per-leg Query, vault permission, declines, mismatches and replay protection.');
+} finally {
+  await db.close();
+  await rm(temp,{recursive:true,force:true});
+}

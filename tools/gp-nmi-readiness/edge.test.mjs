@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os';
 import {join,dirname} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {names,bundle,acceptanceAdapter} from './edge-package.mjs';
-import {runtime,pin,form,gateway,organization,merchant} from './edge/runtime.mjs';
+import {runtime,pin,form,gateway,organization,merchant,scoped} from './edge/runtime.mjs';
 const tmp=await mkdtemp(join(tmpdir(),'gp-edges-'));
 const url=pin.project+'/functions/v1/nmi-giving';
 const origin=pin.origins[0];
@@ -26,6 +26,16 @@ async function mockFetch(path,{body}) {
   throw Error('Unexpected RPC');
 }
 try{
+  const line={fund_id:organization.slice(0,-2)+'41',amount_minor:'125'};
+  const checkout={...ids,action:'create',lines:[line],currency:'CAD',frequency:'monthly'};
+  assert.equal(scoped(checkout),true);
+  assert.equal(scoped({...checkout,currency:'USD',frequency:'once'}),true);
+  for(const change of [{currency:'EUR'},{currency:undefined},{frequency:'weekly'},{starts_on:'2027-01-01'},
+    {operation:'recurring_create'},{lines:[]},{lines:[line,{...line,fund_id:form}]},
+    {frequency:'once',lines:[line,line]}, {lines:[{...line,currency:'USD'}]},
+    {lines:[{...line,amount_minor:'-1'}]},{lines:[{...line,processor_id:'ccprocessora'}]}]) {
+    assert.equal(scoped({...checkout,...change}),false);
+  }
   const adapterPath='_shared/payments/nmi.mjs';
   const shared=await readFile(new URL('../../supabase/functions/'+adapterPath,import.meta.url),'utf8');
   for(const changed of [shared.replace('dup_seconds:900','dup_seconds:901'),shared+shared]){

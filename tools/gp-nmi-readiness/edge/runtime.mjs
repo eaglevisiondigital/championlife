@@ -10,11 +10,19 @@ const origin = 'https://deploy-preview-237--championlifechurch.netlify.app';
 export const pin = Object.freeze({name:'champion-life-nmi-giving-acceptance',project,origins:Object.freeze([origin])});
 
 export function scoped(data) {
-  return data.organization_id===organization &&
+  if (data.action==='create') {
+    if (!['USD','CAD'].includes(data.currency) || !['monthly','once'].includes(data.frequency) ||
+        !Array.isArray(data.lines) || !data.lines.length || data.lines.length>6 ||
+        data.frequency==='monthly' && data.lines.length!==1 ||
+        data.lines.some(l=>!l || typeof l.fund_id!=='string' || typeof l.amount_minor!=='string' ||
+          !/^[1-9][0-9]{0,12}$/.test(l.amount_minor) || Object.keys(l).some(k=>!['fund_id','amount_minor'].includes(k))) ||
+        new Set(data.lines.map(l=>l.fund_id.toLowerCase())).size!==data.lines.length) return false;
+  } else if (data.frequency!==undefined || data.currency!==undefined) return false;
+  return data.organization_id===organization && data.starts_on===undefined &&
     (data.form_id===undefined || data.form_id===form) &&
     (data.gateway_id===undefined || data.gateway_id===gateway) &&
-    (data.frequency===undefined || data.frequency==='once') &&
-    !['recurring_create','recurring_cancel','recurring_pause'].includes(data.operation);
+    !['recurring_create','recurring_pause'].includes(data.operation) &&
+    (data.operation!=='recurring_cancel' || (data.action==='execute' && data.instruction_id && !data.payment_token));
 }
 
 // Static non-secret controls for the exact test project. Never inherit another preview's flags.

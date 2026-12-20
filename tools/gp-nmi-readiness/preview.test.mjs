@@ -16,6 +16,11 @@ const project = 'https://rypmibgtfdynbxcrdtvc.supabase.co';
 const organization = '7fd20a07-1839-40fb-a852-3a99dd2cbb10';
 const form = '7fd20a07-1839-40fb-a852-3a99dd2cbb11';
 const checkout = '/nmi-giving.html?organization=' + organization + '&form=' + form;
+const online = '7fd20a07-1839-40fb-a852-3a99dd2cbb41';
+const outreach = '7fd20a07-1839-40fb-a852-3a99dd2cbb44';
+const partnerPaths = ['/give.html','/outreach-giving.html','/outreach-partner.html','/outreach-give/'];
+const pageFile = path => path.slice(1) + (path.endsWith('/')?'index.html':'');
+const partnerLogo = 'assets/images/sowgo-logo-light.png';
 const sentinel = 'SERVER_ONLY_FIXTURE_NO_VALUE';
 const base = {
   CONTEXT:'deploy-preview', NETLIFY:'true', DEPLOY_PRIME_URL:origin, REVIEW_ID:'237',
@@ -45,18 +50,18 @@ try {
     ...['operations','refund','work','issues','session','transactions','transaction-detail',
         'reconciliation','recurring','method-management'].map(x=>'staff-payment-'+x+'.html'),
     ...['giving','payments','outreach-campaigns','staff-workspace','payment-operations'].map(x=>'assets/css/'+x+'.css'),
-    ...['champion-life-auth','outreach-staff-common','giving-utils','nmi-component','nmi-public-giving',
+    ...['champion-life-auth','outreach-staff-common','giving-utils','nmi-component',
         'nmi-giving-client','nmi-staff-execution','payment-operations','payments','payment-operations-summary',
         'staff-workspace'].map(x=>'assets/js/'+x+'.js'),
     'assets/images/logo-gold.png'
   ];
-  for (const file of [...assets,'tools/site-build/public-files.json']) {
+  for (const file of [...assets,partnerLogo,'tools/site-build/public-files.json']) {
     await mkdir(dirname(join(root,file)),{recursive:true});
     await copyFile(join(source,file),join(root,file));
   }
   await writeFile(join(root,'assets/js/supabase-config.js'),sentinel);
   const expected = [...assets,'_headers','index.html','robots.txt','preview-status.json',
-    'assets/js/nmi-giving-config.js','assets/js/supabase-config.js'];
+    'assets/js/nmi-giving-config.js','assets/js/supabase-config.js','assets/js/nmi-public-giving.js'];
   for (const patch of [
     {CONTEXT:'production'},{CONTEXT:'branch-deploy'},{NETLIFY:'false'},{REVIEW_ID:'238'},
     {DEPLOY_PRIME_URL:origin+'/'},{DEPLOY_PRIME_URL:'https://other.invalid'},
@@ -88,8 +93,9 @@ try {
     assert.equal(result.output,output);
     const files = (await readdir(output,{recursive:true,withFileTypes:true}))
       .filter(entry=>entry.isFile()).map(entry=>join(entry.parentPath,entry.name).slice(output.length+1));
-    assert.deepEqual(files.sort(),[...expected,...(enabled?['_redirects']:[])].sort());
+    assert.deepEqual(files.sort(),[...expected,...(enabled?[partnerLogo,...partnerPaths.map(pageFile)]:[])].sort());
     assert.equal(result.files,files.length);
+    assert.equal(await read('assets/js/nmi-public-giving.js'),await readFile(new URL('./donor.js',import.meta.url),'utf8'));
     assert.deepEqual(JSON.parse(await read('preview-status.json')),{
       commit:base.COMMIT_REF, origin, project, merchant:'1376550', mode:'sandbox',
       publicConfiguration:enabled?'ready':'held'
@@ -110,7 +116,7 @@ try {
       if (!enabled) assert(!text.includes(site.NMI_GIVING_PUBLIC_SITE_KEY) &&
         !text.includes(pub.CHAMPION_PREVIEW_SUPABASE_PUBLISHABLE_KEY),file);
       if (file.endsWith('.html')) {
-        for (const [,url] of text.matchAll(/(?:src|href)="(assets\/[^"]+)"/g))
+        for (const [,url] of text.matchAll(/(?:src|href)="\/?(assets\/[^"]+)"/g))
           assert(files.includes(url),file+' references an absent file '+url);
       }
     }
@@ -118,12 +124,20 @@ try {
       assert.equal(await read('index.html'),await read('nmi-giving.html'));
       assert.doesNotMatch(await read('nmi-giving.html'),/<(?:script|a |form|iframe|input)/i);
     } else {
-      assert.equal(await read('_redirects'),'/give.html / 302\n/outreach-giving.html / 302\n');
+      for (const path of partnerPaths) {
+        const html = await read(pageFile(path));
+        assert.doesNotMatch(html,/givehub|https?:|<script|<iframe|<form|<input/i);
+        for (const [,link] of html.matchAll(/href="([^"]+)"/g)) {
+          const url = new URL(link.replaceAll('&amp;','&'),origin+path);
+          assert.equal(url.origin,origin);
+          assert(files.includes(pageFile(url.pathname)),'Missing local destination '+url.pathname);
+        }
+      }
       assert.equal(await read('nmi-giving.html'),await readFile(join(source,'nmi-giving.html'),'utf8'));
     }
     if (env===base || enabled) await offlineBrowser(enabled,new Set(files),headers);
   }
-  console.log('PASS PR 237 isolated build, pin and input guards, exact files, held → ready → held, offline Chromium donor and origin checks. Zero external requests.');
+  console.log('PASS PR 237 isolated build, pin and input guards, exact files, held → ready → held, offline Chromium partner, donor and origin checks. Zero external requests.');
 } finally {
   await rm(root,{recursive:true,force:true});
 }
@@ -139,12 +153,13 @@ async function offlineBrowser(enabled,files,headers) {
     const csp = headers.match(/Content-Security-Policy: (.*)/)[1];
     const alternate = 'https://unapproved.invalid';
     const errors = [], actions = [];
+    let formHeld = false;
     const types = {'.html':'text/html','.js':'text/javascript','.css':'text/css','.png':'image/png'};
     await context.route('**/*',async route=>{
       const request=route.request(), url=new URL(request.url());
       const js=body=>route.fulfill({contentType:'text/javascript',body});
       if ([origin,alternate].includes(url.origin) && request.method()==='GET') {
-        const file=url.pathname.slice(1)||'index.html';
+        const file=pageFile(url.pathname);
         if (files.has(file)) return route.fulfill({path:join(output,file),contentType:types[extname(file)],
           headers:{'Content-Security-Policy':csp}});
       }
@@ -152,12 +167,15 @@ async function offlineBrowser(enabled,files,headers) {
       if (url.href===project+'/functions/v1/nmi-giving' && enabled && request.method()==='POST') {
         actions.push(request.postDataJSON());
         if(request.headers().apikey !== pub.CHAMPION_PREVIEW_SUPABASE_PUBLISHABLE_KEY) errors.push('apikey mismatch');
+        if (formHeld) return route.fulfill({status:503,headers:{'access-control-allow-origin':origin},json:{status:'held'}});
         return route.fulfill({headers:{'access-control-allow-origin':origin},json:{
-          available:true, label:'Synthetic giving', recurring_allowed:false,
-          funds:[{id:'fixture-one',label:'Online'},{id:'fixture-two',label:'Youth'}]
+          available:true, sandbox:true, label:'Synthetic giving', form_id:form, currency:'USD',
+          currencies:['USD','CAD'], monthly_allowed:true, recurring_allowed:false,
+          funds:[{id:online,label:'Online'}, {id:'7fd20a07-1839-40fb-a852-3a99dd2cbb42',label:'Youth'},
+            {id:outreach,label:'SowGo Outreach'}]
         }});
       }
-      if (url.href==='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit')
+      if (!formHeld && url.href==='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit')
         return js("window.turnstile={render(el,opts){if(opts.action!=='nmi_giving'||opts.sitekey!=='fixture_widget_public_only')throw Error('Wrong challenge binding');opts.callback('synthetic');return 1}}");
       errors.push(url.origin+url.pathname);
       return route.abort();
@@ -167,13 +185,25 @@ async function offlineBrowser(enabled,files,headers) {
     page.setDefaultTimeout(5000);
     await page.goto(origin+'/');
     if (enabled) {
+      assert.equal(await page.getByRole('navigation',{name:'Partner pages'}).getByRole('link').count(),2);
       await page.getByRole('link',{name:'Check test availability'}).click();
       assert.equal(page.url(),origin+checkout);
+      assert.equal(await page.locator('#donor-frequency').inputValue(),'monthly');
+      await page.locator('#donor-frequency').selectOption('once');
       await page.getByRole('button',{name:'Add another designation'}).click();
-      assert.equal(await page.getByLabel('Designation',{exact:true}).count(),2);
+      assert.equal(await page.getByRole('combobox',{name:'Designation',exact:true}).count(),2);
       assert(await page.getByRole('button',{name:'Continue to secure payment'}).isEnabled());
       await page.goto(alternate+checkout);
       await page.getByText(/Secure sandbox giving is unavailable/).waitFor();
+      assert.deepEqual(actions,[{action:'form',organization_id:organization,form_id:form}]);
+      await verifyPartnerPages(page,actions);
+      // The partner pages can be reviewed while checkout is held, without opening payment fields.
+      actions.length=0;
+      formHeld=true;
+      await page.goto(origin+'/outreach-partner.html');
+      await page.getByRole('link',{name:'Give monthly'}).click();
+      await page.getByText(/Secure sandbox giving is unavailable/).waitFor();
+      assert.equal(await page.locator('form,button,input,iframe').count(),0);
       assert.deepEqual(actions,[{action:'form',organization_id:organization,form_id:form}]);
     } else {
       await page.goto(origin+checkout);
@@ -183,4 +213,38 @@ async function offlineBrowser(enabled,files,headers) {
     }
     assert.deepEqual(errors,[]);
   } finally { await browser.close(); }
+}
+
+async function verifyPartnerPages(page,actions) {
+  await page.setViewportSize({width:360,height:800});
+  for (const path of partnerPaths) {
+    const isChurch = path==='/give.html';
+    const fund = isChurch ? online : outreach;
+    for (const [index,frequency] of ['monthly','once'].entries()) {
+      actions.length=0;
+      await page.goto(origin+path);
+      assert.equal(await page.locator('h1').innerText(),isChurch?'Give to Champion Life':'Partner with SowGo');
+      assert(await page.getByText('TEST ONLY',{exact:true}).isVisible());
+      assert(await page.locator('header img').evaluate(img=>img.naturalWidth>0));
+      assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      const text=await page.locator('body').innerText();
+      assert.doesNotMatch(text,/\$|\d|suggested|tier|DBA SowGo/i);
+      const links=page.getByRole('navigation',{name:'Giving frequency'}).getByRole('link');
+      assert.deepEqual(await links.allInnerTexts().then(labels=>labels.map(label=>label.replace(/\s*→$/,'').trim())),
+        ['Give monthly','Make a one-time gift']);
+      const link=links.nth(index);
+      const description=await link.getAttribute('aria-describedby');
+      assert.equal(description,'details');
+      const details=page.locator('#'+description);
+      assert(await details.isVisible());
+      assert.match(await details.innerText(),/tax-deductible to the extent allowed by law\. Test gifts have no tax value\./);
+      assert.match(await details.innerText(),/Preview hosted by Living Faith Christian Center INC DBA Champion Life\./);
+      assert.deepEqual(actions,[]);
+      await link.click();
+      assert.equal(page.url(),origin+checkout+'&frequency='+frequency+'&fund='+fund);
+      assert.equal(await page.locator('#donor-frequency').inputValue(),frequency);
+      assert.equal(await page.locator('#donor-fund').inputValue(),fund);
+      assert.deepEqual(actions,[{action:'form',organization_id:organization,form_id:form}]);
+    }
+  }
 }

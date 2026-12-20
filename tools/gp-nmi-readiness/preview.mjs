@@ -1,6 +1,8 @@
 // Only the dedicated PR builds this package. Never import a production browser config.
 import {readFile, writeFile, mkdir, copyFile, rm, realpath} from 'node:fs/promises';
 import {join, resolve} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {partnerPages} from './partner-pages.mjs';
 const target = JSON.parse(await readFile(new URL('./target.json',import.meta.url)));
 const project = 'https://rypmibgtfdynbxcrdtvc.supabase.co';
 const origin = 'https://deploy-preview-237--championlifechurch.netlify.app';
@@ -15,7 +17,7 @@ const assets = [
   'assets/css/giving.css','assets/css/payments.css','assets/css/outreach-campaigns.css',
   'assets/css/staff-workspace.css','assets/css/payment-operations.css','assets/images/logo-gold.png',
   'assets/js/champion-life-auth.js','assets/js/outreach-staff-common.js','assets/js/giving-utils.js',
-  'assets/js/nmi-component.js','assets/js/nmi-public-giving.js','assets/js/nmi-giving-client.js',
+  'assets/js/nmi-component.js','assets/js/nmi-giving-client.js',
   'assets/js/nmi-staff-execution.js','assets/js/payment-operations.js','assets/js/payments.js',
   'assets/js/payment-operations-summary.js','assets/js/staff-workspace.js',
   ...staff
@@ -45,16 +47,20 @@ function landing(enabled, sha) {
 body{margin:0;background:#f4f6f2;color:#183d36;font:17px/1.55 system-ui,sans-serif}main{margin:12vh auto;padding:2rem;max-width:34rem}
 small{font-weight:700;letter-spacing:.08em}h1{font-size:clamp(2rem,6vw,3rem);letter-spacing:-.04em;line-height:1.1}
 a{display:inline-block;background:#185f50;color:white;text-decoration:none;padding:.8rem 1.3rem;border-radius:.45rem}
+nav{display:flex;flex-wrap:wrap;gap:1rem;margin-top:1.5rem}nav a{background:none;color:inherit;padding:0;text-decoration:underline}
 footer{margin-top:2rem;border-top:1px solid #bbcec8;padding-top:1rem;font-size:.85rem}</style></head>
 <body><main><small>GLOBAL PROPEL &nbsp; / &nbsp; GIVING</small><h1>${enabled?'NMI test checkout':'Test checkout on hold'}</h1>
 <p>Champion Life Giving TEST · Gateway 1376550</p>
 ${enabled?'<p>For supervised testing only. Use synthetic donor details and approved NMI test cards.</p><a href="'+donor.replace('&','&amp;')+'">Check test availability</a>':'<p>Owner setup is pending. Payment entry is disabled. No donation can be made on this page.</p>'}
+${enabled?'<nav aria-label="Partner pages"><a href="/give.html">Champion Life giving</a><a href="/outreach-partner.html">SowGo Outreach giving</a></nav>':''}
 <footer>Acceptance preview 237 &nbsp;·&nbsp; Build ${sha.slice(0,12)}</footer></main></body></html>`;
 }
 export async function buildGivingPreview({root,env,output}) {
   const {publishableKey,...config}=resolvePreview(env);
   if (resolve(output)!==resolve(root,'dist')) throw Error('Unexpected preview output.');
   const content=landing(config.enabled,env.COMMIT_REF);
+  const donorScript=fileURLToPath(new URL('./donor.js',import.meta.url));
+  if(await realpath(donorScript)!==donorScript)throw Error('Unexpected preview symlink.');
   const files={
     'index.html':content, 'nmi-giving.html':content, 'robots.txt':'User-agent: *\nDisallow: /\n',
     'preview-status.json':JSON.stringify({commit:env.COMMIT_REF,origin,project,merchant:target.merchant,
@@ -66,17 +72,19 @@ export async function buildGivingPreview({root,env,output}) {
   Content-Security-Policy: default-src 'self'; script-src 'self' https://cdn.jsdelivr.net https://secure.networkmerchants.com https://challenges.cloudflare.com; frame-src https://secure.nmi.com https://challenges.cloudflare.com; connect-src 'self' ${project} https://secure.nmi.com https://secure.networkmerchants.com https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
 `,
     'assets/js/supabase-config.js':'window.CHAMPION_LIFE_SUPABASE = '+JSON.stringify(config.enabled?{url:project,publishableKey}:null)+';\n',
-    'assets/js/nmi-giving-config.js':'window.CHAMPION_NMI_GIVING = '+JSON.stringify(config)+';\n'
+    'assets/js/nmi-giving-config.js':'window.CHAMPION_NMI_GIVING = '+JSON.stringify(config)+';\n',
+    'assets/js/nmi-public-giving.js':await readFile(donorScript,'utf8')
   };
   if (config.enabled) {
     const page=join(root,'nmi-giving.html');
     if(await realpath(page)!==resolve(page))throw Error('Unexpected preview symlink.');
     files['nmi-giving.html']=await readFile(page,'utf8');
-    // No production pages or fundraising links are shipped. Fallback exits to the test notice.
-    files['_redirects']='/give.html / 302\n/outreach-giving.html / 302\n';
+    // Generate sandbox pages, never copy the production pages or embed their payment links.
+    Object.assign(files,partnerPages(donor));
   }
+  const staticFiles=config.enabled?[...assets,'assets/images/sowgo-logo-light.png']:assets;
   await rm(output,{recursive:true,force:true});
-  for (const file of [...Object.keys(files),...assets]) {
+  for (const file of [...Object.keys(files),...staticFiles]) {
     const dest=join(output,file);
     await mkdir(join(dest,'..'),{recursive:true});
     if (Object.hasOwn(files,file)) {await writeFile(dest,files[file]); continue;}
@@ -86,5 +94,5 @@ export async function buildGivingPreview({root,env,output}) {
       await writeFile(dest,(await readFile(source,'utf8')).replace('/* GATE0_ROUTES */ []',JSON.stringify(staff)));
     } else await copyFile(source,dest);
   }
-  return {files:Object.keys(files).length+assets.length,context:env.CONTEXT,backend:config.enabled?'acceptance':'held',output};
+  return {files:Object.keys(files).length+staticFiles.length,context:env.CONTEXT,backend:config.enabled?'acceptance':'held',output};
 }

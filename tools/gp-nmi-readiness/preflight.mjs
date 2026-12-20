@@ -29,7 +29,9 @@ try {
   else {
     requireCheck(formReply.code===200 && result.sandbox===true && result.available===(mode==='open'),'Unexpected form state');
     if(mode==='open'){
-      requireCheck(result.form_id===form && result.recurring_allowed===false && result.currency==='USD' &&
+      requireCheck(result.form_id===form && result.recurring_allowed===false && result.monthly_allowed===true &&
+        result.currency==='USD' && Array.isArray(result.currencies) && result.currencies.length===2 &&
+        ['USD','CAD'].every(code=>result.currencies.includes(code)) &&
         result.funds?.length===6 && ['Online','Youth','Kids','SowGo Outreach','Online B','Online C'].every((label,i)=>
           result.funds.some(f=>f.id===organization.slice(0,-2)+(41+i) && f.label===label && f.purpose==='charitable_contribution')),
         'Wrong TEST inventory');

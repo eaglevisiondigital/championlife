@@ -1,5 +1,7 @@
 # GP Giving on NMI | Hosted acceptance handoff
 
+> **20 December 2026 · PR #237 checkout update.** Keep checkout held until Step Zero passes. [The revised acceptance contract](PREVIEW-CHECKOUT.md) covers USD and CAD, monthly schedules, one card entry for multiple designations, partner pages and the held backend upgrade. The December 17 window instructions and USD-only rehearsal below describe the previous version. Do not run that plan on the revised checkout.
+
 **17 December 2026 · Permanent TEST 1376550 · Checkout held**
 
 [David’s seven-entry checklist](OWNER-KEY-PASS.md) · [Held preflight and staging](OWNER-STAGING.md) · [Reconciliation](RECONCILIATION.md) · [Round 2 evidence](ROUND-2.md) · [Draft PR #237](https://github.com/eaglevisiondigital/championlife/pull/237)
