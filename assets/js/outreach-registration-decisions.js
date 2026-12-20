@@ -38,6 +38,13 @@
     if (attrs) for (const key of Object.keys(attrs)) node.setAttribute(key, attrs[key]);
     return node;
   }
+  function contactLine(label, value, href) {
+    const line = el('p', label + ': ');
+    const link = el('a', value, { href });
+    link.style.textDecoration = 'underline';
+    line.append(link);
+    return line;
+  }
   function needsRender() {
     const cardsRow = root.querySelector('.registration-summary-cards');
     if (!cardsRow) return false;
@@ -66,12 +73,18 @@
         [totals.started || 0, 'Started Discipleship', 'discipleship_started'],
         [totals.completed || 0, 'Completed Discipleship', 'discipleship_completed'],
       ];
+      const section = el('section', null, { id: 'decisions-discipleship', class: 'campaign-panel', 'data-decisions-section': '' });
       for (const [value, label, metric] of stats) {
-        const card = el('div', null, { class: 'campaign-stat', 'data-metric': metric, 'data-decision-stat': '' });
-        card.append(el('span', label), el('strong', String(value)));
+        const signups = metric === 'decision_signups';
+        const card = el(signups ? 'a' : 'div', null, { class: 'campaign-stat', 'data-metric': metric, 'data-decision-stat': '' });
+        const title = el('span', label);
+        if (signups) {
+          card.href = '#' + section.id;
+          title.style.textDecoration = 'underline';
+        }
+        card.append(title, el('strong', String(value)));
         cardsRow.append(card);
       }
-      const section = el('section', null, { class: 'campaign-panel', 'data-decisions-section': '' });
       section.append(el('h2', 'Decisions & Discipleship'));
       section.append(el('p', 'Decision sign-ups for this campaign, with Get A Grip discipleship progress.'));
       const decisions = Array.isArray(data.decisions) ? data.decisions : [];
@@ -80,14 +93,14 @@
         const card = el('div', null, { class: 'decision-card' });
         card.append(el('h3', d.name || 'Decision'));
         card.append(el('p', 'Decision: ' + (labels[d.decision] || d.decision || '-')));
-        if (d.phone) card.append(el('p', 'Phone: ' + d.phone));
-        if (d.email) card.append(el('p', 'Email: ' + d.email));
+        if (d.phone) card.append(contactLine('Phone', d.phone, 'tel:' + d.phone.replace(/[^+\d]/g, '')));
+        if (d.email) card.append(contactLine('Email', d.email, 'mailto:' + encodeURIComponent(d.email.trim()).replace('%40', '@')));
         if (d.prayer_request) card.append(el('p', 'Prayer request: ' + d.prayer_request));
         if (d.created_at) card.append(el('p', 'Date: ' + new Date(d.created_at).toLocaleDateString('en-US')));
         card.append(el('p', progressText(d, total)));
         section.append(card);
       }
-      root.append(section);
+      cardsRow.closest('.registration-summary').after(section);
     } catch (e) {
       // Decisions are an addition to the staff view; never break it.
     } finally {
