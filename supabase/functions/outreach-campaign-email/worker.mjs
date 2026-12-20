@@ -36,12 +36,20 @@ export function campaignEmailConfig(env) {
 }
 
 function draft(input) {
-  const { subject, body } = input ?? {};
+  const { subject, body, html } = input ?? {};
   if (typeof subject !== 'string' || !subject.trim() || subject.length > 200 || /[\p{Cc}\u2028\u2029]/u.test(subject) ||
       typeof body !== 'string' || !body.trim() || body.length > 8000 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u.test(body)) {
     throw new RequestError(400, 'Enter a subject up to 200 characters and a message up to 8,000 characters.');
   }
-  return { subject, body: body.replace(/\r\n?/g, '\n') };
+  const copy = { subject, body: body.replace(/\r\n?/g, '\n') };
+  if (html !== undefined) {
+    if (typeof html !== 'string' || !html.trim() || html.length > 90000 ||
+        /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/u.test(html)) {
+      throw new RequestError(400, 'Enter an HTML body of up to 90,000 characters or leave it blank for plain text.');
+    }
+    copy.html = html;
+  }
+  return copy;
 }
 
 const escapeHtml = value => value.replace(/[&<>"']/g, char => ({
@@ -58,7 +66,7 @@ function buttonUrl(line) {
   }
 }
 
-function messageHtml(subject, body, personalize) {
+function textSections(body, personalize) {
   const sections = [];
   let paragraph = [];
   function flush() {
@@ -80,24 +88,67 @@ function messageHtml(subject, body, personalize) {
     }
   }
   flush();
+  return sections.join('');
+}
+
+// Parse fragments and complete documents in the same way. Reject active content
+// before queueing, and only substitute names into text nodes, never markup or CSS.
+function brandedSections(source, personalize, parser) {
+  const document = parser.parse(source);
+  const root = document.childNodes.find(node => node.tagName === 'html');
+  const head = root.childNodes.find(node => node.tagName === 'head');
+  const body = root.childNodes.find(node => node.tagName === 'body');
+  const unsupported = /^(script|iframe|frame|frameset|object|embed|applet|base|form|input|button|textarea|select|template|noscript|plaintext|xmp|noembed|noframes|link)$/;
+  const activeError = () => new RequestError(400, 'Use email HTML with inline styles or style blocks. Remove scripts, forms, embedded pages and active content.');
+  function visit(node, depth) {
+    if (depth > 100) throw new RequestError(400, 'The HTML body is nested too deeply.');
+    if (node.tagName && (node.namespaceURI !== 'http://www.w3.org/1999/xhtml' || unsupported.test(node.tagName))) {
+      throw activeError();
+    }
+    for (const { name, value } of node.attrs ?? []) {
+      if (/^(on|srcdoc$|formaction$)/.test(name) ||
+          (name === 'http-equiv' && !/^(content-type|x-ua-compatible)$/i.test(value))) throw activeError();
+      if (name === 'href' && !buttonUrl(value.trim()) && !/^(mailto:|tel:|#)\S+$/i.test(value.trim())) {
+        throw new RequestError(400, 'Use complete HTTPS links for buttons, or mailto:, tel: or # links.');
+      }
+      if (['src', 'background'].includes(name) && !buttonUrl(value.trim()) && !/^cid:\S+$/i.test(value.trim())) {
+        throw new RequestError(400, 'Use complete HTTPS URLs for email images.');
+      }
+    }
+    if (node.tagName === 'style') return;
+    if (node.nodeName === '#text') node.value = personalize(node.value);
+    for (const child of node.childNodes ?? []) visit(child, depth + 1);
+  }
+  visit(root, 0);
+  if (!body || !body.childNodes.some(node => node.tagName || node.value?.trim())) {
+    throw new RequestError(400, 'Include visible content in your HTML body.');
+  }
+  const styles = head.childNodes.filter(node => node.tagName === 'style').map(node => parser.serializeOuter(node)).join('');
+  // Keep body attributes (notably style, class and dir) without nesting documents.
+  body.tagName = body.nodeName = 'div';
+  return { styles, content: body.attrs.length ? parser.serializeOuter(body) : parser.serialize(body) };
+}
+
+function messageHtml(subject, content, styles = '') {
   return '<!doctype html><html lang="en" dir="ltr"><head><meta charset="utf-8">' +
-    '<meta name="viewport" content="width=device-width,initial-scale=1">' +
+    '<meta name="viewport" content="width=device-width,initial-scale=1">' + styles +
     `<title>${escapeHtml(subject)}</title></head><body style="margin:0;background:#eef2f5;color:#162638;font:16px/1.5 Arial,sans-serif;">` +
     '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#eef2f5;">' +
     '<tr><td align="center" style="padding:24px 12px;">' +
     '<table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:100%;max-width:600px;background:#fff;">' +
     '<tr><td bgcolor="#fff8f2" style="padding:24px 28px;border-bottom:4px solid #963a20;">' +
     `<img src="${LOGO}" width="180" alt="SowGo Outreach" style="display:block;width:180px;max-width:100%;height:auto;border:0;"></td></tr>` +
-    `<tr><td style="padding:28px;overflow-wrap:anywhere;">${sections.join('')}</td></tr>` +
+    `<tr><td style="padding:28px;overflow-wrap:anywhere;">${content}</td></tr>` +
     '</table></td></tr></table></body></html>';
 }
 
 // Keep this version stable for messages retried with the same provider key.
-export function campaignEmailV1(input, firstName = null) {
-  const { subject, body } = draft(input);
+export function campaignEmailV1(input, firstName = null, parser) {
+  const { subject, body, html } = draft(input);
   const name = typeof firstName === 'string' ? firstName.replace(/[\s\p{Cc}]+/gu, ' ').trim() : '';
   const personalize = value => value.replaceAll('[FIRST NAME]', () => name || 'friend');
-  return { subject, text: personalize(body), html: messageHtml(subject, body, personalize) };
+  const { content, styles } = html ? brandedSections(html, personalize, parser) : { content: textSections(body, personalize) };
+  return { subject, text: personalize(body), html: messageHtml(subject, content, styles) };
 }
 
 async function readPayload(request) {
@@ -115,7 +166,7 @@ async function readPayload(request) {
       const { value, done } = await reader.read();
       if (done) break;
       size += value.length;
-      if (size > 65536) throw new RequestError(413, 'Request data is too large.');
+      if (size > 600000) throw new RequestError(413, 'Request data is too large.');
       raw += decoder.decode(value, { stream: true });
     }
     const input = JSON.parse(raw + decoder.decode());
@@ -165,17 +216,21 @@ async function submit(config, fetcher, claim, mode) {
   if (reason) return { state: 'failed', reason };
   let message;
   try {
-    message = campaignEmailV1(claim, claim.first_name);
+    message = campaignEmailV1(claim, claim.first_name, config.parser);
   } catch {
     return { state: 'failed', reason: 'invalid_message' };
   }
+  return deliver(config, fetcher, claim.email, claim.key, message);
+}
+
+async function deliver(config, fetcher, email, key, message) {
   try {
     const response = await fetcher('https://api.resend.com/emails', {
       method: 'POST', redirect: 'error', signal: AbortSignal.timeout(8000),
       headers: {
-        Authorization: `Bearer ${config.resendKey}`, 'Content-Type': 'application/json', 'Idempotency-Key': claim.key
+        Authorization: `Bearer ${config.resendKey}`, 'Content-Type': 'application/json', 'Idempotency-Key': key
       },
-      body: JSON.stringify({ from: SENDER, to: [claim.email], ...message })
+      body: JSON.stringify({ from: SENDER, to: [email], ...message })
     });
     const body = await response.json().catch(() => null);
     if (response.ok && UUID.test(body?.id ?? '')) return { state: 'sent', providerId: body.id };
@@ -190,6 +245,7 @@ async function submit(config, fetcher, claim, mode) {
 }
 
 export function createCampaignEmailHandler(config, { fetcher = fetch, wait = pause } = {}) {
+  const { parser } = config;
   const mode = config.url === PRODUCTION_PROJECT ? 'live' : 'preview';
   const allowedOrigin = mode === 'live' ? PRODUCTION_ORIGIN : config.previewOrigin;
   const ready = PROJECT.test(config.url ?? '') && config.anonKey && config.serviceKey &&
@@ -217,6 +273,27 @@ export function createCampaignEmailHandler(config, { fetcher = fetch, wait = pau
     try {
       const input = await readPayload(request);
       const { action, campaign_id: campaign, batch_id: batch } = input;
+      // Operational proof only. Never resolve an audience, create a batch, or
+      // touch an existing delivery. The staff UI cannot supply a service token.
+      if (action === 'render_test' || action === 'send_test') {
+        if (mode !== 'live' || token !== `Bearer ${config.serviceKey}`) {
+          throw new RequestError(403, 'Service authorization required.');
+        }
+        const { test_recipient: email, test_id: id } = input;
+        if (Object.keys(input).some(key => !['action', 'test_recipient', 'test_id', 'subject', 'body', 'html'].includes(key)) ||
+            typeof email !== 'string' || email.length > 254 || !EMAIL.test(email) || typeof id !== 'string' || !UUID.test(id) ||
+            typeof input.subject !== 'string' || !input.subject.startsWith('[TEST] ')) {
+          throw new RequestError(400, 'Provide one staff inbox, a test ID and a [TEST] subject.');
+        }
+        if (await rpc(config, fetcher, 'outreach_campaign_email_test_allowed', { p_email: email }) !== true) {
+          throw new RequestError(403, 'A verified SowGo email sender is required.');
+        }
+        const copy = campaignEmailV1(input, null, parser);
+        if (action === 'render_test') return reply(200, { ...copy, test_recipient: email });
+        if (!config.resendKey) throw new RequestError(503, 'The platform email sender is unavailable.');
+        const result = await deliver(config, fetcher, email, 'sowgo-campaign-test/' + id, copy);
+        return reply(result.state === 'sent' ? 200 : 502, { test_id: id, test_recipient: email, ...result });
+      }
       const staff = (operation, payload = {}) => rpc(config, fetcher, 'outreach_campaign_email_workspace', {
         p_action: operation, p_campaign_id: campaign ?? null, p_payload: { ...payload, mode }
       }, token);
@@ -228,9 +305,9 @@ export function createCampaignEmailHandler(config, { fetcher = fetch, wait = pau
       if (!UUID.test(campaign ?? '')) throw new RequestError(400, 'Choose a campaign.');
       if (action === 'audience' || action === 'history') return reply(200, await staff(action));
       if (action === 'render') {
-        const copy = campaignEmailV1(input);
+        const copy = campaignEmailV1(input, null, parser);
         await staff('audience');
-        return reply(200, { html: copy.html });
+        return reply(200, { html: copy.html, format: input.html ? 'html' : 'text' });
       }
       if (!['send', 'process'].includes(action)) throw new RequestError(400, 'Invalid campaign email action.');
       if (!config.resendKey) throw new RequestError(503, 'The platform email sender is unavailable.');
@@ -239,8 +316,11 @@ export function createCampaignEmailHandler(config, { fetcher = fetch, wait = pau
             typeof input.expected_snapshot !== 'string' || !/^[a-f0-9]{64}$/.test(input.expected_snapshot)) {
           throw new RequestError(400, 'Refresh the audience before sending.');
         }
-        return reply(200, await staff('prepare', {
-          ...draft(input), expected_recipient_count: input.expected_count, expected_snapshot: input.expected_snapshot
+        const copy = draft(input);
+        if (copy.html) brandedSections(copy.html, value => value, parser);
+        // A database without HTML support must reject this rather than queue only the fallback.
+        return reply(200, await staff(copy.html ? 'prepare_html' : 'prepare', {
+          ...copy, expected_recipient_count: input.expected_count, expected_snapshot: input.expected_snapshot
         }));
       }
       if (!UUID.test(batch ?? '')) throw new RequestError(400, 'Choose a recorded campaign email.');

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import * as parser from 'parse5';
 import { campaignEmailV1, createCampaignEmailHandler } from '../../supabase/functions/outreach-campaign-email/worker.mjs';
 
 const campaign = '1294a1c6-afeb-4d5f-b149-70f4467fd615';
@@ -10,8 +11,8 @@ const providerId = 'ef38afe0-7d46-41e3-89e1-51e04b37c5c5';
 const origin = 'https://deploy-preview-900--championlifechurch.netlify.app';
 const production = 'https://championlifefwb.com';
 const config = {
-  url: 'https://aaaaaaaaaaaaaaaaaaaa.supabase.co', anonKey: 'anon', serviceKey: 'service',
-  resendKey: 'provider-test-fixture', previewOrigin: origin
+  url: 'https://aaaaaaaaaaaaaaaaaaaa.supabase.co', anonKey: 'anon', serviceKey: 'admin.service.fixture',
+  resendKey: 'provider-test-fixture', previewOrigin: origin, parser
 };
 const subject = 'Your free book and discipleship videos are waiting';
 const body = `Hi [FIRST NAME],
@@ -48,6 +49,7 @@ function fixture({ mode = 'preview', email = 'dt-58@muse.ai', rejectStaff = fals
   const site = mode === 'live' ? production : origin;
   const activeConfig = mode === 'live' ? { ...config, url: 'https://exdocjbmylgxssanymjk.supabase.co' } : config;
   let pending = true;
+  let saved = { subject, body };
   const handler = createCampaignEmailHandler({ ...activeConfig, resendKey: available ? config.resendKey : '' }, {
     wait: async () => {},
     fetcher: async (url, options) => {
@@ -58,6 +60,10 @@ function fixture({ mode = 'preview', email = 'dt-58@muse.ai', rejectStaff = fals
       }
       assert.equal(new URL(url).origin, activeConfig.url);
       const name = new URL(url).pathname.split('/').at(-1);
+      if (name === 'outreach_campaign_email_test_allowed') {
+        assert.equal(options.headers.Authorization, 'Bearer admin.service.fixture');
+        return Response.json(params.p_email === 'sender@church.invalid' && !rejectStaff);
+      }
       if (name === 'outreach_campaign_email_workspace') {
         assert.equal(options.headers.Authorization, staffToken);
         assert.equal(options.headers.apikey, 'anon');
@@ -65,7 +71,11 @@ function fixture({ mode = 'preview', email = 'dt-58@muse.ai', rejectStaff = fals
         if (rejectStaff) return Response.json({ code: '42501' }, { status: 403 });
         if (params.p_action === 'campaigns') return Response.json([{ id: campaign, name: 'Bessemer Outreach' }]);
         assert.equal(params.p_campaign_id, campaign);
-        if (params.p_action === 'prepare') return Response.json({ batch_id: batch });
+        if (params.p_action === 'prepare' || params.p_action === 'prepare_html') {
+          const { subject, body, html } = params.p_payload;
+          saved = { subject, body, html };
+          return Response.json({ batch_id: batch });
+        }
         if (params.p_action === 'audience') return Response.json({ eligible: 1, snapshot });
         if (params.p_action === 'batch') {
           assert.equal(params.p_payload.batch_id, batch);
@@ -73,14 +83,14 @@ function fixture({ mode = 'preview', email = 'dt-58@muse.ai', rejectStaff = fals
         }
       }
       if (name === 'outreach_campaign_email_claim') {
-        assert.equal(options.headers.Authorization, 'Bearer service');
+        assert.equal(options.headers.Authorization, 'Bearer admin.service.fixture');
         assert.deepEqual(params, { p_batch_id: batch, p_mode: mode });
         return Response.json(!pending || forceHeld ? { state: 'empty' } : {
-          state: 'claimed', delivery_id: delivery, lease, key, email, first_name: mode === 'live' ? 'Avery' : null, subject, body
+          state: 'claimed', delivery_id: delivery, lease, key, email, first_name: mode === 'live' ? 'Avery' : null, ...saved
         });
       }
       if (name === 'outreach_campaign_email_result') {
-        assert.equal(options.headers.Authorization, 'Bearer service');
+        assert.equal(options.headers.Authorization, 'Bearer admin.service.fixture');
         assert.equal(params.p_delivery_id, delivery);
         assert.equal(params.p_lease, lease);
         pending = params.p_state === 'pending';
@@ -175,4 +185,87 @@ test('records provider failures and unresolved outcomes without inventing messag
     assert.equal(recorded.params.p_error, reason);
     assert.equal(recorded.params.p_provider_id, null);
   }
+});
+
+const banner = '<h1 style="background:#135441;color:white">Christmas</h1>';
+const button = '<a href="https://church.invalid/visit" style="display:inline-block;padding:14px;background:#963a20;color:white">Visit us</a>';
+const branded = {
+  subject: 'A Christmas greeting', body: 'Hi [FIRST NAME]! Visit https://church.invalid/visit',
+  html: banner + '<p>Hi [FIRST NAME]!</p>' + button
+};
+
+test('a full email document keeps styles and one wrapper, and only personalizes text', () => {
+  const html = '<!doctype html><html><head><meta http-equiv="Content-Type" content="text/html; charset=UTF-8">' +
+    '<title>Template</title><style>.band { color: red }</style></head><body style="padding:4px">' +
+    '<span title="[FIRST NAME]">[FIRST NAME]</span>' + branded.html + '</body></html>';
+  const result = campaignEmailV1({ ...branded, html }, '<b>A & B</b>', parser);
+  assert.equal(result.text, 'Hi <b>A & B</b>! Visit https://church.invalid/visit');
+  assert.equal(result.html.match(/<html/g).length, 1);
+  assert.equal(result.html.match(/<body/g).length, 1);
+  assert.ok(result.html.includes('<style>.band { color: red }</style>'));
+  assert.ok(result.html.includes('<div style="padding:4px">'));
+  assert.ok(result.html.includes('<span title="[FIRST NAME]">&lt;b&gt;A &amp; B&lt;/b&gt;</span>'));
+  assert.ok(result.html.includes(banner) && result.html.includes(button));
+  assert.doesNotMatch(result.html, /<b>A|<title>Template/);
+});
+
+test('render, prepare, claim and provider use the same branded copy and separate fallback', async () => {
+  const { call, calls } = fixture({ mode: 'live', email: 'sender@church.invalid' });
+  const copy = { campaign_id: campaign, ...branded, html: branded.html.padEnd(90000) };
+  const preview = await (await call({ action: 'render', ...copy })).json();
+  assert.equal(preview.format, 'html');
+  assert.ok(preview.html.includes(banner) && preview.html.includes(button));
+  assert.match(preview.html, /SowGo Outreach[^]*Hi friend!/);
+  assert.equal((await call({ action: 'send', ...copy, expected_count: 1, expected_snapshot: snapshot })).status, 200);
+  assert.equal(calls.at(-1).params.p_payload.html, copy.html);
+  assert.equal(calls.at(-1).params.p_action, 'prepare_html');
+  assert.equal(calls.at(-1).params.p_payload.body, copy.body);
+  assert.equal((await call({ action: 'process', campaign_id: campaign, batch_id: batch })).status, 200);
+  const [sent] = calls.filter(entry => entry.url === 'https://api.resend.com/emails');
+  assert.equal(sent.params.html, preview.html.replace('Hi friend!', 'Hi Avery!'));
+  assert.equal(sent.params.text, 'Hi Avery! Visit https://church.invalid/visit');
+  assert.equal(sent.headers['Idempotency-Key'], key);
+  assert.equal(calls.find(entry => entry.url.endsWith('/outreach_campaign_email_result')).params.p_provider_id, providerId);
+});
+
+test('bad HTML never queues a fallback or reaches the provider', async () => {
+  const { call, calls } = fixture();
+  for (const html of [null, 7, ' ', '<style>p{}</style>', 'x'.repeat(90001), '<script>alert(1)</script>',
+    '<img onerror=alert(1)>', '<form>Signup</form>', '<meta http-equiv="refresh" content="0;url=https://church.invalid/">',
+    '<a href="jav&#x61;script:alert(1)">Visit</a>', '<iframe srcdoc="hello"></iframe>']) {
+    for (const action of ['render', 'send']) {
+      const res = await call({ action, campaign_id: campaign, ...branded, html, expected_count: 1, expected_snapshot: snapshot });
+      assert.equal(res.status, 400);
+    }
+  }
+  assert.equal(calls.length, 0);
+});
+
+test('isolated test uses only a verified staff inbox and never creates or processes a campaign batch', async () => {
+  const proof = { ...branded, subject: '[TEST] Christmas', test_id: delivery, test_recipient: 'sender@church.invalid' };
+  const { handler, calls, call } = fixture({ mode: 'live' });
+  const admin = 'Bearer ' + config.serviceKey;
+  const check = data => handler(request(data, production, admin));
+  const send = { ...proof, action: 'send_test' };
+  assert.equal((await call(send)).status, 403);
+  assert.equal((await fixture().handler(request(send, origin, admin))).status, 403);
+  for (const invalid of [{ campaign_id: campaign }, { batch_id: batch }, { cc: 'extra@church.invalid' },
+    { subject: 'no test label' }, { test_recipient: ['sender@church.invalid'] }, { test_recipient: 'one@church.invalid,two@church.invalid' }]) {
+    assert.equal((await check({ ...send, ...invalid })).status, 400);
+  }
+  assert.equal((await check({ ...send, test_recipient: 'other@church.invalid' })).status, 403);
+  const preview = await (await check({ ...proof, action: 'render_test' })).json();
+  assert.equal(preview.test_recipient, proof.test_recipient);
+  assert.ok(preview.html.includes(button));
+  assert.ok(calls.every(entry => entry.url.endsWith('/outreach_campaign_email_test_allowed')));
+  assert.deepEqual(await (await check(send)).json(), {
+    test_id: delivery, test_recipient: proof.test_recipient, state: 'sent', providerId
+  });
+  assert.equal(calls.at(-1).url, 'https://api.resend.com/emails');
+  assert.equal(calls.at(-1).headers['Idempotency-Key'], 'sowgo-campaign-test/' + delivery);
+  assert.deepEqual(calls.at(-1).params, {
+    from: 'SowGo Outreach <outreach@auth.championlifefwb.com>', to: [proof.test_recipient],
+    subject: proof.subject, text: preview.text, html: preview.html
+  });
+  assert.ok(calls.slice(0, -1).every(entry => entry.url.endsWith('/outreach_campaign_email_test_allowed')));
 });

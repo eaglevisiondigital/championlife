@@ -48,11 +48,17 @@
   margin-top: 16px;
 }
 
-#campaign-email-body {
+#campaign-email-draft textarea {
   line-height: 1.5;
 }
 
-#campaign-email-format {
+#campaign-email-html {
+  font-family: ui-monospace, Consolas, monospace;
+  tab-size: 2;
+}
+
+#campaign-email-draft .campaign-muted {
+  margin-top: 6px;
   font-size: .875rem;
 }
 

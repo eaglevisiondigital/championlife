@@ -9,7 +9,7 @@
   <link rel="icon" type="image/png" href="assets/images/sowgo-logo.png">
   <link rel="stylesheet" href="assets/css/outreach-campaigns.css">
   <link rel="stylesheet" href="assets/css/staff-portal.css">
-  <link rel="stylesheet" href="assets/css/outreach-campaign-email.css">
+  <link rel="stylesheet" href="assets/css/outreach-campaign-email.css?v=20261219-html">
 </head>
 <body class="staff-portal">
   <a class="staff-skip" href="#staff-main">Skip to Workspace</a>
@@ -65,9 +65,12 @@
                   <h2 id="campaign-email-draft-title">Compose</h2>
                   <label for="campaign-email-subject">Subject</label>
                   <input id="campaign-email-subject" name="subject" type="text" maxlength="200" required>
-                  <label for="campaign-email-body">Message</label>
-                  <textarea id="campaign-email-body" name="body" rows="12" maxlength="8000" aria-describedby="campaign-email-format" required></textarea>
-                  <p id="campaign-email-format" class="campaign-muted">Use [FIRST NAME] for personalization. When a first name is unavailable, the email uses “friend”. Put HTTPS links on their own lines to display them as buttons.</p>
+                  <label for="campaign-email-body">Plain text message (required)</label>
+                  <textarea id="campaign-email-body" name="body" rows="7" maxlength="8000" aria-describedby="campaign-email-format" required></textarea>
+                  <p id="campaign-email-format" class="campaign-muted">This is the fallback for readers who use plain text. If you leave HTML blank, SowGo formats this message and turns standalone HTTPS links into buttons.</p>
+                  <label for="campaign-email-html">HTML body (optional)</label>
+                  <textarea id="campaign-email-html" name="html" rows="8" spellcheck="false" autocapitalize="off" aria-describedby="campaign-email-html-format"></textarea>
+                  <p id="campaign-email-html-format" class="campaign-muted">Paste a body fragment or a full HTML document with inline styles and HTTPS links (up to 90,000 characters). SowGo wraps it in the email template. Use [FIRST NAME] in the visible text of either version. Missing names appear as “friend”.</p>
                   <button type="submit" id="campaign-email-render">Preview Email</button>
                 </form>
 
@@ -107,6 +110,6 @@
   <script src="assets/js/champion-life-auth.js"></script>
   <script src="assets/js/outreach-staff-session.js"></script>
   <script src="assets/js/outreach-staff-common.js"></script>
-  <script src="assets/js/outreach-campaign-email.js"></script>
+  <script src="assets/js/outreach-campaign-email.js?v=20261219-html"></script>
 </body>
 </html>
