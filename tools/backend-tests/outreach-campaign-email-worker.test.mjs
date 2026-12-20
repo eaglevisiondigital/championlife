@@ -61,7 +61,10 @@ function fixture({ mode = 'preview', email = 'dt-58@muse.ai', rejectStaff = fals
       assert.equal(new URL(url).origin, activeConfig.url);
       const name = new URL(url).pathname.split('/').at(-1);
       if (name === 'outreach_campaign_email_test_allowed') {
-        assert.equal(options.headers.Authorization, 'Bearer admin.service.fixture');
+        assert.equal(options.headers.apikey, config.anonKey);
+        if (options.headers.Authorization !== 'Bearer authorized.service.caller') {
+          return Response.json({ code: '42501' }, { status: 403 });
+        }
         return Response.json(params.p_email === 'sender@church.invalid' && !rejectStaff);
       }
       if (name === 'outreach_campaign_email_workspace') {
@@ -244,10 +247,12 @@ test('bad HTML never queues a fallback or reaches the provider', async () => {
 test('isolated test uses only a verified staff inbox and never creates or processes a campaign batch', async () => {
   const proof = { ...branded, subject: '[TEST] Christmas', test_id: delivery, test_recipient: 'sender@church.invalid' };
   const { handler, calls, call } = fixture({ mode: 'live' });
-  const admin = 'Bearer ' + config.serviceKey;
+  const admin = 'Bearer authorized.service.caller';
   const check = data => handler(request(data, production, admin));
   const send = { ...proof, action: 'send_test' };
   assert.equal((await call(send)).status, 403);
+  assert.equal(calls.at(-1).headers.Authorization, staffToken);
+  assert.equal(calls.length, 1);
   assert.equal((await fixture().handler(request(send, origin, admin))).status, 403);
   for (const invalid of [{ campaign_id: campaign }, { batch_id: batch }, { cc: 'extra@church.invalid' },
     { subject: 'no test label' }, { test_recipient: ['sender@church.invalid'] }, { test_recipient: 'one@church.invalid,two@church.invalid' }]) {

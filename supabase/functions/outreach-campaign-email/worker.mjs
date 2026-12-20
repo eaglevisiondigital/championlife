@@ -276,7 +276,7 @@ export function createCampaignEmailHandler(config, { fetcher = fetch, wait = pau
       // Operational proof only. Never resolve an audience, create a batch, or
       // touch an existing delivery. The staff UI cannot supply a service token.
       if (action === 'render_test' || action === 'send_test') {
-        if (mode !== 'live' || token !== `Bearer ${config.serviceKey}`) {
+        if (mode !== 'live') {
           throw new RequestError(403, 'Service authorization required.');
         }
         const { test_recipient: email, test_id: id } = input;
@@ -285,7 +285,9 @@ export function createCampaignEmailHandler(config, { fetcher = fetch, wait = pau
             typeof input.subject !== 'string' || !input.subject.startsWith('[TEST] ')) {
           throw new RequestError(400, 'Provide one staff inbox, a test ID and a [TEST] subject.');
         }
-        if (await rpc(config, fetcher, 'outreach_campaign_email_test_allowed', { p_email: email }) !== true) {
+        // Forward the caller's JWT. Only service_role has EXECUTE on this RPC.
+        // Do not replace it with the worker's own elevated credentials.
+        if (await rpc(config, fetcher, 'outreach_campaign_email_test_allowed', { p_email: email }, token) !== true) {
           throw new RequestError(403, 'A verified SowGo email sender is required.');
         }
         const copy = campaignEmailV1(input, null, parser);
