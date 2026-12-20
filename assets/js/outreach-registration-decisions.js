@@ -6,8 +6,8 @@
 // section, using the outreach_registration_decisions RPC. That RPC uses
 // the same registration.view gate as the registrations in this view, so
 // the coordinators who can open the campaign view see it with no new
-// grants. It never changes the registrations list: if the decisions
-// request fails or returns nothing usable, this script does nothing.
+// grants. St Thomas has individual mission signups instead of households
+// or decisions. Its roster has a separate registration.view check.
 (() => {
   'use strict';
   const root = document.getElementById('outreach-registration-staff');
@@ -45,6 +45,44 @@
     line.append(link);
     return line;
   }
+  function appendContacts(card, d) {
+    if (d.phone) card.append(contactLine('Phone', d.phone, 'tel:' + d.phone.replace(/[^+\d]/g, '')));
+    if (d.email) card.append(contactLine('Email', d.email, 'mailto:' + encodeURIComponent(d.email.trim()).replace('%40', '@')));
+  }
+  async function missionSignups(summary) {
+    // The household totals, search and exports read a different set of records.
+    const section = el('section', null, { class: 'campaign-panel', id: 'mission-signups' });
+    const title = el('h2', 'Mission signups');
+    const status = el('p', 'Loading signups...', { role: 'status' });
+    section.append(title, status);
+    root.querySelector('.campaign-filter')?.closest('.campaign-panel')?.remove();
+    for (const button of root.querySelectorAll('.campaign-heading button')) {
+      if (['Add Walk-Up', 'Export CSV', 'Print Backup Roster', 'Configuration'].includes(button.textContent)) button.remove();
+    }
+    summary.replaceWith(section);
+    try {
+      const { data, error } = await client().rpc('outreach_mission_signups', { p_campaign: campaign });
+      if (!section.isConnected) return;
+      if (error || !Array.isArray(data)) throw Error('Roster unavailable');
+      const roster = document.createDocumentFragment();
+      for (const signup of data) {
+        const card = el('article', null, { class: 'registration-row' });
+        const body = el('div');
+        body.append(el('h3', signup.name), el('p', signup.signup_type));
+        appendContacts(body, signup);
+        body.append(el('p', signup.deposit_acknowledged === true
+          ? '$200 non-refundable deposit acknowledged' : 'Deposit acknowledgment missing'));
+        body.append(el('p', 'Signed up on ' + new Date(signup.created_at).toLocaleDateString('en-US')));
+        card.append(body);
+        roster.append(card);
+      }
+      title.textContent = 'Mission signups (' + data.length + ')';
+      status.textContent = data.length ? 'Verify payments separately in the giving portal.' : 'No signups yet.';
+      section.append(roster);
+    } catch {
+      status.replaceWith(el('p', 'Could not load signups. Select Registrations to try again.', { role: 'alert' }));
+    }
+  }
   function needsRender() {
     const cardsRow = root.querySelector('.registration-summary-cards');
     if (!cardsRow) return false;
@@ -66,6 +104,10 @@
       const data = await load();
       if (!data || !needsRender()) return;
       const cardsRow = root.querySelector('.registration-summary-cards');
+      if (data.campaign_code === 'st_thomas_2027') {
+        // Refetch on every new staff list, including after a session change.
+        return missionSignups(cardsRow.closest('.registration-summary'));
+      }
       const totals = data.totals || {};
       const total = data.total_lessons || 13;
       const stats = [
@@ -93,8 +135,7 @@
         const card = el('div', null, { class: 'decision-card' });
         card.append(el('h3', d.name || 'Decision'));
         card.append(el('p', 'Decision: ' + (labels[d.decision] || d.decision || '-')));
-        if (d.phone) card.append(contactLine('Phone', d.phone, 'tel:' + d.phone.replace(/[^+\d]/g, '')));
-        if (d.email) card.append(contactLine('Email', d.email, 'mailto:' + encodeURIComponent(d.email.trim()).replace('%40', '@')));
+        appendContacts(card, d);
         if (d.prayer_request) card.append(el('p', 'Prayer request: ' + d.prayer_request));
         if (d.created_at) card.append(el('p', 'Date: ' + new Date(d.created_at).toLocaleDateString('en-US')));
         card.append(el('p', progressText(d, total)));
