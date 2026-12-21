@@ -18,7 +18,7 @@ const full = {
   serving_teams: ['Hospitality'],
 };
 
-async function open(t, { data, error, query = '', verification = user, rpcDelay, scheduleAccess } = {}) {
+async function open(t, { data, error, query = '', verification = user, rpcDelay, scheduleAccess, staffSections } = {}) {
   const dom = new JSDOM(html, { url: 'https://tenant.example.test' + homePath + query, runScripts: 'outside-only' });
   t.after(() => dom.window.close());
   const { window } = dom;
@@ -26,6 +26,7 @@ async function open(t, { data, error, query = '', verification = user, rpcDelay,
   const calls = { verify: 0, access: 0 };
   let authChanged;
   window.CHAMPION_LIFE_SUPABASE = { tenantAccountSlug: 'fixture-church' };
+  if (staffSections) window.StaffSections = { available: async () => staffSections, home: '/staff-home.html' };
   window.ChampionLifeAuth = {
     getSession: async () => session,
     client: {
@@ -67,7 +68,7 @@ test('Kids is pinned first and every eligible dashboard switches using the same 
   const want = ['kids', 'church', 'serve-teams', 'family-hub', 'connect-follow-up', 'groups', 'my-account'];
   assert.deepEqual(b.views(), want);
   assert.equal(b.active(), 'kids');
-  assert.equal(b.el('account-dashboard-content').querySelector('a[href="/staff-classroom-check-in.html"]').textContent, 'Classroom Check-In');
+  assert.equal(b.el('account-dashboard-content').querySelector(`a[href="/staff-classroom-check-in.html?org=${organization}"]`).textContent, 'Classroom Check-In');
   assert.match(b.el('account-dashboard-content').textContent, /Classroom administrator/);
   for (const view of want) {
     b.select(view);
@@ -82,6 +83,64 @@ test('Kids is pinned first and every eligible dashboard switches using the same 
   assert.equal(b.el('account-dashboard-content').textContent, 'Wednesday group <script>');
   assert.equal(b.el('account-dashboard-content').querySelector('script'), null);
   assert.deepEqual(b.calls, { verify: 1, access: 1 });
+});
+
+test('a classroom grant adds Kids to this tenant without changing the initial dashboard', async t => {
+  const data = { dashboard_ids: ['church', 'my-account'], organization_id: organization };
+  const b = await open(t, { data, staffSections: [{ id: 'classroom', organizationIds: [organization] }] });
+  assert.deepEqual(b.views(), ['kids', 'church', 'my-account']);
+  assert.equal(b.active(), 'church');
+  b.select('kids');
+  assert.equal(b.el('account-dashboard-content').querySelector('a').getAttribute('href'),
+    `/staff-classroom-check-in.html?org=${organization}`);
+  b.select('church');
+  assert.equal(b.window.location.search, '');
+});
+
+test('a bookmarked Kids view opens the assigned teacher workspace for the current organization', async t => {
+  const b = await open(t, {
+    data: { dashboard_ids: ['church'], organization_id: organization }, query: '?view=kids',
+    staffSections: [{ id: 'classroom', organizationIds: ['other', organization], teacherOnlyIds: [organization] }],
+  });
+  assert.equal(b.active(), 'kids');
+  assert.equal(b.el('account-dashboard-content').querySelector('a').getAttribute('href'),
+    `/staff-classroom-check-in.html?org=${organization}&teacher=1`);
+});
+
+test('foreign classroom grants and denied home access cannot add Kids', async t => {
+  const b = await open(t, {
+    data: { dashboard_ids: ['church'], organization_id: organization }, query: '?view=kids',
+    staffSections: [{ id: 'classroom', organizationIds: ['other'] }],
+  });
+  assert.deepEqual(b.views(), ['church']);
+  assert.equal(b.active(), 'church');
+  const denied = await open(t, {
+    error: { code: '42501' }, staffSections: [{ id: 'classroom', organizationIds: [organization] }],
+  });
+  assert.deepEqual(denied.views(), []);
+  assert.equal(denied.el('account-view-switcher').hidden, true);
+});
+
+test('late staff discovery cannot switch dashboards or restore a retired account', async t => {
+  const data = { dashboard_ids: ['church', 'my-account'], organization_id: organization };
+  const pending = Promise.withResolvers();
+  const current = await open(t, { data, staffSections: pending.promise });
+  const retired = await open(t, { data, staffSections: pending.promise });
+  current.select('my-account');
+  retired.window.dispatchEvent(new retired.window.PageTransitionEvent('pagehide'));
+  pending.resolve([{ id: 'classroom', organizationIds: [organization] }]);
+  await current.wait();
+  assert.equal(current.active(), 'my-account');
+  assert.deepEqual(current.views(), ['kids', 'church', 'my-account']);
+  assert.deepEqual(retired.views(), []);
+  assert.equal(retired.el('account-view-switcher').children.length, 0);
+});
+
+test('the SowGo financial shortcut opens the commitment review', async t => {
+  const data = { dashboard_ids: ['connect-follow-up'], organization_id: organization, features: { outreach_finance: true } };
+  const b = await open(t, { data });
+  assert.equal(b.el('account-dashboard-content').querySelector('[data-finance="outreach"]').getAttribute('href'),
+    '/staff-outreach-partners.html?view=financial');
 });
 
 test('the nonfinancial profile cannot open a financial action', async t => {

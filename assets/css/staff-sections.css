@@ -8,6 +8,7 @@
 .staff-sections-head { display: flex; align-items: center; justify-content: space-between; padding-inline: 10px; }
 .staff-sections-head button { display: none; }
 .staff-portal .staff-sections nav { display: grid; gap: 4px; }
+.staff-portal .staff-sections nav strong[aria-current] { padding: 10px; color: var(--staff-gold); }
 .staff-portal .staff-sections nav a {
   display: flex;
   align-items: center;

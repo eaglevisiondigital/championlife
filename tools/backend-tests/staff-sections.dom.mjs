@@ -89,12 +89,48 @@ test('teachers without a station can still open their assigned resources', async
   assert.equal(await sections.landing(state.user, home), daily);
 });
 
+test('classroom access distinguishes assignment-only and station organizations', async t => {
+  const { sections } = open(t, staffHome, {
+    classroom_checkin_context: [org],
+    classroom_teacher_resources: [{ id: 'class', organization_id: org.id },
+      { id: 'second', organization_id: 'other' }, { id: 'third', organization_id: 'other' }]
+  });
+  const [classroom] = await sections.available();
+  assert.deepEqual(Array.from(classroom.organizationIds), [org.id, 'other']);
+  assert.deepEqual(Array.from(classroom.teacherOnlyIds), ['other']);
+});
+
 test('an empty team schedule does not mask an authorized full calendar', async t => {
   const { sections } = open(t, staffHome, {
     staff_workspace_context: { organizations: [org], grants: [grant('staff.manage')] },
-    team_serving_workspace: { teams: [] }, serve_teams_context: [org]
+    team_serving_workspace: { teams: [] }, serve_teams_context: [org], serve_teams: { can_admin: true }
   });
   assert.deepEqual(Array.from(await sections.available(), row => row.href), ['/serve-teams.html']);
+});
+
+test('only administrators and scheduling leaders get a calendar tile from member discovery', async t => {
+  const responses = {
+    serve_teams_context: [{ id: 'other' }], serve_teams: { can_admin: false, teams: [{ can_schedule: true }] }
+  };
+  const { sections, state } = open(t, staffHome, responses);
+  assert.deepEqual(Array.from(await sections.available(), row => row.id), ['serve']);
+  assert.equal(state.calls.find(([name]) => name === 'serve_teams')[1].p_org, 'other');
+  responses.staff_workspace_context = { organizations: [org], grants: [grant('staff.manage')] };
+  responses.serve_teams.teams[0].can_schedule = false;
+  assert.equal(await sections.landing(state.user, home), home);
+});
+
+test('access management and travel bookmarks keep a current marker without adding unauthorized links', async t => {
+  const manager = open(t, '/staff-guests.html?org=church#guest-team-access', full());
+  manager.run('staff-portal');
+  await tick();
+  assert.equal(manager.doc.querySelector('#staff-links [aria-current]').textContent, 'People & Follow-Up');
+  assert.deepEqual(manager.menu(), labels);
+  const travel = open(t, '/staff-outreach-team-travel.html?campaign=example', {});
+  travel.run('staff-portal');
+  await tick();
+  assert.equal(travel.doc.querySelector('#staff-links [aria-current]').textContent, 'Team & Travel');
+  assert.deepEqual(travel.menu(), ['Staff Home']);
 });
 
 test('the ordered menu and one current page are shared across published staff screens', async t => {

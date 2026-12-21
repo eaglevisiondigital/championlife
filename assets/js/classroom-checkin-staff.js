@@ -377,7 +377,8 @@
       account.hidden = false;
       const organizations = await rpc('classroom_checkin_context');
       if (requested.has('teacher') || !organizations.length) {
-        const classes = await resourceCall('classes');
+        const org = requested.get('org');
+        const classes = (await resourceCall('classes')).filter(room => !org || room.organization_id === org);
         if (version !== state.version) return;
         if (classes.length) {
           renderTeacherClasses(classes);

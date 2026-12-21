@@ -108,8 +108,10 @@
       const role = { admin: 'Classroom administrator', station: 'Check-in station volunteer' }[features.classroom_role];
       content.append(node('p', role || 'Your account has access to Champion Kids.'));
       const links = [['Champion Kids information', '/kids.html']];
-      if (['admin', 'station', 'allergy_roster'].includes(features.classroom_role)) {
-        links.unshift(['Classroom Check-In', '/staff-classroom-check-in.html']);
+      if (access.classroom || ['admin', 'station', 'allergy_roster'].includes(features.classroom_role)) {
+        const params = new URLSearchParams({ org: data.organization_id });
+        if (access.classroom?.teacherOnlyIds?.includes(data.organization_id)) params.set('teacher', '1');
+        links.unshift(['Classroom Check-In', '/staff-classroom-check-in.html?' + params]);
       }
       addLinks(links);
     } else if (id === 'church') {
@@ -131,7 +133,7 @@
       if (features.outreach_registration === true) links.push(['SowGo Registration & Check-In', '/staff-outreach-registration.html']);
       if (features.outreach_team_travel === true) links.push(['SowGo Team & Travel', '/staff-outreach-team-travel.html?choose=campaign']);
       if (features.outreach_volunteers === true) links.push(['SowGo Volunteer Applications', '/staff-outreach-volunteers.html']);
-      if (features.outreach_finance === true) links.push(['SowGo Financial Review', '/staff-outreach-partners.html', 'outreach']);
+      if (features.outreach_finance === true) links.push(['SowGo Financial Review', '/staff-outreach-partners.html?view=financial', 'outreach']);
       if (features.sowgo_partner === true) links.push([
         'Open SowGo Partner Platform',
         '/partner-platform.html?' + new URLSearchParams({ organization: data.organization_id }),
@@ -170,34 +172,57 @@
     renderDashboard(id);
   }
 
-  function openDashboard(data, ids, email) {
+  function dashboardButton(id) {
+    const button = node('button', labels[id]);
+    button.type = 'button';
+    button.dataset.dashboard = id;
+    button.setAttribute('aria-controls', dashboard.id);
+    button.addEventListener('click', () => {
+      if (!access?.ids.includes(id)) return;
+      const path = dashboardPath(id);
+      if (location.pathname + location.search !== path) history.pushState(null, '', path);
+      renderDashboard(id);
+    });
+    return button;
+  }
+
+  async function openDashboard(data, ids, email) {
     const initial = ids.includes(data.initial_dashboard_id) ? data.initial_dashboard_id : ids[0];
-    access = { data, ids, initial, email };
+    const currentAccess = { data, ids, initial, email };
+    access = currentAccess;
     setBrand(initial === 'connect-follow-up' && ids.length === 1 && data.initial_dashboard_id === initial);
-    for (const id of ids) {
-      const button = node('button', labels[id]);
-      button.type = 'button';
-      button.dataset.dashboard = id;
-      button.setAttribute('aria-controls', dashboard.id);
-      button.addEventListener('click', () => {
-        if (!access?.ids.includes(id)) return;
-        const path = dashboardPath(id);
-        if (location.pathname + location.search !== path) history.pushState(null, '', path);
-        renderDashboard(id);
-      });
-      switcher.append(button);
-    }
+    for (const id of ids) switcher.append(dashboardButton(id));
     showStatus('');
-    const currentAccess = access;
-    window.StaffSections?.available().then(items => {
-      if (access !== currentAccess || !items.length) return;
+    switcher.hidden = false;
+    // Keep an explicit Kids bookmark until teacher and reporting access has been checked.
+    const requested = new URLSearchParams(location.search).getAll('view');
+    if (ids.includes('kids') || requested.length !== 1 || requested[0] !== 'kids') restoreDashboard();
+    try {
+      const items = await window.StaffSections?.available();
+      if (access !== currentAccess || !items?.length) return;
+      const session = await auth.getSession();
+      if (access !== currentAccess || session?.user?.id !== activeUser) return;
+      const classroom = items.find(section => section.id === 'classroom');
+      if (Array.isArray(classroom?.organizationIds) && classroom.organizationIds.includes(data.organization_id)) {
+        access.classroom = classroom;
+        if (!ids.includes('kids')) {
+          ids.unshift('kids');
+          switcher.prepend(dashboardButton('kids'));
+          if (partnerOnly) {
+            setBrand(false);
+            title.textContent = labels[initial];
+          }
+        } else if (dashboard.dataset.dashboard === 'kids') renderDashboard('kids');
+      }
       const home = node('a', 'Staff Home');
       home.href = window.StaffSections.home;
       home.className = 'account-staff-home';
       switcher.append(home);
-    });
-    switcher.hidden = false;
-    restoreDashboard();
+    } catch {
+      // Existing member dashboards stay available if staff discovery is offline.
+    } finally {
+      if (access === currentAccess && dashboard.hidden) restoreDashboard();
+    }
   }
 
   function goToSignIn() {
@@ -242,7 +267,7 @@
         return;
       }
       if (!orgId.test(data.organization_id || '')) throw new Error('Missing tenant context');
-      openDashboard(data, ids, user.email);
+      await openDashboard(data, ids, user.email);
     } catch {
       if (request === revision) showStatus('Account access could not be checked. Please try again.', true);
     }

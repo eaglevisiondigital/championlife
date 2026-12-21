@@ -28,9 +28,10 @@
       }
     }
     const populated = rows => Array.isArray(rows) && rows.some(row => row?.id);
-    const [staff, rooms, campaigns, applications, schedules, guests] = await Promise.all([
+    const [staff, rooms, classes, campaigns, applications, schedules, guests] = await Promise.all([
       read('staff_workspace_context'),
       read('classroom_checkin_context'),
+      read('classroom_teacher_resources', { p_action: 'classes', p_payload: {} }),
       read('outreach_registration_workspace', { p_action: 'campaigns', p_campaign: null, p_payload: {} }),
       read('outreach_volunteer_workspace', { p_action: 'campaigns', p_data: {} }),
       read('team_serving_workspace', { p_action: 'context' }),
@@ -41,24 +42,36 @@
         grant.permission === key && !grant.department_ids)));
     const review = has('outreach.view', 'finance.read');
     const team = schedules?.teams?.some(row => row.organization_id && row.team_key);
-    const [teacher, calendars] = await Promise.all([
-      !populated(rooms) && read('classroom_teacher_resources', { p_action: 'classes', p_payload: {} }),
-      // Sites with the full calendar have a different scheduling API.
-      !team && has('staff.manage') && read('serve_teams_context'),
-    ]);
+    const stations = new Set(Array.isArray(rooms) ? rooms.map(row => row?.id).filter(Boolean) : []);
+    const teachers = Array.isArray(classes) ? classes.filter(row => row?.id && row.organization_id) : [];
+    const teacherOnlyIds = [...new Set(teachers.map(row => row.organization_id).filter(id => !stations.has(id)))];
+    const organizationIds = [...stations, ...teacherOnlyIds];
+    // Full-calendar discovery also returns ordinary members. Check scheduling
+    // rights on each calendar, including leaders without a staff-wide grant.
+    const calendars = !team && await read('serve_teams_context');
+    const calendar = populated(calendars) && (await Promise.all(calendars.filter(org => org?.id).map(async org => {
+      const snapshot = await read('serve_teams', { p_org: org.id, p_action: 'snapshot', p_payload: {} });
+      return snapshot?.can_admin === true || snapshot?.teams?.some(row => row.can_schedule === true) ? org.id : null;
+    }))).find(Boolean);
     const visible = {
       people: has('people.read'),
-      classroom: populated(rooms) || (Array.isArray(teacher) && teacher.some(row => row.organization_id && row.id)),
+      classroom: organizationIds.length > 0,
       registration: populated(campaigns),
       volunteers: populated(applications),
       dream: has('courses.manage'),
-      serve: team || populated(calendars),
+      serve: team || calendar,
       financial: review,
       partners: review,
       guests: Array.isArray(guests) && guests.length > 0,
     };
-    return sections.filter(item => visible[item.id]).map(item => item.id === 'serve' && team
-      ? { ...item, href: item.href + '?schedule=team' } : item);
+    return sections.filter(item => visible[item.id]).map(item => {
+      if (item.id === 'classroom') return { ...item, organizationIds, teacherOnlyIds };
+      if (item.id === 'serve' && team) return { ...item, href: item.href + '?schedule=team' };
+      if (item.id === 'serve' && calendars.length > 1) {
+        return { ...item, href: item.href + '?' + new URLSearchParams({ org: calendar }) };
+      }
+      return item;
+    });
   }
 
   async function landing(user, next) {

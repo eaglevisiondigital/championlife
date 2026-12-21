@@ -102,12 +102,19 @@
 
   function show(user, links) {
     const home = { id: 'home', label: 'Staff Home', href: sections.home };
+    const has = id => links.some(item => item.id === id);
+    const parent = page === 'staff-guests' && !has('guests') ? 'people' : parents[page];
     for (const item of [home, ...links]) {
       const link = node('a', null, { href: item.href });
       link.append(icon(item.id), node('span', item.label));
-      const current = parents[page] ? item.id === parents[page] : item.href.split('?')[0] === '/' + page + '.html';
+      const current = parent ? item.id === parent : item.href.split('?')[0] === '/' + page + '.html';
       if (current) link.setAttribute('aria-current', 'page');
       nav.append(link);
+    }
+    // A bookmarked campaign can allow travel without registration. Identify
+    // the current page without adding a link to an inaccessible section.
+    if (page === 'staff-outreach-team-travel' && !has('registration')) {
+      nav.append(node('strong', 'Team & Travel', { 'aria-current': 'page' }));
     }
     if (!tiles) return;
     status.textContent = links.length ? 'Choose a section to get started.' : 'No staff sections are available for this account.';
