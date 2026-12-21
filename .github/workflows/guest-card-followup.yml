@@ -1,8 +1,6 @@
 name: Guest card follow-up
 
 on:
-  push:
-    branches: ['fix/guest-card-followup-20261220']
   pull_request:
     paths:
       - '.github/workflows/guest-card-followup.yml'
@@ -14,6 +12,7 @@ on:
       - 'tools/backend-tests/guest*'
       - 'tools/backend-tests/connection-card*'
       - 'tools/backend-tests/outreach-people.dom.mjs'
+      - 'tools/backend-tests/minden-live-form.browser.mjs'
 
 permissions:
   contents: read

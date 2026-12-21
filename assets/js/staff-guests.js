@@ -143,6 +143,7 @@
       }
     }
     render(rows);
+    panel.append(el('a', 'Open Guest Team', { href: '#follow-up' }));
     app.replaceChildren(panel);
   }
 
