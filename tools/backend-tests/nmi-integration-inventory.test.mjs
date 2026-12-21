@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import {
  diskInventory,verifyIntegrationInventory,compositionPins,outreachPageHashes,outreachSQLHashes,outreachCoordinatorCandidateBlobs,serviceNotesCandidateBlobs,basicsWorksheetCandidateBlobs,sowgoAdvanceCandidateBlobs,
+ householdRegistrationBase,householdRegistrationBlobs,registrationStaffMerge,
  mindenBase,mindenCandidateBlobs,staffPortalBase,staffPortalCandidateBlobs,
  peopleRound1Base,peopleRound1CandidateBlobs,selectIntegrationMigrationOrder,tenantPreviewBase,tenantPreviewCandidateBlobs,partnerPlatformBase,partnerPlatformCandidateBlobs,
  guestFlowBase,guestFlowCandidateBlobs,guestIntakeBase,guestIntakeCandidateBlobs,tenantLoginPhaseABase,tenantLoginCandidateBlobs,
@@ -32,29 +33,48 @@ reject({},/Exact physical SQL inventory/,{files:()=>[...source.files(),'20990101
 reject({},/Exact selected migration order/,{migrationOrder:[...migrationOrder].reverse()});
 reject({'about.html':'changed protected page'},/Protected production file: about.html/);
 for(const file of campaignMigrationOrder)reject({},/Exact physical SQL inventory/,{files:()=>source.files().filter(x=>x!==file)});
-// Mutate the exact layer under test, including the snapshot beneath later Minden edits.
+// Mutate each file at the revision checked by its guard.
 const changeSnapshot=(ref,path)=>({
  readRevision:(revision,name)=>revision===ref&&name===path?Buffer.from('changed snapshot'):source.readRevision(revision,name)
 });
 const staffPortal=currentMainOrder.length&&integrationInventory.mode==='nmi';
+const rejectCandidate=(path,parent,expected)=>{
+ if(path===registrationStaffMerge.path)reject({},expected,changeSnapshot(parent,path));
+ else reject({[path]:'changed candidate file'},expected);
+};
 const rejectBeforeStaffPortal=(path,expected)=>{
  if(staffPortal&&Object.hasOwn(staffPortalCandidateBlobs,path))reject({},expected,changeSnapshot(staffPortalBase,path));
  else reject({[path]:'changed candidate file'},expected);
 };
-const rejectBeforeMinden=(path,expected)=>{
- if(Object.hasOwn(mindenCandidateBlobs,path))reject({},expected,changeSnapshot(mindenBase,path));
+const rejectBeforeHouseholdRegistration=(path,expected)=>{
+ if(staffPortal&&Object.hasOwn(householdRegistrationBlobs,path))reject({},expected,changeSnapshot(householdRegistrationBase,path));
  else rejectBeforeStaffPortal(path,expected);
 };
-if(staffPortal)for(const path of Object.keys(staffPortalCandidateBlobs)){
- reject({[path]:'changed staff portal file'},new RegExp('Staff portal candidate file: '+path));
- if(!Object.hasOwn(serveTeamsCandidateBlobs,path)&&!Object.hasOwn(sowgoAdvanceCandidateBlobs,path)){
-  rejectBeforeStaffPortal(path,new RegExp('Protected production file: '+path));
+const rejectBeforeMinden=(path,expected)=>{
+ if(Object.hasOwn(mindenCandidateBlobs,path))reject({},expected,changeSnapshot(mindenBase,path));
+ else rejectBeforeHouseholdRegistration(path,expected);
+};
+if(staffPortal){
+ reject({[registrationStaffMerge.path]:'changed merged editor'},/Merged registration staff file/);
+ rejectBeforeStaffPortal(registrationStaffMerge.path,/Registration staff before staff portal/);
+ for(const path of Object.keys(staffPortalCandidateBlobs)){
+  rejectCandidate(path,registrationStaffMerge.staffPortal,new RegExp('Staff portal candidate file: '+path));
+  if(!Object.hasOwn(serveTeamsCandidateBlobs,path)&&!Object.hasOwn(sowgoAdvanceCandidateBlobs,path)){
+   rejectBeforeStaffPortal(path,new RegExp('Protected production file: '+path));
+  }
  }
+ for(const path of Object.keys(householdRegistrationBlobs)){
+  rejectCandidate(path,registrationStaffMerge.householdRegistration,new RegExp('Household registration file: '+path));
+  if(!Object.hasOwn(sowgoAdvanceCandidateBlobs,path)){
+   rejectBeforeHouseholdRegistration(path,new RegExp('Protected production file: '+path));
+  }
+ }
+ console.log('PASS staff portal and household registration files, both staff editor parents and the merged editor');
 }
 if(currentMainOrder.length){
  for(const path of Object.keys(mindenCandidateBlobs)){
   if(integrationInventory.mode==='nmi+outreach'&&Object.hasOwn(sowgoAdvanceCandidateBlobs,path))continue;
-  rejectBeforeStaffPortal(path,new RegExp('Minden candidate file: '+path));
+  rejectBeforeHouseholdRegistration(path,new RegExp('Minden candidate file: '+path));
  }
  reject({},/Protected production file: discipleship-login.html/,changeSnapshot(mindenBase,'discipleship-login.html'));
  for(const path of Object.keys(outreachCoordinatorCandidateBlobs)){
@@ -99,7 +119,7 @@ if(currentMainOrder.length){
    rejectBeforeMinden(path,new RegExp('SowGo Advance candidate file: '+path));
    reject({},new RegExp('Protected production file: '+path),changeSnapshot(currentMain.mainCommit,path));
   }
-  console.log('PASS historical Outreach registration pins and exact SowGo Advance candidate pins');
+  console.log('PASS historical Outreach, SowGo Advance, Minden and household registration files');
  }
 }
 for(const path of Object.keys(peopleRound1CandidateBlobs)){
