@@ -34,4 +34,52 @@ let deniedCalls=0;w4.fetch=async()=>{deniedCalls++;return Response.json(campaign
 w4.eval(script);await tick();await tick();
 ok(deniedCalls===1&&w4.document.getElementById('staff-volunteers').textContent.includes('requested volunteer campaign is unavailable'),'out-of-scope direct link never falls back to a different campaign list');
 deniedDom.window.close();
+
+// The decision RPC saves only the selected application, in place.
+{
+ const browser=new JSDOM(html,{runScripts:'outside-only',url:'https://example.test/staff-outreach-volunteers.html'});
+ const win=browser.window,workspace=win.document.getElementById('staff-volunteers');
+ win.CHAMPION_LIFE_SUPABASE=w.CHAMPION_LIFE_SUPABASE;
+ win.ChampionLifeAuth=w2.ChampionLifeAuth;
+ win.AbortSignal=AbortSignal;
+ const record={id:'demo',first_name:'Example',last_name:'Applicant',reference:'DEMO01',
+  status:'under_review',submitted_at:'2026-12-20T18:00:00Z',confirmation_state:'not_requested',revision:2};
+ const actions=[];
+ let finish,available=true;
+ win.fetch=async(_url,options)=>{
+  const {p_action:action,p_data:data}=JSON.parse(options.body);
+  actions.push({action,data});
+  if(action==='campaigns')return Response.json([...campaigns,{id:other,name:'Other'}]);
+  if(action==='list')return Response.json({name:'Demo',campaign_id:data.campaign_id,received:1,application_decisions:available,applications:[record]});
+  if(action==='decision')return new Promise(resolve=>finish=resolve);
+  throw Error('No detail or other requests are expected');
+ };
+ const action=label=>[...workspace.querySelectorAll('article button')].find(b=>b.textContent===label);
+ const select=async id=>{
+  const picker=workspace.querySelector('select');
+  picker.value=id;
+  picker.dispatchEvent(new win.Event('change'));
+  await tick();
+ };
+ win.eval(script);await tick();await select(minden);
+ action('Approve').click();action('Decline').click();await tick();
+ assert.deepEqual(actions.at(-1),{action:'decision',data:{id:'demo',campaign_id:minden,status:'application_approved',revision:2}});
+ ok(action('Decline').disabled&&actions.length===3,'row decision locks sibling controls and sends one campaign-scoped revision without a private note');
+ finish(Response.json({...actions.at(-1).data,revision:3}));await tick();
+ ok(workspace.textContent.includes('Application Approved')&&!action('Approve')&&action('Decline'),'approval updates the row without opening a detail view');
+ action('Decline').click();await tick();
+ assert.deepEqual(actions.at(-1).data,{id:'demo',campaign_id:minden,status:'not_selected',revision:3});
+ finish(Response.json({...actions.at(-1).data,revision:4}));await tick();
+ ok(workspace.textContent.includes('Not Selected')&&!action('Decline')&&action('Approve'),'decline uses the current revision and updates the same row');
+ action('Approve').click();await tick();
+ finish(Response.json({message:'PRIVATE ERROR'},{status:400}));await tick();
+ ok(workspace.textContent.includes('Refresh before retrying')&&!workspace.textContent.includes('PRIVATE ERROR')&&!action('Approve').disabled,'failed decisions leave the saved status unchanged and expose no raw error');
+ action('Approve').click();await tick();
+ const lateDecision=finish;
+ available=false;await select(other);
+ lateDecision(Response.json({id:'demo',campaign_id:minden,status:'application_approved',revision:5}));await tick();
+ ok(!action('Approve')&&!action('Decline')&&action('Review Application')&&workspace.textContent.includes('List decisions are unavailable')&&!workspace.textContent.includes('Application Approved'),'old workspace retains review without unsupported decisions or late results from another campaign');
+ ok(!actions.some(({action})=>action==='detail'),'row decisions never open or fetch a private detail record');
+ browser.window.close();
+}
 console.log(count+' volunteer staff DOM/security checks passed');dom.window.close();

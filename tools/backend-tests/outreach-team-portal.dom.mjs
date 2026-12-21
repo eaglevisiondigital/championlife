@@ -27,6 +27,14 @@ for(const query of['','?campaign=','?campaign=not-a-uuid','?campaign='+campaign+
   await h.change([record()]);await h.change([],{code:'42501',message:'PRIVATE DATABASE ERROR'});ok(h.d.body.textContent.includes('Your outreach information is unavailable')&&!h.d.body.textContent.includes('PRIVATE DATABASE ERROR')&&!h.d.body.textContent.includes('Synthetic confirmed van'),'permission denial clears data and suppresses backend diagnostics');
  }finally{h.dom.window.close()}
 }
+{
+ const application={...record(),status:'applied',source_application_status:'application_approved'};
+ const h=await harness({rows:[application]});
+ try{
+  const text=h.d.body.textContent;
+  ok(text.includes('Application Approved')&&text.includes('Team Selection Pending')&&!text.includes('Approved to Serve')&&!text.includes('Synthetic confirmed van'),'application approval does not grant Team selection or travel');
+ }finally{h.dom.window.close()}
+}
 for(const variant of['assigned','invalid-confirmation','not-ready','cancelled-source','invalid-time']){
  const r=record();if(variant==='assigned')r.travel[0].state='assigned';if(variant==='invalid-confirmation')r.travel[0].itinerary_confirmed=false;if(variant==='not-ready')r.travel_ready=false;if(variant==='cancelled-source')r.source_application_status='cancelled';if(variant==='invalid-time')r.travel[0].departure_at='PRIVATE INVALID TIME';
  const h=await harness({rows:[r]});try{ok(!h.d.body.textContent.includes('Synthetic confirmed van')&&!h.d.body.textContent.includes('Synthetic meeting point')&&!h.d.body.textContent.includes('Synthetic destination'),'unconfirmed/ineligible travel details are withheld: '+variant);ok(!h.d.body.textContent.includes('Confirmed Itinerary')&&!h.d.body.textContent.includes('PRIVATE INVALID TIME'),'no fabricated itinerary confirmation: '+variant);}finally{h.dom.window.close()}

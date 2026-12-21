@@ -22,12 +22,49 @@
  }
  const signIn=()=>el('a','Sign In to Volunteer Review',{href:'outreach-login.html?next='+encodeURIComponent(location.pathname+location.search)});
  const stateLabel=value=>String(value??'').replace(/[_.]/g,' ').replace(/\b[a-z]/g,c=>c.toUpperCase());
- function clear(message){generation++;campaignSummary(false);root.replaceChildren(el('p',message,{role:'alert'}),el('a','Return to Staff Home',{href:'staff-people.html'}))}
+ const date=value=>new Date(value).toLocaleString('en-US',{dateStyle:'medium',timeStyle:'short'});
+ let decisionsAvailable=false;
+ function clear(message){generation++;campaignSummary(false);root.replaceChildren(el('p',message,{role:'alert'}),el('a','Return to Staff Home',{href:window.StaffSections?.home || 'staff-people.html'}))}
  async function request(name,args,edge=false){const g=generation;try{const session=await auth?.getSession();if(g!==generation)throw Error('Account changed.');if(!session||session.user.id!==user?.id){clear('Your session has expired. Sign in to continue.');throw Error('Sign in required.')}
  const r=await fetch(cfg.url+(edge?'/functions/v1/':'/rest/v1/rpc/')+name,{method:'POST',headers:{apikey:cfg.publishableKey,Authorization:'Bearer '+session.access_token,'Content-Type':'application/json'},body:JSON.stringify(args),signal:AbortSignal.timeout(35000)}),data=await r.json();if(g!==generation)throw Error('Account changed.');if(!r.ok){if(r.status===401||r.status===403||data.code==='42501')clear('Your session or volunteer review access is no longer available.');throw Error(r.status===401||r.status===403?'Access unavailable.':'Could not complete this request. Refresh before retrying.')}return data}catch(e){e.requestGeneration=g;e.stale=g!==generation;throw e}}
  function showError(error,fallbackGeneration){if(error.stale||(error.requestGeneration??fallbackGeneration)!==generation)return;if(status?.isConnected)status.textContent=error.message;else root.replaceChildren(el('p','Workspace unavailable. Refresh and sign in again.',{role:'alert'}))}
  const rpc=(action,data={})=>request('outreach_volunteer_workspace',{p_action:action,p_data:action==='campaigns'?{}:{...data,campaign_id:campaign}});
  function button(label,run){const b=el('button',label,{type:'button',class:'staff-action'}),g=generation;b.onclick=async()=>{if(g!==generation)return;b.disabled=true;try{await run()}catch(e){showError(e,g)}finally{b.disabled=false}};return b}
+ function applicationRow(a,mission){
+  const g=generation,name=(a.first_name+' '+a.last_name).trim();
+  const card=el('article',null,{class:'staff-person-card'});
+  const actions=el('div',null,{class:'volunteer-actions',role:'group','aria-label':'Review '+name});
+  card.append(el('h3',name),el('p',a.reference+' · '+stateLabel(a.status)+' · '+date(a.submitted_at)));
+  if(mission)card.append(fieldList(missionFields(a)));
+  else card.append(el('p','Confirmation: '+stateLabel(a.confirmation_state)+(a.provider_status?' / '+stateLabel(a.provider_status):'')));
+  async function decide(next){
+   if(!card.isConnected||!decisionsAvailable)return;
+   for(const b of actions.children)b.disabled=true;
+   status.textContent='Saving decision…';
+   try{
+    const saved=await rpc('decision',{id:a.id,revision:a.revision,status:next});
+    if(g!==generation||!matchesSelection(saved,a.id))return;
+    if(saved.status!==next||saved.revision!==a.revision+1)throw Error('Could not confirm the decision. Refresh before retrying.');
+    const updated=applicationRow({...a,status:saved.status,revision:saved.revision},mission);
+    card.replaceWith(updated);
+    updated.querySelector('button:last-child').focus({preventScroll:true});
+    status.textContent=name+' · '+stateLabel(saved.status);
+   }finally{
+    for(const b of actions.children)b.disabled=false;
+   }
+  }
+  if(decisionsAvailable&&a.status!=='cancelled'){
+   if(a.status!=='application_approved'){
+    const approve=button('Approve',()=>decide('application_approved'));
+    approve.classList.add('campaign-gold');
+    actions.append(approve);
+   }
+   if(a.status!=='not_selected')actions.append(button('Decline',()=>decide('not_selected')));
+  }
+  actions.append(button('Review Application',()=>detail(a.id)));
+  card.append(actions);
+  return card;
+ }
  async function list(){
   const g=++generation;
   content.replaceChildren();status.textContent='Loading…';
@@ -46,18 +83,12 @@
      if(g===generation)await list();
     }));
   }
-  for(const a of data.applications){
-   const card=el('article',null,{class:'staff-person-card'});
-   card.append(el('h3',(a.first_name+' '+a.last_name).trim()),
-    el('p',a.reference+' · '+stateLabel(a.status)+' · '+new Date(a.submitted_at).toLocaleString()));
-   if(mission)card.append(fieldList(missionFields(a)));
-   else card.append(el('p','Confirmation: '+stateLabel(a.confirmation_state)+(a.provider_status?' / '+stateLabel(a.provider_status):'')));
-   card.append(button('Review Application',()=>detail(a.id)));
-   content.append(card);
-  }
+  decisionsAvailable=data.application_decisions===true;
+  if(!decisionsAvailable&&data.applications.length)content.append(el('p','List decisions are unavailable until the volunteer workspace is updated. You can still review individual applications.'));
+  for(const a of data.applications)content.append(applicationRow(a,mission));
   if(!data.applications.length)content.append(el('p','No applications received.'));
   if(offset>0)content.append(button('Previous Applications',async()=>{offset=Math.max(0,offset-100);await list()}));
-  if(data.applications.length===100)content.append(button('Next Applications',async()=>{offset+=100;await list()}));
+  if(offset+100<data.received)content.append(button('Next Applications',async()=>{offset+=100;await list()}));
  }
  async function detail(id){
   const g=++generation;
@@ -71,7 +102,7 @@
   const fields=[['Email',a.email],['Phone Number',a.phone]];
   if(mission){
    fields.push(...missionFields(a));
-   if(a.submitted_at)fields.push(['Submitted',new Date(a.submitted_at).toLocaleString()]);
+   if(a.submitted_at)fields.push(['Submitted',date(a.submitted_at)]);
   }else{
    fields.push(['I would like to attend the outreach',a.attendance],
     ['Do you have experience driving an RV or Big Rig?',a.rv_experience],
@@ -82,7 +113,9 @@
   content.append(fieldList(fields));
   if(!mission)content.append(el('p','Companion names are unverified application text. No Person, household, account, approval or vehicle assignment is created from this form.'));
   const label=el('label','Review Status'),select=el('select',null,{name:'review_status'});
-  for(const v of['pending','under_review','waitlisted','not_selected','cancelled']){
+  const statuses=['pending','under_review','waitlisted','not_selected','cancelled'];
+  if(decisionsAvailable||a.status==='application_approved')statuses.push('application_approved');
+  for(const v of statuses){
    const o=el('option',stateLabel(v),{value:v});o.selected=a.status===v;select.append(o);
   }
   label.append(select);
@@ -102,7 +135,11 @@
    }));
   }
   content.append(el('h3','Application History'));
-  for(const h of a.history)content.append(el('p',new Date(h.created_at).toLocaleString()+' · '+stateLabel(h.kind)+' · '+JSON.stringify(h.metadata)));
+  for(const h of a.history){
+   const fields=Object.entries(h.metadata||{}).filter(([,value])=>value!=null&&value!=='')
+    .map(([key,value])=>stateLabel(key)+': '+(['before','after','status','state'].includes(key)?stateLabel(value):value));
+   content.append(el('p',[date(h.created_at),stateLabel(h.kind),...fields].join(' · ')));
+  }
  }
  async function boot(){
   const g=++generation;root.replaceChildren();campaignSummary(false);campaign=null;offset=0;

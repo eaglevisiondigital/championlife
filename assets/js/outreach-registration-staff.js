@@ -29,7 +29,7 @@
    el('span','STAFF ACCESS',{class:'eyebrow'}),
    el('h1',signedOut?'Sign In to Continue':'Registration Access Unavailable'),
    el('p',signedOut?'Sign in with your authorized Outreach staff account.':'You do not have access to this campaign registration workspace.'),
-   el('a',signedOut?'Sign In':'Return to Staff Dashboard',{class:'campaign-button campaign-gold',href:signedOut?loginPage:'staff-people.html'})
+   el('a',signedOut?'Sign In':'Return to Staff Dashboard',{class:'campaign-button campaign-gold',href:signedOut?loginPage:window.StaffSections?.home || 'staff-people.html'})
   );
   if (!signedOut && campaign) panel.append(el('a','Choose a Campaign',{class:'campaign-button',href:registrationPage}));
   root.append(panel);
@@ -132,9 +132,19 @@
      return;
     }
     const choices = el('nav',null,{class:'registration-actions','aria-label':'Authorized Outreach Campaigns'});
-    for (const row of [...rows].sort((a,b)=>a.name.localeCompare(b.name))) {
-     choices.append(el('a',row.name,{href:campaignLink(registrationPage,row.id),class:'campaign-button'}));
+    const sorted = [...rows].sort((a,b)=>a.name.localeCompare(b.name));
+    const isTest = row=>/test/i.test(row.name);
+    const toggle = sorted.some(isTest) ? forms.check(root,'Show test campaigns') : null;
+    function renderChoices() {
+     choices.replaceChildren();
+     for (const row of sorted) {
+      if (isTest(row) && !toggle?.checked) continue;
+      choices.append(el('a',row.name,{href:campaignLink(registrationPage,row.id),class:'campaign-button'}));
+     }
+     if (!choices.childElementCount) choices.append(el('p','Only test campaigns are available to this account.'));
     }
+    toggle?.addEventListener('change',renderChoices);
+    renderChoices();
     root.append(choices);
     return;
    }

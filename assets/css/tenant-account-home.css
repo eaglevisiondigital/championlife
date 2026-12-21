@@ -105,3 +105,213 @@
   .account-home-layout { grid-template-columns: minmax(0, 1fr); gap: .85rem; }
   #account-view-switcher { flex-direction: row; flex-wrap: wrap; }
 }
+
+/* The partner-only home shares this sheet and keeps its own treatment. */
+[data-account-brand="champion-life"] {
+  .account-home-header { border-top-width: 3px; }
+  .account-home-header .account-home-width { min-height: clamp(4.25rem, 10vw, 4.75rem); }
+  .account-home-header img { min-width: 0; }
+
+  #account-sign-out {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: .625rem;
+    padding-inline: 1rem;
+    border-color: #ffffff59;
+    font-size: .875rem;
+    font-weight: 600;
+  }
+
+  /* Decorative icons leave the button and link names unchanged. */
+  @supports (mask-size: contain) {
+    #account-sign-out::before, #account-view-switcher button::before, .account-dashboard-links a::after {
+      content: "";
+      flex: 0 0 1.125rem;
+      height: 1.125rem;
+      background: currentColor;
+      mask: var(--icon) center / contain no-repeat;
+    }
+  }
+
+  #account-sign-out::before {
+    --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5M9 12h12m-5-5 5 5-5 5'/%3E%3C/svg%3E");
+  }
+
+  #account-sign-out:hover:not(:disabled) { background: #ffffff14; border-color: var(--sign-in-accent); }
+
+  .account-home { padding-top: clamp(1.5rem, 4vw, 3rem); }
+  .account-home h1 {
+    margin-bottom: 1.5rem;
+    font-size: clamp(2rem, 4vw, 2.5rem);
+    letter-spacing: -.04em;
+  }
+
+  .account-home-layout {
+    grid-template-columns: 17rem minmax(0, 1fr);
+    gap: 1.5rem;
+  }
+
+  #account-view-switcher, #account-dashboard {
+    border-radius: 1rem;
+    box-shadow: 0 2px 4px #21202106, 0 8px 24px #2120210a;
+  }
+
+  #account-view-switcher {
+    padding: .75rem;
+    gap: .25rem;
+  }
+
+  #account-view-switcher button {
+    display: flex;
+    align-items: center;
+    gap: .75rem;
+    min-width: 0;
+    min-height: 3.125rem;
+    padding: .75rem;
+    font-size: .9375rem;
+    font-weight: 500;
+    line-height: 1.35;
+    letter-spacing: -.01em;
+    overflow-wrap: anywhere;
+    text-wrap: balance;
+  }
+
+  #account-view-switcher button:hover { border-color: #dedcd6; }
+
+  #account-view-switcher button[aria-current="true"] {
+    color: #fff;
+    background: var(--sign-in-heading);
+    border-color: transparent;
+    font-weight: 600;
+  }
+
+  #account-view-switcher button[aria-current="true"]::after {
+    content: "";
+    flex: none;
+    width: .375rem;
+    height: .375rem;
+    margin-inline-start: auto;
+    margin-inline-end: .25rem;
+    border: solid var(--sign-in-accent);
+    border-width: 2px 2px 0 0;
+    transform: rotate(45deg);
+  }
+
+  #account-view-switcher button::before {
+    flex-basis: 1.25rem;
+    height: 1.25rem;
+  }
+
+  #account-view-switcher button[aria-current="true"]::before { background: var(--sign-in-accent); }
+
+  #account-view-switcher [data-dashboard="kids"] {
+    --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='9.5'/%3E%3Cpath d='M8.5 10v.6m7-.6v.6M8.5 14.5q3.5 4 7 0M12 2.5c-3 2-1 5 1 4'/%3E%3C/svg%3E");
+  }
+  #account-view-switcher [data-dashboard="church"] {
+    --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 2v5m-2-3h4M6 21V11l6-4 6 4v10m0-8 4 2v6H2v-6l4-2m4 8v-4a2 2 0 0 1 4 0v4'/%3E%3C/svg%3E");
+  }
+  #account-view-switcher [data-dashboard="serve-teams"] {
+    --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linejoin='round'%3E%3Cpath d='M12 21 3.5 12a5.5 5.5 0 0 1 8-7l.5.6.5-.6a5.5 5.5 0 0 1 8 7Z'/%3E%3C/svg%3E");
+  }
+  #account-view-switcher [data-dashboard="family-hub"] {
+    --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linejoin='round'%3E%3Cpath d='M3 10 12 3l9 7v11h-6v-8H9v8H3Z'/%3E%3C/svg%3E");
+  }
+  #account-view-switcher [data-dashboard="groups"] {
+    --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round'%3E%3Ccircle cx='12' cy='8' r='3.5'/%3E%3Cpath d='M6 20c0-7 12-7 12 0M5 6a3 3 0 0 0 0 6m14-6a3 3 0 0 1 0 6M5 15q-3 .5-3 4m17-4q3 .5 3 4'/%3E%3C/svg%3E");
+  }
+  #account-view-switcher [data-dashboard="connect-follow-up"] {
+    --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round'%3E%3Ccircle cx='9' cy='8' r='4'/%3E%3Cpath d='M2 20c0-7 14-7 14 0m0-16a4 4 0 0 1 0 8m2 3q4 1 4 5'/%3E%3C/svg%3E");
+  }
+  #account-view-switcher [data-dashboard="my-account"] {
+    --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8'%3E%3Ccircle cx='12' cy='12' r='9.5'/%3E%3Ccircle cx='12' cy='10' r='3.25'/%3E%3Cpath d='M5.5 19c1-6 12-6 13 0'/%3E%3C/svg%3E");
+  }
+
+  #account-dashboard {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    min-height: 0;
+    padding: clamp(1.5rem, 4vw, 2.5rem);
+    background-image:
+      linear-gradient(105deg, #fff 55%, transparent),
+      repeating-radial-gradient(circle at 100% 130%, transparent 0 14px, #d0a65059 15px, transparent 16px);
+  }
+
+  #account-dashboard h2 {
+    margin-bottom: 0;
+    font-size: clamp(1.5rem, 3vw, 1.875rem);
+    letter-spacing: -.035em;
+  }
+
+  #account-dashboard p { margin: .375rem 0 0; color: #212021bf; }
+
+  .account-dashboard-links {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+    gap: .75rem;
+    margin: 1.75rem 0 0;
+  }
+
+  .account-dashboard-links a {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: .75rem;
+    height: 100%;
+    min-height: 3rem;
+    padding: .75rem 1.125rem;
+    background: #fff;
+    font-size: .9375rem;
+    font-weight: 600;
+    text-decoration: none;
+  }
+
+  .account-dashboard-links li:only-child a {
+    width: fit-content;
+    background: var(--sign-in-accent);
+    border-color: transparent;
+    gap: 1.25rem;
+  }
+
+  .account-dashboard-links a::after {
+    --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 12h17m-7-7 7 7-7 7'/%3E%3C/svg%3E");
+  }
+
+  .account-dashboard-links li a:hover {
+    background: var(--sign-in-heading);
+    border-color: var(--sign-in-heading);
+    color: #fff;
+  }
+
+  .account-dashboard-links a:hover::after { background: var(--sign-in-accent); }
+
+  @media (prefers-reduced-motion: no-preference) {
+    #account-sign-out, #account-view-switcher button, .account-dashboard-links a {
+      transition: background-color .15s, border-color .15s, color .15s;
+    }
+  }
+
+  @media (forced-colors: active) {
+    #account-view-switcher button[aria-current="true"] { text-decoration: underline; text-underline-offset: .2em; }
+  }
+
+  @media (max-width: 42rem) {
+    .account-home-layout { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+    #account-view-switcher { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); padding: .5rem; }
+    #account-view-switcher button:only-child { grid-column: 1 / -1; }
+    #account-view-switcher button { min-height: 2.75rem; font-size: .875rem; gap: .5rem; padding: .5rem; }
+    #account-view-switcher button[aria-current="true"]::after { display: none; }
+    #account-dashboard { background-image: none; }
+    .account-dashboard-links li:only-child a { width: 100%; gap: .75rem; }
+    .account-dashboard-links a { padding-inline: .875rem; }
+    #account-dashboard h2 { text-wrap: balance; }
+  }
+}
+
+.account-staff-home {
+  color: var(--sign-in-ink);
+  font-weight: 650;
+  padding: .6rem .85rem;
+  text-underline-offset: .2em;
+}

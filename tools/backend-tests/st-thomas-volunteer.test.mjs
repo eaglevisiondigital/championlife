@@ -113,13 +113,42 @@ try {
   assert.equal(reviewed.signup_type, member);
   assert.equal(reviewed.deposit_acknowledged, true);
   await assert.rejects(rpc('review', review));
+  // Install the forward candidate only on this disposable database. Older
+  // workspaces reject the new action and never clear notes on unsupported calls.
+  const approve = { id, revision: reviewed.revision, status: 'application_approved' };
+  await assert.rejects(rpc('decision', approve), { code: '22023' });
+  await db.exec('reset role');
+  const permissions = () => db.query(`select oid,proacl,proowner from pg_proc where oid in
+    ('private.outreach_volunteer_workspace(text,jsonb)'::regprocedure,
+     'public.outreach_volunteer_workspace(text,jsonb)'::regprocedure) order by oid`);
+  const before = await permissions();
+  await db.exec(read('supabase/release/staff-volunteer-application-decisions.sql'));
+  assert.deepEqual((await permissions()).rows,before.rows);
+  await signIn(owner);
+  assert.equal((await rpc('list')).application_decisions, true);
+  await assert.rejects(rpc('decision', { ...approve, note: 'overwrite' }), { code: '22023' });
+  await assert.rejects(rpc('decision', { ...approve, status: 'approved' }));
+  await assert.rejects(rpc('decision', { ...approve, campaign_id: randomUUID() }), { code: '42501' });
+  const approved = await rpc('decision', approve);
+  assert.deepEqual(approved, { ...approve, campaign_id: campaign.id, revision: approve.revision + 1 });
+  await assert.rejects(rpc('decision', { ...approve, status: 'not_selected' }));
+  const decline = { id, revision: approved.revision, status: 'not_selected' };
+  const declined = await rpc('decision', decline);
+  assert.equal(declined.status, 'not_selected');
+  const detail = await rpc('detail', { id });
+  assert.equal(detail.review_note, review.note);
+  assert.equal(detail.revision, approved.revision + 1);
+  assert.ok(detail.history.some(h => h.metadata.after === 'application_approved' && h.metadata.before === 'under_review'));
+  assert.ok(detail.history.some(h => h.metadata.after === 'not_selected' && h.metadata.before === 'application_approved'));
   await signIn(outsider);
   assert.ok(!(await rpc('campaigns')).some(c => c.id === campaign.id));
   await assert.rejects(rpc('list'), { code: '42501' });
   await assert.rejects(rpc('detail', { id }), { code: '42501' });
   await assert.rejects(rpc('review', { ...review, revision: reviewed.revision }), { code: '42501' });
+  await assert.rejects(rpc('decision', { ...approve, revision: declined.revision }), { code: '42501' });
 
   await db.exec('reset role');
+  assert.equal((await db.query('select count(*)::int n from public.outreach_team_members')).rows[0].n, 0);
   const { rows: mail } = await db.query(`select m.state from private.outreach_volunteer_mail m
     join public.outreach_volunteer_applications a on a.id=m.application_id where a.campaign_id=$1`, [campaign.id]);
   assert.deepEqual(mail, []);

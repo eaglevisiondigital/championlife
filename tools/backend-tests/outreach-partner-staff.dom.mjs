@@ -12,15 +12,15 @@ if(p.p_action==='link')linked=true;if(p.p_action==='followup')task=true;revision
 w.eval(read('outreach-staff-common.js'));w.eval(read('staff-outreach-partners.js'));const tick=()=>new Promise(r=>setTimeout(r,10)),click=async t=>{const b=[...w.document.querySelectorAll('button')].find(b=>b.textContent===t);assert(b,'button '+t);b.click();await tick()};await tick();assert(!w.document.querySelector('.partner-workspace').classList.contains('is-denied'));assert(w.document.querySelector('.partner-workspace-intro'));assert(!w.document.querySelector('script'));assert(w.document.body.textContent.includes('<script>bad</script>'));await click('Review Intake');await click('Create Contact After Review');assert.equal(calls.filter(x=>x.p?.p_action==='create_contact').length,1);assert.equal(linked,false);assert(w.document.body.textContent.includes('Possible existing contact found.'));assert(w.document.body.textContent.includes('Review the matching person and link this intake to the correct existing contact instead of creating a duplicate.'));assert(!w.document.body.textContent.includes('Unable to load Outreach Partner Intakes.'));assert(w.document.querySelector('.partner-workspace-notice[role="alert"]'));assert([...w.document.querySelectorAll('button')].some(b=>b.textContent==='Search People'));await click('Search People');await click('Link Reviewed Contact');assert(linked);await click('Create Follow-Up Task');assert(task);assert(calls.some(x=>x.p?.p_action==='link'&&x.p.p_data.person_id==='person'));assert(w.document.querySelector('a[href="staff-people.html?person=person&org=org"]'));user=null;callback('SIGNED_OUT',null);await tick();assert(!w.document.body.textContent.includes('test@example.test'));assert(w.document.body.textContent.includes('Sign In'));assert(!w.document.querySelector('.partner-workspace').classList.contains('is-denied'));dom.window.close();console.log('PASS possible-match guidance, no duplicate creation, reviewed linking, unchanged authorized shell and sign-out clearing');
 
 // Exercise real navigation with Supabase-shaped HTTP responses, not permission changes.
-async function denialHarness({initial, noGrant=false}={}) {
- const dom=new JSDOM(shell,{url:'https://preview.example/staff-outreach-partners.html',runScripts:'outside-only'}),w=dom.window;
+async function denialHarness({initial, noGrant=false,query=''}={}) {
+ const dom=new JSDOM(shell,{url:'https://preview.example/staff-outreach-partners.html'+query,runScripts:'outside-only'}),w=dom.window;
  let session={user:{id:'synthetic-staff'}},authChanged;
  const calls=[],responses=new Map(Object.entries(initial||{}));
  const record={id:'synthetic-intake',first_name:'Protected',last_name:'Applicant',email:'protected@example.test',phone:'5555550100',submitted_at:'2026-10-04T12:00:00Z',source_site:'sowgo',status:'new',commitment_amount:25,commitment_frequency:'Monthly'};
  const detail={...record,revision:1,raw_submission:{'first-name':'Protected',email:record.email,'address-line-1':'Private test address'},source_path:'/outreach-partner.html',person_id:'synthetic-person',history:[{action:'reviewed',occurred_at:record.submitted_at}]};
  w.ChampionLifeAuth={getUser:async()=>session?.user,getSession:async()=>session,client:{auth:{onAuthStateChange:fn=>authChanged=fn},rpc:async(name,args)=>{
   const action=name==='staff_workspace_context'?'context':args.p_action;calls.push(action);
-  if(responses.has(action))return await responses.get(action)();
+  if(responses.has(action))return await responses.get(action)(args.p_data);
   if(action==='context')return {status:200,data:{organizations:[{id:'org',name:'SowGo'}],grants:noGrant?[]:['finance.read','outreach.view','outreach.manage','people.read'].map(permission=>({organization_id:'org',permission}))}};
   return {status:200,data:action==='list'?[record]:detail};
  }}};
@@ -82,3 +82,48 @@ for(const code of [401,403]) {
  const h=await denialHarness();h.responses.set('detail',()=>({status:400,data:null,error:{code:'P0001',message:'Possible existing contact; search and review before linking'}}));await h.click('Review Intake');assert(h.root.textContent.includes('Unable to load Outreach Partner Intakes. Please try again.'));assert(!h.root.textContent.includes('Possible existing contact found.'));assert(!h.root.textContent.includes('P0001'));h.dom.window.close();scenarios++;
 }
 console.log(`PASS ${scenarios} staff denial scenarios: initial/reload list, detail, revoked Back, stale controls/requests, expired session, missing grants and safe errors`);
+
+{
+ const h=await denialHarness({query:'?view=financial'});
+ assert.equal(h.w.document.querySelector('h1').textContent,'Financial Outreach Review');
+ assert.equal(h.root.querySelector('h2').textContent,'Intended commitment: $25 · Monthly');
+ assert.equal(h.root.querySelector('h2 + p').textContent,'Protected Applicant');
+ await h.click('Review Intake');
+ assert.match(h.root.textContent,/Private test address/);
+ assert.deepEqual(h.calls,['context','list','detail']);
+ h.dom.window.close();
+ const denied=await denialHarness({query:'?view=financial',noGrant:true});
+ denied.assertDenied(403);
+ assert.deepEqual(denied.calls,['context']);
+ denied.dom.window.close();
+ console.log('PASS financial presentation uses the same intake detail and rejects missing grants');
+}
+
+for(const count of [0,1,50,51,100]){
+ const rows=Array.from({length:count},(_,i)=>({
+  id:String(i+1), first_name:'Applicant',last_name:String(i+1),email:'synthetic@example.test',phone:'5555550100',
+  submitted_at:'2026-12-20T18:00:00Z',source_site:'champion_life',status:'new',followup_status:'in_progress',
+  commitment_amount:25,commitment_frequency:'Monthly'
+ }));
+ const h=await denialHarness({initial:{list:({offset})=>({data:rows.slice(offset,offset+50)})}});
+ const pager=()=>[...h.root.querySelectorAll('button')].map(el=>el.textContent).filter(text=>['Previous','Next'].includes(text));
+ assert.equal(h.root.querySelectorAll('article').length,Math.min(count,50));
+ assert.deepEqual(pager(),count>50?['Next']:[]);
+ if(count===0){
+  assert.match(h.root.querySelector('[role=status].staff-empty').textContent,/No outreach partner intakes/);
+  assert.equal(h.root.querySelectorAll('button').length,0);
+ }else{
+  assert.match(h.root.textContent,/Champion Life · Dec 20, 2026/);
+  assert.match(h.root.textContent,/In progress/);
+  assert.doesNotMatch(h.root.textContent,/in_progress|champion_life|2026-12-20T/);
+ }
+ if(count>50){
+  await h.click('Next');
+  assert.equal(h.root.querySelector('h2').textContent,'Applicant 51');
+  assert.deepEqual(pager(),['Previous']);
+  await h.click('Previous');
+  assert.equal(h.root.querySelector('h2').textContent,'Applicant 1');
+ }
+ h.dom.window.close();
+ console.log('PASS partner review pagination for '+count+' intakes');
+}
