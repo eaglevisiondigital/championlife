@@ -32,8 +32,14 @@ jobs:
       - run: npm ci --ignore-scripts --prefix tools/backend-tests
       - run: node tools/site-build/build.mjs
       - run: node --test tools/backend-tests/outreach-people.dom.mjs tools/backend-tests/guest-flow-staff-email.test.mjs
-      - run: npm run test:guest-flow --prefix tools/backend-tests
-      - run: npm run test:guest-intake --prefix tools/backend-tests
-      - run: tools/backend-tests/node_modules/.bin/playwright install --with-deps chromium
-      - run: node tools/backend-tests/connection-card.browser.mjs
+      - run: node --test tools/backend-tests/guest-flow-widget.test.mjs tools/backend-tests/guest-team-access.dom.mjs tools/backend-tests/guest-intake-http.test.mjs
+      - run: node tools/backend-tests/guest-team-access-admin.test.mjs
+      - run: node tools/backend-tests/guest-flow-delivery.test.mjs
       - run: node tools/backend-tests/outreach-registration.dom.mjs
+        if: ${{ !cancelled() }}
+      - run: tools/backend-tests/node_modules/.bin/playwright install --with-deps chromium
+        if: ${{ !cancelled() }}
+      - run: node tools/backend-tests/connection-card.browser.mjs
+        if: ${{ !cancelled() }}
+      - run: node tools/backend-tests/minden-live-form.browser.mjs
+        if: ${{ !cancelled() }}
