@@ -1,14 +1,18 @@
-// Mechanically derived canonical Auth: bounded context substitutions plus one
-// explicit SDK implicit-callback type-policy delta. Canonical files stay intact.
+// Mechanically derived canonical Auth with bounded context, registration and
+// SDK implicit-callback differences. Canonical files stay intact.
 import {readFile,writeFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 export const root=fileURLToPath(new URL('../../',import.meta.url));
 export const context=Object.freeze({callback:'/outreach-login.html',fallback:'/outreach.html',storage:'championlife-outreach-auth-next'});
-export const preservedHashes=Object.freeze({
+export const preMindenHashes=Object.freeze({
  'discipleship-login.html':'7e783b81c580aad730c0ddceed5ef045d56e958d0192bffa2c58b0fb9b0d994b',
- 'assets/js/champion-life-auth.js':'e45f743b9c746b2aa2ea1e2d967a7343bd4664850ab8d3860621f474dda192d6',
+ 'assets/js/champion-life-auth.js':'e45f743b9c746b2aa2ea1e2d967a7343bd4664850ab8d3860621f474dda192d6'
+});
+export const preservedHashes=Object.freeze({
+ 'discipleship-login.html':'c623b197c0e628868528af1cc847d87150673d148b5e31f1e5e64aae79e84390',
+ 'assets/js/champion-life-auth.js':'3f1d80e331ff8f447956c37e143b16bc342b2a69c72232b4acd0ea2abfe0db83',
  'assets/js/staff-session.js':'3cdb0357988d022bd8f9a9ad8fb95f8ff3d44841444993b7f20eb2193e3656a4',
  'assets/images/sowgo-logo.png':'3cddfc935317290967f98e7697cee625756141706e7b46c72d96fba3af4d219c'
 });
@@ -18,6 +22,10 @@ export function adaptScript(source){
  let result=replaceExact(source,"const fallback = '/my-discipleship.html';",`const fallback = '${context.fallback}';`,1);
  result=replaceExact(result,"new URL('/discipleship-login.html', location.origin)",`new URL('${context.callback}', location.origin)`,1);
  result=replaceExact(result,'championlife-auth-next',context.storage,3);
+ // The Minden claim added in 752466a belongs only to Discipleship sign-in.
+ // Preserve Outreach's synchronous redirect and reject any other claim shape.
+ result=replaceExact(result,'  async function goNext(){\n','  function goNext(){\n',1);
+ result=replaceExact(result,"        try { await window.ChampionLifeAuth.getOutreachRegistration('minden_la_2026'); } catch (_e) {}\n",'',1);
  // A first-confirmation ConfirmationURL legitimately returns type=signup.
  // Only the SDK implicit fragment accepts it; direct TokenHash types stay intact.
  // Reject duplicate fragment types and query/fragment type mixing before restore.
@@ -52,10 +60,10 @@ export async function verifyGenerated({write=false}={}){
  const staff=adaptStaffSession(await readFile(path.join(root,'assets/js/staff-session.js'),'utf8')),staffPath=path.join(root,'assets/js/outreach-staff-session.js');
  const staffSuite=adaptStaffSuite(await readFile(path.join(root,'tools/backend-tests/staff-session.dom.mjs'),'utf8')),staffSuitePath=path.join(root,'tools/backend-tests/outreach-staff-session.dom.mjs');
  if(write){inline(target);await writeFile(targetPath,target.replace(/<script>\n[\s\S]*?<\/script>/,()=>'<script>\n'+script+'</script>'));await writeFile(suitePath,suite);await writeFile(staffPath,staff);await writeFile(staffSuitePath,staffSuite)}
- else{assert.equal(inline(target),script,'Outreach inline Auth may differ only in reviewed context and implicit-callback type policy');assert.equal(await readFile(suitePath,'utf8'),suite,'Outreach security matrix must remain equivalent to canonical login tests')}
+ else{assert.equal(inline(target),script,'Outreach inline Auth may differ only in reviewed context, Minden claim and implicit-callback type policy');assert.equal(await readFile(suitePath,'utf8'),suite,'Outreach security matrix must remain equivalent to canonical login tests')}
  if(!write){assert.equal(await readFile(staffPath,'utf8'),staff,'P1 staff session must retain canonical clearing behavior');assert.equal(await readFile(staffSuitePath,'utf8'),staffSuite,'P1 staff session security matrix must remain equivalent')}
 }
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){
  await verifyGenerated({write:process.argv.includes('--write')});
- console.log('Outreach login '+(process.argv.includes('--write')?'generated':'verified')+' from canonical source; callback/fallback/storage context plus explicit implicit-callback type policy');
+ console.log('Outreach login '+(process.argv.includes('--write')?'generated':'verified')+' from canonical source with Outreach routing, no Minden claim and explicit implicit-callback type policy');
 }
