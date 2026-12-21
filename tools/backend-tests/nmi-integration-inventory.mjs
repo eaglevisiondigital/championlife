@@ -90,6 +90,15 @@ export const guestAccessBase='56fbec3b3decae196dbbb51c237ced44e527c363';
 export const guestAccessCandidateBlobs=Object.freeze({
  'assets/js/outreach-people.js':'78d85b2416fea16404387c69c378502e10e3e50a'
 });
+// The December 19 decision flow and address flag followed the Guest Team Access merge.
+export const mindenBase='559539b40d2d80bec8ca1f120d4717b7bf658009';
+export const mindenCandidateBlobs=Object.freeze({
+ 'assets/js/champion-life-auth.js':'dc27017c203b17763a10512ff24997f8942feb2d',
+ 'assets/js/outreach-registration-form.js':'1127638429d952d7f7208371422d45378a51d668',
+ 'discipleship-login.html':'3100ab11665dcec1f2dc162c92af458355effdd0',
+ 'my-discipleship.html':'39a55e04c65fd598e5f5cbb6ee23a36e12d29033',
+ 'staff-outreach-registration.html':'6d171f2db4a023aed8c567b7ceb7c1b44e85242e'
+});
 // Exact owner-requested December 2 notes rollover; historical production pins remain immutable.
 export const serviceNotesCandidateBlobs=Object.freeze({
  'sermon-notes.html':'9ea4bc86bb247371f28f5bb23b26bab675fe8319'
@@ -196,9 +205,13 @@ export function verifyIntegrationInventory({read,readRevision,files,nmiOrder,mig
  const expected=[...nmiOrder,...currentMainOrder,...peopleRound1Order,...tenantMigrationOrder,...partnerPlatformMigrationOrder,...guestFlowMigrationOrder,...guestIntakeMigrationOrder,...classroomCheckinMigrationOrder,...serveTeamsMigrationOrder,...(combined?Object.keys(outreachSQLHashes):[])].sort();
  assert.deepEqual(migrationOrder,expected,'Exact selected migration order');
  assert.deepEqual(files().sort(),expected,'Exact physical SQL inventory');
+ // Combined compositions keep their own frozen Outreach pages and registration files.
+ const isMindenFile=name=>currentMain&&Object.hasOwn(mindenCandidateBlobs,name)
+  &&!(combined&&Object.hasOwn(sowgoAdvanceCandidateBlobs,name));
+ const beforeMinden=name=>isMindenFile(name)?readRevision(mindenBase,name):read(name);
  const beforeServeTeams=name=>serveTeamsMigrationOrder.length&&Object.hasOwn(serveTeamsCandidateBlobs,name)
   ? readRevision(serveTeamsBase,name)
-  : read(name);
+  : beforeMinden(name);
  const beforeConnectionCard=name=>guestIntakeMigrationOrder.length&&Object.hasOwn(connectionCardCandidateBlobs,name)
   ? readRevision(connectionCardBase,name)
   : beforeServeTeams(name);
@@ -221,6 +234,10 @@ export function verifyIntegrationInventory({read,readRevision,files,nmiOrder,mig
   ? readRevision(peopleRound1Base,name)
   : beforeTenantPreview(name);
  if(currentMain){
+  for(const [name,hash]of Object.entries(mindenCandidateBlobs)){
+   assert(Object.hasOwn(protectedFiles.files,name),'Minden candidate must retain a historical pin: '+name);
+   if(isMindenFile(name))assert.equal(blob(read(name)),hash,'Minden candidate file: '+name);
+  }
   readOutreachCoordinatorCandidate(beforeRound1,{round1:false});
   for(const [name,hash]of Object.entries(serviceNotesCandidateBlobs)){
    assert([hash,december6ServiceNotesBlob,december9ServiceNotesBlob,december13ServiceNotesBlob,december16ServiceNotesBlob].includes(blob(beforeGuestFlow(name))),'Service notes candidate file: '+name);

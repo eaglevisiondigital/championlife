@@ -28,10 +28,18 @@ export const candidateOrder=[
   "20261016201932_huntsville_registration_foundation.sql",
   "20261016201933_huntsville_registration_draft.sql"
 ];
+export const campaignMigrationOrder=[
+  '20261219120000_allow_minden_decision_registrations.sql',
+  '20261219130000_minden_decisions_in_registration_view.sql',
+  '20261219152000_fix_minden_claim_course_id_type.sql',
+  '20261220174416_st_thomas_mission_signup.sql',
+  '20261220175613_st_thomas_volunteer_applications.sql'
+];
 export const currentMainOrder=[
   '20261022201357_operations_admin_security.sql',
   '20261117190320_outreach_volunteer_applications_v1.sql',
-  '20261117191223_outreach_volunteer_review_list_fix.sql'
+  '20261117191223_outreach_volunteer_review_list_fix.sql',
+  ...campaignMigrationOrder
 ];
 export const productionOrder=[...baselineOrder,...candidateOrder,"20261018121900_allow_huntsville_decision_registrations.sql"];
 export const forwardOrder=[productionOrder.at(-1),currentMainOrder[0]];
