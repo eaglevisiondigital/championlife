@@ -5,7 +5,8 @@ import {
  mindenBase,mindenCandidateBlobs,
  peopleRound1Base,peopleRound1CandidateBlobs,selectIntegrationMigrationOrder,tenantPreviewBase,tenantPreviewCandidateBlobs,partnerPlatformBase,partnerPlatformCandidateBlobs,
  guestFlowBase,guestFlowCandidateBlobs,guestIntakeBase,guestIntakeCandidateBlobs,tenantLoginPhaseABase,tenantLoginCandidateBlobs,
- connectionCardBase,connectionCardCandidateBlobs,serveTeamsBase,serveTeamsCandidateBlobs,guestAccessBase,guestAccessCandidateBlobs
+ connectionCardBase,connectionCardCandidateBlobs,serveTeamsBase,serveTeamsCandidateBlobs,guestAccessBase,guestAccessCandidateBlobs,
+ guestCardFollowupBase,guestCardFollowupCandidateBlobs,readOutreachCoordinatorCandidate
 } from './nmi-integration-inventory.mjs';
 import {nmiOrder,nmiMigrationOrder as migrationOrder,currentMainOrder,campaignMigrationOrder,peopleRound1Order,tenantMigrationOrder,partnerPlatformMigrationOrder,guestFlowMigrationOrder,guestIntakeMigrationOrder,classroomCheckinMigrationOrder,serveTeamsMigrationOrder} from './migration-order.mjs';
 const root=new URL('../../',import.meta.url),source=diskInventory(root);
@@ -41,19 +42,19 @@ const rejectBeforeMinden=(path,expected)=>{
  else reject({[path]:'changed candidate file'},expected);
 };
 if(currentMainOrder.length){
+ const currentMain=JSON.parse(source.read('tools/backend-tests/fixtures/nmi-current-main-protected.json'));
  for(const path of Object.keys(mindenCandidateBlobs)){
   if(integrationInventory.mode==='nmi+outreach'&&Object.hasOwn(sowgoAdvanceCandidateBlobs,path))continue;
   reject({[path]:'changed Minden file'},new RegExp('Minden candidate file: '+path));
  }
  reject({},/Protected production file: discipleship-login.html/,changeSnapshot(mindenBase,'discipleship-login.html'));
  for(const path of Object.keys(outreachCoordinatorCandidateBlobs)){
-  const label=Object.hasOwn(guestAccessCandidateBlobs,path)?'Guest access candidate file: '
+  const label=Object.hasOwn(guestCardFollowupCandidateBlobs,path)?'Guest card follow-up candidate file: '
+   :Object.hasOwn(guestAccessCandidateBlobs,path)?'Guest access candidate file: '
    :Object.hasOwn(serveTeamsCandidateBlobs,path)?'Serve Teams candidate file: '
    :Object.hasOwn(tenantPreviewCandidateBlobs,path)?'Tenant preview candidate file: ':'Outreach coordinator candidate file: ';
   reject({[path]:'changed candidate file'},new RegExp(label+path));
-  reject({},new RegExp('Protected production file: '+path),{
-   readRevision:(revision,name)=>revision!==peopleRound1Base&&revision!==tenantPreviewBase&&revision!==serveTeamsBase&&revision!==guestAccessBase&&name===path?Buffer.from('changed historical file'):source.readRevision(revision,name)
-  });
+  reject({},new RegExp('Protected production file: '+path),changeSnapshot(currentMain.mainCommit,path));
  }
  console.log('PASS historical Outreach pins and both reviewed coordinator candidate pins');
  for(const path of Object.keys(serviceNotesCandidateBlobs)){
@@ -83,7 +84,6 @@ if(currentMainOrder.length){
  }
  console.log('PASS historical Basics pins and exact worksheet candidate pins');
  if(integrationInventory.mode==='nmi'){
-  const currentMain=JSON.parse(source.read('tools/backend-tests/fixtures/nmi-current-main-protected.json'));
   for(const path of Object.keys(sowgoAdvanceCandidateBlobs)){
    rejectBeforeMinden(path,new RegExp('SowGo Advance candidate file: '+path));
    reject({},new RegExp('Protected production file: '+path),changeSnapshot(currentMain.mainCommit,path));
@@ -136,10 +136,17 @@ for(const file of [...classroomCheckinMigrationOrder,...serveTeamsMigrationOrder
 for(const path of Object.keys(serveTeamsCandidateBlobs)){
  const serveLabel=new RegExp('Serve Teams candidate file: '+path);
  if(Object.hasOwn(guestAccessCandidateBlobs,path)){
-  reject({[path]:'changed Guest Team Access candidate'},new RegExp('Guest access candidate file: '+path));
-  reject({},serveLabel,{
-   readRevision:(revision,name)=>revision===guestAccessBase&&name===path?Buffer.from('changed pre-Guest Team Access file'):source.readRevision(revision,name)
-  });
+  const accessLabel=new RegExp('Guest access candidate file: '+path);
+  if(Object.hasOwn(guestCardFollowupCandidateBlobs,path)){
+   reject({},accessLabel,changeSnapshot(guestCardFollowupBase,path));
+   // The prior Guest Team Access file is valid only in its own snapshot.
+   const prior=source.readRevision(guestCardFollowupBase,path);
+   reject({[path]:prior},new RegExp('Guest card follow-up candidate file: '+path));
+   const staleRead=name=>name===path?prior:source.read(name);
+   assert.throws(()=>readOutreachCoordinatorCandidate(staleRead,{tenantPreview:true,serveTeams:true}),new RegExp('Outreach coordinator candidate file: '+path));
+   checks++;
+  }else reject({[path]:'changed Guest Team Access candidate'},accessLabel);
+  reject({},serveLabel,changeSnapshot(guestAccessBase,path));
  }else reject({[path]:'changed Serve Teams candidate'},serveLabel);
  const previousLabel=Object.hasOwn(guestFlowCandidateBlobs,path)?'Guest flow candidate file: ':'Tenant preview candidate file: ';
  reject({},new RegExp(previousLabel+path),{

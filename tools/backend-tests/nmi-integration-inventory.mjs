@@ -90,6 +90,11 @@ export const guestAccessBase='56fbec3b3decae196dbbb51c237ced44e527c363';
 export const guestAccessCandidateBlobs=Object.freeze({
  'assets/js/outreach-people.js':'78d85b2416fea16404387c69c378502e10e3e50a'
 });
+// Connection Card follow-up extends People. Keep the Guest Team Access revision on main pinned too.
+export const guestCardFollowupBase='50dbecfe4bc9fee288876adf218cb4bc33d94b12';
+export const guestCardFollowupCandidateBlobs=Object.freeze({
+ 'assets/js/outreach-people.js':'37947e8c9764384258cbece79e42a58a7da29f69'
+});
 // The December 19 decision flow and address flag followed the Guest Team Access merge.
 export const mindenBase='559539b40d2d80bec8ca1f120d4717b7bf658009';
 export const mindenCandidateBlobs=Object.freeze({
@@ -160,7 +165,8 @@ export function readPreUnificationPublicManifest(root){
 export function readOutreachCoordinatorCandidate(read,{round1=true,tenantPreview=false,serveTeams=false}={}){
  return Object.fromEntries(Object.entries(outreachCoordinatorCandidateBlobs).map(([name,hash])=>{
   const content=read(name);
-  const expected=(serveTeams?(guestAccessCandidateBlobs[name]??serveTeamsCandidateBlobs[name]):null)??(tenantPreview?tenantPreviewCandidateBlobs[name]:null)??(round1?peopleRound1CandidateBlobs[name]:null)??hash;
+  const expected=(serveTeams?(guestCardFollowupCandidateBlobs[name]??guestAccessCandidateBlobs[name]??serveTeamsCandidateBlobs[name]):null)
+   ??(tenantPreview?tenantPreviewCandidateBlobs[name]:null)??(round1?peopleRound1CandidateBlobs[name]:null)??hash;
   assert.equal(blob(content),expected,'Outreach coordinator candidate file: '+name);
   return [name,content];
  }));
@@ -293,7 +299,12 @@ export function verifyIntegrationInventory({read,readRevision,files,nmiOrder,mig
  }
  if(serveTeamsMigrationOrder.length)for(const [name,hash]of Object.entries(guestAccessCandidateBlobs)){
   assert(Object.hasOwn(serveTeamsCandidateBlobs,name),'Guest access candidate must retain a Serve Teams pin: '+name);
-  assert.equal(blob(read(name)),hash,'Guest access candidate file: '+name);
+  const beforeFollowup=Object.hasOwn(guestCardFollowupCandidateBlobs,name)?readRevision(guestCardFollowupBase,name):read(name);
+  assert.equal(blob(beforeFollowup),hash,'Guest access candidate file: '+name);
+ }
+ if(serveTeamsMigrationOrder.length)for(const [name,hash]of Object.entries(guestCardFollowupCandidateBlobs)){
+  assert(Object.hasOwn(guestAccessCandidateBlobs,name),'Guest card follow-up must retain a Guest access pin: '+name);
+  assert.equal(blob(read(name)),hash,'Guest card follow-up candidate file: '+name);
  }
  for(const [name,hash]of Object.entries(protectedFiles.files)){
   // The historical fixture and the reviewed candidate both have pins for these paths.
