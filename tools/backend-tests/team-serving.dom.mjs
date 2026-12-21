@@ -54,3 +54,73 @@ test('a revoked roster request clears names and controls already on screen', asy
   await wait();
   assert.equal(b.root.textContent, 'Your account has no team schedule access.');
 });
+
+const youth = {
+  organization_id: org, organization_name: 'Fixture Church',
+  team_key: 'youth', team_name: 'Champion Youth', can_manage: false,
+};
+
+async function serveTeams(t, rpc, query = 'org=' + org) {
+  const browser = new JSDOM(read('serve-teams.html'), {
+    url: 'https://tenant.example.test/serve-teams.html?' + query, runScripts: 'outside-only'
+  });
+  const { window } = browser;
+  t.after(() => window.close());
+  const { document } = window;
+  const calls = [];
+  window.ChampionLifeAuth = {
+    getUser: async () => ({ ...user, email: 'staff@example.invalid' }),
+    client: {
+      auth: { onAuthStateChange() {} },
+      rpc: async (name, args) => {
+        calls.push([name, args?.p_action, args?.p_org, args?.p_team]);
+        return rpc(name, args);
+      }
+    }
+  };
+  for (const script of document.querySelectorAll('script[src]')) {
+    const path = script.getAttribute('src');
+    if (['staff-session', 'outreach-staff-common', 'staff-team-serving', 'serve-teams'].some(file => path === 'assets/js/' + file + '.js')) {
+      window.eval(read(path));
+    }
+  }
+  await wait();
+  return { document, calls, root: document.querySelector('#serve-workspace') };
+}
+
+test('Serve Teams opens scoped schedules when the full calendar RPC is not installed', async t => {
+  const { document, root, calls } = await serveTeams(t, (name, args) => {
+    if (name === 'serve_teams_context') return { status: 404, error: { code: 'PGRST202' } };
+    if (args.p_action === 'context') return { data: { teams: [
+      { ...youth, organization_id: 'other', organization_name: 'Other church', can_manage: true }, youth
+    ] } };
+    return { data: { items: [{ person_name: 'Avery Example', role: 'Host', starts_at: '2027-01-03T16:00:00Z' }] } };
+  });
+  assert.deepEqual(calls, [
+    ['serve_teams_context', undefined, undefined, undefined],
+    ['team_serving_workspace', 'context', null, null],
+    ['team_serving_workspace', 'list', org, 'youth']
+  ]);
+  assert.ok(document.querySelector('.staff-portal .campaign-sidebar nav'));
+  assert.equal(document.querySelector('#staff-session-email').textContent, 'staff@example.invalid');
+  assert.equal(document.querySelector('#serve-status').textContent, '');
+  assert.match(root.textContent, /Avery Example · Host/);
+  assert.doesNotMatch(root.textContent, /Other church|2027-01-03T|Edit assignment|Add an assignment/);
+  assert.equal(root.querySelectorAll('option').length, 1);
+});
+
+test('a team schedule link skips calendar discovery and never substitutes a different organization', async t => {
+  const { root, calls } = await serveTeams(t, () => ({
+    data: { teams: [{ ...youth, organization_id: 'other' }] }
+  }), 'org=' + org + '&schedule=team');
+  assert.deepEqual(calls, [['team_serving_workspace', 'context', null, null]]);
+  assert.match(root.textContent, /no team schedule access/);
+  assert.equal(root.querySelector('select, button'), null);
+});
+
+test('Serve Teams does not switch services on permission denial', async t => {
+  const { document, root, calls } = await serveTeams(t, () => ({ status: 403, error: { code: '42501' } }));
+  assert.deepEqual(calls.map(([name]) => name), ['serve_teams_context']);
+  assert.match(document.querySelector('#serve-status').textContent, /unavailable for this account/);
+  assert.equal(root.childElementCount, 0);
+});

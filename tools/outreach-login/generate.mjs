@@ -13,7 +13,7 @@ export const preMindenHashes=Object.freeze({
 export const preservedHashes=Object.freeze({
  'discipleship-login.html':'c623b197c0e628868528af1cc847d87150673d148b5e31f1e5e64aae79e84390',
  'assets/js/champion-life-auth.js':'3f1d80e331ff8f447956c37e143b16bc342b2a69c72232b4acd0ea2abfe0db83',
- 'assets/js/staff-session.js':'3cdb0357988d022bd8f9a9ad8fb95f8ff3d44841444993b7f20eb2193e3656a4',
+ 'assets/js/staff-session.js':'f9a1b7300f3841eed3fb2a62ae33a06b1e05eeef04c53678dbde99b29cb248ec',
  'assets/images/sowgo-logo.png':'3cddfc935317290967f98e7697cee625756141706e7b46c72d96fba3af4d219c'
 });
 function replaceExact(source,from,to,count){assert.equal(source.split(from).length-1,count,'review changed canonical context occurrence: '+from);return source.replaceAll(from,to)}

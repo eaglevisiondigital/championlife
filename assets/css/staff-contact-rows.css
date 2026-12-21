@@ -1,0 +1,96 @@
+/* People and campaign decisions use the same columns at the same available width. */
+.staff-contacts {
+  grid-column: 1 / -1;
+  container-type: inline-size;
+  min-width: 0;
+  color: var(--staff-muted);
+  font-size: .85rem;
+  overflow-wrap: anywhere;
+}
+.staff-contacts ul { margin: 0; padding: 0; list-style: none; }
+.staff-contact-head,
+.staff-contact {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1fr) 7rem;
+  align-items: center;
+  gap: 16px;
+  border-top: 1px solid var(--staff-line);
+  padding: 13px 8px;
+}
+.staff-contact-head {
+  font-size: .69rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: .1em;
+  color: var(--staff-gold);
+}
+.staff-contact-head span:last-child { text-align: center; }
+.staff-contact:hover, .staff-contact:focus-within { background: var(--staff-raised); }
+.staff-contact > div { display: grid; gap: 3px; min-width: 0; }
+.staff-contact-name :is(h2, h3) { margin: 0; font-size: 1rem; line-height: 1.35; }
+.staff-contact-name details, .staff-contact-name p { margin: 0; }
+.staff-contact-name summary { padding: 4px 0; color: var(--staff-gold); }
+.staff-contact-links a { justify-self: start; color: var(--campaign-ink); }
+.staff-contact-links a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.staff-contact-progress strong { color: #f3d9a2; }
+.staff-contact-progress span { font-size: .8rem; }
+.staff-portal .staff-contact > :is(.staff-action, .campaign-button) {
+  padding: 8px 12px;
+  min-height: 44px;
+  color: #f3d9a2;
+  border-color: #796438;
+  background: #282319;
+}
+.staff-portal .staff-contact > :is(.staff-action, .campaign-button):hover { border-color: var(--staff-gold); }
+.staff-content > a.staff-action {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 10px 14px;
+  margin: 4px 12px 4px 0;
+  border-radius: 8px;
+  border: 1px solid #796438;
+  color: #f3d9a2;
+  font-size: .85rem;
+  font-weight: 700;
+}
+.staff-content > a.staff-action:hover { background: #282319; }
+.staff-content > a.staff-action + section { margin-top: 18px; }
+@media (min-width: 1100px) {
+  #outreach-people:has(.staff-search) .staff-content > a.staff-action {
+    justify-self: start;
+    margin: 0;
+  }
+  #outreach-people:has(.staff-search) .staff-content > a.staff-action + button.staff-action:first-of-type {
+    grid-column: 2;
+    grid-row: 2;
+    justify-self: start;
+    margin: 0;
+  }
+  #outreach-people .staff-search button, #outreach-people .staff-organization select { min-height: 52px; }
+}
+@media (max-width: 1099px) {
+  .staff-content > .staff-contacts { margin-top: 16px; }
+}
+@container (max-width: 660px) {
+  .staff-contact-head { display: none; }
+  .staff-contact {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px 12px;
+    padding: 16px 0;
+  }
+  .staff-contact .staff-contact-name {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 9px;
+  }
+  .staff-contact-links { grid-column: 1 / -1; }
+  .staff-contact-progress { grid-column: 1; }
+  .staff-contact > :last-child { grid-column: 2; grid-row: 3; max-width: 7rem; }
+}
+@container (max-width: 260px) {
+  .staff-contact { grid-template-columns: minmax(0, 1fr); }
+  .staff-contact > :last-child { grid-column: 1; grid-row: auto; max-width: none; }
+}

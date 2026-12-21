@@ -62,7 +62,8 @@
         (email && user.email?.toLowerCase() !== email)) {
       throw new Error('The session identity could not be verified');
     }
-    location.replace(routes.sanitizeNext(next));
+    const destination = window.StaffSections ? await window.StaffSections.landing(user, next) : next;
+    location.replace(routes.sanitizeNext(destination));
   }
 
   async function submit(form, progress, failure, action) {

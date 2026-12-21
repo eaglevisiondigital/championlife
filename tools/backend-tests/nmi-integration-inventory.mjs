@@ -99,6 +99,16 @@ export const mindenCandidateBlobs=Object.freeze({
  'my-discipleship.html':'39a55e04c65fd598e5f5cbb6ee23a36e12d29033',
  'staff-outreach-registration.html':'6d171f2db4a023aed8c567b7ceb7c1b44e85242e'
 });
+// Retain the exact Guest Access, Serve Teams, Minden and Outreach layers under the staff UI.
+export const staffPortalBase='e38d4a50c44a23e094b68b954d45d2f92139a237';
+export const staffPortalCandidateBlobs=Object.freeze({
+ 'assets/js/outreach-people.js':'302fdd231006349a6513460aa2a90c18ac68cc37',
+ 'assets/js/outreach-registration-staff.js':'d73cb12f8378b4122eab4f043912942a5c448a99',
+ 'assets/js/staff-outreach-partners.js':'25caddc4f81704f429a39f61814d2d6e40e02648',
+ 'staff-outreach-partners.html':'02a8e805c84c7e40fd31c309ed04c912bb57e504',
+ 'staff-outreach-registration.html':'44dbadcf3b2162732b21115eb3134d69c8c6b29b',
+ 'staff-people.html':'265950a8630f196a987722e144f119bbf067fbdc'
+});
 // Exact owner-requested December 2 notes rollover; historical production pins remain immutable.
 export const serviceNotesCandidateBlobs=Object.freeze({
  'sermon-notes.html':'9ea4bc86bb247371f28f5bb23b26bab675fe8319'
@@ -160,7 +170,7 @@ export function readPreUnificationPublicManifest(root){
 export function readOutreachCoordinatorCandidate(read,{round1=true,tenantPreview=false,serveTeams=false}={}){
  return Object.fromEntries(Object.entries(outreachCoordinatorCandidateBlobs).map(([name,hash])=>{
   const content=read(name);
-  const expected=(serveTeams?(guestAccessCandidateBlobs[name]??serveTeamsCandidateBlobs[name]):null)??(tenantPreview?tenantPreviewCandidateBlobs[name]:null)??(round1?peopleRound1CandidateBlobs[name]:null)??hash;
+  const expected=(serveTeams?(staffPortalCandidateBlobs[name]??guestAccessCandidateBlobs[name]??serveTeamsCandidateBlobs[name]):null)??(tenantPreview?tenantPreviewCandidateBlobs[name]:null)??(round1?peopleRound1CandidateBlobs[name]:null)??hash;
   assert.equal(blob(content),expected,'Outreach coordinator candidate file: '+name);
   return [name,content];
  }));
@@ -206,9 +216,17 @@ export function verifyIntegrationInventory({read,readRevision,files,nmiOrder,mig
  assert.deepEqual(migrationOrder,expected,'Exact selected migration order');
  assert.deepEqual(files().sort(),expected,'Exact physical SQL inventory');
  // Combined compositions keep their own frozen Outreach pages and registration files.
+ const staffPortal=currentMain&&!combined;
+ if(staffPortal)for(const [name,hash]of Object.entries(staffPortalCandidateBlobs)){
+  assert(Object.hasOwn(protectedFiles.files,name),'Staff portal candidate must retain a historical pin: '+name);
+  assert.equal(blob(read(name)),hash,'Staff portal candidate file: '+name);
+ }
+ const beforeStaffPortal=name=>staffPortal&&Object.hasOwn(staffPortalCandidateBlobs,name)
+  ? readRevision(staffPortalBase,name)
+  : read(name);
  const isMindenFile=name=>currentMain&&Object.hasOwn(mindenCandidateBlobs,name)
   &&!(combined&&Object.hasOwn(sowgoAdvanceCandidateBlobs,name));
- const beforeMinden=name=>isMindenFile(name)?readRevision(mindenBase,name):read(name);
+ const beforeMinden=name=>isMindenFile(name)?readRevision(mindenBase,name):beforeStaffPortal(name);
  const beforeServeTeams=name=>serveTeamsMigrationOrder.length&&Object.hasOwn(serveTeamsCandidateBlobs,name)
   ? readRevision(serveTeamsBase,name)
   : beforeMinden(name);
@@ -236,7 +254,7 @@ export function verifyIntegrationInventory({read,readRevision,files,nmiOrder,mig
  if(currentMain){
   for(const [name,hash]of Object.entries(mindenCandidateBlobs)){
    assert(Object.hasOwn(protectedFiles.files,name),'Minden candidate must retain a historical pin: '+name);
-   if(isMindenFile(name))assert.equal(blob(read(name)),hash,'Minden candidate file: '+name);
+   if(isMindenFile(name))assert.equal(blob(beforeStaffPortal(name)),hash,'Minden candidate file: '+name);
   }
   readOutreachCoordinatorCandidate(beforeRound1,{round1:false});
   for(const [name,hash]of Object.entries(serviceNotesCandidateBlobs)){
@@ -288,12 +306,12 @@ export function verifyIntegrationInventory({read,readRevision,files,nmiOrder,mig
  }
  if(serveTeamsMigrationOrder.length)for(const [name,hash]of Object.entries(serveTeamsCandidateBlobs)){
   assert(Object.hasOwn(protectedFiles.files,name),'Serve Teams candidate must retain a historical pin: '+name);
-  const beforeGuestAccess=Object.hasOwn(guestAccessCandidateBlobs,name)?readRevision(guestAccessBase,name):read(name);
+  const beforeGuestAccess=Object.hasOwn(guestAccessCandidateBlobs,name)?readRevision(guestAccessBase,name):beforeStaffPortal(name);
   assert.equal(blob(beforeGuestAccess),hash,'Serve Teams candidate file: '+name);
  }
  if(serveTeamsMigrationOrder.length)for(const [name,hash]of Object.entries(guestAccessCandidateBlobs)){
   assert(Object.hasOwn(serveTeamsCandidateBlobs,name),'Guest access candidate must retain a Serve Teams pin: '+name);
-  assert.equal(blob(read(name)),hash,'Guest access candidate file: '+name);
+  assert.equal(blob(beforeStaffPortal(name)),hash,'Guest access candidate file: '+name);
  }
  for(const [name,hash]of Object.entries(protectedFiles.files)){
   // The historical fixture and the reviewed candidate both have pins for these paths.

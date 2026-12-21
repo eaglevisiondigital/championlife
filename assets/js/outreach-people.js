@@ -124,7 +124,29 @@
   if(canIntake())content.append(personLink('staff-member-intake.html','Member Intake'));
   if(canReviewApplications())content.append(button('Review Unlinked Dream Team Applications',pendingApplications));
   void showGuestAccess(organization);
-  for(const p of rows.slice(0,25)){const card=el('article',null,{class:'staff-person-card'});card.append(el('h2',p.first_name+' '+p.last_name),el('p',(p.email||'')+' · '+(p.phone||'')),el('p',(p.relationships||[]).join(', ')),button('Review Person & Follow-Up',()=>detail(p.id)));content.append(card)}
+  const visible=rows.slice(0,25);
+  const review=p=>button('Review Person & Follow-Up',()=>detail(p.id));
+  if(visible.length&&window.StaffContactRows){
+   // Only read visible contacts' latest task statuses, under the same session and RLS as detail.
+   const loadTasks=can('followup.read')?async()=>{
+    const tasks=await request(async()=>{
+     const result=await auth.client.from('followup_tasks').select('person_id,status',{count:'exact'})
+      .eq('organization_id',org).in('person_id',visible.map(p=>p.id)).order('created_at',{ascending:false});
+     // A truncated page cannot establish that someone has no follow-up.
+     if(result.count>result.data?.length)throw Error('Incomplete task list');
+     return result;
+    },true);
+    if(g!==generation)return;
+    await refreshPermissions();
+    if(g===generation&&can('followup.read'))return tasks;
+   }:null;
+   content.append(window.StaffContactRows.people(visible,review,loadTasks));
+  }else for(const p of visible){
+   // Keep contact review available if the optional presentation script did not load.
+   const card=el('article',null,{class:'staff-person-card'});
+   card.append(el('h2',p.first_name+' '+p.last_name),el('p',[p.email,p.phone].filter(Boolean).join(' · ')),review(p));
+   content.append(card);
+  }
   if(page>0)content.append(button('Previous',()=>{page--;return list(search)}));if(rows.length>25)content.append(button('Next',()=>{page++;return list(search)}));
  }
  async function pendingApplications(){
