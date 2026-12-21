@@ -145,6 +145,17 @@ try {
     await page.locator('#donor-email').fill('offline@example.invalid');
     await twice(button('Continue to secure payment'));
   };
+  const refresh = async (value, message) => {
+    scenario.value = value;
+    const previous = await button('Check current status').elementHandle();
+    await previous.click();
+    await previous.waitForElementState('hidden');
+    await page.getByText(message).waitFor();
+    assert.equal(await page.getByText(/^Received |sandbox gift was received/).count(),0);
+    assert.equal(scenario.requests.at(-1).action,'status');
+    assert.equal(scenario.requests.filter(p=>p.payment_token).length,1);
+    assert.equal(scenario.sdkLoads,1);
+  };
 
   for (const invalid of [{available:false},{sandbox:false},{currencies:['USD']},{monthly_allowed:undefined},
     {currencies:['USD','JPY']},{recurring_allowed:true}]) {
@@ -201,22 +212,79 @@ try {
       assert.equal(scenario.challenges,1);
       assert(!page.url().includes(token) && !(await page.content()).includes(token));
       assert(await page.evaluate(()=>!localStorage.length && !sessionStorage.length));
+      // Check a separate status read. The completed session itself still says
+      // success even when all posted gifts were subsequently refunded.
+      const result = structuredClone(scenario.value);
+      const original = result.receipt;
+      const [online, outreach] = created.lines.map(line=>result.legs.find(l=>l.fund_id===line.fund_id));
+      online.status = multiple ? 'partially_refunded' : 'refunded';
+      if (multiple) outreach.status = 'settled';
+      const revised = {...result, receipt:{
+        ...original, sandbox:true, delivery:'held', session_status:online.status,
+        intended_minor:original.total_minor, original_minor:original.total_minor, adjustment_minor:multiple?'203':'1203',
+        refunded_minor:multiple?'203':'1203', total_minor:multiple?'1199':'0',
+        funds:original.funds.map((row,i)=>({...row, leg_id:i?outreach.id:online.id,
+          original_minor:row.amount_minor, amount_minor:i?'199':multiple?'1000':'0',
+          refunded_minor:i?'0':multiple?'203':'1203'})),
+      }};
+      if (!monthly) {
+        const pending = /adjustment is awaiting confirmation/;
+        const checkUnconfirmed = async value => {
+          await refresh(value,pending);
+          assert.equal(await page.getByText(/Remaining gift |Refunded |Original gift /).count(),0);
+        };
+        await checkUnconfirmed(result); // Legacy immutable receipt still shows gross.
+        await checkUnconfirmed({...result,receipt:null});
+        for (const mutate of [
+          v=>v.receipt.currency=currency==='USD'?'CAD':'USD',
+          v=>v.receipt.session_id=randomUUID(),
+          v=>v.receipt.total_minor='99',
+          v=>v.receipt.adjustment_minor='5000',
+          v=>v.receipt.intended_minor='999',
+          v=>v.receipt.funds[0].amount_minor='1',
+          v=>v.receipt.funds[0].leg_id=randomUUID(),
+          v=>v.legs.at(-1).status='settled',
+        ]) {
+          const invalid = structuredClone(revised);
+          mutate(invalid);
+          await checkUnconfirmed(invalid);
+        }
+      }
+      await refresh(revised,multiple?/partially refunded/:/fully refunded/);
+      await page.getByText('Refunded '+currency+(multiple?' 2.03':' 12.03'),{exact:true}).waitFor();
+      await page.getByText('Remaining gift '+currency+(multiple?' 11.99':' 0.00')).waitFor();
+      await page.getByText('Online — '+currency+(multiple?' 10.00':' 0.00'),{exact:true}).waitFor();
+      if (multiple) await page.getByText('SowGo Outreach — '+currency+' 1.99').waitFor();
+      assert.equal(scenario.requests.filter(p=>p.action==='execute').length,1);
       if (monthly) {
         await page.getByText('Online — '+currency+' 12.03 monthly').waitFor();
         await page.getByText('Next payment on 2027-02-28 UTC').waitFor();
         page.once('dialog',d=>d.accept());
         await twice(button('Cancel monthly gift'));
         await page.getByText('Monthly gift · cancelled').waitFor();
-        const cancel=scenario.requests[3];
+        const cancel=scenario.requests[4];
         assert.equal(cancel.operation,'recurring_cancel');
         assert.equal(cancel.instruction_id,scenario.value.recurring[0].id);
         assert.equal(cancel.session_id,executed.session_id);
         assert.equal(cancel.leg_id,executed.leg_id);
         assert(!('payment_token' in cancel));
-        assert.equal(scenario.requests.length,4);
+        assert.equal(scenario.requests.length,5);
       }
     }
+    // Inspect a voided authorization through a read-only status result. Never
+    // issue an authorization or void from this client.
+    await start({mutate:v=>v.legs[0].status='authorized'});
+    await enter('once',currency);
+    await page.getByText(/order could not be verified/).waitFor();
+    scenario.value.legs[0].status='voided';
+    scenario.value.receipt=null;
+    await button('Check status').click();
+    await page.getByText(/test authorization was voided/).waitFor();
+    assert.equal(await page.getByText(/^Received |Remaining gift |Refunded /).count(),0);
+    assert.equal(scenario.sdkLoads,0);
+    assert.deepEqual(scenario.requests.map(r=>r.action),['form','create','status']);
   }
+  console.log('PASS offline USD/CAD full and partial refund displays, stale or inconsistent receipt suppression, monthly cancellation after refund, void status with no posted gift shown.');
 
   // Captured but not settled. There is no confirmed next date, and future payments can still be cancelled.
   await start({draft:true});

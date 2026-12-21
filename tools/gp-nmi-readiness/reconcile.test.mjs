@@ -7,6 +7,8 @@ import { join } from 'node:path';
 import { nmiOrder } from '../backend-tests/migration-order.mjs';
 import { cap, network, f } from '../backend-tests/nmi-execution-fixture.mjs';
 import { exportSql, makePlan, reconcile } from './reconcile.mjs';
+import { checkGatewayImport } from './gateway-import.cases.mjs';
+import { checkMultipleRefunds } from './refund-receipt.cases.mjs';
 
 const backend = new URL('../backend-tests/', import.meta.url);
 const { PGlite } = createRequire(new URL('package.json', backend))('@electric-sql/pglite');
@@ -59,11 +61,105 @@ async function bootstrap() {
       values('${org}','${f.reader}','payments.view'),('${org}','${f.reader}','payments.refund.approve'),
           ('${org}','${f.reader}','payments.void.approve');
   `);
-  assert.equal((await query("select private.gp_test_window('1376550',true) as status")).rows[0].status,'TEST_OPEN');
   return routes;
 }
 
-async function exercise(routes, matrix) {
+async function openWindow() {
+  assert.equal((await query("select private.gp_test_window('1376550',true) as status")).rows[0].status,'TEST_OPEN');
+}
+
+// Characterize the donor-visible receipt and immutable outbox independently of
+// the financial MATCH. Only inspect the synthetic session, never the recipient.
+async function receiptState(session_id,expectedLegs=1) {
+  await role();
+  const donor = await service('status', {session_id, capability_hash:cap});
+  assert.equal(donor.legs.length,expectedLegs);
+  await db.exec('reset role');
+  const { rows } = await query(`
+    select r.id, r.version, r.snapshot, o.id as outbox_id, o.state, r.snapshot=o.snapshot as same_snapshot,
+        exists(select from public.giving_receipts gift join private.nmi_giving_receipt_outbox original
+          on original.receipt_id=gift.id and original.organization_id=r.organization_id
+          where gift.organization_id=r.organization_id and gift.session_id=r.session_id and gift.version=1
+            and original.recipient=o.recipient and original.sender_identity=o.sender_identity) as same_envelope
+      from public.giving_receipts r left join private.nmi_giving_receipt_outbox o
+        on o.receipt_id=r.id and o.organization_id=r.organization_id
+      where r.organization_id=$1 and r.session_id=$2 order by r.version`, [org,session_id]);
+  return {status:donor.status, leg:donor.legs[0].status, receipt:donor.receipt, rows};
+}
+
+function checkRefund(before, after, item, leg_id, receipts) {
+  const remaining = String(BigInt(item.amount_minor)-BigInt(item.refund_minor));
+  const status = remaining==='0' ? 'refunded' : 'partially_refunded';
+  assert.equal(before.leg,'settled');
+  assert.equal(before.status,'success');
+  assert.equal(before.receipt.session_status,'completed');
+  assert.equal(before.receipt.currency,item.currency);
+  assert.equal(before.receipt.total_minor,item.amount_minor);
+  assert.equal(before.receipt.delivery,'held');
+  assert.equal(before.rows.length,1);
+  assert.equal(before.rows[0].version,1);
+  assert.ok(before.rows[0].outbox_id && before.rows[0].same_snapshot);
+  assert.equal(before.rows[0].state,'held');
+  if (receipts==='baseline') {
+    // Reproduce the defect at 5c9de12. Only the leg changes.
+    assert.deepEqual(after,{...before,leg:status});
+    return;
+  }
+  assert.equal(after.leg,status);
+  assert.equal(after.rows.length,2);
+  assert.deepEqual(after.rows[0],before.rows[0]);
+  const updated = after.rows[1];
+  assert.equal(updated.version,2);
+  assert.ok(updated.outbox_id && updated.same_snapshot && updated.same_envelope);
+  assert.notEqual(updated.outbox_id,before.rows[0].outbox_id);
+  assert.equal(updated.state,'held');
+  assert.deepEqual(updated.snapshot,after.receipt);
+  assert.equal(after.receipt.session_status,status);
+  assert.equal(after.receipt.delivery,'held');
+  assert.equal(after.receipt.currency,item.currency);
+  assert.equal(after.receipt.original_minor,item.amount_minor);
+  assert.equal(after.receipt.refunded_minor,item.refund_minor);
+  assert.equal(after.receipt.adjustment_minor,item.refund_minor);
+  assert.equal(after.receipt.total_minor,remaining);
+  assert.equal(after.receipt.funds.length,1);
+  const [fund] = after.receipt.funds;
+  assert.equal(fund.leg_id,leg_id);
+  assert.equal(fund.fund,before.receipt.funds[0].fund);
+  assert.equal(fund.tax_eligible,before.receipt.funds[0].tax_eligible);
+  assert.equal(fund.original_minor,item.amount_minor);
+  assert.equal(fund.refunded_minor,item.refund_minor);
+  assert.equal(fund.amount_minor,remaining);
+}
+
+// Item 10, simulate the SQL input downstream of signature verification.
+// A new event must reach the late result guard. Rejecting a duplicate on
+// ingress alone would miss this case.
+async function checkLateSale(session_id, transaction_id, item, after) {
+  const postings = async () => (await query(`select id, original_id, kind, amount_minor, currency
+    from public.giving_ledger where organization_id=$1 and session_id=$2 order by id`,[org,session_id])).rows;
+  const original = await postings();
+  assert.equal(original.length,2);
+  const event = {gateway_id:fixtureId('1f'),event_id:randomUUID(),digest:'a'.repeat(64),
+    merchant_reference:'1376550',processor_id:item.processor_id,provider_reference:transaction_id,
+    kind:'transaction',status:'settled'};
+  await role();
+  const {lookup_id:id,financial_posting} = await service('webhook',event);
+  assert.ok(id);
+  assert.equal(financial_posting,false);
+  assert.equal((await service('webhook',event)).duplicate,true);
+  const {lease} = await service('claim',{session_id,id});
+  const handoff = await service('handoff',{session_id,id,lease});
+  assert.equal(handoff.recovery_operation,'sale');
+  await service('complete',{session_id,id,lease,authoritative:true,status:'settled',
+    provider_reference:transaction_id,amount_minor:item.amount_minor,
+    currency:item.currency,processor_id:item.processor_id});
+  assert.deepEqual(await receiptState(session_id),after);
+  assert.deepEqual(await postings(),original);
+  assert.equal((await query(`select id from public.giving_audit where organization_id=$1
+    and subject_id=$2 and action='nmi.operation.late_ignored'`,[org,id])).rows.length,1);
+}
+
+async function exercise(routes, matrix, receipts) {
   const now = new Date();
   const scope = { mode: 'synthetic_fixture', merchant_id: '1376550',
     start_at: new Date(now.getTime()-60000).toISOString(), end_at: new Date(now.getTime()+120000).toISOString() };
@@ -97,9 +193,16 @@ async function exercise(routes, matrix) {
   }
   await db.exec('reset role');
   assert.equal((await query("select private.gp_test_window('1376550',false) as status")).rows[0].status,'HELD');
+  if (receipts) {
+    const check = await readFile(new URL('window-status.sql',import.meta.url),'utf8');
+    assert.deepEqual((await query(check)).rows,[
+      {ready_before_entry:false,staged_held:false,closed_after_open:true},
+    ]);
+  }
   await role();
   assert.equal((await service('form',{form_id:plan.form_id})).available,false);
   for (const {session_id,leg_id,item,transaction_id} of adjustments) {
+    const before = receipts && await receiptState(session_id);
     // PGlite only. The local policy permits adjustments in one currency at a time.
     if (matrix) {
       await db.exec('reset role');
@@ -111,11 +214,29 @@ async function exercise(routes, matrix) {
     const request = await finance(f.admin,operation+'_request',{ leg_id, amount_minor });
     await finance(f.reader,operation+'_approve',{ id: request.id });
     await post({session_id,leg_id,operation,request_key:randomUUID(),actor_id:f.admin,refund_id:request.id},item,transaction_id,false);
+    if (receipts) {
+      const after = await receiptState(session_id);
+      if (operation==='refund') {
+        checkRefund(before,after,item,leg_id,receipts);
+        await checkLateSale(session_id,transaction_id,item,after);
+      } else {
+        assert.deepEqual(before,{status:'pending',leg:'authorized',receipt:null,rows:[]});
+        assert.deepEqual(after,{...before,leg:'voided'});
+      }
+    }
   }
   async function post(payload,item,transaction_id,decline) {
     const {session_id,operation}=payload;
     const currency=item.currency ?? 'USD';
-    const { id } = await service('prepare', payload);
+    let id;
+    if (receipts && operation==='sale') {
+      const order = await service('prepare_order',{...payload,save_method:false});
+      assert.equal(order.attempts.length,1);
+      assert.equal(order.attempts[0].leg_id,payload.leg_id);
+      id = order.attempts[0].id;
+    } else {
+      ({id} = await service('prepare', payload));
+    }
     const { lease } = await service('claim', { session_id, id });
     const handoff = await service('handoff', { session_id, id, lease });
     assert.equal(handoff.scope.processor_id, item.processor_id);
@@ -130,8 +251,15 @@ async function exercise(routes, matrix) {
     gateway.events.push({ kind, event_id, transaction_id,
       order_id: ['refund','void'].includes(operation) ? null : handoff.order_reference,
       processor_id: handoff.scope.processor_id, currency, amount_minor, posted_at: new Date().toISOString() });
-    await service('complete', { session_id, id, lease, authoritative:true, status,
-      ...(decline ? { category:'declined' } : { provider_reference:event_id, amount_minor, processor_id:item.processor_id, currency }) });
+    const result = { session_id, id, lease, authoritative:true, status,
+      ...(decline ? { category:'declined' } : { provider_reference:event_id, amount_minor, processor_id:item.processor_id, currency }) };
+    await service('complete',result);
+    if (receipts && ['refund','void'].includes(operation)) {
+      // Replay cannot create a second adjustment, receipt or outbox entry.
+      await db.exec('savepoint duplicate_result');
+      await assert.rejects(service('complete',result),/Outcome lease unavailable/);
+      await db.exec('rollback to duplicate_result; release duplicate_result');
+    }
   }
   await db.exec('reset role');
   const sql = await readFile(new URL('reconcile-ledger.sql', import.meta.url), 'utf8');
@@ -142,6 +270,7 @@ async function exercise(routes, matrix) {
   assert.doesNotMatch(JSON.stringify(ledger), /example\.test|tokenization|capability|network_hash|lease|secret|"mid"|descriptor|settlement_reference/);
   if (matrix) {
     // A void and its approval are required, even with no gift ledger rows.
+    assert.equal(adjustments.length,receipts ? 6 : 4);
     await db.exec('savepoint void_evidence');
     await query(`update private.payment_ops_approvals set approved_by=requested_by
       where refund_id in (select id from public.giving_refunds where kind='void')`);
@@ -152,7 +281,7 @@ async function exercise(routes, matrix) {
     await query(`update private.payment_ops_approvals set route_snapshot='{}'::jsonb
       where organization_id=$1`, [org]);
     const drifted=(await query(exportSQL)).rows[0].ledger;
-    assert.equal(drifted.attempts.filter(x=>!x.confirmed).length,4);
+    assert.equal(drifted.attempts.filter(x=>!x.confirmed).length,adjustments.length);
     assert.equal(reconcile(plan,gateway,drifted,matrix).status,'HOLD');
     await db.exec('rollback to void_evidence');
     await query('update private.nmi_giving_forms set enabled=true where id=$1',[plan.form_id]);
@@ -194,9 +323,57 @@ const dual = ['USD','CAD'].flatMap(currency => [
   {currency, lines:[line('kids','75','decline')]},
 ]);
 const run = ({plan,gateway,ledger,matrix}) => reconcile(plan,gateway,ledger,matrix);
+
+// Exercise the current SQL stack while preserving both original per-leg
+// fixtures below. All DDL and synthetic operations roll back together.
+async function currentAdjustments(routes, receipts) {
+  await db.exec('begin');
+  for (const file of ['monthly.sql','orders.sql'])
+    await db.exec(await readFile(new URL(file,import.meta.url),'utf8'));
+  if (receipts==='candidate') {
+    const patch = await readFile(new URL('refund-receipt.sql',import.meta.url),'utf8');
+    await db.exec(patch);
+    await db.exec('savepoint repeated_install');
+    await assert.rejects(db.exec(patch),/Expected unused, held TEST/);
+    await db.exec('rollback to repeated_install; release repeated_install');
+  }
+  await openWindow();
+  if (receipts==='candidate')
+    await checkMultipleRefunds({db,service,finance,role,fixtureId,receiptState});
+  const matrix = ['USD','CAD'].flatMap(currency=>[
+    {currency,lines:[line('youth','1202','sale','1202')]},
+    {currency,lines:[line('sowgo-outreach','731','sale','227')]},
+    {currency,lines:[line('kids','827','void')]},
+  ]);
+  const current = await exercise(routes,matrix,receipts);
+  const report = run(current);
+  assert.equal(report.status,'MATCH',JSON.stringify(report.issues));
+  assert.equal(report.legs,6);
+  for (const currency of ['USD','CAD']) {
+    const {totals} = report.by_currency[currency];
+    assert.deepEqual([totals.sales,totals.refunds,totals.voids],[2,2,1]);
+    assert.deepEqual([totals.gateway_sales,totals.gateway_refunds,totals.gateway_voids],['1933','1429','827']);
+    assert.deepEqual([totals.ledger_principal,totals.difference,totals.void_difference],['504','0','0']);
+    const leg = current.ledger.legs.find(l=>l.currency===currency && l.status==='voided');
+    assert.ok(leg);
+    assert.equal(current.ledger.movements.filter(m=>m.leg_id===leg.id).length,0);
+  }
+  await db.exec('rollback');
+  console.log('PASS',receipts,'USD and CAD each matched two sales, full and partial refunds and one unposted void after verified closure.',
+    'Rejected duplicate completions. Late settlement ignored, receipts and postings unchanged.');
+  if (receipts==='baseline') {
+    console.log('OFFLINE GAP at 5c9de12, items 7/11: refunds still show success and the original completed receipt, one held outbox row. Voided leg still shows pending, no receipt or outbox.');
+  } else {
+    console.log('PASS local candidate only: preserved original, version 2 full and partial refund receipts with held outbox. No receipt for voids. No delivery attempted.');
+  }
+}
+
 let mixed, fixture;
 try {
   const routes=await bootstrap();
+  await currentAdjustments(routes,'baseline');
+  await currentAdjustments(routes,'candidate');
+  await openWindow();
   await db.exec('begin');
   mixed=await exercise(routes,dual);
   await db.exec('rollback');
@@ -422,11 +599,19 @@ for (const mutate of dualInvalid) {
 console.log('PASS mixed USD/CAD, refunds and two approved voids with zero postings,',
   dualHolds.length,'discrepancy holds and',dualInvalid.length,'invalid input refusals.');
 
+const imported = await checkGatewayImport(mixed);
 if (process.argv[2] === '--fixtures') {
   const root = process.argv[3];
   for (const [dir, data] of [[root,fixture],[join(root,'mixed'),mixed]]) {
     await mkdir(dir,{mode:0o700});
     for (const [name,rows] of Object.entries(data))
       await writeFile(join(dir,name+'.json'),JSON.stringify(rows,null,2)+'\n',{mode:0o600,flag:'wx'});
+  }
+  for (const [group,{csv,...data}] of Object.entries(imported)) {
+    const dir=join(root,'import-'+group);
+    await mkdir(dir,{mode:0o700});
+    await writeFile(join(dir,'actions.csv'),csv,{mode:0o600,flag:'wx'});
+    for (const [name,value] of Object.entries(data))
+      await writeFile(join(dir,name+'.json'),JSON.stringify(value,null,2)+'\n',{mode:0o600,flag:'wx'});
   }
 }

@@ -83,21 +83,81 @@
     );
   }
 
+  // The original session can still say success after a refund. Only show a
+  // revised total when the held receipt agrees with each posted designation.
+  function verifiedRefund({receipt, legs, session_id, currency, status, total_minor}) {
+    const cents = n => typeof n === 'string' && /^(0|[1-9]\d{0,12})$/.test(n);
+    if (!receipt || receipt.session_id !== session_id || receipt.sandbox !== true ||
+        receipt.delivery !== 'held' || !currencies.includes(currency) || receipt.currency !== currency ||
+        receipt.intended_minor !== total_minor || !cents(receipt.adjustment_minor) || receipt.adjustment_minor === '0' ||
+        !['success', 'partial'].includes(status) || !Array.isArray(legs) || !legs.length ||
+        !Array.isArray(receipt.funds) || !receipt.funds.length) return false;
+    const lines = new Map(receipt.funds.map(row => [row?.leg_id, row]));
+    if (lines.size !== receipt.funds.length || new Set(legs.map(leg => leg?.id)).size !== legs.length) return false;
+    let intended = 0n, gross = 0n, remaining = 0n;
+    for (const leg of legs) {
+      if (!uuid(leg?.id) || !cents(leg.amount_minor) || leg.amount_minor === '0' ||
+          (leg.currency !== undefined && leg.currency !== currency)) return false;
+      intended += BigInt(leg.amount_minor);
+      if (leg.status === 'failed') continue;
+      const line = lines.get(leg.id);
+      if (!line || typeof line.fund !== 'string' || !line.fund ||
+          line.original_minor !== leg.amount_minor || !cents(line.amount_minor) || !cents(line.refunded_minor)) return false;
+      lines.delete(leg.id);
+      const net = BigInt(line.amount_minor), credit = BigInt(line.refunded_minor);
+      const expected = !credit ? 'settled' : !net ? 'refunded' : 'partially_refunded';
+      if (net + credit !== BigInt(leg.amount_minor) || leg.status !== expected) return false;
+      gross += BigInt(leg.amount_minor);
+      remaining += net;
+    }
+    return !lines.size && BigInt(receipt.adjustment_minor) <= gross - remaining && total_minor === String(intended) &&
+      receipt.original_minor === String(gross) && receipt.total_minor === String(remaining) &&
+      receipt.refunded_minor === String(gross - remaining) &&
+      receipt.session_status === (remaining ? 'partially_refunded' : 'refunded');
+  }
+
   function showResult(value, session) {
     if (value.session_id !== session || value.sandbox !== true) return showPending(session);
     dispose();
+    const adjusted = state => ['refunded', 'partially_refunded', 'voided'].includes(state);
+    let message = messages[value.status] || messages.pending;
+    let receipt = value.receipt;
+    let revised = false;
+    if (adjusted(value.status) || adjusted(receipt?.session_status) || receipt?.refunded_minor !== undefined ||
+        value.legs?.some(leg => adjusted(leg?.status))) {
+      if (verifiedRefund(value)) {
+        message = receipt.session_status === 'refunded'
+          ? 'Your sandbox gift was fully refunded. Receipt delivery is held.'
+          : 'Your sandbox gift was partially refunded. Receipt delivery is held.';
+        revised = true;
+      } else {
+        const leg = value.legs?.[0];
+        const voided = receipt === null && value.legs?.length === 1 && leg?.status === 'voided' &&
+          value.status === 'pending' && uuid(leg.id) && currencies.includes(value.currency) &&
+          (leg.currency === undefined || leg.currency === value.currency) &&
+          typeof leg.amount_minor === 'string' && /^[1-9]\d{0,12}$/.test(leg.amount_minor) &&
+          leg.amount_minor === value.total_minor;
+        message = voided ? 'The test authorization was voided. No receipt was issued.'
+          : 'The adjustment is awaiting confirmation. Check the order and do not submit another gift.';
+        receipt = null;
+      }
+    }
     root.replaceChildren(
       element('h1', 'Giving status'),
       element('p', 'SANDBOX · No live gift or tax receipt', {class: 'giving-note'}),
-      element('p', messages[value.status] || messages.pending, {role: 'status'}),
+      element('p', message, {role: 'status'}),
       element('p', 'Order ' + session),
     );
-    if (value.receipt) {
-      const list = element('ul');
-      for (const row of value.receipt.funds) {
-        list.append(element('li', row.fund + ' — ' + money(row.amount_minor, value.receipt.currency)));
+    if (receipt) {
+      if (revised) {
+        root.append(element('p', 'Original gift ' + money(receipt.original_minor, receipt.currency)),
+          element('p', 'Refunded ' + money(receipt.refunded_minor, receipt.currency)));
       }
-      root.append(element('h2', 'Received ' + money(value.receipt.total_minor, value.receipt.currency)), list);
+      const list = element('ul');
+      for (const row of receipt.funds) {
+        list.append(element('li', row.fund + ' — ' + money(row.amount_minor, receipt.currency)));
+      }
+      root.append(element('h2', (revised ? 'Remaining gift ' : 'Received ') + money(receipt.total_minor, receipt.currency)), list);
     }
 
     for (const schedule of value.recurring || []) {

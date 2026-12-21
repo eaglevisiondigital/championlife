@@ -104,3 +104,62 @@ node "$R/reconcile.mjs" "$D/plan.json" "$D/gateway.json" "$D/ledger.json" "$D/ma
 Exit 0 means all supplied records match. Exit 1 means a discrepancy. Exit 2 means invalid or incomplete evidence. Treat either nonzero result as HOLD. Inspect `by_currency.USD` and `by_currency.CAD` separately. Each contains totals, processors, designations and funds. A single-currency comparison retains the top-level view. There is no combined monetary total for mixed currencies.
 
 Differences are platform minus gateway in cents. Inspect the sales, refunds and voids as separate positive magnitudes and counts. Principal is settled sales less posted refunds. A void is checked against the operations record and never subtracted from principal. Zero net variance alone is insufficient. Resolve missing rows, duplicate references, routing conflicts, and unconfirmed activity before independent Finance review. A match does not verify the origin of the supplied files, bank deposits, fees, schedule execution or receipt delivery.
+
+## Import independent gateway actions offline
+
+[import-gateway.mjs](../../tools/gp-nmi-readiness/import-gateway.mjs) accepts a reviewed event-level CSV and independent review record. This is the **supported input profile**. The partner portal’s default file layout has not been verified. If its headings, timestamps or event semantics differ, keep the original, document the mismatch and stop. Do not estimate an adjustment ID, settlement, date or processor from a status summary, the checkout plan or the platform ledger. A Classic Query cumulative refund alone cannot establish the individual posting IDs.
+
+Only an authorized Eagle Vision partner export from **Champion Life Giving TEST 1376550** may supply real TEST evidence. Collect every page for both processors and verify the batch records and independent counts. Preserve private originals, CSV digest, source scope, reviewer and time outside Git. Use an export containing only these fields, one row for each action, with this header in any order. No card fields, donor details, tokens or unrelated columns may be included.
+
+```csv
+Merchant ID,Test Mode,Processor ID,Transaction ID,Original Transaction ID,Order ID,Action Type,Status,Currency,Amount,Posted At,Batch ID
+```
+
+- Use UTF-8, optional BOM, comma delimiters and LF or CRLF. Simple quoted cells are supported. Use ASCII scalar values on one line. Header case and spaces versus underscores are immaterial. Blank lines, totals and other columns stop the import.
+- Every row must explicitly identify merchant 1376550, Test Mode TEST or true, and either 8548094 (ccprocessora) or 8548095 (ccprocessorb). Both numeric and alias forms are supported. The amount is a decimal with exactly two fractional digits in USD or CAD. Only a refund can be negative. The importer uses integer cents and preserves identifier strings including leading zeros.
+- Posted At must be ISO UTC with Z and seconds or milliseconds. Use the actual posting time for that outcome. A settled row needs its recorded batch ID. Leave Batch ID blank on other rows. Batch membership still requires independent review.
+- The original checkout attempt UUID goes in Order ID on sales, declines and authorizations. On adjustments leave it empty or repeat the original order UUID. Transaction ID is the gateway reference for that action. Original Transaction ID is blank except on refunds and voids.
+
+| Action Type | Status | Required evidence |
+|---|---|---|
+| Sale | Settled | Sale transaction and settlement batch |
+| Sale | Declined | Test decline and attempt UUID. Transaction ID may be empty only when none was issued. |
+| Refund | Settled | Distinct refund ID, original settled sale ID and settlement batch |
+| Auth | Authorized | Authorization ID and a corresponding full void in the same reviewed window |
+| Void | Voided | Outcome ID plus the original authorization ID, even if the gateway reused it |
+
+Keep the reviewed scope in `review.json`. The following example deliberately fails until the completed review is recorded. The end of a real TEST window must have passed. Record action counts independently for **each** processor, including a verified zero. Record the lowercase SHA-256 of the original CSV bytes. Do not derive counts from a potentially truncated input. Use mode `synthetic_fixture` only for rehearsals. Neither the digest nor the complete flag authenticates the export.
+
+```json
+{
+  "mode": "nmi_test",
+  "merchant_id": "1376550",
+  "test_mode": true,
+  "complete": false,
+  "start_at": null,
+  "end_at": null,
+  "processor_rows": {"8548094": null, "8548095": null},
+  "sha256": null
+}
+```
+
+Use a new private directory with the independently frozen plan and matrix, closed-window ledger export and reviewed action file. Run with Node 24. The first command reads only the two independent gateway files. Exit 2 yields HOLD without any normalized events. Never feed a failed or partial output to the comparator.
+
+```sh
+set -e
+umask 077
+set -C
+R=tools/gp-nmi-readiness
+node "$R/import-gateway.mjs" "$D/review.json" "$D/actions.csv" > "$D/gateway.json"
+node "$R/reconcile.mjs" "$D/plan.json" "$D/gateway.json" "$D/ledger.json" "$D/matrix.json" > "$D/report.json"
+```
+
+### Reproduce the offline proof
+
+The existing `reconcile.test.mjs --fixtures` command also writes `import-USD`, `import-CAD` and `import-mixed` under the chosen fixture root. Each has a synthetic CSV with mock provider order references, a synthetic review record, matrix, plan, PGlite ledger and expected `result.json`. Set `D` to one fresh subdirectory at a time, run the two commands above and compare `report.json` with `result.json`. The USD and CAD standalone tests deliberately reuse amounts across currencies. A one-cent USD difference and opposite CAD difference must give HOLD.
+
+### Receipt checks after adjustments
+
+This local candidate includes [refund-receipt.sql](../../tools/gp-nmi-readiness/refund-receipt.sql) for a disposable acceptance rehearsal after the monthly and order patches. No hosted installation is implied. The test repeats the original behavior before checking the candidate. At the baseline, matching ledger totals can coexist with an obsolete donor receipt. A posted refund must append exactly one immutable receipt and one held outbox entry, preserving the original receipt. Verify original, cumulative refunded and remaining cents by leg. Verify that duplicate results and late sale lookups leave these amounts unchanged. An authorization void has no gift posting, receipt or outbox entry.
+
+The preview donor view checks the receipt against the affected legs. It suppresses stale or inconsistent amounts. The top-level checkout state can still describe the original payment, so an adjustment requires the leg and the latest receipt. Delivery stays held. Resend evidence and a designated TEST inbox are separate hosted requirements.
