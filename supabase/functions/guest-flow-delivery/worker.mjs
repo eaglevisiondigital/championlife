@@ -2,7 +2,7 @@ const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PHONE = /^\+[1-9]\d{7,14}$/;
 const TWILIO_MESSAGE_ID = /^SM[0-9a-f]{32}$/i;
-const STAFF_HREF = /^\/staff-guests\.html#(?:first-time|second-time|decision-cards|prayer-requests)$/;
+const STAFF_HREF = /^\/staff-guests\.html#(?:first-time|second-time|follow-up|decision-cards|prayer-requests)$/;
 const SIGNUP_PATH = '/guest-dream-track.html';
 const GUEST_KINDS = ['second-visit', 'third-visit', 'manual-follow-up'];
 
@@ -57,14 +57,30 @@ export function guestDeliveryRpc(config, fetcher = fetch) {
   };
 }
 
+// Use the Champion Life account email layout. Guest names and requests stay in the staff dashboard.
+function staffNotice(title, url) {
+  const instruction = 'Sign in to the Guest Team dashboard to view the details.';
+  return {
+    subject: title,
+    text: [title + '.', instruction, url, 'Champion Life Church'].join('\n\n'),
+    html: '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
+      `<title>${title}</title></head><body style="margin:0;background:#eef2f5;color:#162638;font:16px/1.5 Arial,sans-serif;">` +
+      '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#eef2f5;"><tr><td align="center" style="padding:24px 12px;">' +
+      '<table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:100%;max-width:600px;background:#fff;">' +
+      '<tr><td bgcolor="#152438" style="padding:24px 28px;border-bottom:4px solid #bd965d;">' +
+      '<img src="https://championlifefwb.com/assets/images/logo-gold.png" width="180" alt="Champion Life Church" style="display:block;width:180px;max-width:100%;height:auto;border:0;"></td></tr>' +
+      `<tr><td style="padding:28px;"><h1>${title}</h1><p>${instruction}</p>` +
+      '<table role="presentation" cellpadding="0" cellspacing="0" style="margin:24px 0;"><tr><td bgcolor="#233b5a" style="border-radius:6px;">' +
+      `<a href="${url.replaceAll('&', '&amp;').replaceAll('"', '&quot;')}" style="display:inline-block;padding:12px 18px;color:#fff;font-weight:bold;text-decoration:none;">Open Guest Team</a>` +
+      '</td></tr></table><p>Champion Life Church</p></td></tr></table></td></tr></table></body></html>'
+  };
+}
+
 export function guestDeliveryMessage(claim, siteOrigin) {
   if (!origin(siteOrigin)) throw new Error('Guest delivery origin unavailable');
-  if (claim.recipient === 'staff' && STAFF_HREF.test(claim.href) && claim.channel === 'email' &&
+  if (claim.recipient === 'staff' && typeof claim.href === 'string' && STAFF_HREF.test(claim.href) && claim.channel === 'email' &&
       typeof claim.title === 'string' && /^[a-z -]{1,100}$/i.test(claim.title)) {
-    return {
-      subject: claim.title,
-      text: `${claim.title}. Sign in to the Guest Team dashboard to view the details.\n\n${siteOrigin}${claim.href}`
-    };
+    return staffNotice(claim.title, siteOrigin + claim.href);
   }
   if (claim.recipient !== 'guest' || !GUEST_KINDS.includes(claim.kind)) throw new Error('Guest delivery intent unavailable');
   const signupPath = claim.signup_path;
@@ -132,7 +148,7 @@ export function guestDeliverySender(config, fetcher = fetch) {
       'Content-Type': 'application/x-www-form-urlencoded'
     };
     const body = email ? JSON.stringify({
-      from: config.emailFrom, to: [claim.destination], subject: message.subject, text: message.text
+      from: config.emailFrom, to: [claim.destination], subject: message.subject, text: message.text, html: message.html
     }) : new URLSearchParams({
       To: claim.destination, MessagingServiceSid: config.twilioMessagingService, Body: message.text
     });
