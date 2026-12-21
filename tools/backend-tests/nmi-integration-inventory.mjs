@@ -140,6 +140,13 @@ export const sowgoAdvanceCandidateBlobs=Object.freeze({
  'supabase/functions/outreach-registration-submit/gateway.mjs':'f521aa3292c591dbc8280c401b94f518b48756ee',
  'supabase/functions/outreach-registration-submit/index.ts':'3dacbbb0572b749d4865e3fbbf6168f15ac5be9f'
 });
+// The household editor follows the Minden address flag. Check the prior files at main before #248.
+export const householdRegistrationBase='a09a052ecbcce314a6c6b3539131b00cd2e94717';
+export const householdRegistrationBlobs=Object.freeze({
+ 'assets/js/outreach-registration-form.js':'eec9b5675644579be9c7d2f2ba70d209ca321558',
+ 'assets/js/outreach-registration-staff.js':'bc288faa81c78925f817431732319967fc7fbed2',
+ 'config/outreach/huntsville-2026.json':'08cef0df0eb1d3591e60fa57a4dee4bb8694cf7a'
+});
 // Keep the historical pins while allowing the reviewed registration takedown.
 const retiredChristmasDinnerPaths=[
  'christmas-dinner-2026.html', 'assets/css/christmas-dinner-2026.css', 'assets/js/christmas-dinner-2026.js'
@@ -206,9 +213,12 @@ export function verifyIntegrationInventory({read,readRevision,files,nmiOrder,mig
  assert.deepEqual(migrationOrder,expected,'Exact selected migration order');
  assert.deepEqual(files().sort(),expected,'Exact physical SQL inventory');
  // Combined compositions keep their own frozen Outreach pages and registration files.
+ const beforeHouseholdRegistration=name=>currentMain&&!combined&&Object.hasOwn(householdRegistrationBlobs,name)
+  ? readRevision(householdRegistrationBase,name)
+  : read(name);
  const isMindenFile=name=>currentMain&&Object.hasOwn(mindenCandidateBlobs,name)
   &&!(combined&&Object.hasOwn(sowgoAdvanceCandidateBlobs,name));
- const beforeMinden=name=>isMindenFile(name)?readRevision(mindenBase,name):read(name);
+ const beforeMinden=name=>isMindenFile(name)?readRevision(mindenBase,name):beforeHouseholdRegistration(name);
  const beforeServeTeams=name=>serveTeamsMigrationOrder.length&&Object.hasOwn(serveTeamsCandidateBlobs,name)
   ? readRevision(serveTeamsBase,name)
   : beforeMinden(name);
@@ -234,9 +244,13 @@ export function verifyIntegrationInventory({read,readRevision,files,nmiOrder,mig
   ? readRevision(peopleRound1Base,name)
   : beforeTenantPreview(name);
  if(currentMain){
+  if(!combined)for(const [name,hash]of Object.entries(householdRegistrationBlobs)){
+   assert(Object.hasOwn(protectedFiles.files,name),'Household registration must retain a historical pin: '+name);
+   assert.equal(blob(read(name)),hash,'Household registration file: '+name);
+  }
   for(const [name,hash]of Object.entries(mindenCandidateBlobs)){
    assert(Object.hasOwn(protectedFiles.files,name),'Minden candidate must retain a historical pin: '+name);
-   if(isMindenFile(name))assert.equal(blob(read(name)),hash,'Minden candidate file: '+name);
+   if(isMindenFile(name))assert.equal(blob(beforeHouseholdRegistration(name)),hash,'Minden candidate file: '+name);
   }
   readOutreachCoordinatorCandidate(beforeRound1,{round1:false});
   for(const [name,hash]of Object.entries(serviceNotesCandidateBlobs)){
