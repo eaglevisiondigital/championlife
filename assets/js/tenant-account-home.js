@@ -107,7 +107,11 @@
     if (id === 'kids') {
       const role = { admin: 'Classroom administrator', station: 'Check-in station volunteer' }[features.classroom_role];
       content.append(node('p', role || 'Your account has access to Champion Kids.'));
-      addLinks([['Champion Kids information', '/kids.html']]);
+      const links = [['Champion Kids information', '/kids.html']];
+      if (['admin', 'station', 'allergy_roster'].includes(features.classroom_role)) {
+        links.unshift(['Classroom Check-In', '/staff-classroom-check-in.html']);
+      }
+      addLinks(links);
     } else if (id === 'church') {
       addLinks([
         ['My Discipleship', '/my-discipleship.html'],
@@ -184,6 +188,14 @@
       switcher.append(button);
     }
     showStatus('');
+    const currentAccess = access;
+    window.StaffSections?.available().then(items => {
+      if (access !== currentAccess || !items.length) return;
+      const home = node('a', 'Staff Home');
+      home.href = window.StaffSections.home;
+      home.className = 'account-staff-home';
+      switcher.append(home);
+    });
     switcher.hidden = false;
     restoreDashboard();
   }

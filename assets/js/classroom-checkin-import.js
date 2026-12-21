@@ -390,10 +390,9 @@ function mountImporter(workspace) {
       heading.textContent = 'Excluded records (first data record is 1)';
       report.append(heading);
       const groups = new Map();
-      for (const { record, code, message } of rejected) {
-        const label = `${code} — ${message}`;
-        if (!groups.has(label)) groups.set(label, []);
-        groups.get(label).push(record);
+      for (const { record, message } of rejected) {
+        if (!groups.has(message)) groups.set(message, []);
+        groups.get(message).push(record);
       }
       for (const [label, records] of groups) report.append(paragraph(`${label} (${records.length}) Records ${records.join(', ')}.`));
     }

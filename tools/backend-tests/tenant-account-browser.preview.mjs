@@ -19,7 +19,7 @@ const frontend = new Map([
   ['/assets/css/tenant-account-sign-in.css', ['assets/css/tenant-account-sign-in.css', 'text/css']],
   ['/assets/images/logo-gold.png', ['assets/images/logo-gold.png', 'image/png']],
   ['/assets/images/sowgo-logo.png', ['assets/images/sowgo-logo.png', 'image/png']],
-  ...['champion-life-auth', 'tenant-account-routing', 'tenant-account-legacy', 'tenant-account-sign-in', 'tenant-account-finish']
+  ...['champion-life-auth', 'staff-sections', 'tenant-account-routing', 'tenant-account-legacy', 'tenant-account-sign-in', 'tenant-account-finish']
     .map(script => [`/assets/js/${script}.js`, [`assets/js/${script}.js`, 'text/javascript']]),
 ]);
 

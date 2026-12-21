@@ -67,6 +67,7 @@ test('Kids is pinned first and every eligible dashboard switches using the same 
   const want = ['kids', 'church', 'serve-teams', 'family-hub', 'connect-follow-up', 'groups', 'my-account'];
   assert.deepEqual(b.views(), want);
   assert.equal(b.active(), 'kids');
+  assert.equal(b.el('account-dashboard-content').querySelector('a[href="/staff-classroom-check-in.html"]').textContent, 'Classroom Check-In');
   assert.match(b.el('account-dashboard-content').textContent, /Classroom administrator/);
   for (const view of want) {
     b.select(view);

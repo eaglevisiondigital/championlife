@@ -15,23 +15,9 @@
   const campaign = new URLSearchParams(location.search).get('campaign');
   if (!campaign) return;
   const labels = { salvation: 'Salvation', rededication: 'Rededication', prayer_followup: 'Prayer follow-up', learn_more: 'Learn more' };
-  let cached = null;
-  let fetching = null;
-  let busy = false;
+  // Bind each read to its authorized list. Never reuse contacts or prayer requests on a new list.
+  const requested = new WeakSet();
   function client() { return window.ChampionLifeAuth && window.ChampionLifeAuth.client; }
-  async function load() {
-    if (cached) return cached;
-    if (fetching) return fetching;
-    fetching = (async () => {
-      const c = client();
-      if (!c) { fetching = null; return null; }
-      const result = await c.rpc('outreach_registration_decisions', { p_campaign: campaign });
-      if (result.error || !result.data) { fetching = null; return null; }
-      cached = result.data;
-      return cached;
-    })();
-    return fetching;
-  }
   function el(tag, text, attrs) {
     const node = document.createElement(tag);
     if (text != null) node.textContent = text;
@@ -83,27 +69,13 @@
       status.replaceWith(el('p', 'Could not load signups. Select Registrations to try again.', { role: 'alert' }));
     }
   }
-  function needsRender() {
-    const cardsRow = root.querySelector('.registration-summary-cards');
-    if (!cardsRow) return false;
-    if (root.querySelector('[data-decisions-section]')) return false;
-    if (cardsRow.querySelector('[data-decision-stat]')) return false;
-    return true;
-  }
-  function progressText(d, total) {
-    if (!d.started) return 'Started Get A Grip: Not yet';
-    let text = 'Started Get A Grip: Yes - ' + d.lessons_completed + ' of ' + total + ' lessons completed';
-    if (d.completed) text += ' - Completed';
-    else if (d.current_lesson) text += ' (Lesson ' + d.current_lesson + ' in progress)';
-    return text;
-  }
   async function render() {
-    if (busy || !needsRender()) return;
-    busy = true;
+    const cardsRow = root.querySelector('.registration-summary-cards');
+    if (!cardsRow || requested.has(cardsRow)) return;
+    requested.add(cardsRow);
     try {
-      const data = await load();
-      if (!data || !needsRender()) return;
-      const cardsRow = root.querySelector('.registration-summary-cards');
+      const { data, error } = await client().rpc('outreach_registration_decisions', { p_campaign: campaign });
+      if (error || !data || !cardsRow.isConnected || !root.contains(cardsRow)) return;
       if (data.campaign_code === 'st_thomas_2027') {
         // Refetch on every new staff list, including after a session change.
         return missionSignups(cardsRow.closest('.registration-summary'));
@@ -131,21 +103,11 @@
       section.append(el('p', 'Decision sign-ups for this campaign, with Get A Grip discipleship progress.'));
       const decisions = Array.isArray(data.decisions) ? data.decisions : [];
       if (!decisions.length) section.append(el('p', 'No decision sign-ups yet for this campaign.'));
-      for (const d of decisions) {
-        const card = el('div', null, { class: 'decision-card' });
-        card.append(el('h3', d.name || 'Decision'));
-        card.append(el('p', 'Decision: ' + (labels[d.decision] || d.decision || '-')));
-        appendContacts(card, d);
-        if (d.prayer_request) card.append(el('p', 'Prayer request: ' + d.prayer_request));
-        if (d.created_at) card.append(el('p', 'Date: ' + new Date(d.created_at).toLocaleDateString('en-US')));
-        card.append(el('p', progressText(d, total)));
-        section.append(card);
-      }
+      else if (window.StaffContactRows) section.append(window.StaffContactRows.decisions(decisions, labels, total));
+      else section.append(el('p', 'Could not display these decisions. Refresh to try again.', { role: 'alert' }));
       cardsRow.closest('.registration-summary').after(section);
     } catch (e) {
       // Decisions are an addition to the staff view; never break it.
-    } finally {
-      busy = false;
     }
   }
   const observer = new MutationObserver(() => { render(); });

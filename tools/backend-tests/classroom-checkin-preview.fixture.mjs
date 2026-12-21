@@ -9,6 +9,7 @@ const migration = file => source(`supabase/migrations/${file}`);
 const dbOptions = { extensions: { pgcrypto } };
 const id = n => `76000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const allowedRpcs = new Set([
+  'team_serving_workspace', 'serve_teams_context', 'outreach_registration_workspace', 'outreach_volunteer_workspace',
   'family_hub', 'serve_member_context', 'guest_team_context', 'partner_platform_context', 'staff_workspace_context', 'shared_platform_context',
   'classroom_contact_household', 'classroom_account_notices', 'classroom_planning_center_import',
   'classroom_teacher_resources', 'classroom_walkthrough', 'classroom_attendance_summary',
@@ -230,7 +231,7 @@ async function seedCheckIn(db) {
   `, [organization, sessions.event, otherHousehold, people.eventChild]);
 }
 
-export async function createClassroomPreviewFixture() {
+export async function createClassroomPreviewFixture({ staffNavigation = false } = {}) {
   const db = new PGlite(dbOptions);
   try {
     await init(db);
@@ -243,6 +244,7 @@ export async function createClassroomPreviewFixture() {
         throw new Error(`Clean migration replay failed at ${file}: ${error.message}`, { cause: error });
       }
     }
+    if (staffNavigation) await db.exec(await source('supabase/release/team-serving-access-forward-candidate.sql'));
     await seedPeople(db);
     await seedCheckIn(db);
     const functions = (await db.query(`

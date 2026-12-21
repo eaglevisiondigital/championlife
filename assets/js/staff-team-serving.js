@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const root = document.getElementById('team-serving-workspace');
+  const root = document.getElementById('team-serving-workspace') || document.getElementById('serve-workspace');
   const auth = window.ChampionLifeAuth;
   const el = window.OutreachUI?.el;
   if (!root || !el) return;
@@ -25,7 +25,7 @@
   let startup = 0;
 
   function showState(message, signIn = false) {
-    root.replaceChildren(el('p', message, { role: 'status' }));
+    root.replaceChildren(el('p', message, { role: 'status', class: 'staff-empty' }));
     if (signIn) root.append(el('a', 'Sign in', { href: signInPath, class: 'campaign-button' }));
   }
 
@@ -140,10 +140,14 @@
   }
 
   function renderWorkspace(teams, isSignedIn) {
-    const controls = el('div', null, { class: 'campaign-panel' });
+    const controls = el('div', null, { class: 'campaign-panel team-serving-controls' });
     const view = el('div');
     const teamSelect = el('select', null, { id: 'team-serving-team' });
-    teams.forEach((team, index) => teamSelect.append(el('option', team.team_name + ' · ' + team.organization_name, { value: index })));
+    const organization = document.getElementById('serve-organization');
+    const singleOrg = organization && teams.every(team => team.organization_id === teams[0].organization_id);
+    if (singleOrg) organization.textContent = teams[0].organization_name;
+    teams.forEach((team, index) => teamSelect.append(el('option',
+      singleOrg ? team.team_name : team.team_name + ' · ' + team.organization_name, { value: index })));
     teamSelect.selectedIndex = Math.max(0, teams.findIndex(team => team.organization_id === preferredOrg));
     const from = el('input', null, { type: 'date', id: 'team-serving-from' });
     from.value = localDateTime(new Date()).slice(0, 10);
@@ -224,6 +228,26 @@
     load();
   }
 
+  async function loadTeams(isSignedIn, org) {
+    const { teams } = await request('context');
+    if (!isSignedIn()) return;
+    const allowed = org ? teams.filter(team => team.organization_id === org) : teams;
+    if (!allowed.length) return showState('Your account has no team schedule access.');
+    renderWorkspace(allowed, isSignedIn);
+  }
+
+  // Serve Teams manages its own session lifecycle. Reuse this exact scheduler,
+  // including the server-issued team list and per-team edit controls.
+  if (root.id === 'serve-workspace') {
+    window.StaffTeamServing = {
+      open(org, currentSession) {
+        const current = ++startup;
+        return loadTeams(() => startup === current && root.isConnected && currentSession(), org);
+      }
+    };
+    return;
+  }
+
   async function boot() {
     const current = ++startup;
     const isSignedIn = () => startup === current && root.isConnected;
@@ -233,10 +257,7 @@
       if (!isSignedIn()) return;
       userId = user?.id || null;
       if (!userId) return showState('Sign in to view your team schedules.', true);
-      const { teams } = await request('context');
-      if (!isSignedIn()) return;
-      if (!teams.length) return showState('Your account has no team schedule access.');
-      renderWorkspace(teams, isSignedIn);
+      await loadTeams(isSignedIn);
     } catch (error) {
       if (isSignedIn() && !accessDenied(error)) showState('Team schedules are currently unavailable.');
     }

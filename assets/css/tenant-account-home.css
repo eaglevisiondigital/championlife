@@ -308,3 +308,10 @@
     #account-dashboard h2 { text-wrap: balance; }
   }
 }
+
+.account-staff-home {
+  color: var(--sign-in-ink);
+  font-weight: 650;
+  padding: .6rem .85rem;
+  text-underline-offset: .2em;
+}

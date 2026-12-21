@@ -7,3 +7,8 @@ window.ClassroomCheckinTenantArtwork = {
     },
   },
 };
+
+// Default for a new campus only. Existing records keep their saved zones.
+window.ClassroomCheckinTenantTimeZones = {
+  'champion-life': 'America/Chicago',
+};

@@ -285,7 +285,8 @@ async function open(profile, { signIn, geolocation, simulatedCamera = false } = 
     }
     if (target.origin === origin && target.pathname === '/' + roomConfigurationPath) {
       return route.fulfill({ contentType: 'application/javascript',
-        body: `window.ClassroomCheckinTenantArtwork = ${JSON.stringify(labelConfiguration)};` });
+        body: `window.ClassroomCheckinTenantArtwork = ${JSON.stringify(labelConfiguration)};
+          window.ClassroomCheckinTenantTimeZones = { 'synthetic-classroom-preview': 'America/Chicago' };` });
     }
     if (target.origin === syntheticBackend) {
       if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: {
@@ -482,6 +483,72 @@ async function regressions() {
   await page.getByRole('heading', { name: 'Minden, Louisiana', exact: true }).waitFor();
   await launch(page, '/outreach-register.html');
   await page.getByRole('heading', { name: 'Outreach Registration', exact: true }).waitFor();
+}
+
+async function verifyDailyClassroom() {
+  await mark('Daily check-in', 'Saved station and session survived a reload. A bookmark took precedence. Only an administrator could switch to Manage and update the stored campus time zone.', async () => {
+    assert.equal(catalog.window.ClassroomCheckinTenantTimeZones['champion-life'], 'America/Chicago');
+    const page = await open('administrator');
+    await launch(page, staffPage);
+    const station = page.getByLabel('Station', { exact: true });
+    const session = page.getByLabel('Session', { exact: true });
+    assert.equal(await station.inputValue(), '');
+    assert(await session.isDisabled());
+    assert.equal(await page.locator('.classroom-setup-section').count(), 0);
+    await station.selectOption(stations.classroom);
+    await session.selectOption(sessions.service);
+    await page.reload();
+    assert.equal(await station.inputValue(), stations.classroom);
+    assert.equal(await session.inputValue(), sessions.service);
+    await station.selectOption(stations.second);
+    assert.equal(await session.inputValue(), '', 'Switching campuses clears an incompatible session');
+    await page.reload();
+    assert.equal(await station.inputValue(), stations.second);
+    assert.equal(await session.inputValue(), '');
+    await launch(page, selectedStation(stations.desk, sessions.arrival));
+    assert.equal(await station.inputValue(), stations.desk);
+    assert.equal(await session.inputValue(), sessions.arrival);
+    await page.getByRole('link', { name: 'Manage', exact: true }).click();
+    await page.getByRole('heading', { name: 'Manage Classroom Check-In' }).waitFor();
+    assert.equal(await station.count(), 0);
+    assert.equal(await page.getByLabel('Live roster').count(), 0);
+    const row = page.locator('.classroom-time-zones .classroom-actions').filter({ hasText: 'Synthetic Second Campus' });
+    await row.getByText('UTC', { exact: true }).waitFor();
+    const saved = async () => (await staff('administrator', 'bootstrap', {})).campuses.find(c => c.id === campuses.second);
+    const before = await saved();
+    await row.getByRole('button', { name: 'Set America/Chicago for Synthetic Second Campus' }).click();
+    await page.getByText('Synthetic Second Campus time zone saved.', { exact: true }).waitFor();
+    const after = await saved();
+    assert.equal(after.time_zone, 'America/Chicago');
+    for (const key of ['id', 'latitude', 'longitude', 'name', 'radius_miles']) assert.equal(after[key], before[key]);
+    assert(await row.getByRole('button').isDisabled());
+    await page.getByRole('link', { name: 'Back to daily check-in' }).click();
+    assert.equal(await session.inputValue(), sessions.arrival);
+    await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+    if (tenantLogin) await page.waitForURL(new URL('/account/champion-life/sign-in', origin).href);
+    else await page.locator('#classroom-sign-in[href="staff-finish-signup.html"]').waitFor();
+    await page.close();
+  });
+
+  await mark('Daily teacher resources', 'A volunteer could see only their assigned classroom materials, and a direct Manage URL did not expose setup.', async () => {
+    const assignment = action => dbFixture.rpc('administrator', 'classroom_teacher_resources', {
+      p_action: action, p_payload: { organization_id: organization, room_id: rooms.elementary, person_id: people.volunteer, role: 'teacher' },
+    });
+    await assignment('assign');
+    try {
+      const page = await open('volunteer');
+      await launch(page, path(staffPage, { organization, view: 'manage' }));
+      await page.getByText('Teacher resources · Elementary', { exact: true }).click();
+      assert.equal(await page.locator('.classroom-teacher').count(), 1);
+      await page.getByRole('button', { name: 'Lessons', exact: true }).waitFor();
+      await page.getByText('No notes for this service.', { exact: true }).waitFor();
+      assert.equal(await page.getByRole('link', { name: 'Manage', exact: true }).count(), 0);
+      assert.equal(await page.locator('.classroom-setup-section').count(), 0);
+      await page.close();
+    } finally {
+      await assignment('unassign');
+    }
+  });
 }
 
 async function verifyStaffAndParents() {
@@ -716,6 +783,7 @@ async function verifyStaffAndParents() {
     assert.deepEqual(await dbFixture.rpc('administrator', 'classroom_checkin_tag_policy', args), { mode: 'arrival' });
     await assert.rejects(() => dbFixture.rpc('volunteer', 'classroom_checkin_tag_policy', { ...args, p_mode: 'immediate' }), { code: '42501' });
     await assert.rejects(() => dbFixture.rpc('administrator', 'classroom_checkin_tag_policy', { ...args, p_mode: 'parent_choice' }), { code: '22023' });
+    await tagAdmin.getByRole('link', { name: 'Manage', exact: true }).click();
     await tagAdmin.getByText('Tag printing settings', { exact: true }).click();
     const policy = tagAdmin.getByLabel('Tag printing policy', { exact: true });
     assert.deepEqual(await policy.locator('option').evaluateAll(options => options.map(option => option.value)), ['immediate', 'arrival']);
@@ -987,6 +1055,7 @@ async function verifyRoomAssignments() {
     await (await parentOption()).waitFor({ state: 'attached' });
     assert.deepEqual((await staff('administrator', 'list_room_assignments', { room_id: rooms.support }))
       .map(item => [item.participant_id, item.household_id]), [[people.assigned, household]]);
+    await admin.getByRole('link', { name: 'Manage', exact: true }).click();
     const section = admin.locator('details').filter({ has: admin.getByText('Room assignments', { exact: true }) });
     await section.getByText('Room assignments', { exact: true }).click();
     await section.getByLabel('Assignment-only room', { exact: true }).selectOption(rooms.support);
@@ -1156,12 +1225,12 @@ async function verifyImport() {
     });
     await review.click();
     await report.getByText('Source records 3. Ready 1. Excluded 2.').waitFor();
-    await report.getByText(/invalid_birth_date.*Records 2\./).waitFor();
-    await report.getByText(/empty_row.*Records 3\./).waitFor();
+    await report.getByText(/Invalid date of birth.*Records 2\./).waitFor();
+    await report.getByText(/Empty record.*Records 3\./).waitFor();
     await enabled.getByRole('button', { name: 'Confirm import', exact: true }).click();
     await report.getByText('Source records 3. Confirmed 1. Excluded 2.').waitFor();
-    await report.getByText(/invalid_birth_date.*Records 2\./).waitFor();
-    await report.getByText(/empty_row.*Records 3\./).waitFor();
+    await report.getByText(/Invalid date of birth.*Records 2\./).waitFor();
+    await report.getByText(/Empty record.*Records 3\./).waitFor();
     assert(signIns.includes('migration'));
   });
 }
@@ -1171,9 +1240,12 @@ async function verifyTenantClassrooms() {
     const campus = campuses.main;
     const page = await open('administrator');
     await launch(page, path(staffPage, { organization }));
+    await page.getByRole('link', { name: 'Manage', exact: true }).click();
     const campusSettings = page.locator('details').filter({ has: page.getByText('Campus settings', { exact: true }) });
     await campusSettings.getByText('Campus settings', { exact: true }).click();
+    assert.equal(await campusSettings.getByLabel('Time zone', { exact: true }).inputValue(), 'America/Chicago');
     await campusSettings.getByLabel('Saved campus', { exact: true }).selectOption(campus);
+    assert.equal(await campusSettings.getByLabel('Time zone', { exact: true }).inputValue(), 'UTC');
     await campusSettings.getByLabel('Time zone', { exact: true }).fill('America/Chicago');
     await campusSettings.getByRole('button', { name: 'Save campus', exact: true }).click();
     await page.getByText('Campus saved.', { exact: true }).waitFor();
@@ -1443,7 +1515,10 @@ async function verifyAllergyRound() {
     assert.equal(await viewer.getByRole('region', { name: 'Allergy Roster', exact: true }).count(), 0);
     const visitor = await open();
     await launch(visitor, deskRoute);
-    await visitor.getByText('Sign in with an account that has Classroom Check-In access.', { exact: true }).waitFor();
+    if (tenantLogin) {
+      await visitor.waitForURL(url => url.pathname === '/account/champion-life/sign-in' &&
+        url.searchParams.get('next') === deskRoute);
+    } else await visitor.getByText('Sign in with an account that has Classroom Check-In access.', { exact: true }).waitFor();
     assert.equal(await visitor.getByRole('region', { name: 'Allergy Roster', exact: true }).count(), 0);
     const rosterRequest = { p_organization: organization, p_action: 'allergy_roster', p_payload: at(stations.desk, session.id) };
     await assert.rejects(() => dbFixture.rpc('parent', 'classroom_checkin_staff', rosterRequest), { code: '42501' });
@@ -1539,8 +1614,9 @@ try {
   if (hosted) await verifyHostedAssets(new URL(hosted).origin);
   if (alias) await verifyHostedAssets(origin);
   await mark('25 disposable migration replay', 'Reproduced the old branch’s missing automatic RLS prerequisite, then verified the canonical bootstrap clears the first historical migration error.', verifyPreviewMigrationPrerequisite);
-  dbFixture = await createClassroomPreviewFixture();
+  dbFixture = await createClassroomPreviewFixture({ staffNavigation: true });
   browser = await chromium.launch(process.env.TEST_CHROMIUM_BIN ? { executablePath: process.env.TEST_CHROMIUM_BIN } : {});
+  await verifyDailyClassroom();
   await verifyStaffAndParents();
   await verifyRoomAssignments();
   await verifyApprovedClassroomArtwork();
