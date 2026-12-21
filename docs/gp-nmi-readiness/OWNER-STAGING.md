@@ -33,13 +33,14 @@ node tools/gp-nmi-readiness/owner-stage.mjs --stage tools/gp-nmi-readiness/owner
 
 The helper binds three parameters over verified TLS. It requires `STAGED_HELD` from the server and independently checks both disabled proofs against the four destinations before committing. A failed read-back rolls back. A second attempt on a staged gateway stops before key entry.
 
-## Uncertain outcome
+## Verify staging or closure
 
-On a lost connection or missing success message, do not rerun blindly. In the [acceptance SQL editor](https://supabase.com/dashboard/project/rypmibgtfdynbxcrdtvc/sql/new), read only the following booleans. The manifest contains public routing records only.
+After a lost connection, an uncertain stage result or an authorized window close, verify the project ref `rypmibgtfdynbxcrdtvc` in the [acceptance SQL editor](https://supabase.com/dashboard/project/rypmibgtfdynbxcrdtvc/sql/new). Run [window-status.sql](../../tools/gp-nmi-readiness/window-status.sql) in a fresh read. It returns a single row of booleans and requires no installation.
 
-```sql
-select private.gp_test_bindings_ok('1376550',private.gp_test_manifest(),false) as ready_before_entry,
-       private.gp_test_bindings_ok('1376550',private.gp_test_manifest(),true) as staged_held;
-```
+| Only true field | Required interpretation |
+| --- | --- |
+| `ready_before_entry` | Original unused configuration. No tokenization proofs exist. |
+| `staged_held` | Two proofs exist and the TEST window has never opened. Do not repeat key entry. |
+| `closed_after_open` | The complete keyed layout is disabled after a prior opening. Ordinary routes are off and only the two expected routes permit recovery. |
 
-If `staged_held` is true, two key proofs already exist and checkout is closed. Report that result to DT without repeating entry. If only `ready_before_entry` is true, the original held state remains. If neither is true, stop for review. This check cannot establish the authenticity of the entered public key.
+After closing a previously opened window require `closed_after_open=true` and both other fields false. A missing row, unexpected state, or an open window leaves closure unconfirmed. Stop for review. Preserve verification timestamps, sessions and ledger history. Never restage to obtain a different result. Confirm the donor form is unavailable independently and reconcile outstanding transactions. This check cannot authenticate a key, verify external subscriptions or authorize reopening.

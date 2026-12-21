@@ -286,6 +286,8 @@ try {
   failure=undefined;
   await success(await checkout('CAD',lines));
   assert.equal(await scalar("select private.gp_test_window('1376550',false)"),'HELD');
+  assert.deepEqual((await db.query(read('window-status.sql'))).rows,
+    [{ready_before_entry:false,staged_held:false,closed_after_open:true}]);
   assert.equal((await showForm()).available,false);
   console.log('PASS local assembly and PGlite. USD/CAD, monthly cancellation, one token, per-leg Query, vault permission, declines, mismatches and replay protection.');
 } finally {

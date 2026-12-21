@@ -25,7 +25,16 @@ with bounds as (
     as routes(fund,dest,route)
 ), sessions as (
   select s.id, c.form_id, s.currency, s.status, s.intended_minor::text,
-    (c.frequency='once' and s.completed_at>=t.start_at and s.completed_at<t.end_at) as closed
+    -- A void never posts a gift or calls giving_post_session. Only a single
+    -- voided leg may lack completed_at. The comparator also requires both
+    -- authoritative operations, a separate approval and no postings for that leg.
+    (c.frequency in ('once','monthly') and (
+      (s.completed_at>=t.start_at and s.completed_at<t.end_at) or
+      (s.status='pending' and s.completed_at is null and
+        (select count(*)=1 and bool_and(v.status='voided')
+         from public.giving_transaction_legs v
+         where v.organization_id=s.organization_id and v.session_id=s.id))
+    )) as closed
   from target t join public.giving_sessions s on s.organization_id=t.organization_id
   left join private.nmi_giving_checkouts c on c.session_id=s.id and c.organization_id=s.organization_id
   where s.source='nmi_sandbox' and s.created_at>=t.start_at and s.created_at<t.end_at
@@ -37,12 +46,15 @@ with bounds as (
       and l.route_snapshot->>'destination_id'=b.destination and l.route_snapshot->>'external_processor_id'=b.processor_id
       and l.route_snapshot->>'processor_revision'=gr.revision::text
       and l.route_snapshot->>'nmi_route_proof'=private.nmi_giving_route_fingerprint(t.organization_id,r.route_id)
+      and l.currency in ('USD','CAD') and s.currency=l.currency
+      and l.route_snapshot->>'currency'=l.currency
       and ln.amount_minor=l.amount_minor and ln.route_snapshot=l.route_snapshot
       and ln.payment_purpose='charitable_contribution'
       and p.merchant_reference=t.merchant_reference and p.proof_reference=b.proof_reference
       and r.proof_reference=b.proof_reference and r.route_id=b.route_id and r.processor_id=b.processor_id
       and d.processor_route_id=r.route_id and not d.active
       and gr.environment='sandbox' and gr.external_processor_id=r.processor_id
+      -- Routes retain their USD default. The frozen leg selects presentment currency.
       and gr.processor_reference=r.processor_id and gr.currency='USD'
       and not p.enabled and not r.enabled and not gr.active
       and p.verified_at is not null and r.verified_at is not null) as route_ok
@@ -57,6 +69,7 @@ with bounds as (
   left join public.giving_processor_routes gr on gr.id=r.route_id and gr.gateway_id=r.gateway_id and gr.organization_id=t.organization_id
 ), attempts as (
   select a.id, x.leg_id, x.operation, a.state, x.amount_minor::text, a.provider_reference,
+    -- Both adjustments use giving_refund_outcomes, including voids.
     fo.provider_reference as refund_reference,
     exists (
       select 1 from private.nmi_giving_results res
@@ -70,26 +83,32 @@ with bounds as (
         and ((x.operation='sale' and a.state='failed' and res.status='failed'
               and (res.processor_id is null or res.processor_id=l.processor_id)
               and (res.amount_minor is null or res.amount_minor=x.amount_minor)
-              and (res.currency is null or res.currency='USD')) or
-          (res.amount_minor=x.amount_minor and res.currency='USD'
+              and (res.currency is null or res.currency=l.currency)) or
+          (res.amount_minor=x.amount_minor and res.currency=l.currency
            and res.processor_id=l.processor_id and
-           ((x.operation='sale' and res.status in ('captured','settled')) or
-            (x.operation='refund' and res.status='refunded' and adjustment.status='recorded'
+           ((x.operation='sale' and res.status='settled') or
+            (x.operation='authorize' and res.status='authorized' and l.status='voided') or
+            (((x.operation='refund' and res.status='refunded') or
+              (x.operation='void' and res.status='voided' and l.status='voided' and x.amount_minor=l.amount_minor::bigint))
+              and adjustment.status='recorded' and fo.provider_reference=a.provider_reference
               and adjustment.amount_minor=x.amount_minor and approval.approved_by<>approval.requested_by
+              and approval.requested_by=adjustment.created_by
+              and approval.route_snapshot=original.route_snapshot
               and approval.approved_at<=fo.recorded_at and fo.recorded_at>=t.start_at and fo.recorded_at<t.end_at))))
     ) as confirmed
   from target t join private.nmi_giving_attempts a on a.organization_id=t.organization_id
   join private.payments_operations x on x.id=a.id
   join legs l on l.id=x.leg_id and l.session_id=a.session_id
+  join public.giving_transaction_legs original on original.id=l.id and original.organization_id=t.organization_id
   left join public.giving_refund_outcomes fo on fo.refund_id=x.refund_id and fo.gateway_id=t.gateway_id
   left join public.giving_refunds adjustment on adjustment.id=fo.refund_id and adjustment.leg_id=l.id
-    and adjustment.organization_id=t.organization_id and adjustment.kind='refund'
+    and adjustment.organization_id=t.organization_id and adjustment.kind=x.operation
   left join private.payment_ops_approvals approval on approval.refund_id=adjustment.id and approval.organization_id=t.organization_id
   where x.gateway_id=t.gateway_id and (x.operation<>'transaction' or a.state not in ('completed','failed'))
 ), movements as (
   select g.id, g.session_id, g.leg_id, g.line_id, g.original_id, g.kind, g.fund_id,
     g.currency, g.amount_minor::text,
-    (g.source='nmi_sandbox' and g.route_snapshot=l.route_snapshot
+    (g.source='nmi_sandbox' and g.currency=l.currency and g.route_snapshot=l.route_snapshot
      and g.posted_at>=t.start_at and g.posted_at<t.end_at) as valid
   from target t join public.giving_ledger g on g.organization_id=t.organization_id
   left join public.giving_transaction_legs l on l.id=g.leg_id and l.session_id=g.session_id
@@ -100,7 +119,8 @@ select jsonb_build_object(
   'organization_id', t.organization_id, 'gateway_id', t.gateway_id, 'merchant_id', t.merchant_reference,
   'start_at', to_char(t.start_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
   'end_at', to_char(t.end_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
-  'complete', not exists (
+  -- A partial shutdown (e.g. hidden checkout but still-public funds) cannot match.
+  'complete', private.gp_test_layout_ok(false,true) and not exists (
     select 1 from private.nmi_giving_attempts a join private.payments_operations x on x.id=a.id
     left join legs l on l.id=x.leg_id and l.session_id=a.session_id
     where a.organization_id=t.organization_id

@@ -25,6 +25,15 @@ const service = async (action,payload) => {
 const form = () => service('form',{form_id});
 const priorState = () => scalar("select jsonb_agg(f.*) from private.nmi_giving_forms f where slug='gp-giving-item2'");
 const sql = read('./stage-test.sql');
+const windowStatus = read('./window-status.sql');
+async function expectWindow(expected) {
+  const {rows} = await db.query(windowStatus);
+  assert.deepEqual(rows, [{
+    ready_before_entry: expected === 'unused',
+    staged_held: expected === 'staged',
+    closed_after_open: expected === 'closed'
+  }]);
+}
 
 try {
   assert.equal(nmiOrder.length,39);
@@ -57,6 +66,7 @@ try {
   )`,[org]);
   const off = Array(8).fill(0);
   assert.deepEqual(await flags(),off);
+  await expectWindow('unused');
   assert.equal((await form()).available,false);
   assert.equal(await scalar('select count(*)::int from private.nmi_giving_route_proofs where gateway_id=$1',[gateway]),0);
   for (const role of ['anon','authenticated','service_role']) {
@@ -76,6 +86,7 @@ try {
     await assert.rejects(stage(invalid),/held TEST/);
   }
   assert.equal(await stage(),'STAGED_HELD');
+  await expectWindow('staged');
   assert.deepEqual(await flags(),off);
   assert.equal((await form()).available,false);
   await assert.rejects(stage(),/held TEST/);
@@ -93,7 +104,24 @@ try {
     await db.exec('rollback');
     assert.deepEqual(await flags(),off);
   }
+  // Even an unused window retains verification timestamps after closing.
+  await db.exec('begin');
   assert.equal(await setWindow(true),'TEST_OPEN');
+  await expectWindow('unconfirmed');
+  assert.equal(await setWindow(false),'HELD');
+  await expectWindow('closed');
+  await db.exec('rollback');
+  await expectWindow('staged');
+
+  assert.equal(await setWindow(true),'TEST_OPEN');
+  await expectWindow('unconfirmed');
+  // A missing audit actor leaves the funds public despite a HELD response.
+  await db.exec('begin');
+  await db.exec("update auth.users set email_confirmed_at=null where email='gp-item2-audit@example.invalid'");
+  assert.equal(await setWindow(false),'HELD');
+  assert.equal((await flags())[2],6);
+  await expectWindow('unconfirmed');
+  await db.exec('rollback');
   await assert.rejects(stage(),/held TEST/);
   assert.deepEqual(await flags(),[2,4,6,1,2,2,1,1]);
   const view = await form();
@@ -138,6 +166,20 @@ try {
   assert.notEqual((await service('create',{...request,request_key:randomUUID()})).session_id,session_id);
   await db.exec('rollback');
   assert.equal(await setWindow(false),'HELD');
+  await expectWindow('closed');
+  // A disabled form alone is insufficient. Reject drift and loss of recovery
+  // even when the keyed layout still matches the disabled configuration.
+  for (const change of [
+    'update private.payments_nmi_routes set enabled=true where gateway_id=$1',
+    'update private.payments_nmi_accounts set last_verified_at=null where gateway_id=$1'
+  ]) {
+    await db.exec('begin');
+    await db.query(change,[gateway]);
+    await expectWindow('unconfirmed');
+    await db.exec('rollback');
+  }
+  await expectWindow('closed');
+  assert.equal(await scalar('select count(*)::int from public.giving_ledger where session_id=$1',[session_id]),5);
   assert.equal(await scalar('select count(*)::int from public.giving_processor_routes where gateway_id=$1 and private.nmi_giving_recovery_route_ok(organization_id,id)',[gateway]),2);
   assert.deepEqual(await flags(),off);
   assert.equal((await form()).available,false);
@@ -147,5 +189,5 @@ try {
   assert.equal(await scalar('select count(*)::int from auth.users'),1);
   assert.equal(await scalar('select count(*)::int from public.giving_configuration_events where organization_id=$1',[org]),18);
   assert.equal(await scalar('select auth.uid()'),null);
-  console.log('PASS 39 migrations, initial hold, permissions, invalid inputs, drift, staging, supervised form, 6 legs on 4 destinations and 2 processors, 1200s duplicate hold, isolated decline, 5 ledger gifts, shutdown, original form untouched. Local PGlite only.');
+  console.log('PASS 39 migrations, initial hold, permissions, invalid inputs, drift, staging, supervised form, 6 legs on 4 destinations and 2 processors, 1200s duplicate hold, isolated decline, 5 ledger gifts, verified closure with and without sessions, recovery loss rejected, original form untouched. Local PGlite only.');
 } finally { await db.close(); }
