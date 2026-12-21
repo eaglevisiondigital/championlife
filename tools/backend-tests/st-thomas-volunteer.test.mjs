@@ -4,10 +4,26 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 import { outreachOperationalOrder } from './outreach-operational-fixture-order.mjs';
+import { localPostgres } from './local-postgres.mjs';
 
-const db = new PGlite();
+const db = process.env.TEST_NATIVE_PG === '1' ? await localPostgres() : new PGlite();
 const read = path => readFileSync(new URL('../../' + path, import.meta.url), 'utf8');
 const migrate = file => db.exec(read('supabase/migrations/' + file));
+const install = read('supabase/release/staff-volunteer-application-decisions.sql');
+const rollback = read('supabase/release/staff-volunteer-application-decisions-rollback.sql');
+const definitions = async () => (await db.query(`select
+  pg_get_functiondef('private.outreach_volunteer_workspace(text,jsonb)'::regprocedure) as workspace,
+  pg_get_functiondef('public.outreach_volunteer_workspace(text,jsonb)'::regprocedure) as wrapper,
+  pg_get_constraintdef(oid) as status_check, convalidated
+  from pg_constraint where conrelid='public.outreach_volunteer_applications'::regclass
+    and conname='outreach_volunteer_applications_status_check'`)).rows[0];
+
+async function expectBlockedRollback(reason) {
+  const installed = await definitions();
+  await assert.rejects(db.exec(rollback), reason);
+  await db.exec('rollback');
+  assert.deepEqual(await definitions(), installed);
+}
 const name = 'St Thomas — February 25 to March 1, 2027';
 const slug = 'st-thomas-2027';
 const code = 'st_thomas_2027';
@@ -122,7 +138,34 @@ try {
     ('private.outreach_volunteer_workspace(text,jsonb)'::regprocedure,
      'public.outreach_volunteer_workspace(text,jsonb)'::regprocedure) order by oid`);
   const before = await permissions();
-  await db.exec(read('supabase/release/staff-volunteer-application-decisions.sql'));
+  const original = await definitions();
+  const notes = read('docs/releases/staff-volunteer-application-decisions.md');
+  assert.ok(original.convalidated);
+  assert.ok(notes.includes(original.workspace), 'release notes contain the exact original function');
+  assert.ok(notes.includes(original.status_check), 'release notes contain the original constraint');
+  // First rehearse both unchanged files, without any intervening user decisions.
+  await db.exec(install);
+  const installed = await definitions();
+  assert.equal(installed.wrapper, original.wrapper);
+  assert.match(installed.status_check, /application_approved/);
+  await db.exec(rollback);
+  assert.deepEqual(await definitions(), original);
+  assert.deepEqual((await permissions()).rows, before.rows);
+  console.log('PASS clean install and rollback restore the captured definitions, function identities, owners and grants');
+
+  await db.exec(install);
+  // Simulate a subsequent unrelated edit. The rollback must refuse to overwrite it.
+  await db.exec(installed.workspace.replace('Access revoked', 'Access changed'));
+  await expectBlockedRollback(/Unexpected volunteer workspace/);
+  await db.exec(installed.workspace);
+  const replaceCheck = check => db.exec(`alter table public.outreach_volunteer_applications
+    drop constraint outreach_volunteer_applications_status_check,
+    add constraint outreach_volunteer_applications_status_check ${check}`);
+  await replaceCheck(original.status_check);
+  await expectBlockedRollback(/Unexpected volunteer workspace or status constraint/);
+  await replaceCheck(installed.status_check);
+  assert.deepEqual(await definitions(), installed);
+  console.log('PASS rollback refuses either an unexpected function definition or a changed constraint');
   assert.deepEqual((await permissions()).rows,before.rows);
   await signIn(owner);
   assert.equal((await rpc('list')).application_decisions, true);
@@ -131,6 +174,12 @@ try {
   await assert.rejects(rpc('decision', { ...approve, campaign_id: randomUUID() }), { code: '42501' });
   const approved = await rpc('decision', approve);
   assert.deepEqual(approved, { ...approve, campaign_id: campaign.id, revision: approve.revision + 1 });
+  const approvedDetail = await rpc('detail', { id });
+  await db.exec('reset role');
+  await expectBlockedRollback(/Reconcile application_approved/);
+  await signIn(owner);
+  assert.deepEqual(await rpc('detail', { id }), approvedDetail);
+  console.log('PASS outstanding approvals block rollback without changing the decision, note or audit');
   await assert.rejects(rpc('decision', { ...approve, status: 'not_selected' }));
   const decline = { id, revision: approved.revision, status: 'not_selected' };
   const declined = await rpc('decision', decline);
@@ -155,6 +204,21 @@ try {
   const { rows: notices } = await db.query(`select m.id from private.outreach_volunteer_coordinator_outbox m
     join public.outreach_volunteer_applications a on a.id=m.application_id where a.campaign_id=$1`, [campaign.id]);
   assert.deepEqual(notices, []);
+  await db.exec(rollback);
+  assert.deepEqual(await definitions(), original);
+  assert.deepEqual((await permissions()).rows, before.rows);
+  await assert.rejects(db.query(`update public.outreach_volunteer_applications
+    set status='application_approved' where id=$1`, [id]), { code: '23514' });
+  await signIn(owner);
+  assert.equal(Object.hasOwn(await rpc('list'), 'application_decisions'), false);
+  await assert.rejects(rpc('decision', { ...approve, revision: declined.revision }), { code: '22023' });
+  assert.deepEqual(await rpc('detail', { id }), detail);
+  const restored = await rpc('review', { ...review, revision: declined.revision });
+  assert.equal(restored.status, 'under_review');
+  assert.equal(restored.revision, declined.revision + 1);
+  await signIn(outsider);
+  await assert.rejects(rpc('list'), { code: '42501' });
+  console.log('PASS rollback after reviewed decisions retains history and notes, removes approval and restores individual review');
   console.log('St Thomas volunteer applications passed backfill, new signup, campaign selection, review, access and no-mail checks.');
 } finally {
   await db.close();
