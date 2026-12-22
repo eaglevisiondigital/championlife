@@ -119,6 +119,7 @@ async function success({view,auth,payload,lines,currency,frequency}) {
   assert.equal(result.session_id,view.session_id);
   assert.equal(result.status,'success',lastSqlError);
   assert.equal(result.receipt.currency,currency);
+  if(lines[0].fund_id.endsWith('bb47')) assert.equal(result.receipt.funds[0].fund,'Where Most Needed');
   assert.equal(result.receipt.delivery,'held');
   assert.equal(result.receipt.total_minor,String(lines.reduce((sum,l)=>sum+Number(l.amount_minor),0)));
   assert.equal(result.legs.length,lines.length);
@@ -213,7 +214,24 @@ try {
   const showForm=()=>request({action:'form',form_id:form});
   assert.equal((await showForm()).available,false);
   assert.equal(await scalar("select private.gp_test_window('1376550',true)"),'TEST_OPEN');
+  const original=await showForm();
+  const revisions=()=>scalar(`select jsonb_build_array(c.revision, f.revision, c.enabled, f.enabled)
+    from private.nmi_giving_control c join private.nmi_giving_forms f using(organization_id)
+    where c.organization_id=$1 and f.id=$2`,[organization,form]);
+  const before=await revisions();
+  await db.exec(read('general-fund.sql'));
+  assert.deepEqual(await revisions(),before);
+  await assert.rejects(db.exec(read('general-fund.sql')),/Expected original unused TEST/);
   const page=await showForm();
+  assert.equal(page.funds.length,7);
+  assert.deepEqual(page.funds[0],{id:organization.slice(0,-2)+'47',label:'Where Most Needed',purpose:'charitable_contribution'});
+  assert.deepEqual(page.funds.slice(1),original.funds.sort((a,b)=>a.id.localeCompare(b.id)));
+  assert.equal(await scalar('select code from public.giving_funds where id=$1',[page.funds[0].id]),
+    '8a7f8c3e-01b5-455d-87f6-fc6c0d1d8e0a');
+  assert.equal(await scalar("select private.gp_test_window('1376550',false)"),'HELD');
+  assert.equal((await showForm()).available,false);
+  assert.equal(await scalar("select private.gp_test_window('1376550',true)"),'TEST_OPEN');
+  assert.deepEqual((await showForm()).funds,page.funds);
   assert.deepEqual(page.currencies,['USD','CAD']);
   assert.equal(page.monthly_allowed,true);
   const line=(label,minor)=>({fund_id:page.funds.find(f=>f.label===label).id,amount_minor:String(minor)});
@@ -224,12 +242,14 @@ try {
   assert.match(lastSqlError,/cross-processor vault permission held/);
   assert.equal(sales.length,0);
   assert.equal(await ledgerCount(blocked.view.session_id),0);
+  // A single General Fund gift routes without any cross-processor vault grant.
+  await success(await checkout('USD',[line('Where Most Needed',500)]));
   // This evidence marker only exists during this disposable, offline PGlite run.
   await db.exec("insert into private.gp_test_vault_permissions(proof_reference) values ('SIMULATED-PARTNER-CONFIRMATION')");
   await request({...blocked.payload,save_method:false},409);
   await request({...blocked.payload,capability:randomBytes(32).toString('hex')},409);
   await request({...blocked.payload,leg_id:randomUUID()},409);
-  assert.equal(sales.length,0);
+  assert.equal(sales.length,1);
   assert.equal(await scalar('select count(*)::int from private.nmi_giving_attempts where session_id=$1',[blocked.view.session_id]),0);
   for(const currency of page.currencies) {
     await success(await checkout(currency,[line('Youth',141)]));

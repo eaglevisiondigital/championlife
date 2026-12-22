@@ -324,6 +324,54 @@ const dual = ['USD','CAD'].flatMap(currency => [
 ]);
 const run = ({plan,gateway,ledger,matrix}) => reconcile(plan,gateway,ledger,matrix);
 
+function checkGeneralFund(routes) {
+  const code = '8a7f8c3e-01b5-455d-87f6-fc6c0d1d8e0a';
+  const mode = 'synthetic_fixture';
+  const start_at = '2026-12-22T10:00:00.000Z', end_at = '2026-12-22T11:00:00.000Z';
+  const matrix = ['USD','CAD'].map(currency=>({currency, lines:[line(code,'500')]}));
+  const plan = makePlan(routes,start_at,end_at,mode,matrix);
+  const scope = {merchant_id:'1376550',start_at,end_at,complete:true};
+  const gateway = {...scope,mode,test_mode:true,events:[]};
+  const ledger = {...scope,organization_id:org,gateway_id:fixtureId('1f'),sessions:[],legs:[],movements:[],attempts:[]};
+  // Construct independent evidence. The expected TEST processor and fund ID
+  // must not come from the plan under test.
+  for (const currency of ['USD','CAD']) {
+    const session_id=randomUUID(), leg_id=randomUUID(), line_id=randomUUID(), order_id=randomUUID();
+    const transaction_id='synthetic-general-'+currency;
+    const amount_minor='500', fund_id=fixtureId(47), processor_id='ccprocessora';
+    gateway.events.push({kind:'settled_sale',event_id:transaction_id,transaction_id,order_id,processor_id,
+      currency,amount_minor,posted_at:'2026-12-22T10:30:00.000Z'});
+    ledger.sessions.push({id:session_id,form_id:fixtureId(11),currency,intended_minor:amount_minor,status:'completed',closed:true});
+    ledger.legs.push({id:leg_id,session_id,currency,status:'settled',amount_minor,provider_reference:transaction_id,
+      line_id,fund_id,processor_id,proof_reference:'DT-20261217-NMI-1376550-8548094',route_ok:true});
+    ledger.attempts.push({id:order_id,leg_id,operation:'sale',state:'completed',amount_minor,
+      provider_reference:transaction_id,refund_reference:null,confirmed:true});
+    ledger.movements.push({id:randomUUID(),session_id,leg_id,line_id,original_id:null,kind:'gift',
+      fund_id,currency,amount_minor,valid:true});
+  }
+  const result = reconcile(plan,gateway,ledger,matrix);
+  assert.equal(result.status,'MATCH',JSON.stringify(result.issues));
+  for (const currency of ['USD','CAD']) {
+    const {funds,designations,processors}=result.by_currency[currency];
+    const general=funds.find(f=>f.name==='Where Most Needed');
+    assert.deepEqual([general.gateway_sales,general.ledger_gifts,general.difference],['500','500','0']);
+    assert.equal(funds.find(f=>f.name==='online').gateway_sales,'0');
+    assert.equal(designations.find(d=>d.name==='online').gateway_sales,'500');
+    assert.equal(processors.find(p=>p.name==='ccprocessora').gateway_sales,'500');
+  }
+  const misposted=structuredClone(ledger);
+  misposted.legs[0].fund_id=misposted.movements[0].fund_id=fixtureId(41);
+  assert.equal(reconcile(plan,gateway,misposted,matrix).status,'HOLD');
+  const wrongRoute=structuredClone(gateway);
+  wrongRoute.events[0].processor_id='ccprocessorb';
+  assert.equal(reconcile(plan,wrongRoute,ledger,matrix).status,'HOLD');
+  const lines=[code,'online','kids','youth','sowgo-outreach','online-b','online-c'].map(f=>line(f,'500'));
+  const checkout = lines => makePlan(routes,start_at,end_at,mode,[{currency:'USD',lines}]);
+  assert.equal(checkout(lines.slice(0,6)).checkouts[0].length,6);
+  assert.throws(()=>checkout(lines),/Invalid checkout currency or lines/);
+  console.log('PASS Where Most Needed, 500 cents each USD and CAD on TEST processor 8548094. Separate fund totals and six-line cap verified.');
+}
+
 // Exercise the current SQL stack while preserving both original per-leg
 // fixtures below. All DDL and synthetic operations roll back together.
 async function currentAdjustments(routes, receipts) {
@@ -371,6 +419,7 @@ async function currentAdjustments(routes, receipts) {
 let mixed, fixture;
 try {
   const routes=await bootstrap();
+  checkGeneralFund(routes);
   await currentAdjustments(routes,'baseline');
   await currentAdjustments(routes,'candidate');
   await openWindow();
@@ -391,7 +440,7 @@ assert.deepEqual(report.processors.map(x=>[x.name,x.sales,x.declines,x.refunds,x
 assert.deepEqual(report.designations.map(x=>[x.name,x.sales,x.declines,x.refunds,x.gateway_sales,x.gateway_refunds,x.gateway_principal]),
   [['online',6,0,0,'18936','0','18936'],['youth',1,0,1,'1202','1202','0'],['kids',1,1,0,'1303','0','1303'],
    ['sowgo-outreach',2,0,0,'3710','0','3710']]);
-assert.deepEqual(report.funds.map(x=>x.gateway_sales),['8936','1202','1303','3710','5000','5000']);
+assert.deepEqual(report.funds.map(x=>x.gateway_sales),['8936','1202','1303','3710','5000','5000','0']);
 for(const row of [...report.processors,...report.designations,...report.funds]) assert.equal(row.difference,'0');
 assert.equal(new Set(fixture.gateway.events.filter(e=>e.amount_minor==='5000').map(e=>e.transaction_id)).size,3);
 console.log('PASS original USD matrix, 11 legs and zero variance.');

@@ -12,9 +12,14 @@ const outreach = { processor_id: 'ccprocessorb', proof_reference: 'DT-20261217-N
 const pinned = { online: church, youth: church, kids: church, 'sowgo-outreach': outreach };
 const currencies = ['USD', 'CAD'];
 const processorIds = [church.processor_id, outreach.processor_id];
-const funds = new Map([...labels, 'online-b', 'online-c'].map((name, i) => [
-  prefix + (41 + i), { name, designation: labels[i] ?? 'online' },
+const funds = new Map([...labels, 'online-b', 'online-c'].map((code, i) => [
+  prefix + (41 + i), { code, name: code, designation: labels[i] ?? 'online' },
 ]));
+// General Fund has its own identity and receipt label on the shared church route.
+funds.set(prefix + '47', {
+  code: '8a7f8c3e-01b5-455d-87f6-fc6c0d1d8e0a', name: 'Where Most Needed', designation: 'online',
+});
+const maxLines = 6;
 function requireValue(ok, reason) {
   if (!ok) throw new Error(reason);
 }
@@ -78,11 +83,11 @@ export function makePlan(routes, start, end, mode = 'nmi_test', matrix) {
     const checkouts = matrix.map(order => {
       fields(order, 'currency lines', 'Expected checkout');
       requireValue(currencies.includes(order.currency) && Array.isArray(order.lines) &&
-        order.lines.length > 0 && order.lines.length <= funds.size, 'Invalid checkout currency or lines');
+        order.lines.length > 0 && order.lines.length <= maxLines, 'Invalid checkout currency or lines');
       const seen = new Set();
       return order.lines.map(row => {
         fields(row, 'fund amount_minor result refund_minor', 'Expected line');
-        const fund = [...funds].find(([, f]) => f.name === row.fund);
+        const fund = [...funds].find(([, f]) => f.code === row.fund);
         requireValue(fund && !seen.has(row.fund), 'Unknown or duplicate fund in checkout');
         seen.add(row.fund);
         const [fund_id, {designation}] = fund;
@@ -137,7 +142,7 @@ export function reconcile(plan, gateway, ledger, matrix) {
     requireValue(Array.isArray(rows), 'Expected arrays for plan and both exports');
   requireValue(plan.checkouts.length > 0 && gateway.events.length > 0 && legs.length > 0, 'Empty run');
   for (const lines of plan.checkouts) {
-    requireValue(Array.isArray(lines) && lines.length > 0, 'Missing planned checkout');
+    requireValue(Array.isArray(lines) && lines.length > 0 && lines.length <= maxLines, 'Invalid planned checkout size');
     for (const row of lines) {
       fields(row, 'fund_id processor_id proof_reference amount_minor result refund_minor' +
         (matrix === undefined ? '' : ' currency'), 'Planned designation');

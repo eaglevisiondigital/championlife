@@ -13,7 +13,7 @@ with bounds as (
     and a.merchant_reference='1376550' and g.nonsecret_account_reference=a.merchant_reference
     and not a.enabled and a.last_verified_at is not null and b.start_at < b.end_at
 ), bindings as (
-  -- The six fund IDs keep their own frozen destinations, even when two
+  -- The seven fund IDs keep their own frozen destinations, even when two
   -- destinations share the same processor. Bind both route ID and proof.
   select ('7fd20a07-1839-40fb-a852-3a99dd2cbb'||fund)::uuid as fund_id,
     '7fd20a07-1839-40fb-a852-3a99dd2cbb'||dest as destination,
@@ -21,7 +21,7 @@ with bounds as (
     case when route=21 then 'ccprocessora' else 'ccprocessorb' end as processor_id,
     case when route=21 then 'DT-20261217-NMI-1376550-8548094'
          else 'DT-20261217-NMI-1376550-8548095' end as proof_reference
-  from (values (41,31,21),(42,32,21),(43,33,21),(44,34,24),(45,31,21),(46,31,21))
+  from (values (41,31,21),(42,32,21),(43,33,21),(44,34,24),(45,31,21),(46,31,21),(47,31,21))
     as routes(fund,dest,route)
 ), sessions as (
   select s.id, c.form_id, s.currency, s.status, s.intended_minor::text,
@@ -43,6 +43,11 @@ with bounds as (
     ln.id as line_id, ln.fund_id, r.processor_id, p.proof_reference,
     (l.route_snapshot->>'gateway_id'=t.gateway_id::text and l.route_snapshot->>'environment'='sandbox'
       and l.route_snapshot->>'provider'='nmi' and l.route_snapshot->>'fund_id'=ln.fund_id::text
+      and (ln.fund_id<>'7fd20a07-1839-40fb-a852-3a99dd2cbb47' or (
+        l.route_snapshot->>'fund_label'='Where Most Needed' and exists (
+          select from public.giving_funds f where f.organization_id=t.organization_id
+            and f.id=ln.fund_id and f.destination_id::text=b.destination
+            and f.code='8a7f8c3e-01b5-455d-87f6-fc6c0d1d8e0a')))
       and l.route_snapshot->>'destination_id'=b.destination and l.route_snapshot->>'external_processor_id'=b.processor_id
       and l.route_snapshot->>'processor_revision'=gr.revision::text
       and l.route_snapshot->>'nmi_route_proof'=private.nmi_giving_route_fingerprint(t.organization_id,r.route_id)

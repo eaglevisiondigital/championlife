@@ -32,7 +32,9 @@ try {
       requireCheck(result.form_id===form && result.recurring_allowed===false && result.monthly_allowed===true &&
         result.currency==='USD' && Array.isArray(result.currencies) && result.currencies.length===2 &&
         ['USD','CAD'].every(code=>result.currencies.includes(code)) &&
-        result.funds?.length===6 && ['Online','Youth','Kids','SowGo Outreach','Online B','Online C'].every((label,i)=>
+        result.funds?.length===7 && result.funds[0].id===organization.slice(0,-2)+'47' &&
+        result.funds[0].label==='Where Most Needed' && result.funds[0].purpose==='charitable_contribution' &&
+        ['Online','Youth','Kids','SowGo Outreach','Online B','Online C'].every((label,i)=>
           result.funds.some(f=>f.id===organization.slice(0,-2)+(41+i) && f.label===label && f.purpose==='charitable_contribution')),
         'Wrong TEST inventory');
     }
