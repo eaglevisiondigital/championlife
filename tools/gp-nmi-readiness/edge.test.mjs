@@ -43,14 +43,20 @@ try{
   }
   for(const name of names) {
     const {files}=bundle(name);
-    assert.deepEqual(files.filter(f=>f.name===adapterPath).map(f=>f.content),
-      [shared.replace('dup_seconds:900','dup_seconds:1200')]);
+    const adapter=files.find(f=>f.name===adapterPath).content;
+    const base=shared.replace('dup_seconds:900','dup_seconds:1200');
+    if(name==='nmi-giving') {
+      assert.match(adapter,/if \(op === "sale" && observeSale\)/);
+      assert.equal(adapter.replace('fetcher = fetch, observeSale,','fetcher = fetch,')
+        .replace('\n    if (op === "sale" && observeSale) observeSale({http:res.status});','')
+        .replace(/\n    if \(op === "sale" && observeSale\)[\s\S]*?\}\);/,''),base);
+    } else assert.equal(adapter,base);
     for(const f of files){
-      const out=join(tmp,f.name);
+      const out=join(tmp,name,f.name);
       await mkdir(dirname(out),{recursive:true});await writeFile(out,f.content);
     }
   }
-  const load=slug=>import(pathToFileURL(join(tmp,slug,'gateway.mjs')));
+  const load=slug=>import(pathToFileURL(join(tmp,slug,slug,'gateway.mjs')));
   const {createGivingHandler}=await load(names[0]);
   const {createGivingWebhook}=await load(names[1]);
   const request=(payload,from=origin,method='POST')=>{
@@ -72,7 +78,7 @@ try{
     fixture.set(k,'SYNTHETIC LOCAL FIXTURE ONLY - NO CREDENTIALS');
   }
   // Exercise the actual assembled adapter shared by both functions, with transport mocked.
-  const {createNmiAdapter}=await import(pathToFileURL(join(tmp,adapterPath)));
+  const {createNmiAdapter}=await import(pathToFileURL(join(tmp,'nmi-giving',adapterPath)));
   const {config,readSecret}=runtime(fixture);
   const scope={organization_id:organization,gateway_id:gateway,environment:'sandbox',provider:'nmi',
     secret_version:1,route_verified:true,processor_id:'fixture-processor',currency:'USD'};

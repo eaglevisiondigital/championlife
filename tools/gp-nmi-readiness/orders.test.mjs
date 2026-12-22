@@ -56,20 +56,34 @@ async function transport(url,{body,method}) {
       const id='fixture-sale-'+(sales.length+1);
       const customer=sent.customer_vault?.add_customer ? 'fixture-vault-'+id : undefined;
       sales.push({sent,id,customer});
+      if(failure==='lost-body')return new Response('unreadable',{status:502});
+      if(failure==='no-echo')return Response.json({response:'1',id});
+      if(failure==='numeric')return Response.json({response:'1',id,processor_id:8548094,amount:sent.amount});
       if(failure==='decline' || (failure==='second-decline' && sent.payment_details.customer_vault_id))
         return Response.json({response:'2',response_code:'200'});
       return Response.json({response:'1',id,processor_id:sent.processor_id,currency:sent.currency,
         amount:sent.amount.toFixed(2),customer_vault_id:failure==='missing-vault'?undefined:customer});
     }
     if(url==='https://sandbox.nmi.com/api/query.php') {
-      const {id,sent}=sales.find(s=>s.id===body.get('transaction_id'));
+      if(failure==='bad-key')return new Response('<nm_response><error_response>User not found</error_response></nm_response>');
+      const byOrder=body.get('order_id');
+      const match=sales.find(s=>byOrder ? s.sent.order_details.order_id===byOrder : s.id===body.get('transaction_id'));
+      if(!match && byOrder)return new Response('<?xml version="1.0"?><nm_response/>');
+      const {id,sent}=match;
+      if(failure==='lost-body')assert.equal(byOrder,sent.order_details.order_id);
+      if(failure==='no-echo')assert.equal(body.get('transaction_id'),id);
+      if(failure==='late-index' && lookups.at(-1)!=='not-indexed'){
+        lookups.push('not-indexed');
+        return new Response('<nm_response></nm_response>');
+      }
+      if(failure==='key-lost')return new Response('<nm_response><error_response>User not found</error_response></nm_response>');
       const order=failure==='wrong-order' ? 'different-order' : sent.order_details.order_id;
       lookups.push(id);
       // Withdraw the simulated permission immediately after the first sale.
       // The next claim must consult the current approval before dispatch.
       if(failure==='revoked') await db.exec('delete from private.gp_test_vault_permissions');
       return new Response('<nm_response><transaction><transaction_id>'+id+'</transaction_id>'+
-        '<order_id>'+order+'</order_id><processor_id>'+sent.processor_id+'</processor_id>'+
+        '<order_id>'+order+'</order_id><processor_id>'+(failure==='numeric'?'8548094':sent.processor_id)+'</processor_id>'+
         '<amount>'+sent.amount.toFixed(2)+'</amount><currency>'+sent.currency+'</currency>'+
         '<condition>complete</condition></transaction></nm_response>');
     }
@@ -186,13 +200,15 @@ async function success({view,auth,payload,lines,currency,frequency}) {
 }
 
 try {
-  for(const file of [...bundle('nmi-giving').files,...bundle('nmi-giving-webhook').files]) {
-    const out=join(temp,file.name);
+  // The deployment isolates packages. Avoid overwriting the donor-only
+  // response observer with the webhook's unmodified adapter.
+  for(const name of ['nmi-giving','nmi-giving-webhook']) for(const file of bundle(name).files) {
+    const out=join(temp,name,file.name);
     await mkdir(dirname(out),{recursive:true});
     await writeFile(out,file.content);
   }
-  const {createGivingHandler}=await import(pathToFileURL(join(temp,'nmi-giving/gateway.mjs')));
-  const {createGivingWebhook}=await import(pathToFileURL(join(temp,'nmi-giving-webhook/gateway.mjs')));
+  const {createGivingHandler}=await import(pathToFileURL(join(temp,'nmi-giving','nmi-giving/gateway.mjs')));
+  const {createGivingWebhook}=await import(pathToFileURL(join(temp,'nmi-giving-webhook','nmi-giving-webhook/gateway.mjs')));
   const hook=runtime(env,true);
   const receiver=createGivingWebhook(hook.config,transport,hook.readSecret);
   const {config,readSecret}=runtime(env);
@@ -234,6 +250,7 @@ try {
   assert.deepEqual((await showForm()).funds,page.funds);
   assert.deepEqual(page.currencies,['USD','CAD']);
   assert.equal(page.monthly_allowed,true);
+  assert.equal(page.confirmation_ready,true);
   const line=(label,minor)=>({fund_id:page.funds.find(f=>f.label===label).id,amount_minor:String(minor)});
   const multi=minor=>[line('Online',minor),line('Youth',minor+1),line('SowGo Outreach',minor+2)];
   const blocked=await checkout('USD',multi(130));
@@ -256,6 +273,43 @@ try {
     await success(await checkout(currency,multi(150)));
     await success(await checkout(currency,[line('SowGo Outreach',162)],'monthly'));
   }
+  // A denial inside HTTP 200 must stop before creating any database order.
+  const sessionCount=()=>scalar('select count(*)::int from public.giving_sessions');
+  const countBefore=await sessionCount(), beforeBlocked=sales.length;
+  failure='bad-key';
+  assert.deepEqual(await request({action:'create',form_id:form,currency:'USD',frequency:'once',
+    lines:[line('Where Most Needed',501)],capability:randomBytes(32).toString('hex'),
+    request_key:randomUUID(),challenge_token:'fixture-turnstile',receipt_email:'synthetic@example.invalid'}),
+    {sandbox:true,status:'confirmation_unavailable',retry_automatically:false});
+  assert.equal(await sessionCount(),countBefore);
+  assert.equal(sales.length,beforeBlocked);
+  failure=undefined;
+  for (const [i,scenario] of ['lost-body','no-echo','numeric','late-index','key-lost'].entries()) {
+    const order=await checkout('USD',[line('Where Most Needed',511+i)]);
+    const before=sales.length, beforeQueries=lookups.length;
+    failure=scenario;
+    const response=await request(order.payload);
+    const unknown=scenario==='key-lost';
+    assert.equal(response.status,unknown?'pending':'success',scenario);
+    assert.equal(sales.length,before+1);
+    assert.equal(await ledgerCount(order.view.session_id),unknown?0:1);
+    const row=await scalar(`select to_jsonb(r) from private.nmi_giving_results r
+      join private.nmi_giving_attempts a on a.id=r.attempt_id where a.session_id=$1`,[order.view.session_id]);
+    assert.equal(row.status,unknown?'review':'settled');
+    assert.equal(row.authoritative,!unknown);
+    assert.equal(row.provider_reference,sales.at(-1).id);
+    if(unknown){
+      assert.equal(row.category,'query_access_denied');
+      assert.equal(response.receipt,null);
+    }else{
+      assert.equal(response.receipt.funds[0].fund,'Where Most Needed');
+      assert.equal(lookups.length-beforeQueries,scenario==='late-index'?2:1);
+    }
+    assert.equal((await request(order.payload)).status,response.status);
+    assert.equal(sales.length,before+1);
+    failure=undefined;
+  }
+  console.log('PASS Query denied before create, lost sale reply by order, incomplete echoes, numeric processor, delayed indexing, access loss after sale, one dispatch per order.');
   // Signed events trigger independent Query read-back. An order mismatch
   // must stay under review even when every other field is correct.
   for(const correct of [false,true]) {

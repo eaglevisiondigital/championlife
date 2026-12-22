@@ -37,6 +37,8 @@ try {
         ['Online','Youth','Kids','SowGo Outreach','Online B','Online C'].every((label,i)=>
           result.funds.some(f=>f.id===organization.slice(0,-2)+(41+i) && f.label===label && f.purpose==='charitable_contribution')),
         'Wrong TEST inventory');
+      requireCheck(result.confirmation_ready===true,
+        'TEST form is open but sandbox Query verification is unavailable. Do not submit.');
     }
   }
   console.log('PASS',mode,'· exact CORS · form HTTP',formReply.code,'· unsigned webhook HTTP',hook.code,'· no checkout submitted');

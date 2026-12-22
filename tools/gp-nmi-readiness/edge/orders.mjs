@@ -2,7 +2,7 @@
 // reference. The single-use payment token never reaches an RPC or a second sale.
 import {organization, gateway, merchant, pin} from './runtime.mjs';
 import {createNmiAdapter, credential, reference} from '../_shared/payments/nmi.mjs';
-import {createNmiQuery} from '../_shared/payments/nmi-query.mjs';
+import {confirmSale} from './confirmation.mjs';
 
 const processors = new Map([
   ['7fd20a07-1839-40fb-a852-3a99dd2cbb21','ccprocessora'],
@@ -70,28 +70,39 @@ async function sale(ctx, work, expected, method) {
       scope.vault_route_authorized = true;
     }
     const transport = {config:scoped,scope,readSecret,fetcher};
-    const response = await createNmiAdapter(transport).sale({
-      amount_minor:dispatch.amount_minor, method, save_method:dispatch.save_method,
-      order_reference:dispatch.order_reference
-    });
-    if (response.status==='failed' && ['declined','expired_card','invalid_payment_method','insufficient_funds'].includes(response.category)) {
+    let observed, response;
+    // Exactly one sale. Lost responses, incomplete echoes and unknown gateway
+    // errors get an independent order lookup, never a second payment request.
+    try {
+      response = await createNmiAdapter({...transport,observeSale:x=>{observed=x;}}).sale({
+        amount_minor:dispatch.amount_minor, method, save_method:dispatch.save_method,
+        order_reference:dispatch.order_reference
+      });
+    } catch {
+      // No raw provider errors, payment details or credentials are retained.
+    }
+    if (response?.status==='failed' && ['declined','expired_card','invalid_payment_method','insufficient_funds'].includes(response.category)) {
       result = {status:'failed',authoritative:true,category:response.category};
-    } else if (paid(response.status) && response.provider_reference) {
-      provisional = response.provider_reference;
-      const q = await createNmiQuery(transport).transaction({transaction_reference:provisional});
-      if (q.authoritative===true && paid(q.status) && q.order_reference===dispatch.order_reference &&
-          q.provider_reference===provisional && q.processor_id===scope.processor_id &&
-          q.currency===scope.currency && q.amount_minor===dispatch.amount_minor) {
-        result = {status:q.status,authoritative:true,provider_reference:q.provider_reference,
-          amount_minor:q.amount_minor,currency:q.currency,processor_id:q.processor_id};
-        if (dispatch.save_method && response.customer_reference) {
-          saved = {vault_reference:reference(response.customer_reference),
-            initial_transaction_id:q.provider_reference,initiated_by:'customer'};
-          // One-time multi-designation consent is strictly for this checkout.
-          if (expected?.monthly) result.customer_reference = saved.vault_reference;
-        }
+    } else {
+      provisional = paid(observed?.status) ? observed.providerId : undefined;
+      // A known contradiction requires review even if a different record happens to match.
+      const processor=observed?.processor;
+      const numeric=scope.processor_id==='ccprocessora'?'8548094':'8548095';
+      const conflict=(processor && processor!==scope.processor_id && processor!==numeric) ||
+        (observed?.currency && observed.currency!==scope.currency) ||
+        (observed?.amount && observed.amount!==dispatch.amount_minor);
+      result=conflict ? {...review(),category:'routing_error'} :
+        await confirmSale(transport,dispatch,provisional);
+      if (paid(result.status) && dispatch.save_method && response?.customer_reference) {
+        saved = {vault_reference:reference(response.customer_reference),
+          initial_transaction_id:result.provider_reference,initiated_by:'customer'};
+        if (expected?.monthly) result.customer_reference = saved.vault_reference;
       }
     }
+    // Only non-sensitive status codes and the generated attempt ID.
+    console.info('TEST sale confirmation',JSON.stringify({attempt:work.id,
+      http:observed?.http??null,code:observed?.code??null,
+      sale:observed?.status??'unavailable',outcome:result.status,category:result.category??null}));
   } catch {
     result = review();
   }

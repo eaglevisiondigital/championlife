@@ -16,8 +16,9 @@
   const messages = {
     success: 'Your sandbox gift was received. Receipt delivery is held.',
     declined: 'The test payment was declined. No receipt was issued.',
+    failed: 'The test payment failed. No receipt was issued.',
     partial: 'Some designations succeeded. Check the order and do not submit another gift.',
-    pending: 'Payment confirmation is pending. Check the order and do not submit another gift.',
+    unconfirmed: 'We could not confirm your test payment. It may have gone through. Do not submit another gift. Contact the giving team with this order number.',
     held: 'Sandbox checkout is on hold.',
   };
 
@@ -54,6 +55,23 @@
     });
   }
 
+  // A browser deadline does not cancel a sale. Ignore any late reply, and only
+  // read this order's state after an uncertain response. Never replay execute.
+  async function boundedCall(payload, timeout = 5000) {
+    let timer;
+    try {
+      return await Promise.race([call(payload), new Promise((_, reject) => {
+        timer = setTimeout(() => reject(Error('Order response timed out')), timeout);
+      })]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  function readOrder(session) {
+    return boundedCall({action: 'status', organization_id: organization, session_id: session, capability});
+  }
+
   function orderButton(label, session, cancellation) {
     const button = element('button', label, {type: 'button'});
     button.onclick = async () => {
@@ -61,11 +79,13 @@
       busy = true;
       button.disabled = true;
       try {
-        const payload = {action: 'status', organization_id: organization, session_id: session, capability};
-        if (cancellation) Object.assign(payload, cancellation, {action: 'execute', request_key: crypto.randomUUID()});
-        showResult(await call(payload), session);
+        const result = cancellation ? await boundedCall({
+          action: 'execute', organization_id: organization, session_id: session, capability,
+          request_key: crypto.randomUUID(), ...cancellation,
+        }, 45000) : await readOrder(session);
+        showResult(result, session);
       } catch {
-        showPending(session);
+        showUnconfirmed(session);
       } finally {
         busy = false;
       }
@@ -73,7 +93,7 @@
     return button;
   }
 
-  function showPending(session, message = messages.pending) {
+  function showUnconfirmed(session, message = messages.unconfirmed) {
     dispose();
     root.replaceChildren(
       element('h1', 'Sandbox order'),
@@ -116,15 +136,47 @@
       receipt.session_status === (remaining ? 'partially_refunded' : 'refunded');
   }
 
+  const adjusted = state => ['refunded', 'partially_refunded', 'voided'].includes(state);
+  const hasAdjustment = value => adjusted(value.status) || adjusted(value.receipt?.session_status) ||
+    value.receipt?.refunded_minor !== undefined || value.legs.some(leg => adjusted(leg?.status));
+
+  function finalResult(value, session) {
+    if (value?.session_id !== session || value.sandbox !== true ||
+        !Array.isArray(value.legs) || !value.legs.length) return false;
+    if (hasAdjustment(value)) return true; // Verified separately, including voids with pending sessions.
+    const {receipt, status, currency, legs} = value;
+    if (status === 'declined' || status === 'failed')
+      return !receipt && legs.every(leg => leg.status === 'failed');
+    if (!['success', 'partial'].includes(status) || receipt?.session_id !== session ||
+        receipt.sandbox !== true || receipt.delivery !== 'held' || receipt.currency !== currency ||
+        !currencies.includes(currency) || !Array.isArray(receipt.funds)) return false;
+    const paid = legs.filter(leg => ['captured', 'settled'].includes(leg.status));
+    const failed = legs.filter(leg => leg.status === 'failed');
+    if (!paid.length || paid.length + failed.length !== legs.length ||
+        (status === 'partial') !== Boolean(failed.length) || receipt.funds.length !== paid.length) return false;
+    const total = rows => String(rows.reduce((sum, row) => sum + BigInt(row.amount_minor), 0n));
+    return [...legs, ...receipt.funds].every(row => /^[1-9]\d{0,12}$/.test(row.amount_minor)) &&
+      total(legs) === value.total_minor && total(paid) === receipt.total_minor &&
+      total(receipt.funds) === receipt.total_minor;
+  }
+
+  async function confirmOrder(session, result, generation) {
+    for (const delay of [1000, 2000, 4000]) {
+      if (generation !== epoch || finalResult(result, session)) break;
+      await new Promise(resolve => setTimeout(resolve, delay));
+      if (generation !== epoch) return;
+      result = await readOrder(session).catch(() => null);
+    }
+    if (generation === epoch) showResult(result, session);
+  }
+
   function showResult(value, session) {
-    if (value.session_id !== session || value.sandbox !== true) return showPending(session);
+    if (!finalResult(value, session)) return showUnconfirmed(session);
     dispose();
-    const adjusted = state => ['refunded', 'partially_refunded', 'voided'].includes(state);
-    let message = messages[value.status] || messages.pending;
+    let message = messages[value.status];
     let receipt = value.receipt;
     let revised = false;
-    if (adjusted(value.status) || adjusted(receipt?.session_status) || receipt?.refunded_minor !== undefined ||
-        value.legs?.some(leg => adjusted(leg?.status))) {
+    if (hasAdjustment(value)) {
       if (verifiedRefund(value)) {
         message = receipt.session_status === 'refunded'
           ? 'Your sandbox gift was fully refunded. Receipt delivery is held.'
@@ -260,17 +312,18 @@
       const paymentToken = token;
       // Destroy instead of resetting the SDK. Resetting would initialize fresh fields and another token.
       dispose();
-      status.textContent = 'Checking the test payment…';
+      const checking = epoch;
+      status.textContent = 'Checking the test payment… Do not submit another gift.';
+      root.replaceChildren(element('h1', 'Sandbox order'), element('p', 'Order ' + value.session_id), status);
       try {
-        const result = await call({
+        const result = await boundedCall({
           action: 'execute', organization_id: organization, session_id: value.session_id,
           leg_id: first.id, capability, operation: 'sale', request_key: crypto.randomUUID(),
           save_method: requiresVault, payment_token: paymentToken,
-        });
-        showResult(result, value.session_id);
+        }, 45000).catch(() => null);
+        await confirmOrder(value.session_id, result, checking);
       } catch {
-        // An unknown result must never result in another card submission.
-        showPending(value.session_id);
+        showUnconfirmed(value.session_id);
       } finally {
         busy = false;
       }
@@ -332,7 +385,7 @@
     add.hidden = limit <= 1;
     form.append(fields, add);
     addRow();
-    return {rows, update};
+    return {rows, update, add};
   }
 
   async function start() {
@@ -368,13 +421,27 @@
     for (const code of currencies) currency.append(element('option', code, {value: code}));
     const designations = designationFields(form, info.funds, frequency, currency);
     frequency.onchange = currency.onchange = designations.update;
+    const selectors = [...form.children];
+    const submit = element('button', 'Continue to secure payment', {type: 'submit', disabled: '', class: 'giving-gold'});
+    const alert = element('p', '', {role: 'alert', class: 'giving-full'});
+    root.append(form);
+    function verificationUnavailable() {
+      capability = null;
+      form.onsubmit = event => event.preventDefault();
+      submit.disabled = true;
+      designations.add.hidden = true;
+      for (const row of designations.rows) row.amount.disabled = true;
+      alert.textContent = 'TEST payment verification is unavailable. No payment was submitted. Refresh the page to check availability.';
+      form.replaceChildren(...selectors, alert, submit);
+    }
+    // Older previews omit the flag. An explicit hold must stop before asking
+    // for any donor details or starting Turnstile.
+    if (info.confirmation_ready !== undefined && info.confirmation_ready !== true)
+      return verificationUnavailable();
     const name = field(form, 'Name', 'input', 'donor-name', {name: 'name', maxlength: '120'});
     const email = field(form, 'Receipt email', 'input', 'donor-email', {name: 'email', type: 'email', maxlength: '254'});
     const challengeBox = element('div', null, {class: 'giving-full'});
-    const submit = element('button', 'Continue to secure payment', {type: 'submit', disabled: '', class: 'giving-gold'});
-    const alert = element('p', '', {role: 'alert'});
     form.append(challengeBox, submit, alert);
-    root.append(form);
     let challenge = null;
     await loadScript('https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit');
     const challengeWidget = window.turnstile.render(challengeBox, {
@@ -391,6 +458,7 @@
       busy = true;
       submit.disabled = true;
       let value;
+      let creating = false;
       try {
         const giftFrequency = frequency.value;
         const giftCurrency = currency.value;
@@ -404,11 +472,19 @@
           throw Error('Check your currency, frequency and designations.');
         }
         capability ??= Array.from(crypto.getRandomValues(new Uint8Array(32)), byte => byte.toString(16).padStart(2, '0')).join('');
-        value = await call({
+        creating = true;
+        value = await boundedCall({
           action: 'create', organization_id: organization, form_id: formId, request_key: requestKey,
           capability, receipt_email: email.value, donor_name: name.value, frequency: giftFrequency,
           currency: giftCurrency, lines, challenge_token: challenge,
-        });
+        }, 45000);
+        if (value.sandbox === true && value.status === 'confirmation_unavailable' &&
+            value.retry_automatically === false) {
+          challenge = null;
+          window.turnstile.remove(challengeWidget);
+          name.value = email.value = '';
+          return verificationUnavailable();
+        }
         if (value.order_ready !== true) {
           window.turnstile.remove(challengeWidget);
           return fallback('This combination of test designations is on hold. No payment was submitted.');
@@ -420,10 +496,13 @@
         await payment(value, verified, giftFrequency);
       } catch (error) {
         if (value) {
-          if (uuid(value.session_id)) showPending(value.session_id, 'The sandbox order could not be verified. Check its status and do not submit another gift.');
+          if (uuid(value.session_id)) showUnconfirmed(value.session_id, 'The sandbox order could not be verified. Check its status and do not submit another gift.');
           else fallback();
         } else {
-          alert.textContent = error.message;
+          // The create endpoint intentionally does not identify prior donors.
+          alert.textContent = creating
+            ? 'We could not open this test checkout. If you already submitted a similar gift, do not submit another. Ask the giving team to check the earlier order.'
+            : error.message;
           challenge = null;
           window.turnstile.reset(challengeWidget);
         }

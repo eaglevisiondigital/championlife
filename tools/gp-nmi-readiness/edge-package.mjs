@@ -13,6 +13,23 @@ export function acceptanceAdapter(source) {
   }
   return source.replace(anchor,anchor.replace('dup_seconds:900','dup_seconds:1200'));
 }
+// Observe only the bounded, normalized response before the shared adapter
+// validates its echoes. Never pass raw gateway data to the donor or logs.
+function acceptanceSale(source) {
+  const anchor='const result = normalizeNmi(data, op, res.status);';
+  const input='fetcher = fetch,';
+  const read='const reader = res.body?.getReader();';
+  if([anchor,input,read].some(a=>source.split(a).length!==2))
+    throw Error('Review changed sale adapter');
+  return source.replace(input,input+' observeSale,')
+    .replace(read,'if (op === "sale" && observeSale) observeSale({http:res.status});\n    '+read)
+    .replace(anchor,anchor+`
+    if (op === "sale" && observeSale) observeSale({
+      http:res.status,code:/^[0-9]{3}$/.test(String(data?.response_code))?String(data.response_code):null,
+      status:result.status,category:result.category,providerId:result.provider_reference,
+      processor:result.processor_id,currency:result.currency,amount:result.amount_minor
+    });`);
+}
 export const names=['nmi-giving','nmi-giving-webhook'];
 // Query can select by transaction ID alone. Also verify the original dispatch
 // ID on signed webhook and staff recovery of a sale. Adjustment lookups have
@@ -36,6 +53,15 @@ function acceptanceGateway(source) {
   insert("'frequency','starts_on'", "'frequency','currency','starts_on'");
   insert("'execute','shutdown','batch'", "'execute','monthly_due','shutdown','batch'");
   insert("frequency:data.frequency||'once'", "frequency:data.frequency,currency:data.currency");
+  insert("return reply(200,await rpc('form',data.organization_id,{form_id:data.form_id}));", `
+    const view=await rpc('form',data.organization_id,{form_id:data.form_id});
+    if(view.available===true && view.sandbox===true)
+      view.confirmation_ready=await confirmationReady({config,fetcher,readSecret});
+    return reply(200,view);`);
+  insert("return reply(200,await rpc('create',data.organization_id,payload));", `
+    if(!await checkConfirmation({config,fetcher,readSecret}))
+      return reply(200,{sandbox:true,status:'confirmation_unavailable',retry_automatically:false});
+    return reply(200,await rpc('create',data.organization_id,payload));`);
   insert("if(data.action==='operations')", `if(data.action==='monthly_due'){
     if(!actor||!uuid(data.instruction_id)||data.payment_token!==undefined)throw Error();
     const due=await rpc('monthly_due',data.organization_id,{instruction_id:data.instruction_id,actor_id:actor});
@@ -46,7 +72,7 @@ function acceptanceGateway(source) {
     return reply(200,await executeOrder({config,rpc,readSecret,fetcher},p,data.payment_token));
    }
    const prepared=await rpc('prepare'`);
-  return "import {scoped} from './runtime.mjs';\nimport {executeOrder,executeDue} from './orders.mjs';\n"+source;
+  return "import {checkConfirmation,confirmationReady} from './confirmation.mjs';\nimport {scoped} from './runtime.mjs';\nimport {executeOrder,executeDue} from './orders.mjs';\n"+source;
 }
 export function bundle(name) {
   if(!names.includes(name)) throw Error('Unexpected acceptance function');
@@ -59,11 +85,12 @@ export function bundle(name) {
     {name:entrypoint_path,content:read(receiver?'edge/receiver.ts':'edge/donor.ts')},
     {name:name+'/runtime.mjs',content:read('edge/runtime.mjs')},
     {name:name+'/gateway.mjs',content:gateway},
-    ...receiver ? [] : [{name:name+'/orders.mjs',content:read('edge/orders.mjs')}],
+    ...receiver ? [] : [{name:name+'/orders.mjs',content:read('edge/orders.mjs')},
+      {name:name+'/confirmation.mjs',content:read('edge/confirmation.mjs')}],
     ...paths.map(p=>{
       const name='_shared/payments/'+p;
       const source=read(functions+name);
-      const content=p==='nmi.mjs'?acceptanceAdapter(source):p==='nmi-executor.mjs'?acceptanceExecutor(source):source;
+      const content=p==='nmi.mjs'?(receiver?acceptanceAdapter(source):acceptanceSale(acceptanceAdapter(source))):p==='nmi-executor.mjs'?acceptanceExecutor(source):source;
       return {name,content};
     })
   ];

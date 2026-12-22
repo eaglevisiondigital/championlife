@@ -37,7 +37,7 @@ function createSession(p) {
 function dispatch(payload) {
   scenario.requests.push(payload);
   if (payload.action === 'form') return {...form, ...scenario.form};
-  if (payload.action === 'create') return scenario.value = createSession(payload);
+  if (payload.action === 'create') return scenario.value = scenario.createReply ?? createSession(payload);
   if (payload.action === 'execute' && payload.operation === 'sale') {
     const order = scenario.value;
     const create = scenario.requests.find(p=>p.action==='create');
@@ -48,14 +48,17 @@ function dispatch(payload) {
       id:randomUUID(), status:scenario.draft?'draft':'active', frequency:'monthly', amount_minor:total_minor, currency,
       fund_id:lines[0].fund_id, designation:lines[0].fund, next_run_at:scenario.draft?null:'2027-02-28T00:00:00+00:00',
     }] : [];
-    return scenario.value = {...order, status:'success', recurring,
-      receipt:{currency,total_minor,session_id,funds:lines}};
+    scenario.value = {...order, status:'success', recurring,
+      legs:order.legs.map(leg=>({...leg,status:scenario.draft?'captured':'settled'})),
+      receipt:{currency,total_minor,session_id,sandbox:true,delivery:'held',funds:lines}};
+    return scenario.saleResult ? scenario.saleResult(scenario.value) : scenario.value;
   }
   if (payload.action === 'execute' && payload.operation === 'recurring_cancel') {
     scenario.value.recurring[0].status = 'cancelled';
     return scenario.value;
   }
-  if (payload.action === 'status') return scenario.value;
+  if (payload.action === 'status')
+    return scenario.statusResult ? scenario.statusResult(scenario.value) : scenario.value;
   errors.push('Unexpected action ' + payload.action);
   return {};
 }
@@ -112,7 +115,7 @@ try {
     if (url.href === project+'/functions/v1/nmi-giving' && req.method() === 'POST') {
       const payload=req.postDataJSON();
       const body=dispatch(payload);
-      const fail=scenario.unknown && payload.action==='execute';
+      const fail=scenario.unknown && payload.action==='execute' || scenario.blockCreate && payload.action==='create';
       return route.fulfill({headers:{'access-control-allow-origin':target.origin}, status:fail?503:200,
         json:fail?{status:'held'}:body});
     }
@@ -169,6 +172,32 @@ try {
     await page.getByText('Sandbox checkout is on hold.').waitFor();
     assert.equal(scenario.challenges,0);
   }
+  const assertVerificationUnavailable = async (actions) => {
+    await page.getByRole('alert').filter({hasText:/TEST payment verification is unavailable. No payment was submitted/}).waitFor();
+    assert.equal(await page.locator('#donor-name, #donor-email, #nmi-save').count(),0);
+    assert(await page.locator('#donor-amount').isDisabled());
+    assert(await button('Continue to secure payment').isDisabled());
+    assert.equal(await button('Give in sandbox').count(),0);
+    await page.locator('form.giving-form').evaluate(form=>form.requestSubmit());
+    assert.deepEqual(scenario.requests.map(r=>r.action),actions);
+    assert.equal(scenario.sdkLoads,0);
+  };
+  const general={id:target.organization.slice(0,-2)+'47',label:'Where Most Needed'};
+  await start({form:{confirmation_ready:false,funds:[general,...funds]}});
+  assert.equal(await page.locator('#donor-fund').inputValue(),general.id);
+  assert.equal(await page.locator('#donor-frequency').inputValue(),'monthly');
+  await page.locator('#donor-frequency').selectOption('once');
+  await page.locator('#donor-currency').selectOption('CAD');
+  assert.equal(await page.locator('#donor-fund').inputValue(),general.id);
+  await assertVerificationUnavailable(['form']);
+  assert.equal(scenario.challenges,0);
+  await start({form:{confirmation_ready:true},
+    createReply:{sandbox:true,status:'confirmation_unavailable',retry_automatically:false}});
+  await enter('once','USD');
+  await assertVerificationUnavailable(['form','create']);
+  assert.equal(scenario.challenges,1);
+  assert.equal(await page.locator('#donor-frequency').inputValue(),'once');
+  console.log('PASS offline TEST verification unavailable at form load or create. Selectors retained, no payment or status requests.');
   for (const currency of ['USD','CAD']) {
     for (const mode of ['once','monthly','multiple']) {
       const monthly=mode==='monthly';
@@ -323,16 +352,99 @@ try {
     await page.getByText(/order could not be verified/).waitFor();
     assert.equal(await page.evaluate(()=>window.metrics.mounts),0);
   }
+  await start({blockCreate:true});
+  await enter('once','USD');
+  await page.getByText(/If you already submitted a similar gift, do not submit another/).waitFor();
+  assert.equal(scenario.sdkLoads,0);
+  assert.deepEqual(scenario.requests.map(r=>r.action),['form','create']);
+  // Simulate a lost sale response and delayed read-back. No second payment
+  // token, sale, or card fields may be requested even if the response times out.
   await start({unknown:true});
   await enter('once','CAD',true);
   await page.locator('#nmi-save').check();
   await button('Complete test fields').click();
   await twice(button('Give in sandbox'));
-  await page.getByText('Order '+scenario.value.session_id).waitFor();
-  await button('Check status').click();
   await page.getByText('Received CAD 14.02').waitFor();
   assert.deepEqual(scenario.requests.map(r=>r.action),['form','create','execute','status']);
   assert.equal(scenario.requests.filter(r=>r.payment_token).length,1);
+  // Compress only the simulated deadlines and delays in the test page.
+  await page.addInitScript(() => {
+    const later = window.setTimeout.bind(window);
+    window.setTimeout = (fn, ms, ...args) =>
+      later(fn, [1000,2000,4000].includes(ms) ? 20 : [5000,45000].includes(ms) ? 300 : ms, ...args);
+  });
+  const pending = value => ({...value, status:'pending', operation_status:'review', receipt:null,
+    legs:value.legs.map(leg=>({...leg,status:'created'}))});
+  const declined = value => ({...value, status:'declined', receipt:null,
+    legs:value.legs.map(leg=>({...leg,status:'failed'}))});
+  const payOnce = async (options, multi=false) => {
+    await start(options);
+    await enter('once','USD',multi);
+    if (multi) await page.locator('#nmi-save').check();
+    await button('Complete test fields').click();
+    await twice(button('Give in sandbox'));
+  };
+  const verifyReads = count => {
+    const [,created,executed,...reads]=scenario.requests;
+    assert.equal(executed.action,'execute');
+    assert.equal(executed.operation,'sale');
+    assert.equal(executed.capability,created.capability);
+    assert.equal(scenario.requests.filter(r=>r.payment_token).length,1);
+    assert.equal(scenario.sdkLoads,1);
+    assert.equal(reads.length,count);
+    for(const read of reads)assert.deepEqual(read,{action:'status',organization_id:target.organization,
+      session_id:executed.session_id,capability:created.capability});
+  };
+  let polling = 0;
+  await payOnce({saleResult:pending,statusResult:value=>++polling===1?pending(value):value});
+  await page.getByText('Received USD 12.03').waitFor();
+  verifyReads(2);
+  await payOnce({saleResult:declined});
+  await page.getByText(/test payment was declined/).waitFor();
+  verifyReads(0);
+  await payOnce({saleResult:pending,statusResult:declined});
+  await page.getByText(/test payment was declined/).waitFor();
+  verifyReads(1);
+  await payOnce({saleResult:value=>({...value,status:'partial',
+    legs:value.legs.map(leg=>leg.fund_id===funds[3].id?{...leg,status:'failed'}:leg),
+    receipt:{...value.receipt,total_minor:'1203',funds:value.receipt.funds.slice(0,1)}})},true);
+  await page.getByText(/Some designations succeeded/).waitFor();
+  await page.getByText('Received USD 12.03').waitFor();
+  verifyReads(0);
+  for (const statusResult of [
+    pending,
+    value=>({...value,session_id:randomUUID()}),
+    value=>({...value,sandbox:false}),
+    value=>({...value,status:'pending'}),
+    value=>({...value,receipt:{...value.receipt,total_minor:'1'}}),
+  ]) {
+    await payOnce({saleResult:pending,statusResult});
+    await page.getByText(/could not confirm.*Do not submit another gift/).waitFor();
+    await page.getByText('Order '+scenario.value.session_id).waitFor();
+    assert.equal(await page.getByText(/Received |was received|was declined|payment failed|is pending/).count(),0);
+    assert.equal(await button('Give in sandbox').count(),0);
+    verifyReads(3);
+    scenario.statusResult=undefined;
+    await twice(button('Check status'));
+    await page.getByText('Received USD 12.03').waitFor();
+    verifyReads(4);
+  }
+  await payOnce({});
+  await page.getByText('Received USD 12.03').waitFor();
+  await page.addInitScript(() => {
+    const request=window.fetch;
+    window.fetch=(url,init)=>{
+      if (init?.body && ['status','execute'].includes(JSON.parse(init.body).action))
+        return new Promise(()=>{});
+      return request(url,init);
+    };
+  });
+  await payOnce({});
+  await page.getByText(/could not confirm.*Do not submit another gift/).waitFor();
+  await page.getByText('Order '+scenario.value.session_id).waitFor();
+  assert.deepEqual(scenario.requests.map(r=>r.action),['form','create']);
+  assert.equal(await button('Give in sandbox').count(),0);
+  console.log('PASS offline confirmation · bounded status reads, lost sale reply, late success, decline, partial, inconsistent order, timeouts, no resubmission.');
   assert.deepEqual(errors,[]);
   console.log('PASS offline donor preview · USD/CAD once, monthly and cancellation, two designations, one completed card token, double-submit and unknown result guards, held/merchant/leg checks. No external requests.');
 } finally {
