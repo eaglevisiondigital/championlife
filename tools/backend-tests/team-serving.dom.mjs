@@ -52,7 +52,7 @@ test('a revoked roster request clears names and controls already on screen', asy
   details.open = true;
   details.dispatchEvent(new b.window.Event('toggle'));
   await wait();
-  assert.equal(b.root.textContent, 'Your account has no team schedule access.');
+  assert.equal(b.root.textContent, 'Your account has no team schedule access. Ask your team leader to check your access.');
 });
 
 const youth = {
@@ -123,4 +123,57 @@ test('Serve Teams does not switch services on permission denial', async t => {
   assert.deepEqual(calls.map(([name]) => name), ['serve_teams_context']);
   assert.match(document.querySelector('#serve-status').textContent, /unavailable for this account/);
   assert.equal(root.childElementCount, 0);
+});
+
+test('Serve Teams retries the same team, date and page without showing the server error', async t => {
+  const requests = [];
+  const { root } = await serveTeams(t, (_name, args) => {
+    if (args.p_action === 'context') return { data: { teams: [youth] } };
+    requests.push(JSON.stringify(args));
+    if (requests.length === 2) return { error: { code: 'P0001', message: 'private.schedule_list failed' } };
+    return { data: { items: [], more: !args.p_payload.offset } };
+  }, 'schedule=team');
+  root.querySelector('button').click();
+  await wait();
+  assert.equal(root.querySelector('[role=status]').textContent, 'We could not load the schedule for Champion Youth.');
+  assert.doesNotMatch(root.textContent, /private|P0001/);
+  const retry = root.querySelector('button');
+  assert.equal(retry.textContent, 'Try again');
+  retry.click();
+  await wait();
+  assert.equal(JSON.parse(requests[1]).p_payload.offset, 100);
+  assert.equal(requests[2], requests[1]);
+  assert.match(root.textContent, /Previous page/);
+  assert.doesNotMatch(root.textContent, /Try again/);
+});
+
+test('calendar saves use staff instructions even for recognized database errors', async t => {
+  let code;
+  const { document, root } = await serveTeams(t, (name, args) => {
+    if (name === 'serve_teams_context') return { data: [{ id: org, name: 'Fixture Church' }] };
+    if (args.p_action === 'snapshot') return { data: {
+      config: { label: 'Serve Teams', time_zone: 'UTC' }, can_admin: true,
+      teams: [], plans: [], people: [], service_types: []
+    } };
+    assert.equal(args.p_action, 'save_service_type');
+    return { error: { code, message: 'Database detail: private.serve_service_types_name_idx' } };
+  });
+  const status = document.querySelector('#serve-status');
+  const setup = [...document.querySelectorAll('#serve-sections button')].find(b => b.textContent === 'Service setup');
+  setup.click();
+  const input = root.querySelector('input[name=name]');
+  input.value = 'Sunday morning';
+  const submit = input.form.querySelector('[type=submit]');
+  for (const [error, nextStep] of [
+    ['23505', /Choose a different name/], ['42501', /Ask your team leader/],
+    ['22023', /Check the information/], ['23514', /Check the details/], ['XX000', /Try again/]
+  ]) {
+    code = error;
+    submit.click();
+    await wait();
+    assert.match(status.textContent, nextStep);
+    assert.doesNotMatch(document.body.textContent, /Database detail|private\./);
+    assert.equal(input.value, 'Sunday morning');
+    assert.equal(submit.disabled, false);
+  }
 });
