@@ -68,7 +68,11 @@
       guests: Array.isArray(guests) && guests.some(row => matches(row?.id)),
     };
     return sections.filter(item => visible[item.id]).map(item => {
-      if (item.id === 'people') return { ...item, organizationIds: permitted('people.read') };
+      if (item.id === 'people') {
+        const organizationIds = permitted('people.read');
+        const sowgo = staff.organizations.find(org => org.slug === 'sowgo' && organizationIds.includes(org.id));
+        return { ...item, organizationIds, sowgoId: sowgo?.id };
+      }
       if (item.id === 'partners' || item.id === 'financial') {
         return { ...item, organizationIds: permitted('outreach.view', 'finance.read') };
       }
@@ -143,8 +147,9 @@
         src: '/brand-assets/champion-life/youth/champion-youth-logo.jpg', alt: 'Champion Youth'
       }));
     } else if (brand === 'kids') {
-      logo('champion-kids-logo-lion-bw.png', 'Champion Kids lion');
-      logo('champion-kids-logo-crown-bw.png', 'Champion Kids crown');
+      images.append(node('img', '', {
+        src: '/brand-assets/champion-life/kids/champion-kids-logo-crown-color.jpg', alt: 'Champion Kids'
+      }));
     } else if (brand === 'sowgo') logo('sowgo-logo-light.png', 'SowGo');
     else logo('logo-gold.png', 'Champion Life');
     return images;

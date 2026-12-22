@@ -74,7 +74,40 @@
   let revision = 0;
   let account;
   let panels = [];
+  let stopBranding;
+  // The page controllers can mount their fields before or after the shell.
+  // Observe only the workspace root. Contact rows never choose the brand.
+  function followWorkspaceBrand(links, brand) {
+    const people = document.getElementById('outreach-people');
+    const root = people || document.getElementById('outreach-registration-staff');
+    if (!root) return;
+    const sowgoId = links.find(item => item.id === 'people')?.sowgoId;
+    function sync() {
+      if (people) {
+        const selected = people.querySelector('.staff-organization select')?.value;
+        const owner = sowgoId && selected === sowgoId ? 'sowgo' : 'church';
+        if (document.body.dataset.portalBrand !== owner) {
+          document.body.dataset.portalBrand = owner;
+          brand.replaceChildren(sections.brandImages(owner));
+        }
+      } else {
+        const logo = root.querySelector('.campaign-denied img');
+        if (logo) logo.replaceWith(sections.brandImages('sowgo').firstElementChild);
+      }
+    }
+    const observer = new MutationObserver(sync);
+    observer.observe(root, { childList: true });
+    people?.addEventListener('change', sync);
+    sync();
+    return () => {
+      observer.disconnect();
+      people?.removeEventListener('change', sync);
+    };
+  }
+
   function clear() {
+    stopBranding?.();
+    stopBranding = null;
     revision++;
     account = null;
     identity.replaceChildren();
@@ -108,6 +141,7 @@
     const brand = node('a', '', { href: actions[0].href, 'aria-label': active.label + ' home' });
     brand.append(sections.brandImages(active.brand));
     identity.append(nav.menu, brand);
+    stopBranding = followWorkspaceBrand(links, brand);
     const footer = node('div', '', { class: 'staff-sidebar-footer' });
     const credit = node('a', '', { class: 'staff-propel-credit', href: 'https://kingdompropel.com/',
       target: '_blank', rel: 'noopener noreferrer', 'aria-label': 'Powered by Kingdom Propel (opens in new tab)' });

@@ -33,7 +33,7 @@ const otp = '624179';
 const redirectCodes = new Set([301, 302, 303, 307, 308]);
 const contentTypes = {
   '.css': 'text/css', '.html': 'text/html', '.js': 'application/javascript', '.mjs': 'application/javascript',
-  '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.webp': 'image/webp',
+  '.json': 'application/json', '.jpg': 'image/jpeg', '.png': 'image/png', '.svg': 'image/svg+xml', '.webp': 'image/webp',
 };
 const artifact = process.env.CLASSROOM_PROOF_OUTPUT;
 const geofenceBoundary = 0.5 * 180 / (Math.PI * 3958.7613);
@@ -200,7 +200,9 @@ async function verifyHostedAssets(origin) {
     roomConfigurationPath, 'assets/js/vendor/qrcode-generator.js',
     ...(tenantLogin ? ['assets/js/tenant-account-sign-in.js', 'assets/js/tenant-account-legacy.js', 'assets/js/tenant-account-password.js',
       'assets/js/tenant-account-routing.js'] : ['assets/js/staff-finish-signup.js']),
+    'assets/js/staff-sections.js', 'assets/css/staff-sections.css',
     ...Object.values(logoAssets).map(path => path.slice(1)),
+    ...Object.values(championArtwork.screenLogos).map(path => path.slice(1)),
   ]) {
     const url = new URL('/' + filename, origin);
     const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(12000) });
@@ -558,10 +560,53 @@ async function verifyDailyClassroom() {
   });
 }
 
+async function checkClassroomWidths(page, check) {
+  const original = page.viewportSize();
+  try {
+    for (const width of [320, 390, 1440]) {
+      await page.setViewportSize({ width, height: original.height });
+      await check(width);
+    }
+  } finally {
+    await page.setViewportSize(original);
+  }
+}
+
 async function verifyStaffAndParents() {
   const desk = await open('volunteer', { signIn: selectedStation(stations.desk, sessions.service) });
   const room = await open('volunteer');
   await launch(room, selectedStation(stations.classroom, sessions.service));
+  await mark('Attendance board layout', 'Each room showed all six headings on phones. Desktop kept its column headers.', async () => {
+    const table = room.locator('#attendance-board table');
+    await table.locator('tbody tr').first().waitFor();
+    await checkClassroomWidths(room, async width => {
+      const headers = await table.getByRole('columnheader').allTextContents();
+      assert.deepEqual(headers, ['Classroom', 'Checked in', 'Picked up', 'Expected', 'Capacity', 'Staff']);
+      const layout = await table.evaluate(node => {
+        const cells = [...node.tBodies[0].rows[0].cells];
+        const labels = cells.map(cell => getComputedStyle(cell, '::before'));
+        const context = document.createElement('canvas').getContext('2d');
+        return {
+          overflow: node.scrollWidth - node.clientWidth,
+          labelsFit: labels.every((label, index) => {
+            const heading = node.tHead.rows[0].cells[index].textContent;
+            context.font = label.font;
+            return label.content.startsWith(JSON.stringify(heading)) &&
+              context.measureText(heading).width <= parseFloat(label.width);
+          }),
+          labelsHidden: labels.every(label => label.content === 'none'),
+          headerPosition: getComputedStyle(node.tHead).position,
+        };
+      });
+      assert.equal(layout.overflow, 0, 'Attendance board fits at ' + width);
+      if (width === 1440) {
+        assert.equal(layout.headerPosition, 'static');
+        assert(layout.labelsHidden);
+      } else {
+        assert(layout.labelsFit, 'All six labels fit on one line at ' + width);
+      }
+    });
+  });
   const earlyDesk = await open('volunteer');
   await launch(earlyDesk, selectedStation(stations.desk, sessions.immediate));
   const parentRoute = path(parentPage, { organization });
@@ -795,7 +840,13 @@ async function verifyStaffAndParents() {
     const policy = tagAdmin.getByLabel('Tag printing policy', { exact: true });
     assert.deepEqual(await policy.locator('option').evaluateAll(options => options.map(option => option.value)), ['immediate', 'arrival']);
     await policy.selectOption('immediate');
-    await tagAdmin.getByLabel('Print a separate security tag', { exact: true }).check();
+    const securityTag = tagAdmin.getByLabel('Print a separate security tag', { exact: true });
+    await checkClassroomWidths(tagAdmin, async width => {
+      const overflow = await securityTag.evaluate(box =>
+        [box.closest('label'), box.form].map(node => node.scrollWidth - node.clientWidth));
+      assert.deepEqual(overflow, [0, 0], 'Security tag and form fit at ' + width);
+    });
+    await securityTag.check();
     await tagAdmin.getByRole('button', { name: 'Save tag printing policy', exact: true }).click();
     await tagAdmin.getByText('Tag printing policy saved.', { exact: true }).waitFor();
     assert.deepEqual(await dbFixture.rpc('administrator', 'classroom_checkin_tag_policy', args), { mode: 'immediate' });
