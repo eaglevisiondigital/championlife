@@ -6,6 +6,7 @@
   "assets/js/tenant-account-finish.js",
   "assets/js/tenant-account-home.js",
   "assets/js/tenant-account-legacy.js",
+  "assets/js/tenant-account-password.js",
   "assets/js/tenant-account-routing.js",
   "assets/js/tenant-account-sign-in.js",
   "tenant-account-finish.html",

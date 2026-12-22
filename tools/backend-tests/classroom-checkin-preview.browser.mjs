@@ -97,6 +97,12 @@ function browserSdk(user, project, initialSession) {
   const auth = {
     initialize: async () => ({ error: null }),
     getSession: async () => ({ data: { session }, error: null }),
+    async setSession({ access_token, refresh_token }) {
+      if (session?.access_token !== access_token || session?.refresh_token !== refresh_token) {
+        return { error: { message: 'Unknown fixture session' } };
+      }
+      return { data: { session }, error: null };
+    },
     getUser: async () => ({ data: { user: session?.user ?? null }, error: null }),
     onAuthStateChange(callback) {
       listeners.add(callback);
@@ -192,7 +198,7 @@ async function verifyHostedAssets(origin) {
     'assets/js/classroom-checkin-profile.js', 'assets/js/family-hub.js',
     'assets/js/classroom-checkin-import.js', 'assets/js/classroom-checkin-print.js', 'assets/js/classroom-checkin-qr.js',
     roomConfigurationPath, 'assets/js/vendor/qrcode-generator.js',
-    ...(tenantLogin ? ['assets/js/tenant-account-sign-in.js', 'assets/js/tenant-account-legacy.js',
+    ...(tenantLogin ? ['assets/js/tenant-account-sign-in.js', 'assets/js/tenant-account-legacy.js', 'assets/js/tenant-account-password.js',
       'assets/js/tenant-account-routing.js'] : ['assets/js/staff-finish-signup.js']),
     ...Object.values(logoAssets).map(path => path.slice(1)),
   ]) {
@@ -267,7 +273,7 @@ async function open(profile, { signIn, geolocation, simulatedCamera = false } = 
   });
   const user = users[profile] ?? null;
   // seedPeople inserts a confirmed email for each disposable account.
-  const session = user && { user: { ...user, email_confirmed_at: new Date().toISOString() }, access_token: 'synthetic-' + randomUUID() };
+  const session = user && { user: { ...user, email_confirmed_at: new Date().toISOString() }, access_token: 'synthetic-' + randomUUID(), refresh_token: randomUUID() };
   let requestedOtp = false;
   let verified = Boolean(user && !signIn);
   const headers = { 'Access-Control-Allow-Origin': origin };
@@ -352,6 +358,7 @@ async function open(profile, { signIn, geolocation, simulatedCamera = false } = 
     const url = new URL(signIn, origin);
     await page.goto(new URL('/discipleship-login.html?' + new URLSearchParams({ next: url.pathname + url.search }), origin).href);
     if (tenantLogin) await page.waitForURL(u => u.pathname === '/account/champion-life/sign-in');
+    if (tenantLogin) await page.locator('#open-email-sign-in').click();
     await page.getByRole('textbox', { name: /^Email address$/i }).fill(user.email);
     await page.getByRole('button', { name: tenantLogin ? 'Email me a sign-in code' : 'Send My Sign-In Code', exact: true }).click();
     await page.getByRole('textbox', { name: /^Sign-in code$/i }).fill(otp);
