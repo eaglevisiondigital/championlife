@@ -80,7 +80,8 @@
       };
       if (item.id === 'serve' && team) return {
         ...item, href: item.href + '?schedule=team',
-        teamOrganizationIds: schedules.teams.filter(row => row?.team_key).map(row => row.organization_id)
+        teamOrganizationIds: schedules.teams.filter(row => row?.team_key).map(row => row.organization_id),
+        youthOrganizationIds: schedules.teams.filter(row => row?.team_key === 'youth').map(row => row.organization_id)
       };
       if (item.id === 'serve' && calendars.length > 1) {
         return { ...item, href: item.href + '?' + new URLSearchParams({ org: calendar }) };
@@ -137,7 +138,11 @@
   function brandImages(brand) {
     const images = node('span', '', { class: 'portal-brand' });
     const logo = (file, alt) => images.append(node('img', '', { src: '/assets/images/' + file, alt }));
-    if (brand === 'kids') {
+    if (brand === 'youth') {
+      images.append(node('img', '', {
+        src: '/brand-assets/champion-life/youth/champion-youth-logo.jpg', alt: 'Champion Youth'
+      }));
+    } else if (brand === 'kids') {
       logo('champion-kids-logo-lion-bw.png', 'Champion Kids lion');
       logo('champion-kids-logo-crown-bw.png', 'Champion Kids crown');
     } else if (brand === 'sowgo') logo('sowgo-logo-light.png', 'SowGo');

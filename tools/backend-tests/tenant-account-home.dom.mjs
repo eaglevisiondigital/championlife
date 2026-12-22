@@ -57,7 +57,6 @@ const member = { dashboard_ids: ['church', 'my-account'], organization_id: organ
 const family = { ...member, dashboard_ids: [...member.dashboard_ids, 'family-hub'] };
 const viewer = { id: 'self', is_viewer: true, relationship: 'adult', serving: [] };
 const spouse = { first_name: 'Sam', last_name: 'Smith', email: 'sam@example.test' };
-const intake = { organization_id: organization, can_manage: true, spouse_active: true, spouse };
 const shift = { id: 'future', starts_at: '2099-01-03T16:00:00Z', area_name: 'Welcome', role: 'Host' };
 const adult = { ...spouse, id: 'adult', is_viewer: false, relationship: 'adult', serving: [shift] };
 const household = { id: 'family', organization_id: organization, is_family_manager: true, members: [viewer, adult] };
@@ -228,23 +227,45 @@ test('a managed household with a child gets Family Hub and family check-in, with
   assert.equal(b.document.querySelector('a[href^="/staff-"]'), null);
 });
 
-test('only a confirmed serving spouse qualifies an adult-only household for Family Hub', async t => {
-  for (const [description, home, context, allowed] of [
-    ['linked spouse', household, intake, true],
-    ['same name', { ...household, members: [viewer, { ...adult, email: 'other@example.test' }] }, intake, false],
-    ['no relationship', household, { ...intake, spouse: null }, false],
-    ['pending spouse', household, { ...intake, spouse_active: false }, false],
-    ['ambiguous match', { ...household, members: [viewer, adult, { ...adult, id: 'another' }] }, intake, false],
-    ['past shift', { ...household, members: [viewer, { ...adult, serving: [{ ...shift, starts_at: '2001-01-01' }] }] }, intake, false],
-    ['no management', { ...household, is_family_manager: false }, intake, false],
-    ['foreign household', { ...household, organization_id: 'other' }, intake, false],
-    ['foreign intake', household, { ...intake, organization_id: 'other' }, false],
+test('Family Hub uses the linked household result without requesting spouse contact details', async t => {
+  const linked = { ...household, family_hub_eligible: true };
+  for (const [description, home, allowed] of [
+    ['linked spouse', linked, true],
+    ['verified without a visible shift', { ...linked, is_family_manager: false, members: [viewer] }, true],
+    ['adult with a shift and no verified link', household, false],
+    ['unrelated adult', { ...linked, family_hub_eligible: false }, false],
+    ['revoked', { ...linked, members: [viewer, child], family_hub_eligible: false }, false],
+    ['unverified flag', { ...linked, family_hub_eligible: 'true' }, false],
+    ['no matching viewer', { ...linked, members: [adult] }, false],
+    ['foreign household', { ...linked, organization_id: 'other' }, false],
   ]) {
-    const b = await open(t, { data: family, query: '?view=family-hub',
-      rpc: { family_hub: { data: [home] }, member_household_intake: { data: context } } });
+    const b = await open(t, { data: family, query: '?view=family-hub', rpc: { family_hub: { data: [home] } } });
     assert.deepEqual(b.views(), allowed ? ['church', 'family-hub'] : ['church'], description);
     assert.equal(b.active(), allowed ? 'family-hub' : 'church', description);
-    assert.doesNotMatch(b.document.body.textContent, /sam@example.test/);
+    assert.doesNotMatch(b.document.body.textContent, /sam@example.test|Household giving|Family check-in/);
+    assert.ok(!b.calls.rpc.some(([name]) => name === 'member_household_intake' || name === 'platform_events'));
+  }
+});
+
+test('Youth only links the current organization’s authorized Youth schedule', async t => {
+  for (const [org, team, allowed] of [
+    [organization, 'youth', true], [organization, 'worship', false], ['other', 'youth', false]
+  ]) {
+    const b = await open(t, {
+      data: { ...member, serving_teams: ['Champion Youth'] }, query: '?view=youth',
+      rpc: { team_serving_workspace: { data: { teams: [{ organization_id: org, team_key: team }] } } }
+    });
+    assert.deepEqual(b.views(), allowed ? ['church', 'youth'] : ['church']);
+    assert.equal(b.active(), allowed ? 'youth' : 'church');
+    if (allowed) {
+      const link = '/staff-team-serving.html?org=' + organization + '&team=youth';
+      assert.deepEqual(hrefs(b.content), [link]);
+      assert.deepEqual(hrefs(b.el('member-dock')), [link]);
+      assert.equal(b.document.querySelector('.portal-brand img').getAttribute('src'),
+        '/brand-assets/champion-life/youth/champion-youth-logo.jpg');
+    } else {
+      assert.equal(b.document.querySelector('a[href*="team=youth"],img[alt="Champion Youth"]'), null);
+    }
   }
 });
 
@@ -360,7 +381,7 @@ test('the personal schedule keeps the viewer’s own shifts when My Serving is i
   const mine = { ...viewer, serving: [{ ...shift, id: 'mine', area_name: 'Media', role: 'Camera' }] };
   const b = await open(t, { data: family, rpc: {
     family_hub: { data: [{ ...household, members: [mine, adult] }] },
-    member_household_intake: { data: intake }, serve_member_context: { data: [{ id: organization }] }
+    serve_member_context: { data: [{ id: organization }] }
   } });
   assert.match(b.el('my-schedule').textContent, /Media · Camera/);
   assert.doesNotMatch(b.content.textContent, /Welcome|Host|Family calendar/);

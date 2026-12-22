@@ -57,3 +57,22 @@
   .account-home-header button.portal-menu { gap: .25rem; }
   .account-home-header .portal-brand img { max-height: 2.6rem; }
 }
+
+[data-portal-brand="youth"] {
+  --portal-bar: black;
+  --portal-bg: white;
+  --portal-accent: black;
+  --portal-ink: black;
+  --portal-focus: black;
+}
+[data-portal-brand="youth"] .account-home-header {
+  background: white;
+  color: black;
+  border-bottom: 1px solid black;
+}
+[data-portal-brand="youth"] .account-home-header button { color: black; }
+[data-portal-brand="youth"] .account-home-header button:focus-visible { outline-color: black; }
+[data-portal-brand="youth"] .portal-identity { flex: 1; justify-content: space-between; }
+[data-portal-brand="youth"] .portal-brand { margin-inline: auto; }
+[data-portal-brand="youth"] .portal-brand img { width: 5.75rem; max-height: none; }
+[data-portal-brand="youth"] .portal-dock :focus-visible { outline-color: white; }

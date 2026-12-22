@@ -122,14 +122,13 @@
     }
   }
 
-  // Household membership alone is insufficient. Match the active linked spouse
-  // to exactly one adult in the manager's own household, never by display name.
+  // Family Hub checks the linked people by ID. The member page never guesses
+  // relationships from names, email addresses or the next visible shift.
   async function familyAccess(org) {
     const families = await read('family_hub', { p_organization: org });
     if (!Array.isArray(families)) return {};
     const own = families.filter(h => h?.organization_id === org && Array.isArray(h.members) &&
       h.members.some(m => m.is_viewer === true));
-    const managed = own.filter(h => h.is_family_manager === true);
     const schedules = new Map();
     for (const home of own) {
       const viewer = home.members.find(m => m.is_viewer === true);
@@ -138,16 +137,12 @@
       }
     }
     const shifts = [...schedules.values()].sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at));
-    if (managed.some(h => h.members.some(m => !m.is_viewer && m.relationship === 'child'))) return { kids: true, shifts };
-    if (!managed.length) return { shifts };
-    const intake = await read('member_household_intake', { p_action: 'self_context', p_org: org, p_payload: {} });
-    if (intake?.organization_id !== org || intake.can_manage !== true || intake.spouse_active !== true ||
-        !intake.spouse?.email?.trim()) return { shifts };
-    const matches = managed.flatMap(h => h.members.filter(m => m.is_viewer === false && m.relationship === 'adult' &&
-      m.email?.trim().toLowerCase() === intake.spouse.email.trim().toLowerCase() &&
-      m.first_name === intake.spouse.first_name && m.last_name === intake.spouse.last_name));
-    const spouse = matches.length === 1 && matches[0].serving?.some(entry => Date.parse(entry.starts_at) >= Date.now());
-    return { spouse, shifts };
+    const kids = own.some(home => home.is_family_manager === true &&
+      (home.family_hub_eligible === true || home.family_hub_eligible === undefined) &&
+      home.members.some(member => member.is_viewer === false && member.relationship === 'child'));
+    // A manager's visible child also works on earlier versions of Family Hub.
+    const eligible = kids || own.some(home => home.family_hub_eligible === true);
+    return { eligible, kids, shifts };
   }
 
   // The reports page is only published in builds that include the finance module.
@@ -185,7 +180,7 @@
     if (member || granted('serve-teams')) personal('My Dream Team', personalSchedule && !family.shifts?.length
       ? '/my-serving.html?org=' + org : '#my-schedule', 'serve', 'Dream Team');
 
-    if (granted('family-hub') && (family.kids || family.spouse)) {
+    if (granted('family-hub') && family.eligible) {
       const hub = section('family-hub', 'Family Hub', 'people');
       hub('Household', '/family-hub.html#household', 'people');
       hub('Family calendar', '/family-hub.html#calendar', 'serve', 'Calendar');
@@ -200,6 +195,13 @@
       const kids = section('kids', 'Kids', 'classroom', 'kids');
       if (family.kids) kids('Family check-in', '/classroom-check-in.html?organization=' + org, 'classroom', 'Check-In');
       kids('Champion Kids information', '/kids.html', 'dream', 'Kids');
+    }
+
+    // This grant covers the Youth schedule only. Team names, interests and
+    // personal serving entries do not grant access to the team workspace.
+    if (staff.some(item => item.id === 'serve' && item.youthOrganizationIds?.includes(org))) {
+      const youth = section('youth', 'Youth', 'serve', 'youth');
+      youth('Champion Youth schedule', '/staff-team-serving.html?org=' + org + '&team=youth', 'serve', 'Schedule');
     }
 
     const connect = granted('connect-follow-up');
@@ -295,7 +297,8 @@
     removeMenu();
     document.body.dataset.portalBrand = active.brand;
     title.textContent = active.label;
-    document.title = active.label + ' | ' + (active.brand === 'sowgo' ? 'SowGo' : 'Champion Life');
+    const brandName = { sowgo: 'SowGo', youth: 'Champion Youth' };
+    document.title = active.label + ' | ' + (brandName[active.brand] || 'Champion Life');
     dashboard.dataset.dashboard = active.id;
     const nav = ui.navigation({ groups: access.groups, active, actions: active.actions, prefix: 'member', current: location.hash });
     switcher.append(nav.menu, ui.brandImages(active.brand));

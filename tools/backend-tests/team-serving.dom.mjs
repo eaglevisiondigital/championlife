@@ -8,9 +8,9 @@ const wait = () => new Promise(resolve => setImmediate(resolve));
 const org = '0922ef4d-aaad-45cf-821f-d109264e05e9';
 const user = { id: 'fixture-user' };
 
-async function open(t, { currentUser = user, rpc = async () => ({ data: { teams: [] } }) } = {}) {
+async function open(t, { query = 'org=' + org, currentUser = user, rpc = async () => ({ data: { teams: [] } }) } = {}) {
   const browser = new JSDOM(read('staff-team-serving.html'), {
-    url: `https://tenant.example.test/staff-team-serving.html?org=${org}`,
+    url: 'https://tenant.example.test/staff-team-serving.html?' + query,
     runScripts: 'outside-only',
   });
   t.after(() => browser.window.close());
@@ -59,6 +59,30 @@ const youth = {
   organization_id: org, organization_name: 'Fixture Church',
   team_key: 'youth', team_name: 'Champion Youth', can_manage: false,
 };
+
+test('Youth links select only the granted team in the specified organization', async t => {
+  const query = 'org=' + org + '&team=youth';
+  const login = await open(t, { currentUser: null, query });
+  assert.equal(new URL(login.root.querySelector('a').href).searchParams.get('next'), '/staff-team-serving.html?' + query);
+  const others = [
+    { ...youth, team_key: 'worship', team_name: 'Worship' },
+    { ...youth, organization_id: 'elsewhere', organization_name: 'Elsewhere' }
+  ];
+  for (const [search, teams, allowed] of [
+    [query, [...others, youth], true], [query, others, false], ['team=youth', [youth], false]
+  ]) {
+    const calls = [];
+    const b = await open(t, { query: search, rpc: async (_method, args) => {
+      if (args.p_action === 'context') return { data: { teams } };
+      calls.push([args.p_action, args.p_org, args.p_team]);
+      return { data: { items: [], more: false } };
+    } });
+    assert.deepEqual(calls, allowed ? [['list', org, 'youth']] : []);
+    assert.equal(b.root.querySelectorAll('option').length, allowed ? 1 : 0);
+    assert.doesNotMatch(b.root.textContent, /Elsewhere|Worship|Edit assignment|Add an assignment/);
+    assert.match(b.root.textContent, allowed ? /Champion Youth/ : /no team schedule access/);
+  }
+});
 
 async function serveTeams(t, rpc, query = 'org=' + org) {
   const browser = new JSDOM(read('serve-teams.html'), {
