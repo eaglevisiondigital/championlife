@@ -45,6 +45,8 @@
 .classroom-print-dot { display: inline-block; vertical-align: middle; margin-inline-end: .14in; color: #b00020; font-weight: 900; line-height: 1; }
 
 @media (max-width: 480px) {
+  .classroom-staff .classroom-setup-section .campaign-form { grid-template-columns: minmax(0, 1fr); }
+  .classroom-staff .classroom-setup-section select { text-overflow: ellipsis; }
   .classroom-staff .classroom-household-search { grid-template-columns: 1fr 1fr; }
   .classroom-staff .classroom-household-search > label { grid-column: 1/-1; }
   .classroom-staff .classroom-participant { grid-template-columns: 1fr; }
@@ -116,3 +118,41 @@
 .classroom-staff .classroom-daily select { text-overflow: ellipsis; }
 .classroom-staff .classroom-setup-section[open] { padding-bottom: 1rem; }
 .classroom-staff .classroom-panel > table { display: block; overflow-x: auto; }
+
+/* Keep the native column headers for screen readers. On phones, repeat them by room. */
+@media screen and (max-width: 700px) {
+  #attendance-board thead tr { display: grid; }
+  #attendance-board thead:has(+ tbody > tr) {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+  #attendance-board tbody { display: block; }
+  #attendance-board tbody tr {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .65rem .25rem;
+    padding-block: .85rem;
+    border-top: 1px solid var(--staff-line);
+  }
+  #attendance-board td { flex: 1 0 max-content; padding: 0; text-align: center; }
+  #attendance-board td::before {
+    content: attr(data-label);
+    content: attr(data-label) / "";
+    display: block;
+    font-weight: 700;
+    font-size: .85rem;
+    overflow-wrap: normal;
+  }
+  /* Classroom, capacity and staff span the three attendance counts. */
+  #attendance-board td:is(:first-child, :nth-last-child(-n+2)) {
+    flex-basis: 100%;
+    min-width: 0;
+    display: grid;
+    grid-template-columns: minmax(5.2rem, max-content) minmax(0, 1fr);
+    gap: .5rem;
+    text-align: left;
+  }
+  #attendance-board td:first-child { align-items: center; font-weight: 700; }
+  #attendance-board td:last-child { text-wrap: balance; }
+  #attendance-board progress { display: block; width: 100%; }
+}
