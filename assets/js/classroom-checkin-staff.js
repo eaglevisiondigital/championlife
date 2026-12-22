@@ -616,8 +616,8 @@
     const body = el('tbody');
     for (const values of rows) {
       const row = el('tr');
-      for (const value of values) {
-        const cell = el('td');
+      for (const [column, value] of values.entries()) {
+        const cell = el('td', null, { 'data-label': headers[column] });
         cell.append(value instanceof Element ? value : String(value));
         row.append(cell);
       }
@@ -1910,7 +1910,7 @@
       return rpc('classroom_checkin_tag_policy', args, { stationScoped: false });
     }
     const printTag = input('checkbox', { disabled: true });
-    form.append(field('Tag printing policy', mode), field('Print a separate security tag', printTag));
+    form.append(field('Tag printing policy', mode), field('Print a separate security tag', printTag, 'classroom-inline'));
     const save = bind(form, 'Save tag printing policy', message, async () => {
       mode.value = (await policy(mode.value)).mode;
       printTag.checked = (await walkthrough('settings', { print_enabled: printTag.checked })).print_enabled;
