@@ -1,0 +1,49 @@
+name: Staff portal preview
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'assets/js/serve-teams.js'
+      - 'assets/js/staff-team-serving.js'
+      - 'assets/js/staff-dream-track.js'
+      - 'tools/backend-tests/staff-portal-preview.browser.mjs'
+      - '.github/workflows/staff-portal-preview.yml'
+permissions:
+  contents: read
+jobs:
+  staff-preview:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      STAFF_PREVIEW_ORIGIN: https://deploy-preview-${{ github.event.pull_request.number }}--championlifechurch.netlify.app
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts --prefix tools/backend-tests
+      - run: node --test tools/backend-tests/team-serving.dom.mjs tools/backend-tests/dream-track-staff.dom.mjs
+      - run: tools/backend-tests/node_modules/.bin/playwright install --with-deps chromium
+      - name: Verify the preview and capture rendered staff pages
+        run: |
+          sdk="$RUNNER_TEMP/sdk.js"
+          curl -fsS --max-time 30 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0' -o "$sdk"
+          for attempt in {1..36}; do
+            if curl -fsS --max-time 10 "$STAFF_PREVIEW_ORIGIN/assets/js/serve-teams.js" | cmp -s - assets/js/serve-teams.js; then
+              SUPABASE_SDK_PATH="$sdk" EVIDENCE_DIR=staff-preview node tools/backend-tests/staff-portal-preview.browser.mjs
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "Preview did not serve the expected script." >&2
+          exit 1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: staff-preview
+          path: staff-preview/*.png
+          retention-days: 14
