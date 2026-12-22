@@ -15,7 +15,7 @@
     ['guests', 'Guest Team', '/staff-guests.html', 'Open your guest follow-up workspace.'],
   ].map(([id, label, href, description]) => ({ id, label, href, description }));
 
-  async function available() {
+  async function available(organizationId) {
     const client = window.ChampionLifeAuth?.client;
     if (!client || window.CHAMPION_LIFE_SUPABASE?.tenantPreview) return [];
     // A missing or denied optional module must not suppress other authorized sections.
@@ -37,19 +37,22 @@
       read('team_serving_workspace', { p_action: 'context' }),
       read('guest_team_context'),
     ]);
-    const has = (...keys) => staff?.organizations?.some(org => keys.every(key =>
+    // A member account is bound to one organization. The staff portal can switch organizations.
+    const matches = id => id && (!organizationId || id === organizationId);
+    const permitted = (...keys) => (staff?.organizations || []).filter(org => matches(org?.id) && keys.every(key =>
       staff.grants?.some(grant => grant.organization_id === org.id &&
-        grant.permission === key && !grant.department_ids)));
+        grant.permission === key && !grant.department_ids))).map(org => org.id);
+    const has = (...keys) => permitted(...keys).length > 0;
     const review = has('outreach.view', 'finance.read');
-    const team = schedules?.teams?.some(row => row.organization_id && row.team_key);
-    const stations = new Set(Array.isArray(rooms) ? rooms.map(row => row?.id).filter(Boolean) : []);
-    const teachers = Array.isArray(classes) ? classes.filter(row => row?.id && row.organization_id) : [];
+    const team = schedules?.teams?.some(row => matches(row.organization_id) && row.team_key);
+    const stations = new Set(Array.isArray(rooms) ? rooms.map(row => row?.id).filter(matches) : []);
+    const teachers = Array.isArray(classes) ? classes.filter(row => row?.id && matches(row.organization_id)) : [];
     const teacherOnlyIds = [...new Set(teachers.map(row => row.organization_id).filter(id => !stations.has(id)))];
     const organizationIds = [...stations, ...teacherOnlyIds];
     // Full-calendar discovery also returns ordinary members. Check scheduling
     // rights on each calendar, including leaders without a staff-wide grant.
     const calendars = !team && await read('serve_teams_context');
-    const calendar = populated(calendars) && (await Promise.all(calendars.filter(org => org?.id).map(async org => {
+    const calendar = populated(calendars) && (await Promise.all(calendars.filter(org => matches(org?.id)).map(async org => {
       const snapshot = await read('serve_teams', { p_org: org.id, p_action: 'snapshot', p_payload: {} });
       return snapshot?.can_admin === true || snapshot?.teams?.some(row => row.can_schedule === true) ? org.id : null;
     }))).find(Boolean);
@@ -62,15 +65,23 @@
       serve: team || calendar,
       financial: review,
       partners: review,
-      guests: Array.isArray(guests) && guests.length > 0,
+      guests: Array.isArray(guests) && guests.some(row => matches(row?.id)),
     };
     return sections.filter(item => visible[item.id]).map(item => {
+      if (item.id === 'people') return { ...item, organizationIds: permitted('people.read') };
+      if (item.id === 'partners' || item.id === 'financial') {
+        return { ...item, organizationIds: permitted('outreach.view', 'finance.read') };
+      }
+      if (item.id === 'registration') return { ...item, campaignIds: campaigns.filter(row => !row?.organization_id || matches(row.organization_id)).map(row => row?.id).filter(Boolean) };
       if (item.id === 'classroom') return {
         ...item, organizationIds, teacherOnlyIds, stationIds: [...stations],
         adminIds: Array.isArray(rooms) ? rooms.filter(row => row?.id && row.role === 'admin').map(row => row.id) : [],
         teacherIds: [...new Set(teachers.map(row => row.organization_id))]
       };
-      if (item.id === 'serve' && team) return { ...item, href: item.href + '?schedule=team' };
+      if (item.id === 'serve' && team) return {
+        ...item, href: item.href + '?schedule=team',
+        teamOrganizationIds: schedules.teams.filter(row => row?.team_key).map(row => row.organization_id)
+      };
       if (item.id === 'serve' && calendars.length > 1) {
         return { ...item, href: item.href + '?' + new URLSearchParams({ org: calendar }) };
       }

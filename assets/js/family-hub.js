@@ -4,6 +4,11 @@
   const auth = window.ChampionLifeAuth;
   const profile = window.ClassroomCheckinProfile;
   const output = document.getElementById('family-households');
+  const destinations = document.getElementById('family-destinations');
+  const householdView = document.getElementById('household');
+  const monthView = document.getElementById('family-month');
+  const monthName = document.getElementById('family-month-name');
+  const monthEvents = document.getElementById('family-month-events');
   const status = document.getElementById('family-status');
   const signIn = document.getElementById('family-sign-in');
   const signOut = document.getElementById('family-sign-out');
@@ -24,13 +29,17 @@
     intake.hidden = true;
   }
   const dateOnly = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: 'UTC' });
-  const dateTime = new Intl.DateTimeFormat(undefined, {
+  const timeFields = {
     year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: 'numeric', timeZoneName: 'short'
-  });
+  };
+  const dateTime = new Intl.DateTimeFormat(undefined, timeFields);
+  const inZone = zone => zone ? new Intl.DateTimeFormat(undefined, { ...timeFields, timeZone: zone }) : dateTime;
   let generation = 0;
   let viewer = null;
   let signingOut = false;
   let pageHidden = document.visibilityState === 'hidden';
+  let schedule = [];
+  let monthOffset = 0;
 
   function element(tag, text, className) {
     const node = document.createElement(tag);
@@ -42,6 +51,10 @@
   function clear(message = '') {
     generation++;
     output.replaceChildren();
+    schedule = [];
+    destinations.hidden = true;
+    monthView.hidden = true;
+    monthEvents.replaceChildren();
     status.textContent = message;
     intake.hidden = true;
     kidsCheckIn.hidden = true;
@@ -173,10 +186,7 @@
       const state = entry.state === 'confirmed' ? 'Confirmed' : 'Pending';
       const text = [entry.person_name, entry.team_name, entry.position_name, entry.service_name, state].filter(Boolean).join(' · ');
       const item = element('li', text);
-      const formatter = entry.time_zone ? new Intl.DateTimeFormat(undefined, {
-        year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: 'numeric',
-        timeZoneName: 'short', timeZone: entry.time_zone
-      }) : dateTime;
+      const formatter = inZone(entry.time_zone);
       const starts = element('time', formatter.format(new Date(entry.starts_at)));
       starts.dateTime = entry.starts_at;
       item.append(starts);
@@ -184,6 +194,110 @@
     }
     panel.append(entries);
   }
+
+  // The combined schedule includes upcoming entries from the individual lists.
+  // Older installations return only the individual lists, including past dates.
+  function calendarEntries(households) {
+    const entries = [];
+    const seen = new Set();
+    const dates = new Map();
+    const shiftKey = (person, team, role, starts) => JSON.stringify([person, team, role, Date.parse(starts)]);
+    function add(entry, person, team, role) {
+      const starts = new Date(entry.starts_at);
+      if (!Number.isFinite(starts.getTime())) return;
+      const zone = entry.time_zone || undefined;
+      if (!dates.has(zone)) dates.set(zone, new Intl.DateTimeFormat('en-US', { timeZone: zone }));
+      const fields = dates.get(zone).formatToParts(starts);
+      const date = Object.fromEntries(fields.map(part => [part.type, Number(part.value)]));
+      const state = { confirmed: 'Confirmed', pending: 'Pending' }[entry.state];
+      entries.push({ date, starts, zone, person, team, role, service: entry.service_name, state });
+    }
+    for (const household of households) {
+      const combined = new Set();
+      for (const entry of Array.isArray(household.upcoming_serving) ? household.upcoming_serving : []) {
+        const { person_name, team_name, position_name } = entry;
+        if (!entry.service_name) combined.add(shiftKey(person_name, team_name, position_name, entry.starts_at));
+        add(entry, person_name, team_name, position_name);
+      }
+      for (const member of household.members) {
+        const person = [member.first_name, member.last_name].filter(Boolean).join(' ');
+        for (const entry of member.serving) {
+          if (entry.id && seen.has(entry.id)) continue;
+          if (entry.id) seen.add(entry.id);
+          if (combined.has(shiftKey(person, entry.area_name, entry.role, entry.starts_at))) continue;
+          add(entry, person, entry.area_name, entry.role);
+        }
+      }
+    }
+    return entries.sort((a, b) => a.starts - b.starts);
+  }
+
+  function showMonth() {
+    if (destinations.hidden || monthView.hidden) return;
+    const now = new Date();
+    const first = new Date(now.getFullYear(), now.getMonth() + monthOffset, 1);
+    const last = new Date(first.getFullYear(), first.getMonth() + 1, 0);
+    const label = first.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+    monthName.textContent = label;
+    const items = schedule.filter(({ date }) => date.year === first.getFullYear() && date.month === first.getMonth() + 1);
+    const grid = element('table');
+    grid.setAttribute('aria-labelledby', monthName.id);
+    const header = grid.createTHead().insertRow();
+    for (const weekday of ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']) {
+      const cell = element('th', weekday);
+      cell.scope = 'col';
+      header.append(cell);
+    }
+    const body = grid.createTBody();
+    const days = new Set(items.map(item => item.date.day));
+    for (let day = 1 - first.getDay(); day <= last.getDate();) {
+      const week = body.insertRow();
+      for (let i = 0; i < 7; i++, day++) {
+        const cell = week.insertCell();
+        if (day < 1 || day > last.getDate()) continue;
+        cell.textContent = day;
+        if (!monthOffset && day === now.getDate()) cell.setAttribute('aria-current', 'date');
+        if (days.has(day)) {
+          cell.className = 'family-scheduled';
+          cell.setAttribute('aria-label', day + ', scheduled');
+        }
+      }
+    }
+    const agenda = element('ol', null, 'family-agenda');
+    for (const item of items) {
+      const row = element('li');
+      const time = element('time', inZone(item.zone).format(item.starts));
+      time.dateTime = item.starts.toISOString();
+      const names = location.hash === '#dream-team' ? [item.team, item.person] : [item.person, item.team];
+      row.append(time, element('strong', names.filter(Boolean).join(' · ')),
+        element('span', [item.role, item.service, item.state].filter(Boolean).join(' · ')));
+      agenda.append(row);
+    }
+    monthEvents.replaceChildren(grid, items.length ? agenda : element('p', 'No serving assignments for ' + label + '.'));
+  }
+
+  function showDestination() {
+    if (destinations.hidden) return;
+    const current = [...destinations.children].find(link => link.hash === location.hash) || destinations.firstElementChild;
+    for (const link of destinations.children) {
+      if (link === current) link.setAttribute('aria-current', 'page');
+      else link.removeAttribute('aria-current');
+    }
+    householdView.hidden = current.hash !== '#household';
+    monthView.hidden = !householdView.hidden;
+    monthEvents.replaceChildren();
+    if (!monthView.hidden) {
+      const heading = monthView.querySelector('h2');
+      heading.id = current.hash.slice(1);
+      heading.textContent = current.hash === '#dream-team' ? 'Dream Team calendar' : 'Family calendar';
+      showMonth();
+    }
+  }
+
+  window.addEventListener('hashchange', showDestination);
+  document.getElementById('family-previous').addEventListener('click', () => { monthOffset--; showMonth(); });
+  document.getElementById('family-next').addEventListener('click', () => { monthOffset++; showMonth(); });
+  document.getElementById('family-today').addEventListener('click', () => { monthOffset = 0; showMonth(); });
 
   function render(households, allergyHouseholds, message) {
     const fragment = document.createDocumentFragment();
@@ -219,23 +333,30 @@
       panel.append(members);
       fragment.append(panel);
     }
+    schedule = calendarEntries(households);
     output.replaceChildren(fragment);
+    destinations.hidden = !households.length;
+    showDestination();
     status.textContent = message || (households.length ? '' : 'Your account is linked. There is no active household record yet.');
     intake.hidden = useTenantContext || households.length > 0;
-    kidsCheckIn.hidden = households.length === 0;
+    kidsCheckIn.hidden = !households.some(household => household.is_family_manager === true &&
+      household.members.some(member => !member.is_viewer && member.relationship === 'child'));
     const tenantId = households[0]?.organization_id;
     kidsCheckIn.href = '/classroom-check-in.html' + (tenantId ? '?' + new URLSearchParams({ organization: tenantId }) : '');
   }
 
   function signedOut() {
     viewer = null;
+    monthOffset = 0;
     clear('Sign in with your own email to view your household and serving information.');
     signIn.hidden = false;
     const organization = requestedTenant || (tenantPreview && window.CHAMPION_LIFE_SUPABASE?.tenantAccountSlug);
+    let next = '/family-hub.html';
     if (organization && organization !== legacyOrganization && organization.length <= 100 && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(organization)) {
-      const next = '/family-hub.html?' + new URLSearchParams({ organization });
-      signIn.href = '/discipleship-login.html?' + new URLSearchParams({ next });
+      next += '?' + new URLSearchParams({ organization });
     }
+    if ([...destinations.children].some(link => link.hash === location.hash)) next += location.hash;
+    signIn.href = '/discipleship-login.html?' + new URLSearchParams({ next });
     signOut.hidden = true;
     refreshButton.hidden = true;
   }
@@ -304,9 +425,22 @@
       if (request !== generation) return;
       render(response.data, allergyHouseholds, message);
       if (organization) organizationName.textContent = organization.name;
-      const servingScope = organization ? { org: organization.id } : { organization: slug };
-      myServing.href = `/my-serving.html?${new URLSearchParams(servingScope)}`;
-      myServing.hidden = false;
+      // Older Family Hub installations have serving entries but no My Serving page access.
+      let servingOrg = organization?.id;
+      if (!servingOrg && response.data[0]?.organization_id) {
+        try {
+          const context = await auth.client.rpc('serve_member_context');
+          if (context.error || !Array.isArray(context.data)) return;
+          servingOrg = context.data.find(row => row?.id === response.data[0].organization_id)?.id;
+          if (request !== generation || (await auth.getSession())?.user?.id !== session.user.id) return;
+        } catch {
+          return;
+        }
+      }
+      if (servingOrg && request === generation) {
+        myServing.href = '/my-serving.html?' + new URLSearchParams({ org: servingOrg });
+        myServing.hidden = false;
+      }
     } catch {
       if (request === generation) {
         output.replaceChildren();
@@ -338,6 +472,7 @@
   auth?.client.auth.onAuthStateChange((event, session) => {
     if (signingOut || (event !== 'SIGNED_OUT' && (session?.user?.id ?? null) === viewer)) return;
     clear();
+    monthOffset = 0;
     viewer = null;
     setTimeout(refresh, 0);
   });
