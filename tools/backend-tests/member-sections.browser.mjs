@@ -12,6 +12,9 @@ const backend = 'https://synthetic-auth.supabase.co';
 const root = new URL('../../', import.meta.url);
 const sdk = await readFile(process.env.SUPABASE_SDK_PATH);
 assert.equal(createHash('sha256').update(sdk).digest('hex'), '7e292638db9d08dad58ec85c3f00f7162bf6457f5c31ff3cbbedabf80721bc8d');
+const youthLogo = '/brand-assets/champion-life/youth/champion-youth-logo.jpg';
+const youthJpg = await readFile(new URL('.' + youthLogo, root));
+assert.equal(createHash('sha256').update(youthJpg).digest('hex'), '50fbeb2e12b30933d4382777c4856063e9ad2fe4e8335ade434b9d9798776752');
 const evidence = process.env.EVIDENCE_DIR;
 if (evidence) await mkdir(evidence, { recursive: true });
 const types = {
@@ -40,6 +43,7 @@ const profiles = [
   { name: 'member', sections: [personal] },
   { name: 'children', dashboards: ['family-hub'], sections: [personal, family, 'Kids'] },
   { name: 'spouse', dashboards: ['family-hub'], sections: [personal, family] },
+  { name: 'linked-spouse', dashboards: ['family-hub'], sections: [personal, family] },
   { name: 'connect', dashboards: ['connect-follow-up'], features: { guest_team: true },
     sections: [personal, 'Connect Team'] },
   { name: 'staff', dashboards: ['connect-follow-up'], features: staff, grants: ['people.read'],
@@ -49,16 +53,20 @@ const profiles = [
     sections: [personal, 'Outreach', 'Connect Team', 'Partner Care', 'Giving and Finance', 'People'] },
   { name: 'kids-team', dashboards: ['kids'], features: { classroom_role: 'admin' },
     sections: [personal, 'Kids', classrooms] },
+  { name: 'youth-team', dashboards: ['serve-teams'], sections: [personal, 'Youth'] },
 ];
 
 function fixtures({ name, dashboards = [], features = {}, grants = [] }) {
+  const selfOnly = name === 'linked-spouse';
   const spouse = { first_name: 'Alex', last_name: 'Example', email: 'alex@example.invalid' };
-  const viewer = { first_name: 'Jordan', last_name: 'Example', email: user.email,
-    is_viewer: true, relationship: 'adult', serving: [] };
+  const viewer = { id: 'viewer', first_name: 'Jordan', last_name: 'Example', email: user.email,
+    is_viewer: true, relationship: 'adult', serving: [], events: [] };
   const other = name === 'spouse'
-    ? { ...spouse, is_viewer: false, relationship: 'adult',
+    ? { ...spouse, id: 'spouse', is_viewer: false, relationship: 'adult', events: [],
       serving: [{ area_name: 'Welcome', starts_at: '2027-01-03T16:00:00Z', role: 'Host' }] }
-    : { first_name: 'Riley', last_name: 'Example', is_viewer: false, relationship: 'child',
+    : { id: 'child', first_name: 'Riley', last_name: 'Example', is_viewer: false, relationship: 'child',
+      events: [{ key: 'registered-event', name: 'Winter art class', starts_at: '2027-01-05T22:00:00Z',
+        ends_at: '2027-01-05T23:00:00Z', time_zone: 'America/Chicago' }],
       serving: [{ area_name: 'Music', starts_at: '2027-01-03T16:00:00Z', role: 'Singer' }] };
   // One assignment appears in both the household feed and the child's schedule.
   const upcoming = [
@@ -73,12 +81,19 @@ function fixtures({ name, dashboards = [], features = {}, grants = [] }) {
       finance: { personal: true }, features, groups: [], serving_teams: [],
     },
     family_hub: dashboards.includes('family-hub') ? [{
-      id: 'family', name: 'Example family', organization_id: org.id, is_family_manager: true, giving_totals: [],
-      members: [viewer, other], upcoming_serving: name === 'children' ? upcoming : [],
+      id: 'family', name: 'Example family', organization_id: org.id, family_hub_eligible: true,
+      // The linked spouse qualifies without exposing other household members or their schedules.
+      is_family_manager: !selfOnly, ...(!selfOnly && { giving_totals: [] }),
+      members: selfOnly ? [viewer] : [viewer, other], upcoming_serving: name === 'children' ? upcoming : [],
     }] : [],
     classroom_checkin_family: { households: [] },
-    member_household_intake: name === 'spouse'
-      ? { organization_id: org.id, can_manage: true, spouse_active: true, spouse } : [],
+    partner_platform_context: [],
+    serve_member_context: [],
+    serve_teams_context: [],
+    team_serving_workspace: { teams: name === 'youth-team' ? [{
+      organization_id: org.id, organization_name: org.name, team_key: 'youth', team_name: 'Champion Youth', can_manage: false,
+    }] : [] },
+    outreach_volunteer_workspace: [],
     staff_workspace_context: {
       organizations: [org], grants: grants.map(permission => ({ permission, organization_id: org.id, department_ids: null })),
     },
@@ -117,6 +132,16 @@ async function intercept(context, profile, errors) {
       if (method === 'POST' && url.pathname.startsWith('/rest/v1/rpc/')) {
         const name = url.pathname.split('/').pop();
         if (name === 'tenant_account_home_access' && request.postDataJSON().p_slug !== org.slug) errors.push('Wrong organization');
+        if (name === 'team_serving_workspace' && request.postDataJSON().p_action !== 'context') {
+          const { p_action, p_org, p_team } = request.postDataJSON();
+          if (profile.name !== 'youth-team' || p_action !== 'list' || p_org !== org.id || p_team !== 'youth') {
+            errors.push('Unexpected schedule read');
+            return route.fulfill({ status: 403, json: { code: '42501' } });
+          }
+          return route.fulfill({ json: { items: [
+            { person_name: 'Jordan Example', role: 'Host', starts_at: '2027-01-03T16:00:00Z' }
+          ], more: false } });
+        }
         if (name === 'outreach_registration_config') {
           if (profile.name === 'finance' && request.postDataJSON().p_slug === minden.slug) {
             return route.fulfill({ json: { slug: minden.slug } });
@@ -124,20 +149,29 @@ async function intercept(context, profile, errors) {
           errors.push('Unexpected campaign configuration request');
           return route.fulfill({ status: 403, json: { code: '42501' } });
         }
-        return route.fulfill({ json: Object.hasOwn(replies, name) ? replies[name] : [] });
+        // Neither the staff event list nor a second household intake lookup belongs in this feed.
+        if (!Object.hasOwn(replies, name)) {
+          errors.push('Unexpected RPC ' + name);
+          return route.fulfill({ status: 403, json: { code: '42501' } });
+        }
+        return route.fulfill({ json: replies[name] });
       }
     }
     if (method === 'GET' && url.href === 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2') {
       return route.fulfill({ contentType: types['.js'], body: sdk });
     }
     if (method === 'GET' && url.origin === origin) {
+      if (url.href === origin + youthLogo) {
+        if (profile.name !== 'youth-team') errors.push('Unexpected Youth logo');
+        return route.fulfill({ contentType: 'image/jpeg', body: youthJpg });
+      }
       if (url.pathname === '/assets/js/supabase-config.js') {
         const config = { url: backend, publishableKey: 'fictional' };
         return route.fulfill({ contentType: types['.js'], body: 'window.CHAMPION_LIFE_SUPABASE=' + JSON.stringify(config) });
       }
       const path = url.pathname === home ? '/tenant-account-home.html' : url.pathname;
       const contentType = types[extname(path)];
-      if (contentType && (path.startsWith('/assets/') || path === '/tenant-account-home.html' || path === '/family-hub.html')) {
+      if (contentType && (path.startsWith('/assets/') || ['/tenant-account-home.html', '/family-hub.html', '/staff-team-serving.html'].includes(path))) {
         try {
           return route.fulfill({ contentType, body: await readFile(new URL('.' + path, root)) });
         } catch (error) {
@@ -154,6 +188,7 @@ const logos = {
   church: ['logo-gold.png'],
   sowgo: ['sowgo-logo-light.png'],
   kids: ['champion-kids-logo-lion-bw.png', 'champion-kids-logo-crown-bw.png'],
+  youth: ['champion-youth-logo.jpg'],
 };
 
 async function checkWidths(page, label) {
@@ -162,6 +197,12 @@ async function checkWidths(page, label) {
     await page.setViewportSize({ width, height });
     const fits = await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1);
     assert.ok(fits, label + ' overflows at ' + width + 'px');
+    if (await page.locator('[data-portal-brand="youth"]').count()) {
+      const [menu, mark, exit] = await Promise.all(['.portal-menu', '.portal-brand img', '#account-sign-out']
+        .map(selector => page.locator(selector).boundingBox()));
+      assert.ok(mark.width > 0 && mark.height > 0 && menu.x + menu.width <= mark.x && mark.x + mark.width <= exit.x,
+        'Youth logo must fit between Menu and Sign out at ' + width + 'px');
+    }
   }
 }
 
@@ -187,6 +228,17 @@ async function checkSection(page, profile, section) {
   assert.deepEqual(await destinations(page.locator('#member-dock a, #member-more a')),
     await destinations(dashboard.locator('.account-tiles a')), label + ' dock matches cards');
   assert.ok((await dashboard.innerText()).trim(), label + ' has content');
+  if (section === 'Youth') {
+    const schedule = '/staff-team-serving.html?org=' + org.id + '&team=youth';
+    assert.equal(brand, 'youth');
+    assert.equal(await images.evaluate(image => image.currentSrc), origin + youthLogo);
+    assert.equal(await page.locator('#account-home-title').innerText(), 'Youth');
+    assert.deepEqual(await dashboard.locator('.account-tiles a').allInnerTexts(), ['Champion Youth schedule']);
+    assert.deepEqual(await dock.locator('a, button').allInnerTexts(), ['Schedule']);
+    assert.deepEqual(await destinations(dock.locator('a')), [schedule]);
+  } else {
+    assert.equal(await page.locator('#member-dock a[href*="team=youth"], .account-tiles a[href*="team=youth"]').count(), 0);
+  }
   if (profile.name === 'finance' && section === 'Outreach') {
     const cities = dashboard.locator('#cities');
     assert.deepEqual(await cities.locator('h3').allInnerTexts(), ['Minden']);
@@ -211,12 +263,14 @@ async function checkSection(page, profile, section) {
     if (section !== 'Connect Team') assert.doesNotMatch(content, /staff-guests/, label);
     if (!['People', 'Connect Team'].includes(section)) assert.doesNotMatch(content, /staff-people/, label);
     if (!profile.sections.includes(family)) assert.doesNotMatch(content, /family hub|family-hub\.html/i, label);
-    if (!profile.sections.includes('Kids')) assert.doesNotMatch(content, /\bkids\b|classrooms/i, label);
+    if (!profile.sections.includes('Kids')) assert.doesNotMatch(content, /\bkids\b|classroom/i, label);
+    if (profile.name === 'linked-spouse') assert.doesNotMatch(content, /household giving|check-in/i, label);
   }
 }
 
 async function checkCalendars(page, profile, capture) {
   const children = profile.name === 'children';
+  const selfOnly = profile.name === 'linked-spouse';
   const person = children ? 'Riley Example' : 'Alex Example';
   const team = children ? 'Music' : 'Welcome';
   const assignment = children ? 'Singer · Confirmed' : 'Host';
@@ -240,33 +294,52 @@ async function checkCalendars(page, profile, capture) {
     assert.match(await events.innerText(), /Greeter · New Year · Pending/);
     assert.match(await events.locator('time').innerText(), /Dec 31, 2026, 8:00 PM CST/);
   } else {
-    assert.match(await month.innerText(), /No serving assignments for December 2026/);
+    assert.match(await month.innerText(), /No family events or serving assignments for December 2026\./);
   }
   await button('Next month').click();
   await month.getByRole('table', { name: 'January 2027' }).waitFor();
-  assert.deepEqual(await dates.allInnerTexts(), ['3']);
-  assert.deepEqual(await events.locator('strong').allInnerTexts(), [person + ' · ' + team]);
-  assert.equal(await events.locator('span').innerText(), assignment);
-  assert.match(await events.locator('time').innerText(), /Jan 3, 2027, 10:00 AM CST/);
+  assert.deepEqual(await dates.allInnerTexts(), selfOnly ? [] : children ? ['3', '5'] : ['3']);
+  assert.equal(await events.count(), selfOnly ? 0 : children ? 2 : 1);
+  if (!selfOnly) {
+    const shift = events.first();
+    assert.equal(await shift.locator('strong').innerText(), person + ' · ' + team);
+    assert.equal(await shift.locator('span').innerText(), assignment);
+    assert.match(await shift.locator('time').innerText(), /Jan 3, 2027, 10:00 AM CST/);
+  }
+  if (children) {
+    const event = await events.nth(1).innerText();
+    assert.match(event, /Winter art class/);
+    assert.match(event, /Riley Example/);
+    assert.match(event, /Jan 5, 2027, 4:00\s+–\s+5:00 PM CST/);
+    assert.doesNotMatch(event, /2027-01-05T/);
+  }
   await checkWidths(page, 'Family calendar');
   await capture('family-calendar', true);
   await page.locator('#family-destinations').getByRole('link', { name: 'Dream Team' }).click();
   await month.getByRole('heading', { name: 'Dream Team calendar' }).waitFor();
   assert.equal(await page.locator('#family-month-name').innerText(), 'January 2027');
-  assert.deepEqual(await events.locator('strong').allInnerTexts(), [team + ' · ' + person]);
-  assert.equal(await events.locator('span').innerText(), assignment);
-  assert.doesNotMatch(await month.innerText(), /@example|giving|2027-01-03T/i);
+  assert.deepEqual(await dates.allInnerTexts(), selfOnly ? [] : ['3']);
+  assert.deepEqual(await events.locator('strong').allInnerTexts(), selfOnly ? [] : [team + ' · ' + person]);
+  if (!selfOnly) assert.equal(await events.locator('span').innerText(), assignment);
+  assert.doesNotMatch(await month.innerText(), /Winter art class|@example|giving|2027-01-03T/i);
   await checkWidths(page, 'Dream Team calendar');
   await capture('dream-team-calendar', true);
   await button('Next month').click();
   assert.match(await month.innerText(), /No serving assignments for February 2027/);
   await button('Previous month').click();
-  assert.equal(await events.count(), 1);
+  assert.equal(await events.count(), selfOnly ? 0 : 1);
   await button('This month').click();
   assert.equal(await page.locator('#family-month-name').innerText(), 'December 2026');
   await page.locator('#family-destinations').getByRole('link', { name: 'Household' }).click();
   await month.waitFor({ state: 'hidden' });
   assert.equal(await events.count(), 0);
+  if (selfOnly) {
+    const household = page.locator('#household');
+    assert.equal(await household.locator('.family-member').count(), 1);
+    assert.match(await household.innerText(), /Jordan Example/);
+    assert.doesNotMatch(await page.locator('body').innerText(), /Riley|Alex|household giving|classroom|check-in|\bkids\b/i);
+    await capture('own-household-record', true);
+  }
   await page.goto(origin + home);
 }
 
@@ -303,6 +376,15 @@ try {
         await checkSection(page, profile, section);
         await capture(section.toLowerCase().replaceAll(' ', '-'), section === 'Outreach' && profile.name === 'finance');
         if (section === family) await checkCalendars(page, profile, capture);
+        if (section === 'Youth') {
+          await page.locator('#member-dock').getByRole('link', { name: 'Schedule' }).click();
+          const schedule = page.locator('#team-serving-workspace');
+          await schedule.getByText('Jordan Example · Host').waitFor();
+          assert.match(await schedule.innerText(), /Champion Youth assignments/);
+          assert.equal(await schedule.locator('option').count(), 1);
+          assert.equal(await schedule.locator('button, details').count(), 0);
+          await page.goto(origin + home);
+        }
       }
       if (profile.name === 'member') {
         await page.goto(origin + '/family-hub.html#calendar');

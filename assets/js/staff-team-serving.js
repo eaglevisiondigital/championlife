@@ -10,9 +10,12 @@
   const noAccess = 'Your account has no team schedule access. Ask your team leader to check your access.';
   const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
   const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const orgParam = new URLSearchParams(location.search).get('org') || '';
+  const params = new URLSearchParams(location.search);
+  const orgParam = params.get('org') || '';
   const preferredOrg = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(orgParam) ? orgParam.toLowerCase() : null;
-  const servingPath = '/staff-team-serving.html' + (preferredOrg ? '?org=' + preferredOrg : '');
+  const youthSchedule = root.id === 'team-serving-workspace' && params.get('team') === 'youth';
+  const servingPath = '/staff-team-serving.html' + (preferredOrg ? '?org=' + preferredOrg : '') +
+    (youthSchedule && preferredOrg ? '&team=youth' : '');
   const signInPath = '/account/champion-life/sign-in?' + new URLSearchParams({ next: servingPath });
   const localDateTime = date => new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
   const button = label => el('button', label, { type: 'button', class: 'campaign-button' });
@@ -238,7 +241,10 @@
   async function loadTeams(isSignedIn, org) {
     const { teams } = await request('context');
     if (!isSignedIn()) return;
-    const allowed = org ? teams.filter(team => team.organization_id === org) : teams;
+    // A Youth bookmark may only narrow the current grants. Never fall back
+    // to another organization or team when the requested schedule is gone.
+    const allowed = teams.filter(team => (!org || team.organization_id === org) &&
+      (!youthSchedule || (preferredOrg && team.organization_id === preferredOrg && team.team_key === 'youth')));
     if (!allowed.length) return showState(noAccess);
     renderWorkspace(allowed, isSignedIn);
   }

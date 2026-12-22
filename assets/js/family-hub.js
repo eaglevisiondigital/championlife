@@ -54,6 +54,7 @@
     schedule = [];
     destinations.hidden = true;
     monthView.hidden = true;
+    householdView.hidden = false;
     monthEvents.replaceChildren();
     status.textContent = message;
     intake.hidden = true;
@@ -202,15 +203,32 @@
     const seen = new Set();
     const dates = new Map();
     const shiftKey = (person, team, role, starts) => JSON.stringify([person, team, role, Date.parse(starts)]);
-    function add(entry, person, team, role) {
+    function add(entry, person, team, role, event = false) {
+      if (!entry.starts_at) return;
       const starts = new Date(entry.starts_at);
       if (!Number.isFinite(starts.getTime())) return;
-      const zone = entry.time_zone || undefined;
-      if (!dates.has(zone)) dates.set(zone, new Intl.DateTimeFormat('en-US', { timeZone: zone }));
-      const fields = dates.get(zone).formatToParts(starts);
-      const date = Object.fromEntries(fields.map(part => [part.type, Number(part.value)]));
+      let zone = entry.time_zone || undefined;
+      if (!dates.has(zone)) {
+        try {
+          dates.set(zone, new Intl.DateTimeFormat('en-US', { timeZone: zone }));
+        } catch {
+          // Older campaign data can have an unrecognized zone. Keep the instant.
+          zone = undefined;
+          dates.set(zone, new Intl.DateTimeFormat('en-US'));
+        }
+      }
+      // Compare calendar dates in the event's zone. The end instant is exclusive,
+      // so a midnight finish does not mark the following day.
+      function dayKey(instant) {
+        const parts = dates.get(zone).formatToParts(instant);
+        const { year, month, day } = Object.fromEntries(parts.map(part => [part.type, Number(part.value)]));
+        return Date.UTC(year, month - 1, day);
+      }
       const state = { confirmed: 'Confirmed', pending: 'Pending' }[entry.state];
-      entries.push({ date, starts, zone, person, team, role, service: entry.service_name, state });
+      const ends = Date.parse(entry.ends_at) > starts.getTime() ? new Date(entry.ends_at) : null;
+      const firstDay = dayKey(starts);
+      const lastDay = ends ? dayKey(ends.getTime() - 1) : firstDay;
+      entries.push({ firstDay, lastDay, starts, ends, zone, person, team, role, event, service: entry.service_name, state });
     }
     for (const household of households) {
       const combined = new Set();
@@ -221,6 +239,13 @@
       }
       for (const member of household.members) {
         const person = [member.first_name, member.last_name].filter(Boolean).join(' ');
+        for (const event of Array.isArray(member.events) ? member.events : []) {
+          if (!event?.key || !event.name || !member.id) continue;
+          const key = JSON.stringify([household.organization_id, member.id, event.key]);
+          if (seen.has(key)) continue;
+          seen.add(key);
+          add(event, person, event.name, null, true);
+        }
         for (const entry of member.serving) {
           if (entry.id && seen.has(entry.id)) continue;
           if (entry.id) seen.add(entry.id);
@@ -239,7 +264,10 @@
     const last = new Date(first.getFullYear(), first.getMonth() + 1, 0);
     const label = first.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
     monthName.textContent = label;
-    const items = schedule.filter(({ date }) => date.year === first.getFullYear() && date.month === first.getMonth() + 1);
+    const dreamTeam = location.hash === '#dream-team';
+    const dayKey = day => Date.UTC(first.getFullYear(), first.getMonth(), day);
+    const items = schedule.filter(item => (!dreamTeam || !item.event) &&
+      item.firstDay <= dayKey(last.getDate()) && item.lastDay >= dayKey(1));
     const grid = element('table');
     grid.setAttribute('aria-labelledby', monthName.id);
     const header = grid.createTHead().insertRow();
@@ -249,7 +277,6 @@
       header.append(cell);
     }
     const body = grid.createTBody();
-    const days = new Set(items.map(item => item.date.day));
     for (let day = 1 - first.getDay(); day <= last.getDate();) {
       const week = body.insertRow();
       for (let i = 0; i < 7; i++, day++) {
@@ -257,7 +284,8 @@
         if (day < 1 || day > last.getDate()) continue;
         cell.textContent = day;
         if (!monthOffset && day === now.getDate()) cell.setAttribute('aria-current', 'date');
-        if (days.has(day)) {
+        const key = dayKey(day);
+        if (items.some(item => item.firstDay <= key && key <= item.lastDay)) {
           cell.className = 'family-scheduled';
           cell.setAttribute('aria-label', day + ', scheduled');
         }
@@ -266,14 +294,17 @@
     const agenda = element('ol', null, 'family-agenda');
     for (const item of items) {
       const row = element('li');
-      const time = element('time', inZone(item.zone).format(item.starts));
+      const formatter = inZone(item.zone);
+      const time = element('time', item.ends ? formatter.formatRange(item.starts, item.ends) : formatter.format(item.starts));
       time.dateTime = item.starts.toISOString();
-      const names = location.hash === '#dream-team' ? [item.team, item.person] : [item.person, item.team];
-      row.append(time, element('strong', names.filter(Boolean).join(' · ')),
-        element('span', [item.role, item.service, item.state].filter(Boolean).join(' · ')));
+      const names = dreamTeam ? [item.team, item.person] : [item.person, item.team];
+      row.append(time, element('strong', names.filter(Boolean).join(' · ')));
+      const details = [item.role, item.service, item.state].filter(Boolean);
+      if (details.length) row.append(element('span', details.join(' · ')));
       agenda.append(row);
     }
-    monthEvents.replaceChildren(grid, items.length ? agenda : element('p', 'No serving assignments for ' + label + '.'));
+    const empty = dreamTeam ? 'No serving assignments for ' : 'No family events or serving assignments for ';
+    monthEvents.replaceChildren(grid, items.length ? agenda : element('p', empty + label + '.'));
   }
 
   function showDestination() {
@@ -333,14 +364,19 @@
       panel.append(members);
       fragment.append(panel);
     }
-    schedule = calendarEntries(households);
+    // A direct calendar bookmark must meet the same rule as the account drawer.
+    // An older response can only prove the manager's own link to a child.
+    const eligible = households.filter(home => home.members.some(member => member.is_viewer === true) &&
+      (home.family_hub_eligible === true || (home.family_hub_eligible === undefined &&
+        home.is_family_manager === true && home.members.some(member => member.is_viewer === false && member.relationship === 'child'))));
+    schedule = calendarEntries(eligible);
     output.replaceChildren(fragment);
-    destinations.hidden = !households.length;
+    destinations.hidden = !eligible.length;
     showDestination();
     status.textContent = message || (households.length ? '' : 'Your account is linked. There is no active household record yet.');
     intake.hidden = useTenantContext || households.length > 0;
-    kidsCheckIn.hidden = !households.some(household => household.is_family_manager === true &&
-      household.members.some(member => !member.is_viewer && member.relationship === 'child'));
+    kidsCheckIn.hidden = !eligible.some(household => household.is_family_manager === true &&
+      household.members.some(member => member.is_viewer === false && member.relationship === 'child'));
     const tenantId = households[0]?.organization_id;
     kidsCheckIn.href = '/classroom-check-in.html' + (tenantId ? '?' + new URLSearchParams({ organization: tenantId }) : '');
   }

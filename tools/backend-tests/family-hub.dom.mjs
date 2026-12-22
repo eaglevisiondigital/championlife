@@ -23,7 +23,7 @@ const spouse = {
     background_check_passed: false, warning: 'Background check required for Champion Youth.'}]
 };
 const kid = {
-  first_name: 'Synthetic', last_name: 'Child', relationship: 'child', age: 7, birth_date: '2019-02-12',
+  first_name: 'Synthetic', last_name: 'Child', relationship: 'child', is_viewer: false, age: 7, birth_date: '2019-02-12',
   grade: 'Second grade', serving: []
 };
 const managerView = [{
@@ -32,7 +32,7 @@ const managerView = [{
   members: [primary, spouse, kid]
 }];
 const spouseView = [{
-  name: 'Synthetic Family', is_family_manager: false, members: [{...spouse, is_viewer: true}]
+  name: 'Synthetic Family', is_family_manager: false, family_hub_eligible: true, members: [{...spouse, is_viewer: true}]
 }];
 let actor = 'manager';
 let notify;
@@ -161,6 +161,31 @@ try {
     assert.equal([...month.querySelectorAll('.family-scheduled')].at(-1).textContent, String(last));
   });
 
+  const event = {
+    key: 'platform:registered', name: 'Camp <img src=x>', time_zone: 'UTC',
+    starts_at: new Date(Date.UTC(now.getFullYear(), now.getMonth() + 1, 0, 23)).toISOString(),
+    ends_at: new Date(Date.UTC(now.getFullYear(), now.getMonth() + 1, 3)).toISOString()
+  };
+  Object.assign(kid, { id: 'child', events: [event, event, { ...event, key: 'invalid', starts_at: null }] });
+  managerView[0].family_hub_eligible = true;
+  window.location.hash = 'calendar';
+  find('family-refresh').click();
+  await wait();
+  check('one registered event can span two months and a midnight finish leaves the next day clear', () => {
+    assert.equal(agenda().filter(line => line.includes('Camp <img src=x>')).length, 1);
+    assert.equal(month.querySelector('img'), null);
+    find('family-next').click();
+    assert.deepEqual([...month.querySelectorAll('.family-scheduled')].map(cell => cell.textContent), ['1', '2']);
+    assert.equal(agenda().filter(line => line.includes('Camp <img src=x>')).length, 1);
+  });
+  window.location.hash = 'dream-team';
+  await wait();
+  check('the monthly Dream Team view excludes all registered events', () => {
+    assert.doesNotMatch(month.textContent, /Camp/);
+    assert.deepEqual([...month.querySelectorAll('.family-scheduled')].map(cell => cell.textContent), ['2']);
+    find('family-today').click();
+  });
+
   holdNext = true;
   find('family-refresh').click();
   await wait();
@@ -186,6 +211,24 @@ try {
   await wait();
   check('household navigation restores details and clears calendar rows', () => {
     assert.equal(find('household').hidden, false);
+    assert.equal(month.textContent, '');
+  });
+  spouseView[0].family_hub_eligible = false;
+  window.location.hash = 'calendar';
+  find('family-refresh').click();
+  await wait();
+  check('loss of calendar eligibility also closes a bookmarked month', () => {
+    assert.equal(find('family-destinations').hidden, true);
+    assert.equal(find('family-month').hidden, true);
+    assert.equal(month.textContent, '');
+    assert.equal(find('household').hidden, false);
+  });
+  delete spouseView[0].family_hub_eligible;
+  find('family-refresh').click();
+  await wait();
+  check('a legacy response with no linked child cannot open the calendar by bookmark', () => {
+    assert.equal(find('family-destinations').hidden, true);
+    assert.equal(find('family-month').hidden, true);
     assert.equal(month.textContent, '');
   });
   window.location.hash = '';
