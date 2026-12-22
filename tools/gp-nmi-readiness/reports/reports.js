@@ -240,6 +240,7 @@
       byId('as-of').textContent = 'Report unavailable';
       byId('issue').textContent = snapshot ?
         'This TEST snapshot could not be verified. Request a new report from the finance team.' :
+        !byId('staff-logout').hidden ? 'Your TEST report is unavailable. Check your finance permissions or sign out.' :
         'Sign in through the TEST staff workspace with finance access, then refresh. Only verified TEST reports can be displayed.';
       byId('issue').hidden = false;
     } finally {

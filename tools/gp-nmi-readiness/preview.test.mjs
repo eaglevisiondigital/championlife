@@ -30,6 +30,7 @@ const base = {
 };
 const site = {NMI_GIVING_PUBLIC_SITE_KEY:'fixture_widget_public_only'};
 const pub = {CHAMPION_PREVIEW_SUPABASE_PUBLISHABLE_KEY:'sb_publishable_fixture_unused'};
+const financeSdkFixture="("+financeFixture.toString()+")("+JSON.stringify(project)+","+JSON.stringify(pub.CHAMPION_PREVIEW_SUPABASE_PUBLISHABLE_KEY)+");";
 const ready = {...base,...site,...pub};
 
 const root = await mkdtemp(join(tmpdir(),'gp-preview-test-'));
@@ -94,7 +95,7 @@ try {
     const files = (await readdir(output,{recursive:true,withFileTypes:true}))
       .filter(entry=>entry.isFile()).map(entry=>join(entry.parentPath,entry.name).slice(output.length+1));
     const reports=['staff-giving-reports.html','giving-reports/index.html','giving-reports/reports.css',
-      'giving-reports/reports.js','giving-reports/source.js'];
+      'giving-reports/reports.js','giving-reports/source.js','staff-giving-sign-in.html'];
     assert.deepEqual(files.sort(),[...expected,...(enabled?[partnerLogo,...partnerPaths.map(pageFile),...reports]:[])].sort());
     if(enabled){
       assert.equal(await read(reports[0]),await read(reports[1]));
@@ -170,7 +171,7 @@ async function offlineBrowser(enabled,files,headers) {
         if (files.has(file)) return route.fulfill({path:join(output,file),contentType:types[extname(file)],
           headers:{'Content-Security-Policy':csp}});
       }
-      if (url.href==='https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2') return js('');
+      if (url.href==='https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2') return js(new URL(request.frame().url()).pathname.startsWith('/staff-giving-') ? financeSdkFixture : '');
       if (url.href===project+'/functions/v1/nmi-giving' && enabled && request.method()==='POST') {
         actions.push(request.postDataJSON());
         if(request.headers().apikey !== pub.CHAMPION_PREVIEW_SUPABASE_PUBLISHABLE_KEY) errors.push('apikey mismatch');
@@ -215,21 +216,8 @@ async function offlineBrowser(enabled,files,headers) {
       await page.goto(origin+'/staff-giving-reports.html');
       await page.getByText(/Sign in through the TEST staff workspace/).waitFor();
       assert.equal(await page.locator('#report').isVisible(),false);
-      const checked=await page.evaluate(async()=>{
-        let calls=0;
-        window.ChampionLifeAuth={getSession:async()=>({user:{id:'local-analyst'}}),client:{
-          async rpc(name){
-            if(name!=='gp_test_giving_report')throw Error('unexpected RPC');
-            calls++;
-            return {data:{merchant:'1376550',sandbox:true}};
-          }
-        }};
-        const allowed=await window.readGivingReport();
-        window.CHAMPION_LIFE_SUPABASE.url='https://other.invalid';
-        const rejected=await window.readGivingReport().then(()=>false,()=>true);
-        return {allowed,rejected,calls};
-      });
-      assert.deepEqual(checked,{allowed:{merchant:'1376550',sandbox:true},rejected:true,calls:1});
+      await verifyFinance(page,alternate);
+      assert.deepEqual(actions,[{action:'form',organization_id:organization,form_id:form}]);
     } else {
       await page.goto(origin+checkout);
       await page.getByRole('heading',{name:'Test checkout on hold'}).waitFor();
@@ -272,4 +260,94 @@ async function verifyPartnerPages(page,actions) {
       assert.deepEqual(actions,[{action:'form',organization_id:organization,form_id:form}]);
     }
   }
+}
+
+// The SDK seam is local. Simulate a session across full page navigations,
+// including loss of authorization while the staff user is still signed in.
+function financeFixture(project,key){
+  window.supabase = {createClient(url,pub,{auth}){
+    if(url!==project || pub!==key || auth.storage!==sessionStorage || auth.detectSessionInUrl!==false ||
+      auth.storageKey!=='gp-237-finance') throw Error('Unpinned finance client');
+    const session=()=>sessionStorage.getItem(auth.storageKey)?{user:{id:'local-analyst'}}:null;
+    return {
+      auth:{
+        async getSession(){return {data:{session:session()}}},
+        async signInWithPassword({email,password}){
+          if(email!=='staff@example.invalid'||password!=='local-fixture-only')return {error:{message:'private error'}};
+          sessionStorage.setItem(auth.storageKey,'user');
+          return {data:{session:session()}};
+        },
+        async signOut({scope}){
+          if(scope!=='local')throw Error('Wrong scope');
+          sessionStorage.setItem('logout','called');
+          if(sessionStorage.failLogout)return {error:{}};
+          sessionStorage.removeItem(auth.storageKey);
+          return {};
+        }
+      },
+      async rpc(name){
+        if(name!=='gp_test_giving_report'||!session())throw Error('Unexpected RPC');
+        if(sessionStorage.denied)return {error:{message:'private grant error'}};
+        return {data:{merchant:'1376550',sandbox:true,timezone:'UTC',as_of:'2026-12-22T18:00:00Z',
+          entries:[],recurring:[],queue:[],can_export:false,
+          funds:['1211','1212','21132','21131','1217','1214','1215','4144'].map(code=>({name:'Fund '+code,code,mapped:false}))}};
+      }
+    };
+  }};
+};
+async function verifyFinance(page,alternate) {
+  const login='/staff-giving-sign-in.html', report='/staff-giving-reports.html';
+  const email=page.getByLabel('TEST staff email'), password=page.getByLabel('Password');
+  const submit=page.getByRole('button',{name:'Sign in to reports'});
+  const logout=page.getByRole('button',{name:'Sign out'});
+  await page.getByRole('link',{name:'Staff sign-in'}).click();
+  assert.equal(page.url(),origin+login);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  assert.equal(await page.locator('input[name]').count(),0);
+  await email.fill('staff@example.invalid');
+  await password.fill('wrong');
+  await submit.click();
+  await page.getByText(/Sign-in failed/).waitFor();
+  assert.equal(await password.inputValue(),'');
+  assert.doesNotMatch(await page.locator('body').innerText(),/private error/);
+  await password.fill('local-fixture-only');
+  await submit.click();
+  await page.locator('#report:visible').waitFor();
+  assert.equal(page.url(),origin+report);
+  assert.equal(await page.locator('#usd').innerText(),'$0.00');
+  assert.equal(await page.locator('#export').isVisible(),false);
+  assert.equal(await page.evaluate(()=>localStorage.length),0);
+  // A configuration change cannot redirect report traffic to another project.
+  const blocked=await page.evaluate(async expected=>{
+    window.CHAMPION_LIFE_SUPABASE.url='https://other.invalid';
+    try { await window.readGivingReport(); return false; }
+    catch { return true; }
+    finally { window.CHAMPION_LIFE_SUPABASE.url=expected; }
+  },project);
+  assert.equal(blocked,true);
+  await page.evaluate(()=>{sessionStorage.denied='yes'});
+  await page.getByRole('button',{name:'Refresh'}).click();
+  await page.getByText(/Check your finance permissions/).waitFor();
+  assert.equal(await page.locator('#report').isVisible(),false);
+  assert.equal(await page.locator('#grid').innerText(),'');
+  await logout.click();
+  await submit.waitFor();
+  assert.equal(await page.evaluate(()=>sessionStorage.logout),'called');
+  await page.goto(origin+report);
+  await page.getByRole('link',{name:'Staff sign-in'}).waitFor();
+  assert.equal(await page.locator('#report').isVisible(),false);
+  await page.goto(alternate+login);
+  assert(await submit.isDisabled());
+  assert(await password.isDisabled());
+  await page.goto(origin+login+'?next=https://other.invalid/');
+  await email.fill('staff@example.invalid');
+  await password.fill('local-fixture-only');
+  await submit.click();
+  await logout.waitFor();
+  assert.equal(page.url(),origin+report);
+  await page.evaluate(()=>{sessionStorage.failLogout='1'});
+  await logout.click();
+  await page.getByText(/Server sign-out could not be confirmed/).waitFor();
+  assert.equal(await page.evaluate(()=>sessionStorage.getItem('gp-237-finance')),null);
+  console.log('PASS standalone TEST sign-in, wrong password, signed-in report, permission denial, logout, wrong origin and fixed destination. Offline SDK fixture.');
 }

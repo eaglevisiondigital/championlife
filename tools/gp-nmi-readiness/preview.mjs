@@ -54,7 +54,7 @@ footer{margin-top:2rem;border-top:1px solid #bbcec8;padding-top:1rem;font-size:.
 ${enabled?'<p>For supervised testing only. Use synthetic donor details and approved NMI test cards.</p><a href="'+donor.replace('&','&amp;')+'">Check test availability</a>':'<p>Owner setup is pending. Payment entry is disabled. No donation can be made on this page.</p>'}
 ${enabled?'<nav aria-label="Partner pages"><a href="/give.html">Champion Life giving</a><a href="/outreach-partner.html">SowGo Outreach giving</a></nav>':''}
 <footer>Acceptance preview 237 &nbsp;·&nbsp; Build ${sha.slice(0,12)}
-${enabled?'<p><a href="/staff-giving-reports.html">Staff giving reports</a></p>':''}</footer></main></body></html>`;
+${enabled?'<p><a href="/staff-giving-reports.html">Staff giving reports</a> <a href="/staff-giving-sign-in.html">Staff sign-in</a></p>':''}</footer></main></body></html>`;
 }
 export async function buildGivingPreview({root,env,output}) {
   const {publishableKey,...config}=resolvePreview(env);
@@ -84,17 +84,18 @@ export async function buildGivingPreview({root,env,output}) {
     Object.assign(files,partnerPages(donor));
     // Publish only the staff UI. All data is fetched with a signed-in staff session.
     const reportDir=fileURLToPath(new URL('./reports',import.meta.url));
-    for(const file of ['index.html','reports.js','reports.css','source.js']){
+    for(const file of ['index.html','reports.js','reports.css','source.js','sign-in.html']){
       const src=join(reportDir,file);
       if(await realpath(src)!==src)throw Error('Unexpected report symlink.');
-      files['giving-reports/'+file]=await readFile(src,'utf8');
+      files[file==='sign-in.html'?'staff-giving-sign-in.html':'giving-reports/'+file]=await readFile(src,'utf8');
     }
     const scripts=['https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2','/assets/js/supabase-config.js',
-      '/assets/js/champion-life-auth.js','/giving-reports/source.js'];
+      '/giving-reports/source.js'].map(src=>'<script src="'+src+'"></script>').join('\n');
+    files['staff-giving-sign-in.html']=files['staff-giving-sign-in.html'].replace('<!-- REPORT_SOURCE -->',scripts);
     const pageHtml=files['giving-reports/index.html'];
     if(pageHtml.split('<!-- REPORT_SOURCE -->').length!==2)throw Error('Report source marker missing.');
     files['staff-giving-reports.html']=files['giving-reports/index.html']=pageHtml
-      .replace('<!-- REPORT_SOURCE -->',scripts.map(src=>'<script src="'+src+'"></script>').join('\n'))
+      .replace('<!-- REPORT_SOURCE -->',scripts)
       .replace('href="reports.css"','href="/giving-reports/reports.css"')
       .replace('src="reports.js"','src="/giving-reports/reports.js"');
   }
