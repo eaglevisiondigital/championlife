@@ -88,11 +88,13 @@ function alerts(t) {
 test('text alerts require 10 to 15 digits even if email is also selected', t => {
   const a = alerts(t);
   a.sms.click();
+  a.phone.addEventListener('invalid', event => assert.ok(event.defaultPrevented));
   for (const value of ['abc', '8505550142x', '850555014', '8505550142123456', '   ']) {
     a.enter(value);
     a.submit();
     assert.equal(a.phone.validity.valid, false);
     assert.equal(a.error.hidden, false);
+    assert.equal(a.phone.ownerDocument.activeElement, a.phone);
     assert.equal(a.posts.length, 0);
   }
   a.email.click();
