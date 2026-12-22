@@ -33,10 +33,21 @@ function identity(staff) {
   return {user,expires_at:exp,token_type:'bearer',refresh_token:'fixture',
     access_token:part({alg:'HS256',typ:'JWT'})+'.'+part({sub:user.id,exp})+'.fixture'};
 }
-const captures=[], results=[], files={}, stats={origin, date:'2026-12-26',timezone:'America/Chicago',previewHead:'48817b7e83097db83f9df0f3550153b14c8afa3b',files,results,captures};
+const captures=[], results=[], files={}, stats={origin, date:'2026-12-26',timezone:'America/Chicago',previewHead:'2ab2e4acc537cf4fccf97fd477fa03a9469322fe',files,results,captures};
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH});
 stats.browser=browser.version();
 const probe = await browser.newContext();
+if (!process.env.LOCAL_CHECK) {
+  const match=body=>body.match(/<script>\s*([\s\S]*?renderSchedule\(\)[\s\S]*?)<\/script>/)?.[1]?.trim();
+  const code=match(await readFile('food.html','utf-8'));
+  assert.ok(code);
+  for(let tries=0;tries<36;tries++){
+    const check=await probe.request.get(origin+'/food',{maxRedirects:0,timeout:12000});
+    if(check.status()===200 && match(await check.text())===code)break;
+    if(tries===35)throw Error('New preview script unavailable');
+    await new Promise(res=>setTimeout(res,5000));
+  }
+}
 const response=await probe.request.get(origin+config,{maxRedirects:0});
 assert.equal(response.status(),200);
 assert.match(await response.text(),/window\.CHAMPION_LIFE_SUPABASE = null;/);

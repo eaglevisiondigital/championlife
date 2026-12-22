@@ -316,7 +316,7 @@ export function verifyIntegrationInventory({read,readRevision,files,nmiOrder,mig
    assert.equal(blob(readRevision('fdcf6a78d77af565a7a844f8ae2ada846f556bb5',name)),hash,'Guest links before #233');
    assert.equal(blob(readRevision('50dbecfe4bc9fee288876adf218cb4bc33d94b12',name)),'3a789ec3bf0ab7085b8a13f1f605a0ecc3e3bc8a','Published guest links after #233');
    assert.equal(blob(readRevision('d65d81ca7b743e042bc9a20f082888ac336329a9',name)),'9f7bb6117f8ba514300b30621cee46320ffa4a45','Dec 26 food pickup schedule');
-   assert.equal(blob(beforeGuestIntake(name)),'0e9053307deae57a722f735fcb9202b2dab6c75c','Dec 26 food alert form');
+   assert.equal(blob(beforeGuestIntake(name)),'abd0a6a3e405da083dbc7068be0899bae5692bbf','Dec 26 food alert form');
    continue;
   }
   assert.equal(blob(beforeGuestIntake(name)),hash,'Guest flow candidate file: '+name);

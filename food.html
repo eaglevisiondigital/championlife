@@ -390,10 +390,14 @@
     }
   }
   phone.addEventListener('input', checkPhone);
-  phone.addEventListener('invalid', () => {
+  phone.addEventListener('invalid', event => {
     if(phone.validity.customError){
+      // Use the inline correction without a second browser popup over it.
+      event.preventDefault();
       phoneError.hidden = false;
       phone.setAttribute('aria-describedby', phoneError.id);
+      const firstInvalid = Array.from(form.elements).find(field => field.willValidate && !field.validity.valid);
+      if(firstInvalid === phone) phone.focus();
     }
   });
   form.addEventListener('change', e => {
