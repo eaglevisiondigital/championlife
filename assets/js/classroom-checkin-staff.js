@@ -71,7 +71,7 @@
     const key = /^(infants?|nursery|toddlers?|early elementary|k *[-–] *2)$/i.test(room) ? 'lion'
       : /^(upper elementary|3 *[-–] *5|level up)$/i.test(room) ? 'crown' : null;
     if (!key) return node;
-    const src = new Map(printer.roomLogos(slug)).get(key);
+    const src = window.ClassroomCheckinTenantArtwork?.[slug]?.screenLogos?.[key];
     if (src) {
       const logo = el('img', null, { class: 'classroom-room-logo', src, alt: '' });
       logo.addEventListener('error', () => logo.remove());

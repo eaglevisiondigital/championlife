@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFile, readdir, mkdtemp, mkdir, writeFile, rm, symlink } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
@@ -66,7 +67,7 @@ const roomConfiguration = { window: {} };
 vm.runInNewContext(await readFile(path.join(root, 'assets/js/classroom-checkin-room-configuration.js'), 'utf8'), roomConfiguration);
 for (const tenantArtwork of Object.values(roomConfiguration.window.ClassroomCheckinTenantArtwork)) {
   assert.equal(Object.hasOwn(tenantArtwork, 'rooms'), false, 'Room configuration belongs to the tenant database');
-  for (const image of Object.values(tenantArtwork.labelLogos)) {
+  for (const image of [...Object.values(tenantArtwork.labelLogos), ...Object.values(tenantArtwork.screenLogos ?? {})]) {
     assert(manifest.includes(image.slice(1)), `Unpublished classroom logo ${image}`);
   }
 }
@@ -103,6 +104,15 @@ async function inventory(dir, prefix = '') {
 assert.deepEqual(await inventory(path.join(root, 'dist')), [...manifest].sort());
 await buildSite({ root, env: { CONTEXT: 'deploy-preview' } });
 assert.deepEqual(await inventory(path.join(root, 'dist')), [...manifest, '_headers', 'robots.txt'].sort());
+// Check the original color artwork in the published build, separate from thermal labels.
+const { screenLogos } = roomConfiguration.window.ClassroomCheckinTenantArtwork['champion-life'];
+for (const [key, checksum] of Object.entries({
+  crown: '7c86029e241adef5f6ee8684205bbd7cd92c1ad44e37d8980369cce177348a03',
+  lion: 'efa157bbe3daa81cc498d060ef27497c8ae9e7f17b1f23dd0b2b174fcc5853b7',
+})) {
+  const bytes = await readFile(path.join(root, 'dist', screenLogos[key]));
+  assert.equal(createHash('sha256').update(bytes).digest('hex'), checksum, screenLogos[key]);
+}
 const blocked = await readFile(path.join(root, 'dist', configPath), 'utf8');
 assert(!blocked.includes(production.url));
 assert(!blocked.includes(production.publishableKey));

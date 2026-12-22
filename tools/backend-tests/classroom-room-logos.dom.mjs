@@ -11,8 +11,8 @@ const names = ['Infants', 'Toddlers', 'Early Elementary', 'Upper Elementary', 'L
 const rooms = names.map((name, index) => ({
   id: String(index), organization_id: church.id, name, campus: 'Main', time_zone: 'America/Chicago'
 }));
-const lion = '/assets/images/champion-kids-logo-lion-bw.png';
-const crown = '/assets/images/champion-kids-logo-crown-bw.png';
+const lion = '/brand-assets/champion-life/kids/champion-kids-logo-lion-color.jpg';
+const crown = '/brand-assets/champion-life/kids/champion-kids-logo-crown-color.jpg';
 
 async function open(t, { organizations = [], assigned = rooms, query = 'teacher=1', site = {} } = {}) {
   const { window } = new JSDOM(read('staff-classroom-check-in.html'), {
