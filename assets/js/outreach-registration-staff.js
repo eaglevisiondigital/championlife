@@ -25,7 +25,7 @@
   const signedOut = status === 401;
   const panel = el('section',null,{class:'campaign-denied'});
   panel.append(
-   el('img',null,{src:'assets/images/logo-gold.png',alt:'Champion Life'}),
+   el('img',null,{src:'assets/images/sowgo-logo-light.png',alt:'SowGo'}),
    el('span','STAFF ACCESS',{class:'eyebrow'}),
    el('h1',signedOut?'Sign In to Continue':'Registration Access Unavailable'),
    el('p',signedOut?'Sign in with your authorized Outreach staff account.':'You do not have access to this campaign registration workspace.'),

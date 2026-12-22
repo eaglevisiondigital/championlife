@@ -204,3 +204,86 @@ body.staff-portal:has(.staff-home) { background: var(--portal-bg); color: var(--
 .staff-portal .partner-workspace { width: 100%; }
 
 .staff-portal[data-portal-brand="sowgo"] :is(button, a).campaign-gold { background: white; border-color: var(--portal-accent); color: var(--portal-ink); }
+
+/* Only the staff campaign tools and the SowGo People workspace use this palette.
+   Financial, Partners, church follow-up and printed rosters keep their own styles. */
+@media screen {
+  body.staff-portal[data-portal-brand="sowgo"]:has(
+    #outreach-registration-staff, #staff-volunteers, #outreach-people,
+    #outreach-team-travel, #outreach-prechecklist-staff, #outreach-campaign-email
+  ) {
+    background: var(--portal-bg);
+
+    & .staff-topbar { border-bottom-color: var(--portal-bar); }
+    & :is(.staff-campaign-tools a, .campaign-footer) { color: var(--portal-ink); border-color: var(--portal-bar); }
+    & :is(.staff-skip, .staff-session-message) { background: white; color: var(--portal-ink); }
+    & :is(.staff-topbar, .staff-campaign-tools) :focus-visible,
+    & .staff-skip:focus-visible { outline-color: var(--portal-accent); }
+
+    /* Decisions & Discipleship is a church panel embedded between campaign panels. */
+    & :is(#staff-main:not(:has(#outreach-registration-staff)), #outreach-registration-staff > :not([data-decisions-section])) {
+      --staff-panel: white;
+      --staff-raised: var(--portal-bg);
+      --staff-line: color-mix(in srgb, var(--portal-ink) 26%, white);
+      --staff-muted: color-mix(in srgb, var(--portal-ink) 80%, white);
+      --staff-gold: var(--portal-ink);
+      --campaign-gold: var(--portal-accent);
+      --campaign-ink: var(--portal-ink);
+      --campaign-line: var(--staff-line);
+      color: var(--portal-ink);
+
+      & :is(h1, h2, h3, h4, label, .registration-required, .registration-status, .registration-reference,
+            .staff-contact-progress strong, .team-note) { color: var(--portal-ink); }
+      & .staff-empty::first-line { color: var(--portal-ink); }
+      & :is(.staff-empty, .team-card, .registration-waiver, .team-badge) {
+        background: white;
+        color: var(--portal-ink);
+        border-color: var(--staff-line);
+      }
+      & :is(.team-table th, .team-table td, .team-empty, .registration-print th, .registration-print td) { border-color: var(--staff-line); }
+      &:is(.registration-summary, .registration-confirmation) { border-top-color: var(--portal-accent); }
+      & :is(.registration-message, .team-warning, .registration-counts),
+      &:is(.registration-message, .campaign-status) {
+        background: white;
+        color: var(--portal-ink);
+        border-left-color: var(--portal-accent);
+      }
+      & .registration-signature { border-left-color: var(--portal-accent); }
+      & #outreach-campaign-email { --email-gold: var(--portal-ink); }
+      & :is(input, select, textarea) {
+        color-scheme: light;
+        background-color: white;
+        color: var(--portal-ink);
+        border-color: var(--staff-muted);
+        accent-color: var(--portal-bar);
+      }
+      & :is(input, textarea)::placeholder { color: var(--staff-muted); }
+      & :is(button, .campaign-button, .staff-action) {
+        background: var(--portal-bar);
+        color: white;
+        border-color: var(--portal-bar);
+      }
+      & :is(.campaign-gold, .staff-search button, .team-tabs [aria-current], .staff-contact .staff-action) {
+        background: white;
+        color: var(--portal-ink);
+        border-color: var(--portal-accent);
+        box-shadow: inset 0 -3px var(--portal-accent);
+      }
+      & :is(button, .campaign-button, .staff-action):hover {
+        background: var(--portal-focus);
+        color: white;
+        border-color: var(--portal-accent);
+      }
+      & :focus-visible { outline-color: var(--portal-focus); }
+      & .campaign-stat {
+        background: var(--portal-bar);
+        color: white;
+        border-color: var(--portal-bar);
+      }
+      & .campaign-stat span { color: white; }
+      & .campaign-stat strong { color: var(--portal-accent); }
+      &.campaign-denied { background: var(--portal-bar); border-color: var(--portal-accent); }
+      &.campaign-denied :is(p, h1, .eyebrow) { color: white; }
+    }
+  }
+}

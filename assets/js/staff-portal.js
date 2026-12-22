@@ -93,7 +93,9 @@
     const area = page.startsWith('staff-outreach-') ? 'outreach' : page.startsWith('staff-classroom-') ? 'kids' : 'church';
     const active = tiles ? allowed.find(group => group.id === query.get('section')) || groups[0]
       : groups.find(group => group.id === area);
-    document.body.dataset.portalBrand = active.brand;
+    // The People workspace may have resolved its organization before the shell loaded.
+    const owner = document.getElementById('outreach-people')?.dataset.peopleBrand || active.brand;
+    document.body.dataset.portalBrand = owner;
     const shortcuts = active.ids.map(id => items.find(item => item.id === id)).filter(Boolean);
     const home = { id: 'home', label: 'Staff Home', href: sections.home };
     const actions = allowed.includes(active) ? [{ ...home, label: 'Home', href: active.href }, ...shortcuts] : [home];
@@ -106,7 +108,7 @@
     const nav = sections.navigation({ groups: allowed, active, actions, current, prefix: 'staff' });
     panels = nav.panels;
     const brand = node('a', '', { href: actions[0].href, 'aria-label': active.label + ' home' });
-    brand.append(sections.brandImages(active.brand));
+    brand.append(sections.brandImages(owner));
     identity.append(nav.menu, brand);
     const footer = node('div', '', { class: 'staff-sidebar-footer' });
     const credit = node('a', '', { class: 'staff-propel-credit', href: 'https://kingdompropel.com/',

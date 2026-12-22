@@ -22,6 +22,16 @@
  const login=()=>el('a','Sign In to Your Workspace',{href:'discipleship-login.html?next=%2Fstaff-people.html'});
  function renderOrganization(organization,configuration=null){
   if(!brand)return;
+  // Use the organization returned by the workspace, never a URL or a display name.
+  if(!tenantPreview){
+   const owner=organization?.slug==='sowgo'?'sowgo':'church';
+   root.dataset.peopleBrand=owner;
+   const current=document.querySelector('.portal-identity .portal-brand');
+   if(current&&window.StaffSections&&document.body.dataset.portalBrand!==owner){
+    document.body.dataset.portalBrand=owner;
+    current.replaceWith(window.StaffSections.brandImages(owner));
+   }
+  }
   const legacy=legacyOrganization(organization),name=configuration?.name||organization?.name||'Staff Workspace';
   const route='staff-people.html'+(organization?'?'+new URLSearchParams({org:organization.id}):'');
   const color=configuration?.brand_color;
