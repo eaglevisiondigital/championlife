@@ -2,7 +2,8 @@
   'use strict';
 
   const auth = window.ChampionLifeAuth;
-  const registration = document.querySelector('.campaign-sidebar nav a[href="staff-outreach-registration.html"]');
+  // The registration page marks its own link even when hosting rewrites the URL.
+  const registration = document.querySelector('.campaign-sidebar nav a[aria-current="page"]');
   if (!auth?.client?.auth || !registration) return;
 
   const campaignId = new URLSearchParams(location.search).get('campaign')?.toLowerCase();

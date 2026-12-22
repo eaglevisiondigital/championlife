@@ -44,15 +44,16 @@
     .food-calendar-copy span{display:block;color:#aeb0b6;font-size:.86rem;margin-top:2px}
     .food-calendar-badge{font-size:10px;font-weight:900;letter-spacing:.08em;text-transform:uppercase;color:#111;background:#d3ad4f;padding:6px 8px;border-radius:999px;white-space:nowrap}
 
-    .food-alert-card{background:#fff;padding:34px;border:1px solid #ded9cf}
+    .food-alert-card{background:#fff;padding:34px;border:1px solid #ded9cf;scroll-margin-top:6rem}
     .food-alert-card h2{font-size:clamp(2rem,4vw,3.2rem);margin:7px 0 9px}
     .food-alert-card>p{color:#666;line-height:1.65;margin-bottom:22px}
     .food-form-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
     .food-field{display:grid;gap:7px}
     .food-field.full{grid-column:1/-1}
-    .food-field span{font-size:13px;font-weight:850;color:#242424}
+    .food-field span,.food-field label{font-size:13px;font-weight:850;color:#242424}
     .food-field input{width:100%;height:50px;padding:0 13px;border-radius:11px;border:1px solid #cfcfcf;background:#fff;color:#111;outline:none}
     .food-field input:focus{border-color:#b78d2d;box-shadow:0 0 0 3px rgba(211,173,79,.16)}
+    #foodPhoneError{color:#7c1d1d;font-size:14px}
     .food-pref{margin-top:18px;padding:17px;border-radius:16px;background:#f7f4ed;border:1px solid #e4dccb}
     .food-pref-title{display:block;font-size:13px;font-weight:900;margin-bottom:10px}
     .food-checks{display:flex;flex-wrap:wrap;gap:16px}
@@ -175,7 +176,11 @@
               <div class="food-form-grid">
                 <label class="food-field"><span>First Name *</span><input type="text" name="first-name" autocomplete="given-name" required></label>
                 <label class="food-field"><span>Last Name *</span><input type="text" name="last-name" autocomplete="family-name" required></label>
-                <label class="food-field full"><span>Mobile Number *</span><input type="tel" name="phone" autocomplete="tel" required></label>
+                <div class="food-field full">
+                  <label for="foodPhone">Mobile Number *</label>
+                  <input type="tel" id="foodPhone" name="phone" autocomplete="tel" required>
+                  <small id="foodPhoneError" hidden>For text alerts, enter 10 to 15 digits, including your area code.</small>
+                </div>
                 <label class="food-field full"><span>Email Address *</span><input type="email" name="email" autocomplete="email" required></label>
               </div>
               <div class="food-pref">
@@ -369,15 +374,49 @@
   const card = document.getElementById('alerts');
   const submit = document.getElementById('foodSubmit');
   const formStatus = document.getElementById('foodFormStatus');
+  const phone = form.elements.phone;
+  const phoneError = document.getElementById('foodPhoneError');
+  const textAlerts = form.querySelector('input[value="Text Message"]');
+  const chooseMethod = 'Please choose text message, email, or both.';
   document.getElementById('foodSourcePage').value = window.location.href;
+
+  function checkPhone(){
+    const number = phone.value.trim().replace(/[ ().-]/g, '');
+    const invalid = textAlerts.checked && phone.value !== '' && !/^\+?\d{10,15}$/.test(number);
+    phone.setCustomValidity(invalid ? phoneError.textContent : '');
+    if(!invalid){
+      phoneError.hidden = true;
+      phone.removeAttribute('aria-describedby');
+    }
+  }
+  phone.addEventListener('input', checkPhone);
+  phone.addEventListener('invalid', event => {
+    if(phone.validity.customError){
+      // Use the inline correction without a second browser popup over it.
+      event.preventDefault();
+      phoneError.hidden = false;
+      phone.setAttribute('aria-describedby', phoneError.id);
+      const firstInvalid = Array.from(form.elements).find(field => field.willValidate && !field.validity.valid);
+      if(firstInvalid === phone) phone.focus();
+    }
+  });
+  form.addEventListener('change', e => {
+    if(e.target.name !== 'notify-by') return;
+    checkPhone();
+    if(e.target.checked && formStatus.textContent === chooseMethod){
+      formStatus.className = 'food-form-status';
+      formStatus.textContent = '';
+    }
+  });
 
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
+    checkPhone();
     const prefs = form.querySelectorAll('input[name="notify-by"]:checked');
     if(!form.reportValidity()) return;
     if(!prefs.length){
       formStatus.className='food-form-status error';
-      formStatus.textContent='Please choose text message, email, or both.';
+      formStatus.textContent=chooseMethod;
       return;
     }
     submit.disabled = true;
