@@ -28,7 +28,7 @@
       <form id="code-sign-in" method="post" novalidate hidden>
         <label for="sign-in-code">Sign-in code</label>
         <input id="sign-in-code" name="code" class="sign-in-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="8" aria-describedby="sign-in-code-help" required>
-        <p class="sign-in-help" id="sign-in-code-help">Enter the 6- or 8-digit code from your email, or open the sign-in link in that email.</p>
+        <p class="sign-in-help" id="sign-in-code-help">Enter the 6- or 8-digit code at the top of your email, or use the link below it.</p>
         <button type="submit" class="sign-in-primary">Sign in</button>
         <button type="button" class="sign-in-secondary" data-back-to-email>Use a different email</button>
       </form>
@@ -40,9 +40,19 @@
         <input id="sign-in-password" name="password" type="password" autocomplete="current-password" required>
         <button type="submit" class="sign-in-primary">Sign in</button>
         <button type="button" id="forgot-sign-in-password" class="sign-in-text-button">Email me a password reset link</button>
-        <button type="button" class="sign-in-secondary" data-back-to-email>Use an email code</button>
+        <button type="button" class="sign-in-secondary" id="open-email-sign-in">Use an email code</button>
+        <button type="button" class="sign-in-text-button" id="open-password-setup">Set your password</button>
       </form>
 
+      <p id="finish-account" hidden></p>
+      <form id="finish-password-form" method="post" hidden>
+        <label for="finish-password">New password</label>
+        <input id="finish-password" type="password" autocomplete="new-password" required>
+        <label for="finish-confirm-password">Confirm new password</label>
+        <input id="finish-confirm-password" type="password" autocomplete="new-password" required>
+        <button class="sign-in-primary" type="submit">Save password and sign in</button>
+      </form>
+      <a id="finish-retry" href="/account/champion-life/sign-in" hidden>Return to sign-in</a>
       <noscript>Enable JavaScript to sign in.</noscript>
     </div>
   </main>
@@ -53,6 +63,7 @@
   <script src="/assets/js/supabase-config.js"></script>
   <script src="/assets/js/champion-life-auth.js"></script>
   <script src="/assets/js/staff-sections.js"></script>
+  <script src="/assets/js/tenant-account-password.js"></script>
   <script src="/assets/js/tenant-account-sign-in.js"></script>
 </body>
 </html>

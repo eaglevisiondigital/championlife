@@ -135,6 +135,7 @@ try {
     await page.clock.setFixedTime(evidenceTime);
     await page.goto(`${origin}/discipleship-login.html?${new URLSearchParams({ next })}`);
     await page.waitForURL(url => url.pathname === '/account/champion-life/sign-in' && url.searchParams.get('next') === next);
+    await page.locator('#open-email-sign-in').click();
     await page.locator('#sign-in-email').fill(member.email);
     await page.locator('#email-sign-in button[type="submit"]').click();
     await page.locator('#sign-in-code').waitFor();
