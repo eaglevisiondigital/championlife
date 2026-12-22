@@ -15,6 +15,9 @@ assert.equal(createHash('sha256').update(sdk).digest('hex'), '7e292638db9d08dad5
 const youthLogo = '/brand-assets/champion-life/youth/champion-youth-logo.jpg';
 const youthJpg = await readFile(new URL('.' + youthLogo, root));
 assert.equal(createHash('sha256').update(youthJpg).digest('hex'), '50fbeb2e12b30933d4382777c4856063e9ad2fe4e8335ade434b9d9798776752');
+const kidsLogo = '/brand-assets/champion-life/kids/champion-kids-logo-crown-color.jpg';
+const kidsJpg = await readFile(new URL('.' + kidsLogo, root));
+assert.equal(createHash('sha256').update(kidsJpg).digest('hex'), '7c86029e241adef5f6ee8684205bbd7cd92c1ad44e37d8980369cce177348a03');
 const evidence = process.env.EVIDENCE_DIR;
 if (evidence) await mkdir(evidence, { recursive: true });
 const types = {
@@ -165,6 +168,10 @@ async function intercept(context, profile, errors) {
         if (profile.name !== 'youth-team') errors.push('Unexpected Youth logo');
         return route.fulfill({ contentType: 'image/jpeg', body: youthJpg });
       }
+      if (url.href === origin + kidsLogo) {
+        if (!profile.sections.includes('Kids')) errors.push('Unexpected Kids logo');
+        return route.fulfill({ contentType: 'image/jpeg', body: kidsJpg });
+      }
       if (url.pathname === '/assets/js/supabase-config.js') {
         const config = { url: backend, publishableKey: 'fictional' };
         return route.fulfill({ contentType: types['.js'], body: 'window.CHAMPION_LIFE_SUPABASE=' + JSON.stringify(config) });
@@ -187,21 +194,33 @@ async function intercept(context, profile, errors) {
 const logos = {
   church: ['logo-gold.png'],
   sowgo: ['sowgo-logo-light.png'],
-  kids: ['champion-kids-logo-lion-bw.png', 'champion-kids-logo-crown-bw.png'],
+  kids: ['champion-kids-logo-crown-color.jpg'],
   youth: ['champion-youth-logo.jpg'],
 };
 
 async function checkWidths(page, label) {
   const { height } = page.viewportSize();
+  const brand = await page.locator('body').getAttribute('data-portal-brand');
   for (const width of [320, 390]) {
     await page.setViewportSize({ width, height });
     const fits = await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1);
     assert.ok(fits, label + ' overflows at ' + width + 'px');
-    if (await page.locator('[data-portal-brand="youth"]').count()) {
+    if (brand === 'kids' || brand === 'youth') {
       const [menu, mark, exit] = await Promise.all(['.portal-menu', '.portal-brand img', '#account-sign-out']
         .map(selector => page.locator(selector).boundingBox()));
       assert.ok(mark.width > 0 && mark.height > 0 && menu.x + menu.width <= mark.x && mark.x + mark.width <= exit.x,
-        'Youth logo must fit between Menu and Sign out at ' + width + 'px');
+        label + ' logo must fit between Menu and Sign out at ' + width + 'px');
+    }
+    if (brand === 'kids') {
+      const crown = page.locator('.portal-brand img');
+      assert.equal(await crown.evaluate(image => image.currentSrc), origin + kidsLogo, label);
+      assert.ok(await crown.evaluate(image => {
+        for (let node = image; node; node = node.parentElement) {
+          const style = getComputedStyle(node);
+          if (style.filter !== 'none' || style.mixBlendMode !== 'normal' || style.opacity !== '1') return false;
+        }
+        return true;
+      }), label + ' crown must retain its original colors at ' + width + 'px');
     }
   }
 }

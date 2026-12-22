@@ -33,7 +33,7 @@ const otp = '624179';
 const redirectCodes = new Set([301, 302, 303, 307, 308]);
 const contentTypes = {
   '.css': 'text/css', '.html': 'text/html', '.js': 'application/javascript', '.mjs': 'application/javascript',
-  '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.webp': 'image/webp',
+  '.json': 'application/json', '.jpg': 'image/jpeg', '.png': 'image/png', '.svg': 'image/svg+xml', '.webp': 'image/webp',
 };
 const artifact = process.env.CLASSROOM_PROOF_OUTPUT;
 const geofenceBoundary = 0.5 * 180 / (Math.PI * 3958.7613);
@@ -194,7 +194,9 @@ async function verifyHostedAssets(origin) {
     roomConfigurationPath, 'assets/js/vendor/qrcode-generator.js',
     ...(tenantLogin ? ['assets/js/tenant-account-sign-in.js', 'assets/js/tenant-account-legacy.js',
       'assets/js/tenant-account-routing.js'] : ['assets/js/staff-finish-signup.js']),
+    'assets/js/staff-sections.js', 'assets/css/staff-sections.css',
     ...Object.values(logoAssets).map(path => path.slice(1)),
+    ...Object.values(championArtwork.screenLogos).map(path => path.slice(1)),
   ]) {
     const url = new URL('/' + filename, origin);
     const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(12000) });

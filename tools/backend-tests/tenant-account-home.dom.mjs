@@ -153,6 +153,11 @@ test('the drawer, dock and history use one verified account and preserve group n
   for (const view of want) {
     b.select(view);
     assert.equal(b.active(), view);
+    if (view === 'kids' || view === 'classrooms') {
+      assert.equal(b.document.body.dataset.portalBrand, 'kids');
+      assert.deepEqual(Array.from(b.document.querySelectorAll('.portal-brand img'), image => image.getAttribute('src')),
+        ['/brand-assets/champion-life/kids/champion-kids-logo-crown-color.jpg'], view);
+    }
     assert.deepEqual([...hrefs(b.el('member-dock')), ...hrefs(b.el('member-more'))],
       hrefs(b.content.querySelector('.account-tiles')));
     assert.equal(b.document.querySelectorAll('#member-drawer').length, 1);
