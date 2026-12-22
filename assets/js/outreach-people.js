@@ -261,6 +261,40 @@
    content.append(section);
   }catch{ /* Existing Person details remain available if Serve Teams access is absent. */ }
  }
+ // The guest RPC checks Guest Team access separately from ordinary People access.
+ async function showGuestCards(organization,id,section,taskCards){
+  if(tenantPreview||organization?.id!==org||organization.slug!=='champion-life'||
+   !can('people.read')||!can('followup.read'))return;
+  const g=generation;
+  const date=new Intl.DateTimeFormat('en-US',{
+   timeZone:'America/Chicago',month:'short',day:'numeric',year:'numeric',
+   hour:'numeric',minute:'2-digit',second:'2-digit',timeZoneName:'short'
+  });
+  try{
+   const rows=await request(()=>auth.client.rpc('guest_person_cards',{p_org:org,p_person:id}),true);
+   if(g!==generation||!section.isConnected||!Array.isArray(rows)||!rows.length)return;
+   if(!rows.every(r=>r?.organization_id===org&&r.person_id===id&&
+    typeof r.submitted_at==='string'&&Number.isFinite(Date.parse(r.submitted_at))))return;
+   section.append(el('h3','Connection Cards'));
+   for(const row of rows){
+    const card=el('article',null,{class:'staff-person-card'});
+    const details=el('div');
+    details.append(el('p','Connection Card · Submitted '+date.format(new Date(row.submitted_at))));
+    const prayer=row.prayer_text?.trim();
+    const notes=row.notes?.trim();
+    if(prayer||row.prayer_requested)details.append(el('p',prayer?'Prayer request · '+prayer:'Prayer requested'));
+    if(notes&&notes!==prayer)details.append(el('p','Notes · '+notes));
+    card.append(details);
+    section.append(card);
+    if(row.task_id)taskCards.get(row.task_id)?.append(details.cloneNode(true));
+   }
+   section.hidden=false;
+  }catch{
+   if(g!==generation||!section.isConnected)return;
+   section.replaceChildren(el('p','Connection cards are unavailable. Refresh to try again.'));
+   section.hidden=false;
+  }
+ }
  async function detail(id){
   const g=++generation;content.replaceChildren();status.textContent='Loading…';const organization=await refreshPermissions();if(g!==generation)return;
   const data=await people('detail',{person_id:id});if(g!==generation)return;status.textContent='';const p=data.person;
@@ -269,6 +303,8 @@
   if(!tenantPreview)content.append(personLink('staff-serving.html','Serving Schedule',id));
   if(canIntake()&&can('people.update'))content.append(personLink('staff-member-intake.html','Refresh Member Information',id));
   if(p.id===id)void showGuestAccess(organization,id);
+  const submissions=el('section',null,{hidden:''});
+  content.append(submissions);
   await personServing(g,id);
   if(g!==generation)return;
   if(!tenantPreview&&can('dream_team.application.read'))await personApplications(g,id);
@@ -276,15 +312,17 @@
   if(!can('followup.read'))return;
   const tasks=await request(()=>auth.client.from('followup_tasks').select('id,title,status,due_on,revision').eq('organization_id',org).eq('person_id',id).order('created_at',{ascending:false}).limit(100));if(g!==generation)return;
   // RLS-filtered empty data is not proof of continuing authority.
-  await refreshPermissions();if(g!==generation)return;if(!can('followup.read')){fail(403);return}
+  const currentOrganization=await refreshPermissions();if(g!==generation)return;if(!can('followup.read')){fail(403);return}
+  const taskCards=new Map();
   content.append(el('h3','Follow-Up Tasks'));if(!tasks.length)content.append(el('p','No follow-up tasks.'));
-  for(const task of tasks){const card=el('article');card.append(el('h4',task.title),el('p',task.status+' · '+(task.due_on||'No Due Date')));
+  for(const task of tasks){const card=el('article');taskCards.set(task.id,card);card.append(el('h4',task.title),el('p',task.status+' · '+(task.due_on||'No Due Date')));
    if(can('followup.manage')){const label=el('label','Status'),select=el('select');for(const value of ['open','completed','canceled']){const option=el('option',value,{value});option.selected=task.status===value;select.append(option)}label.append(select);card.append(label,button('Save Task Status',async()=>{
     await refreshPermissions();if(g!==generation)return;if(!can('followup.manage')){fail(403);return}
     const saved=await request(()=>auth.client.from('followup_tasks').update({status:select.value}).eq('organization_id',org).eq('person_id',id).eq('id',task.id).eq('revision',task.revision).select('id').maybeSingle());
     if(g!==generation)return;if(!saved){await refreshPermissions();status.textContent='Task changed or access was removed. Refresh before retrying.';content.replaceChildren();return}await detail(id);
    }))}content.append(card);
   }
+  if(p.id===id)await showGuestCards(currentOrganization,id,submissions,taskCards);
  }
  async function boot(){const g=++generation;grants=[];coordinatorContext=null;org=null;updateNavigation();renderOrganization(null);content?.replaceChildren();root.replaceChildren();try{user=await auth?.getUser();if(g!==generation)return;if(!user){root.append(login());return}
   status=el('p','Loading…',{role:'status',class:'staff-status'});content=el('div',null,{class:'staff-content'});root.append(status);const ctx=await request(()=>auth.client.rpc('staff_workspace_context',{}));if(g!==generation)return;grants=ctx.grants;updateNavigation();

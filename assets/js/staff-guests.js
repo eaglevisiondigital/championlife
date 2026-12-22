@@ -8,11 +8,16 @@
   const groups = {
     'first-time': 'First-Time Guests',
     'second-time': 'Second-Time Guests',
+    'follow-up': 'Follow-Up Tasks',
     'decision-cards': 'Decision Cards',
     'prayer-requests': 'Prayer Requests'
   };
   const visitLabels = { first: 'First visit', second: 'Second visit', third: 'Third visit' };
   const calendar = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' });
+  const submittedAt = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/Chicago', year: 'numeric', month: 'short', day: 'numeric',
+    hour: 'numeric', minute: '2-digit', timeZoneName: 'short'
+  });
   let userId;
   let organizationId;
   let revision = 0;
@@ -37,23 +42,28 @@
 
   // Guest data and access administration have independent permissions.
   // Only the server roster can supply the people, tag and existing assignments.
+  async function managementOrg(search) {
+    const requested = new URLSearchParams(search).getAll('org');
+    if (window.CHAMPION_LIFE_SUPABASE?.tenantPreview || requested.length > 1) return null;
+    const { data: context, error: contextError } = await auth.client.rpc('staff_workspace_context', {});
+    if (contextError || !Array.isArray(context?.organizations) || !Array.isArray(context.grants)) return null;
+    const org = context.organizations.find(item => item.slug === 'champion-life');
+    if (!org?.id || (requested.length && requested[0] !== org.id)) return null;
+    const required = ['staff.manage', 'people.read', 'tags.read', 'tags.manage', 'portal.manage'];
+    if (!required.every(key => context.grants.some(grant =>
+      grant.organization_id === org.id && grant.permission === key && !grant.department_ids))) return null;
+    return org;
+  }
+
   async function showAccess(current, offerOnly = false) {
     const search = location.search;
-    const requested = new URLSearchParams(search).getAll('org');
     const activePage = () => current === revision && app.isConnected && location.search === search &&
       (offerOnly ? location.hash !== accessRoute : location.hash === accessRoute);
     const denied = () => unavailable(offerOnly ? undefined : 'Guest Team Access management is unavailable for this account.');
 
     async function roster() {
-      if (window.CHAMPION_LIFE_SUPABASE?.tenantPreview || requested.length > 1) return [];
-      const { data: context, error: contextError } = await auth.client.rpc('staff_workspace_context', {});
-      if (!activePage() || contextError || !Array.isArray(context?.organizations) || !Array.isArray(context.grants)) return [];
-      const org = context.organizations.find(item => item.slug === 'champion-life');
-      if (!org?.id || (requested.length && requested[0] !== org.id)) return [];
-      const required = ['staff.manage', 'people.read', 'tags.read', 'tags.manage', 'portal.manage'];
-      if (!required.every(key => context.grants.some(grant =>
-        grant.organization_id === org.id && grant.permission === key && !grant.department_ids))) return [];
-
+      const org = await managementOrg(search);
+      if (!org || !activePage()) return [];
       const { data, error } = await auth.client.rpc('guest_team_access_roster');
       if (error || !Array.isArray(data) || !data.length || !activePage()) return [];
       if (!data.every(row => row?.organization_id === org.id && row.person_id && row.display_name &&
@@ -133,6 +143,7 @@
       }
     }
     render(rows);
+    panel.append(el('a', 'Open Guest Team', { href: '#follow-up' }));
     app.replaceChildren(panel);
   }
 
@@ -259,6 +270,25 @@
     return card;
   }
 
+  function followupCard(row) {
+    const card = el('article', null, { class: 'guest-workspace-card', id: `task-${row.task_id}` });
+    card.append(el('h3', row.name));
+    const source = el('p', row.source);
+    const date = new Date(row.submitted_at);
+    if (row.submitted_at && Number.isFinite(date.getTime())) {
+      source.append(' · ', el('time', submittedAt.format(date), { datetime: row.submitted_at }));
+    }
+    card.append(source);
+    rowText(card, row.message, 'guest-workspace-message');
+    rowText(card, row.task_status && `Status · ${row.task_status.replaceAll('_', ' ')}`);
+    rowText(card, row.assigned_to ? `Assigned to ${row.assigned_to}` : 'Unassigned');
+    if (row.person_id) {
+      const params = new URLSearchParams({ org: organizationId, person: row.person_id });
+      card.append(el('a', 'Open person and follow-up', { href: `staff-people.html?${params}` }));
+    }
+    return card;
+  }
+
   function decisionCard(row) {
     const card = el('article', null, { class: 'guest-workspace-card' });
     const focusId = `decision-${row.id}`;
@@ -310,11 +340,13 @@
       if (current !== dashboardRevision || !target.isConnected) return;
       if (checkDenial(result)) return;
       if (result.error) throw result.error;
-      const { guests, decisions, prayers, notifications: alerts } = result.data;
+      const { guests, decisions, prayers, followups, notifications: alerts } = result.data;
       const grid = el('div', null, { class: 'guest-workspace-groups' });
       grid.append(
         renderGroup('first-time', guests.filter(row => row.visit_classification === 'first'), guestCard, 'No first-time guests.'),
         renderGroup('second-time', guests.filter(row => ['second', 'third'].includes(row.visit_classification)), guestCard, 'No return visits.'),
+        renderGroup('follow-up', Array.isArray(followups) ? followups : [], followupCard,
+          Array.isArray(followups) ? 'No Connection Card tasks.' : 'Connection Card tasks are unavailable.'),
         renderGroup('decision-cards', decisions, decisionCard, 'No Decision Cards.'),
         renderGroup('prayer-requests', prayers, prayerCard, 'No prayer requests.')
       );
@@ -363,8 +395,15 @@
       const selection = el('select');
       organizations.forEach(org => selection.append(el('option', org.name, { value: org.id })));
       selection.value = organizationId;
+      let managerOrg;
+      const manage = el('a', 'Manage Guest Team Access', { href: accessRoute });
+      function syncManagementLink() {
+        if (managerOrg?.id === organizationId) toolbar.append(manage);
+        else manage.remove();
+      }
       selection.onchange = () => {
         organizationId = selection.value;
+        syncManagementLink();
         const currentURL = new URL(location.href);
         currentURL.searchParams.set('org', organizationId);
         history.replaceState(history.state, '', currentURL);
@@ -373,7 +412,7 @@
       orgLabel.append(selection);
       const refresh = el('button', 'Refresh', { type: 'button' });
       refresh.onclick = () => void loadBoard();
-      toolbar.append(orgLabel, refresh);
+      toolbar.append(orgLabel, refresh, el('a', 'Follow-Up Tasks', { href: '#follow-up' }));
       notice = el('p', '', { class: 'staff-status', role: 'status' });
       board = el('div', null, { class: 'staff-content' });
       app.replaceChildren(toolbar, notice, board);
@@ -382,6 +421,10 @@
         history.replaceState(history.state, '', url);
       }
       await loadBoard();
+      if (current !== revision || !toolbar.isConnected || !organizations.some(org => org.slug === 'champion-life')) return;
+      // The management link is optional. Roster data is fetched only on the access page.
+      managerOrg = await managementOrg('').catch(() => null);
+      if (current === revision && toolbar.isConnected) syncManagementLink();
     } catch {
       if (current === revision && app.isConnected) unavailable('Could not open the workspace. Refresh the page to try again.');
     }

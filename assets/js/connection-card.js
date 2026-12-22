@@ -57,9 +57,17 @@
     }
   });
 
+  // Browsers can turn Enter in a text field into a click on the default button.
+  // Leave native keyboard behavior on the selector, notes and Submit button.
+  form.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && !event.isComposing && event.target instanceof HTMLInputElement) {
+      event.preventDefault();
+    }
+  });
+
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
-    if (button.disabled) return;
+    if (event.submitter !== button || button.disabled) return;
     prefillRequest?.abort();
 
     const fields = new FormData(form);

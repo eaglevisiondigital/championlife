@@ -189,3 +189,53 @@ test('PR #201 and #214 can use the existing binding only for the pinned preview 
   assert.equal((await submit(proofGuest)).status, 503);
   assert.equal(fetcher.mock.callCount(), 5);
 });
+
+test('only the approved first visit can reach the isolated #249 intake', async t => {
+  const { createHash, randomBytes } = await import('node:crypto');
+  const form = 'https://deploy-preview-249--championlifechurch.netlify.app';
+  const url = 'https://lyyunfsiiihivmelnvlt.supabase.co';
+  const proof = randomBytes(32).toString('hex');
+  const body = { ...sample, email: 'approved@example.test', interests: ['Prayer Request'] };
+  const approval = expires => expires + ':' + createHash('sha256')
+    .update(JSON.stringify([String(expires), proof, body.email])).digest('hex');
+  const values = { SUPABASE_URL: url, SUPABASE_SERVICE_ROLE_KEY: 'isolated-test-key' };
+  const original = globalThis.Netlify;
+  globalThis.Netlify = { env: { get: name => values[name] } };
+  t.after(() => { globalThis.Netlify = original; });
+  const fetcher = t.mock.method(globalThis, 'fetch', (endpoint, options) => {
+    assert.equal(endpoint.href, url + '/rest/v1/rpc/record_guest_intake');
+    assert.equal(options.headers.Authorization, 'Bearer isolated-test-key');
+    const { p_payload } = JSON.parse(options.body);
+    assert.equal(p_payload.email, body.email);
+    assert.equal(p_payload.wantsPrayer, true);
+    assert(!JSON.stringify(options).includes(proof));
+    return Response.json({ registrationId: 'fixture' });
+  });
+  const submit = (payload = body, token = proof, host = form, published = false, headers = {}) =>
+    netlifyGuestIntake(new Request(host + '/.netlify/functions/guest-intake', {
+      method: 'POST', headers: { Origin: host, 'Content-Type': 'application/json',
+        'X-Guest-Preview-Proof': token, ...headers }, body: JSON.stringify(payload)
+    }), { deploy: { context: 'deploy-preview', published } });
+  assert.equal((await submit()).status, 503);
+  values.GUEST_INTAKE_249_APPROVAL = approval(Date.now() - 1000);
+  assert.equal((await submit()).status, 503);
+  values.GUEST_INTAKE_249_APPROVAL = approval(Date.now() + 60000);
+  assert.equal((await submit(body, '')).status, 503);
+  assert.equal((await submit(body, '0'.repeat(64))).status, 503);
+  assert.equal((await submit({ ...body, email: 'someone-else@example.test' })).status, 503);
+  assert.equal((await submit({ ...body, visitNumber: 2 })).status, 503);
+  assert.deepEqual(await (await submit({ ...body, action: 'prefill' })).json(), { ok: true, details: null });
+  assert.equal((await submit(body, proof, form, false, { Cookie: '__Secure-champion_guest_return=' + 'a'.repeat(64) })).status, 503);
+  assert.equal((await submit(body, proof, form, true)).status, 503);
+  assert.equal((await submit(body, proof, form.replace('249', '248'))).status, 503);
+  assert.equal((await submit(body, proof, form, false, { Origin: origin })).status, 403);
+  values.SUPABASE_URL = 'https://exdocjbmylgxssanymjk.supabase.co';
+  assert.equal((await submit()).status, 503);
+  values.SUPABASE_URL = url;
+  values.GUEST_INTAKE_PREVIEW_ORIGIN = form;
+  assert.equal((await submit()).status, 503);
+  delete values.GUEST_INTAKE_PREVIEW_ORIGIN;
+  assert.equal(fetcher.mock.callCount(), 0);
+  assert.equal((await submit()).status, 200);
+  assert.equal(fetcher.mock.callCount(), 1);
+});

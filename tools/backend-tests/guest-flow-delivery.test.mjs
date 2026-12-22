@@ -59,6 +59,7 @@ try {
   for (const file of readdirSync(new URL('supabase/migrations/', project)).filter(name => name.endsWith('.sql')).sort()) {
     await db.exec(read('supabase/migrations/' + file));
   }
+  await db.exec(read('supabase/release/guest-card-followup-forward-candidate.sql'));
   const org = await value("select id as value from public.organizations where slug='champion-life'");
   const otherOrg = await value("select id as value from public.organizations where slug='sowgo'");
   const admin = randomUUID();
@@ -226,6 +227,16 @@ try {
   await setActor(null, 'postgres');
   assert.equal(await value('select count(*)::int as value from private.guest_registrations where person_id=$1',
     [firstCard.personId]), 1);
+  const tasks = (await query(`select id, title, status, assigned_user_id, guest_decision_event_id
+    from public.followup_tasks where organization_id=$1 and person_id=$2`, [org, firstCard.personId])).rows;
+  assert.equal(tasks.length, 1);
+  assert.equal(tasks[0].title, 'Follow up on a Connection Card');
+  assert.equal(tasks[0].status, 'open');
+  assert.equal(tasks[0].guest_decision_event_id, firstCard.registrationId);
+  assert.ok(tasks[0].assigned_user_id);
+  const log = await row('select actor_user_id,after_state from public.followup_task_events where task_id=$1', [tasks[0].id]);
+  assert.equal(log.actor_user_id, null);
+  assert.ok(!JSON.stringify(log.after_state).includes(card.notes));
   assert.deepEqual((await targets(firstCard.registrationId)).map(item => item.recipient_key), teamKeys);
   assert.deepEqual(await targets(firstCard.prayerRequestId),
     prayerKeys.map(recipient_key => ({ recipient_key, channel: 'email', state: 'pending' })));
@@ -240,6 +251,26 @@ try {
     assert.deepEqual(await context(), [], key);
     await assert.rejects(cardDashboard, { code: '42501' }, key);
   }
+
+  const personCards = (scope = org) => value('select public.guest_person_cards($1,$2) as value', [scope, firstCard.personId]);
+  await setActor(outsider);
+  assert.deepEqual(await personCards(), []);
+  assert.equal((await query('select id from public.followup_tasks where id=$1', [tasks[0].id])).rows.length, 0);
+  await setActor(roster.get('david-fowler'));
+  const [submission] = await personCards();
+  assert.equal(submission.task_id, tasks[0].id);
+  assert.equal(submission.prayer_text, card.notes);
+  assert.equal(submission.prayer_requested, true);
+  assert.ok(Number.isFinite(Date.parse(submission.submitted_at)));
+  assert.deepEqual(await personCards(otherOrg), []);
+  assert.equal((await query('select id from public.followup_tasks where id=$1', [tasks[0].id])).rows.length, 1);
+  const followup = (await cardDashboard()).followups.find(item => item.task_id === tasks[0].id);
+  assert.equal(followup.person_id, firstCard.personId);
+  assert.equal(followup.source, 'Connection Card');
+  assert.equal(followup.message, card.notes);
+  assert.equal(followup.submitted_at, submission.submitted_at);
+  assert.equal(followup.task_status, 'open');
+  assert.ok(followup.assigned_to);
 
   // Re-enable through the same guarded update as staff. Pending work must become claimable.
   await setActor(admin);
@@ -268,7 +299,7 @@ try {
   const secondCard = await intake(returning);
   assert.equal(secondCard.personId, firstCard.personId);
   assert.deepEqual(await intake(returning), { ...secondCard, replayed: true });
-  const repeated = await intake({ ...returning, requestId: randomUUID() });
+  const repeated = await intake({ ...returning, requestId: randomUUID(), notes: 'DTTEST return note' });
   assert.equal(repeated.personId, firstCard.personId);
   for (let batch = 0; batch < 2; batch++) assert.equal((await invoke(config.invokeSecret)).status, 200);
   await setActor(roster.get('tania-deer'));
@@ -277,18 +308,25 @@ try {
   await setActor(null, 'postgres');
   assert.equal(await value('select count(*)::int as value from public.organization_people where organization_id=$1 and email=$2',
     [org, card.email]), 1);
-  assert.deepEqual(await targets(repeated.registrationId), []);
+  assert.deepEqual(await targets(repeated.registrationId), teamKeys
+    .map(recipient_key => ({ recipient_key, channel: 'email', state: 'accepted' })));
+  assert.equal(await value('select count(*)::int as value from public.followup_tasks where person_id=$1', [firstCard.personId]), 3);
+  await setActor(roster.get('david-fowler'));
+  assert.ok((await personCards()).some(item => item.notes === 'DTTEST return note' && item.task_id));
+  await setActor(null, 'postgres');
   assert.deepEqual(await targets(secondCard.registrationId), [...teamKeys, 'guest'].sort()
     .map(recipient_key => ({ recipient_key, channel: 'email', state: 'accepted' })));
   assert.equal(await value('select count(*)::int as value from private.guest_dream_track_invites where person_id=$1',
     [firstCard.personId]), 1);
   const cardMail = transport.slice(start);
   const recipients = subject => cardMail.filter(item => item.subject === subject).flatMap(item => item.to).sort();
-  assert.equal(cardMail.length, teamKeys.length * 2 + prayerKeys.length + 1);
+  assert.equal(cardMail.length, teamKeys.length * 3 + prayerKeys.length + 1);
   assert.ok(cardMail.every(item => item.channel === 'email' && !item.text.includes(card.notes)));
   assert.deepEqual(recipients('A prayer request was submitted'), prayerKeys.map(key => key + '@example.test'));
   assert.deepEqual(recipients('A first-time guest registered'), teamKeys.map(key => key + '@example.test'));
   assert.deepEqual(recipients('A second-time guest checked in'), teamKeys.map(key => key + '@example.test'));
+  assert.deepEqual(recipients('A Connection Card needs follow-up'), teamKeys.map(key => key + '@example.test'));
+  assert.ok(cardMail.every(item => !JSON.stringify(item).includes(card.notes) && !JSON.stringify(item).includes('DTTEST return note')));
   assert.deepEqual(recipients('Your second-visit gift and Dream Track'), [card.email]);
   console.log('PASS guest workflow transactional notices, exact routing, mock email/SMS and Dream Track invitation delivery');
 } finally {

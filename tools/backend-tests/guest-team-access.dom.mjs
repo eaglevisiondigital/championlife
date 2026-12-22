@@ -14,13 +14,14 @@ const rows = [makeRow('New', null, false), makeRow('Returning', 'old', false), m
 const adminKeys = ['staff.manage', 'people.read', 'tags.read', 'tags.manage', 'portal.manage'];
 
 async function open(t, { user = { id: 'manager' }, roster = rows, hash = '#guest-team-access',
-  keys = adminKeys, scoped, preview = false, guestContext = { data: [] } } = {}) {
+  keys = adminKeys, scoped, preview = false, guestContext = { data: [] }, dashboard } = {}) {
   const dom = new JSDOM(read('staff-guests.html'), {
     url: 'https://church.example/staff-guests.html?person=untrusted' + hash, runScripts: 'outside-only'
   });
   t.after(() => dom.window.close());
   const { window } = dom;
   const state = { calls: [], writes: [], roster, user, keys, confirmations: [] };
+  window.HTMLElement.prototype.scrollIntoView = function () { state.scrolled = this.id; };
   window.CHAMPION_LIFE_SUPABASE = { tenantPreview: preview };
   window.confirm = text => { state.confirmations.push(text); return state.confirmRemoval === true; };
   window.ChampionLifeAuth = {
@@ -30,6 +31,7 @@ async function open(t, { user = { id: 'manager' }, roster = rows, hash = '#guest
       rpc: async name => {
         state.calls.push(name);
         if (name === 'guest_team_context') return guestContext;
+        if (name === 'guest_flow_dashboard') return dashboard;
         if (name === 'staff_workspace_context') return { data: {
           organizations: [{ id: 'church', slug: 'champion-life' }],
           grants: state.keys.map(permission => ({
@@ -137,6 +139,57 @@ test('an unchanged roster after an apparent removal is not reported as success',
   assert.doesNotMatch(page.app.textContent, /removed from Existing/);
   assert.match(page.app.textContent, /Could not confirm/);
   assert.ok(page.buttons().every(button => button.disabled));
+});
+
+const guestContext = { data: [{ id: 'church', slug: 'champion-life', name: 'Champion Life' }] };
+const guestBoard = {
+  guests: [{ person_id: 'guest', first_name: 'DTTEST', last_name: 'Guest', visit_classification: 'first' }],
+  decisions: [], prayers: [],
+  notifications: [{ title: 'A guest needs follow-up', href: '/staff-guests.html#follow-up' }],
+  followups: [{
+    task_id: 't1', person_id: 'guest', name: 'DTTEST Guest', source: 'Connection Card',
+    submitted_at: '2026-12-20T13:42:41Z', message: '<b>Test prayer</b>', task_status: 'open', assigned_to: 'Team Member'
+  }]
+};
+
+test('tagged managers see the guest list, tasks and a link to manage access', async t => {
+  const page = await open(t, { hash: '#follow-up', guestContext, dashboard: { data: guestBoard } });
+  assert.match(page.app.querySelector('#first-time').textContent, /DTTEST Guest/);
+  const task = page.app.querySelector('#follow-up #task-t1');
+  assert.equal(page.scrolled, 'follow-up');
+  assert.equal(task.querySelector('h3').textContent, 'DTTEST Guest');
+  assert.match(task.textContent, /Connection Card/);
+  assert.equal(task.querySelector('time').dateTime, guestBoard.followups[0].submitted_at);
+  assert.match(task.querySelector('time').textContent, /Dec 20, 2026.*7:42.*AM CST/);
+  assert.equal(task.querySelector('.guest-workspace-message').textContent, '<b>Test prayer</b>');
+  assert.equal(task.querySelector('b'), null);
+  assert.match(task.textContent, /Status · open/);
+  assert.match(task.textContent, /Assigned to Team Member/);
+  assert.equal(task.querySelector('a').getAttribute('href'), 'staff-people.html?org=church&person=guest');
+  assert.equal(page.app.querySelector('.guest-workspace-notifications a').getAttribute('href'), '?org=church#follow-up');
+  assert.ok(page.app.querySelector('a[href="#guest-team-access"]'));
+  assert.ok(!page.calls.includes('guest_team_access_roster'));
+  page.authChange('SIGNED_OUT', null);
+  assert.equal(page.app.textContent, '');
+  assert.deepEqual(page.writes, []);
+});
+
+test('guest readers keep their roster with an empty or older task response and no management grant', async t => {
+  for (const followups of [[], undefined]) {
+    const page = await open(t, { hash: '', keys: [], guestContext, dashboard: { data: { ...guestBoard, followups } } });
+    assert.match(page.app.querySelector('#first-time').textContent, /DTTEST Guest/);
+    assert.match(page.app.querySelector('#follow-up').textContent, followups ? /No Connection Card tasks/ : /unavailable/);
+    assert.equal(page.app.querySelector('a[href="#guest-team-access"]'), null);
+    assert.ok(!page.calls.includes('guest_team_access_roster'));
+  }
+});
+
+test('denied dashboard responses never display guests or prayer text', async t => {
+  const page = await open(t, { hash: '#follow-up', guestContext, dashboard: {
+    error: { code: '42501' }, status: 403, data: guestBoard
+  } });
+  assert.doesNotMatch(page.app.textContent, /DTTEST|Test prayer/);
+  assert.match(page.app.textContent, /does not have guest-team access/);
 });
 
 test('untagged admin can open management from the bare guest page without guest data', async t => {

@@ -229,6 +229,51 @@ try {
   assert.deepEqual(await roster(), [], 'a deleted caller cannot administer guest access');
   assert.deepEqual(await toggle(grant.id, false), []);
   console.log('PASS Guest Team Access candidate on the captured roster (PGlite). Untagged admin assignment, removal, reactivation and audit. Incomplete grants and cross-tenant writes denied. Ordinary tags and provisioning preserved.');
+
+  // Reproduce the full-access account with a staff link but no roster entry
+  // or Guest Team Access tag, using only the disposable identities above.
+  await actor();
+  await query('update auth.users set deleted_at=null where id=$1', [owner]);
+  const david = await provision('david-fowler');
+  const davidTarget = [org, david.person, tag];
+  await query('delete from private.guest_staff_roster where organization_id=$1 and person_id=$2', [org,david.person]);
+  await query('delete from public.organization_person_tags where organization_id=$1 and person_id=$2 and tag_id=$3', davidTarget);
+  const previous = randomUUID();
+  await query("insert into private.guest_delivery_events (id,organization_id,kind,title,href) values ($1,$2,'first-visit','DTTEST','/staff-guests.html#first-time')", [previous, org]);
+  await query("insert into private.guest_delivery_targets(event_id,recipient_key,channel) values ($1,'david-fowler','email'),($1,'lauren-mulgrew','email')", [previous]);
+  await actor(david.id);
+  assert.deepEqual(await context(), []);
+  assert.equal((await roster()).length, 3);
+  assert.equal(await allowed(davidTarget), false);
+  await actor();
+  await db.exec(read('supabase/release/guest-card-followup-roster.sql'));
+  const link = read('supabase/release/guest-card-followup-link.sql');
+  await query("select set_config('guest_repair.roster_key','david-fowler',false)");
+  await query("select set_config('guest_repair.email','lynn-breyfogle@example.test',false)");
+  await assert.rejects(db.exec(link), { code: 'P0002' });
+  await db.exec('rollback');
+  await query("select set_config('guest_repair.email','david-fowler@example.test',false)");
+  await db.exec(link);
+  await db.exec(link);
+  assert.deepEqual(await query("select recipient_key,state from private.guest_delivery_targets where event_id=$1 order by recipient_key",[previous]),
+    [{recipient_key:'david-fowler',state:'held'},{recipient_key:'lauren-mulgrew',state:'pending'}]);
+  await actor(manager);
+  assert.deepEqual(await roster(), []);
+  await assert.rejects(assign(davidTarget), { code: '42501' });
+  await actor(owner);
+  assert.equal(await allowed(davidTarget), true);
+  assert.equal((await roster()).find(r=>r.person_id===david.person).active,false);
+  const access = await assign(davidTarget);
+  await actor(david.id);
+  assert.equal((await context())[0].id, org);
+  assert.ok(Array.isArray((await one('select public.guest_flow_dashboard($1) as board',[org])).board.guests));
+  assert.equal((await roster()).filter(r=>r.active).length,5);
+  await actor(owner);
+  await toggle(access.id, false, davidTarget);
+  await actor(david.id);
+  assert.deepEqual(await context(), []);
+  await assert.rejects(one('select public.guest_flow_dashboard($1)',[org]), { code:'42501' });
+  console.log('PASS Reviewed staff linkage, prior notice hold, dashboard access and revocation.');
 } finally {
   await db.close();
 }
