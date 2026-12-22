@@ -55,6 +55,10 @@ export async function staffWalk({page,origin,snap,report}) {
         overflow:Math.max(0,document.documentElement.scrollWidth - innerWidth)
       };
     }, choices));
+    if (step==='registration') {
+      row.renderedLinks=await page.locator('.staff-campaign-tools a').evaluateAll(links=>links.map(a=>({label:a.innerText||a.textContent,href:a.getAttribute('href'),hidden:a.hidden})));
+    }
+    if (step==='email' && row.ready) row.accessibility=await page.locator('#campaign-email-campaign').ariaSnapshot();
     row.pickupChoices = row.choices.filter(label=>check.test(label));
     row.pickupLinks = row.tools.filter(({label,href})=>check.test(label+' '+href));
     row.pickupFound = Boolean(row.pickupChoices.length || row.pickupLinks.length);

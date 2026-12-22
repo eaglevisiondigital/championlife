@@ -78,12 +78,18 @@ async function run(width,staff) {
       if(url.origin===origin&&method==='POST'&&path==='/'&&!staff){
         const fields=[...new URLSearchParams(req.postData()).entries()];
         forms.posts.push({status:forms.status,fields,type:req.headers()['content-type']});
+        if(forms.status===503) await new Promise(resolve=>setTimeout(resolve,1700));
         return route.fulfill({status:forms.status,contentType:'text/plain',body:'Intercepted fixture response'});
       }
       if(method==='GET' && url.href==='https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2') return route.fulfill({contentType:'text/javascript',body:sdk});
       if(url.origin!==origin || method!=='GET'){
         report.blocked.push(method+' '+url.origin+path);
         return route.abort();
+      }
+      // Netlify injects the review toolbar into preview documents. Isolate it from the app.
+      if(path==='/.netlify/scripts/cdp'){
+        report.blocked.push('Omitted review toolbar GET '+path);
+        return route.fulfill({status:200,contentType:'text/javascript',body:''});
       }
       if(path===config)return route.fulfill({contentType:'text/javascript',body:'window.CHAMPION_LIFE_SUPABASE='+JSON.stringify({url:api,publishableKey:'fictional'})});
       if(!/^\/(?:assets\/|brand-assets\/|food(?:\/|$|\.html)|staff-[a-z-]+(?:\.html)?\/?$|account\/champion-life\/home\/?$|favicon\.ico$)/.test(path))throw Error('Blocked path '+path);
@@ -92,6 +98,11 @@ async function run(width,staff) {
       if(location && new URL(location,url).origin!==origin)throw Error('Off-preview redirect');
       const body=await response.body();
       const entry=files[path]={status:response.status(),type:response.headers()['content-type'],location,sha256:sha(body)};
+      if(path==='/staff-outreach-registration.html'){
+        entry.deliveredNav=body.toString().match(/<nav[^>]*aria-label="Registration"[^>]*>[\s\S]*?<\/nav>/)?.[0];
+        entry.sourceNav=(await readFile('staff-outreach-registration.html','utf-8')).match(/<nav[^>]*aria-label="Registration"[^>]*>[\s\S]*?<\/nav>/)?.[0];
+        entry.expectedSelector=(await readFile('assets/js/outreach-prechecklist-navigation.js','utf-8')).split('\n')[4].trim();
+      }
       if(path==='/food'||path==='/food/'||path==='/food.html'){
         const code=t=>[...t.matchAll(/<script>\s*([\s\S]*?renderSchedule\(\)[\s\S]*?)<\/script>/g)].at(-1)?.[1]?.trim();
         const inline=code(body.toString()),ref=code(await readFile('food.html','utf-8'));
@@ -179,3 +190,23 @@ console.log('Captures',captures.length,'Preview /food',files['/food']);
 assert.equal(files['/food']?.scriptMatches,true);
 assert.ok(captures.every(c=>c.identity===identity(c.profile==='staff').user.email));
 assert.deepEqual(results.flatMap(r=>r.errors),[]);
+for(const r of results){
+  if(r.profile==='staff'){
+    assert.ok(r.staff.home.ready && r.staff.registration.ready && r.staff.email.ready);
+    assert.ok(r.staff.registration.matchesReplay && r.staff.email.matchesReplay);
+    assert.deepEqual(r.openTab.map(t=>t.today),[false,true,true,false]);
+  } else {
+    assert.ok(r.menu.includes('Family Hub'));
+    assert.equal(r.family.main.status,200);
+    assert.equal(r.family.main.brokenImages.length,0);
+    const v=r.family.submissions;
+    for(const key of ['none','textWithoutEmail','emailWithoutPhone'])assert.equal(v[key].posts.length,0);
+    for(const key of ['text','email','unavailable','retry']){
+      const [post]=v[key].posts;
+      assert.equal(post.fields.find(([n])=>n==='form-name')?.[1],'food-outreach-alerts');
+      assert.deepEqual(post.fields.filter(([n])=>n==='notify-by').map(([,v])=>v),v[key].selected);
+      assert.equal(!!v[key].success,key!=='unavailable');
+    }
+  }
+}
+console.log('Evidence collection complete. Review navigation, validation, and layout separately.');

@@ -104,6 +104,10 @@ export async function familyWalk({page,origin,snap,report,forms}) {
     const before=forms.posts.length
     forms.status=status
     await submit.click()
+    if(key==='unavailable'){
+      r.working=await read()
+      await shot('food-working','.food-field.full','#foodFormStatus')
+    }
     await page.waitForFunction(()=>{
       const status=document.querySelector('#foodFormStatus')
       const form=document.querySelector('#foodAlertForm')
@@ -131,8 +135,11 @@ export async function familyWalk({page,origin,snap,report,forms}) {
   await textCheck.check()
   r.afterChoice=await read()
   if(r.afterChoice.status) await shot('food-after-choice','.food-field.full','#foodFormStatus')
+  await fresh()
+  await textCheck.check()
   await email.fill('')
   await send('textWithoutEmail')
+  await shot('food-missing-email','.food-field.full','#foodSubmit')
   await email.fill('casey.sample@example.invalid')
   await fresh()
   await textCheck.check()
@@ -142,6 +149,7 @@ export async function familyWalk({page,origin,snap,report,forms}) {
   await emailCheck.check()
   await phone.fill('')
   await send('emailWithoutPhone')
+  await shot('food-missing-mobile','.food-field.full','#foodSubmit')
   await phone.fill('8505550142')
   await shot('food-email','.food-form-grid','#foodSubmit')
   if((await send('email')).success) {await page.waitForTimeout(750);await shot('food-email-confirmed','#alerts')}
