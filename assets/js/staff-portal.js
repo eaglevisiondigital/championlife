@@ -74,7 +74,40 @@
   let revision = 0;
   let account;
   let panels = [];
+  let stopBranding;
+  // The page controllers can mount their fields before or after the shell.
+  // Observe only the workspace root. Contact rows never choose the brand.
+  function followWorkspaceBrand(links, brand) {
+    const people = document.getElementById('outreach-people');
+    const root = people || document.getElementById('outreach-registration-staff');
+    if (!root) return;
+    const sowgoId = links.find(item => item.id === 'people')?.sowgoId;
+    function sync() {
+      if (people) {
+        const selected = people.querySelector('.staff-organization select')?.value;
+        const owner = sowgoId && selected === sowgoId ? 'sowgo' : 'church';
+        if (document.body.dataset.portalBrand !== owner) {
+          document.body.dataset.portalBrand = owner;
+          brand.replaceChildren(sections.brandImages(owner));
+        }
+      } else {
+        const logo = root.querySelector('.campaign-denied img');
+        if (logo) logo.replaceWith(sections.brandImages('sowgo').firstElementChild);
+      }
+    }
+    const observer = new MutationObserver(sync);
+    observer.observe(root, { childList: true });
+    people?.addEventListener('change', sync);
+    sync();
+    return () => {
+      observer.disconnect();
+      people?.removeEventListener('change', sync);
+    };
+  }
+
   function clear() {
+    stopBranding?.();
+    stopBranding = null;
     revision++;
     account = null;
     identity.replaceChildren();
@@ -93,9 +126,7 @@
     const area = page.startsWith('staff-outreach-') ? 'outreach' : page.startsWith('staff-classroom-') ? 'kids' : 'church';
     const active = tiles ? allowed.find(group => group.id === query.get('section')) || groups[0]
       : groups.find(group => group.id === area);
-    // The People workspace may have resolved its organization before the shell loaded.
-    const owner = document.getElementById('outreach-people')?.dataset.peopleBrand || active.brand;
-    document.body.dataset.portalBrand = owner;
+    document.body.dataset.portalBrand = active.brand;
     const shortcuts = active.ids.map(id => items.find(item => item.id === id)).filter(Boolean);
     const home = { id: 'home', label: 'Staff Home', href: sections.home };
     const actions = allowed.includes(active) ? [{ ...home, label: 'Home', href: active.href }, ...shortcuts] : [home];
@@ -108,8 +139,9 @@
     const nav = sections.navigation({ groups: allowed, active, actions, current, prefix: 'staff' });
     panels = nav.panels;
     const brand = node('a', '', { href: actions[0].href, 'aria-label': active.label + ' home' });
-    brand.append(sections.brandImages(owner));
+    brand.append(sections.brandImages(active.brand));
     identity.append(nav.menu, brand);
+    stopBranding = followWorkspaceBrand(links, brand);
     const footer = node('div', '', { class: 'staff-sidebar-footer' });
     const credit = node('a', '', { class: 'staff-propel-credit', href: 'https://kingdompropel.com/',
       target: '_blank', rel: 'noopener noreferrer', 'aria-label': 'Powered by Kingdom Propel (opens in new tab)' });

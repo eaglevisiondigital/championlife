@@ -15,7 +15,7 @@ assert.equal(createHash('sha256').update(sdk).digest('hex'), '7e292638db9d08dad5
 const config = '/assets/js/supabase-config.js';
 const checked = new Set();
 const scripts = ['serve-teams', 'staff-team-serving', 'staff-dream-track', 'staff-portal',
-  'outreach-people', 'outreach-registration-staff'].map(name => '/assets/js/' + name + '.js');
+  'staff-sections', 'outreach-people', 'outreach-registration-staff'].map(name => '/assets/js/' + name + '.js');
 scripts.push('/assets/css/staff-sections.css');
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
 try {
