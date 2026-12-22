@@ -29,7 +29,11 @@ try {
     user, expires_at: exp, refresh_token: 'fixture', token_type: 'bearer',
     access_token: part({ alg: 'HS256', typ: 'JWT' }) + '.' + part({ sub: user.id, exp }) + '.fixture'
   };
-  await context.addInitScript(session => localStorage.setItem('sb-synthetic-auth-auth-token', JSON.stringify(session)), session);
+  await context.addInitScript(({ origin, session }) => {
+    if (window === window.top && location.origin === origin) {
+      localStorage.setItem('sb-synthetic-auth-auth-token', JSON.stringify(session));
+    }
+  }, { origin, session });
   const at = '2026-12-20T12:34:56.123456+00:00';
   const backend = 'https://synthetic-auth.supabase.co';
   const raw = 'duplicate key value violates unique constraint "serve_service_types_name_idx"';
