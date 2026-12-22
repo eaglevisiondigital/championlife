@@ -4,6 +4,8 @@ on:
   pull_request:
     paths:
       - '.github/workflows/guest-card-followup.yml'
+      - 'netlify/functions/guest-intake.mjs'
+      - 'supabase/functions/_shared/guest-intake.mjs'
       - 'assets/js/connection-card.js'
       - 'assets/js/staff-guests.js'
       - 'assets/js/outreach-people.js'
@@ -42,3 +44,49 @@ jobs:
         if: ${{ !cancelled() }}
       - run: node tools/backend-tests/minden-live-form.browser.mjs
         if: ${{ !cancelled() }}
+
+  intake-preview-read:
+    if: github.event.pull_request.number == 249 && github.repository == 'eaglevisiondigital/championlife' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    permissions:
+      statuses: read
+    env:
+      ORIGIN: https://deploy-preview-249--championlifechurch.netlify.app
+    steps:
+      - name: Wait for Netlify to deploy this head
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REVISION: ${{ github.event.pull_request.head.sha }}
+        run: |
+          for attempt in {1..48}; do
+            if gh api "repos/$GITHUB_REPOSITORY/commits/$REVISION/status" \
+              --jq '.statuses[] | select(.context=="netlify/championlifechurch/deploy-preview" and .state=="success") | .target_url' \
+              | grep -Fxq "$ORIGIN"; then
+              echo "Netlify preview ready for $REVISION"
+              exit 0
+            fi
+            sleep 5
+          done
+          exit 1
+      - name: Check the hosted card and read-only prefill with an unknown return token
+        run: |
+          node --input-type=module <<'JS'
+          import { randomBytes } from 'node:crypto';
+          const origin = process.env.ORIGIN;
+          const options = { redirect: 'error', signal: AbortSignal.timeout(30000) };
+          const page = await fetch(origin + '/connection-card.html', options);
+          if (!page.ok || !(await page.text()).includes('id="connection-card-form"')) throw Error('Card unavailable');
+          const response = await fetch(origin + '/.netlify/functions/guest-intake', {
+            ...options, method: 'POST',
+            headers: {
+              Origin: origin, 'Content-Type': 'application/json',
+              Cookie: '__Secure-champion_guest_return=' + randomBytes(32).toString('hex')
+            },
+            body: JSON.stringify({ action: 'prefill' })
+          });
+          if (response.status !== 200) throw Error('Prefill returned HTTP ' + response.status);
+          const result = await response.json();
+          if (result.ok !== true || result.details !== null) throw Error('Unexpected prefill result');
+          console.log('Hosted Connection Card available. Prefill returned HTTP 200 with no details. No card submitted.');
+          JS
