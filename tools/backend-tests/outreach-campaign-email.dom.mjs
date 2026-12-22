@@ -234,6 +234,57 @@ test('sign-out discards a delayed preview and clears protected content', async t
   assert.equal(h.byId('sign-in').hidden, false);
 });
 
+test('registration tools respect separate grants with original and rewritten staff links', async t => {
+  const [page, navigation, sections, portal] = await Promise.all([
+    'staff-outreach-registration.html', 'assets/js/outreach-prechecklist-navigation.js',
+    'assets/js/staff-sections.js', 'assets/js/staff-portal.js'
+  ].map(path => readFile(new URL(path, root), 'utf8')));
+  for (const rewritten of [false, true]) {
+    const path = rewritten ? '/staff-outreach-registration' : '/staff-outreach-registration.html';
+    await t.test(path, async t => {
+      const dom = new JSDOM(page, { url: 'https://staff-ui.invalid' + path, runScripts: 'outside-only' });
+      const { window } = dom;
+      t.after(() => window.close());
+      if (rewritten) {
+        for (const link of window.document.querySelectorAll('.campaign-sidebar nav a')) {
+          link.href = link.pathname.replace(/\.html$/, '');
+        }
+      }
+      const user = { id: 'fixture-user' };
+      const rows = [{ id: campaign }];
+      let email = true, checklist = true;
+      window.ChampionLifeAuth = {
+        getUser: async () => user, getSession: async () => ({ user }),
+        client: {
+          auth: { onAuthStateChange() {} },
+          async rpc(name) {
+            if (name === 'outreach_registration_workspace') return { data: rows };
+            if (name === 'outreach_campaign_email_workspace' && email) return { data: rows };
+            if (name === 'outreach_prechecklist_workspace' && checklist) return { data: { campaigns: rows } };
+            return { error: { code: '42501' } };
+          }
+        }
+      };
+      window.eval(navigation);
+      window.eval(sections);
+      window.eval(portal);
+      const tools = () => [...window.document.querySelectorAll('.staff-campaign-tools a:not([hidden])')]
+        .map(a => a.textContent);
+      await tick();
+      assert.deepEqual(tools(), ['Pre-Checklist Submissions', 'Campaign Email']);
+      for (const [canEmail, canReview, expected] of [
+        [true, false, ['Campaign Email']], [false, true, ['Pre-Checklist Submissions']], [false, false, []]
+      ]) {
+        email = canEmail;
+        checklist = canReview;
+        window.dispatchEvent(new window.Event('focus'));
+        await tick();
+        assert.deepEqual(tools(), expected);
+      }
+    });
+  }
+});
+
 test('staff navigation and both login routes retain the selected campaign', async t => {
   const [registration, navigation, routing, legacy] = await Promise.all([
     readFile(new URL('staff-outreach-registration.html', root), 'utf8'),
