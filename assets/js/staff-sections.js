@@ -65,7 +65,11 @@
       guests: Array.isArray(guests) && guests.length > 0,
     };
     return sections.filter(item => visible[item.id]).map(item => {
-      if (item.id === 'classroom') return { ...item, organizationIds, teacherOnlyIds };
+      if (item.id === 'classroom') return {
+        ...item, organizationIds, teacherOnlyIds, stationIds: [...stations],
+        adminIds: Array.isArray(rooms) ? rooms.filter(row => row?.id && row.role === 'admin').map(row => row.id) : [],
+        teacherIds: [...new Set(teachers.map(row => row.organization_id))]
+      };
       if (item.id === 'serve' && team) return { ...item, href: item.href + '?schedule=team' };
       if (item.id === 'serve' && calendars.length > 1) {
         return { ...item, href: item.href + '?' + new URLSearchParams({ org: calendar }) };
@@ -86,5 +90,104 @@
       (links.length ? home : target);
   }
 
-  window.StaffSections = { home, preference, available, landing };
+  const icons = {
+    menu: 'M3 6h18M3 12h18M3 18h18',
+    close: 'M5 5l14 14M5 19 19 5',
+    more: 'M3 3h6v6H3zM15 3h6v6h-6zM3 15h6v6H3zM15 15h6v6h-6z',
+    home: 'M3 10 12 3l9 7v11h-6v-7H9v7H3Z',
+    people: 'M3 20v-2a5 5 0 0 1 5-5h2a5 5 0 0 1 5 5v2M9 10a4 4 0 1 0 0-8 4 4 0 0 0 0 8M16 3a4 4 0 0 1 0 7m1 4a5 5 0 0 1 4 5',
+    classroom: 'M8 5H4v16h16V5h-4M8 3h8v4H8zM8 14l3 3 5-6',
+    registration: 'M4 5h16v5a2 2 0 0 0 0 4v5H4v-5a2 2 0 0 0 0-4zM14 5v2m0 4v2m0 4v2',
+    volunteers: 'M12 21 4 13C-2 6 7 0 12 7c5-7 14-1 8 6Z',
+    dream: 'M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5q-6-2-10 1v14',
+    serve: 'M3 5h18v16H3zM3 10h18M8 3v4m8-4v4M7 15h2m4 0h4',
+    financial: 'M3 3v18h18M8 16v-5m5 5V5m5 11V8',
+    partners: 'M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-2 2m3 4a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l2-2',
+    guests: 'M3 20a7 7 0 0 1 14 0M10 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8m9-4v6m-3-3h6',
+  };
+
+  function node(tag, text, attrs = {}) {
+    const item = document.createElement(tag);
+    if (text) item.textContent = text;
+    for (const [name, value] of Object.entries(attrs)) item.setAttribute(name, value);
+    return item;
+  }
+
+  function icon(id) {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('aria-hidden', 'true');
+    const path = document.createElementNS(svg.namespaceURI, 'path');
+    path.setAttribute('d', icons[id] || icons.home);
+    svg.append(path);
+    return svg;
+  }
+
+  function brandImages(brand) {
+    const images = node('span', '', { class: 'portal-brand' });
+    const logo = (file, alt) => images.append(node('img', '', { src: '/assets/images/' + file, alt }));
+    if (brand === 'kids') {
+      logo('champion-kids-logo-lion-bw.png', 'Champion Kids lion');
+      logo('champion-kids-logo-crown-bw.png', 'Champion Kids crown');
+    } else if (brand === 'sowgo') logo('sowgo-logo-light.png', 'SowGo');
+    else logo('logo-gold.png', 'Champion Life');
+    return images;
+  }
+
+  // Both menus are native dialogs so focus stays inside and Escape returns to the opener.
+  function navigation({ groups, active, actions, current, prefix }) {
+    const menu = node('button', 'Menu', { type: 'button', class: 'portal-menu' });
+    menu.prepend(icon('menu'));
+    function dialog(opener, title, type) {
+      const panel = node('dialog', '', { class: 'portal-' + type, id: prefix + '-' + type, 'aria-label': title });
+      const heading = node('header');
+      const close = node('button', '', { type: 'button', 'aria-label': 'Close ' + title });
+      close.append(icon('close'));
+      heading.append(close, node('strong', title));
+      panel.append(heading);
+      opener.setAttribute('aria-haspopup', 'dialog');
+      opener.setAttribute('aria-controls', panel.id);
+      opener.onclick = () => panel.showModal();
+      close.onclick = () => panel.close();
+      panel.addEventListener('click', event => {
+        if (event.target.closest('a')) panel.close();
+        if (event.target !== panel) return;
+        const box = panel.getBoundingClientRect();
+        if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) panel.close();
+      });
+      return panel;
+    }
+
+    function link(item, selected, compact = false) {
+      const anchor = node('a', '', { href: item.href });
+      anchor.append(icon(item.icon || item.id), node('span', compact && item.short || item.label));
+      if (selected) anchor.setAttribute('aria-current', 'page');
+      return anchor;
+    }
+
+    const drawer = dialog(menu, 'Menu', 'drawer');
+    const links = node('nav', '', { id: prefix + '-links', 'aria-label': 'Sections' });
+    for (const group of groups) links.append(link(group, group.id === active.id));
+    drawer.append(links);
+    const dock = node('nav', '', { id: prefix + '-dock', class: 'portal-dock', 'aria-label': active.label + ' shortcuts' });
+    const row = node('div');
+    dock.append(row);
+    for (const item of actions.slice(0, 4)) row.append(link(item, item.id === current, true));
+    const panels = [drawer, dock];
+    if (actions.length > 4) {
+      const more = node('button', '', { type: 'button' });
+      more.append(icon('more'), node('span', 'More'));
+      row.append(more);
+      const extra = dialog(more, active.label + ' shortcuts', 'more');
+      for (const item of actions.slice(4)) {
+        const selected = item.id === current;
+        if (selected) more.classList.add('is-current');
+        extra.append(link(item, selected));
+      }
+      panels.push(extra);
+    }
+    return { menu, drawer, links, dock, panels };
+  }
+
+  window.StaffSections = { home, preference, available, landing, node, icon, brandImages, navigation };
 })();

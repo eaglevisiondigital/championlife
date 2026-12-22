@@ -20,8 +20,7 @@ const full = () => ({
   outreach_volunteer_workspace: [{ id: 'event' }],
   team_serving_workspace: { teams: [{ organization_id: org.id, team_key: 'youth' }] },
 });
-const labels = ['Staff Home', 'People & Follow-Up', 'Classroom Check-In', 'Registration & Check-In',
-  'Volunteer Applications', 'Dream Track', 'Serve Teams', 'Financial Outreach Review', 'Outreach Partner Review'];
+const labels = ['Church', 'Outreach', 'Kids'];
 
 function open(t, path = staffHome, responses = full()) {
   const url = new URL(path, 'https://preview.example.test');
@@ -124,13 +123,13 @@ test('access management and travel bookmarks keep a current marker without addin
   const manager = open(t, '/staff-guests.html?org=church#guest-team-access', full());
   manager.run('staff-portal');
   await tick();
-  assert.equal(manager.doc.querySelector('#staff-links [aria-current]').textContent, 'People & Follow-Up');
+  assert.equal(manager.doc.querySelector('#staff-dock [aria-current]').textContent, 'People');
   assert.deepEqual(manager.menu(), labels);
   const travel = open(t, '/staff-outreach-team-travel.html?campaign=example', {});
   travel.run('staff-portal');
   await tick();
   assert.equal(travel.doc.querySelector('#staff-links [aria-current]').textContent, 'Team & Travel');
-  assert.deepEqual(travel.menu(), ['Staff Home']);
+  assert.deepEqual(travel.menu(), ['Church']);
 });
 
 test('the ordered menu and one current page are shared across published staff screens', async t => {
@@ -140,9 +139,9 @@ test('the ordered menu and one current page are shared across published staff sc
     for (const module of ['staff-sections', 'staff-portal']) assert(doc.querySelector('script[src="/assets/js/' + module + '.js"]'), path);
     run('staff-portal');
     await tick();
-    assert.deepEqual(menu(), [...labels, 'Guest Team'], path);
+    assert.deepEqual(menu(), labels, path);
     assert.equal(doc.querySelectorAll('#staff-links [aria-current="page"]').length, 1, path);
-    assert.equal(doc.querySelectorAll('.campaign-sidebar:not([hidden])').length, 1);
+    assert.equal(doc.querySelectorAll('.campaign-sidebar:not([hidden])').length, 0);
   }
 });
 
@@ -150,9 +149,10 @@ test('a save writes only the section ID to the active profile and sign-out remov
   const { doc, state, run, menu } = open(t);
   run('staff-portal');
   await tick();
-  assert.equal(doc.querySelectorAll('.staff-tile').length, 8);
+  assert.equal(doc.querySelectorAll('.staff-tile').length, 3);
   const picker = doc.getElementById('staff-start');
   assert.equal(picker.value, 'classroom');
+  assert.equal(picker.options.length, 9);
   picker.value = 'people';
   doc.querySelector('#staff-preference button').click();
   await tick();
@@ -175,4 +175,43 @@ test('a late access response cannot repopulate the menu after account change', a
   resolve([org]);
   await tick();
   assert.deepEqual(menu(), []);
+});
+
+test('each section opens its own dashboard with four direct buttons and any overflow in More', async t => {
+  for (const [section, brand, buttons, extra] of [
+    ['church', 'church', ['Home', 'People', 'Dream Track', 'Serve Teams'], 'Guest Team'],
+    ['outreach', 'sowgo', ['Home', 'Registration', 'Volunteers', 'Financial'], 'Outreach Partner Review'],
+    ['kids', 'kids', ['Home', 'Check-In', 'Classrooms', 'Teachers'], undefined]
+  ]) {
+    const { doc, run, state } = open(t, staffHome + '?section=' + section, {
+      ...full(), guest_team_context: [org], classroom_checkin_context: [{ ...org, role: 'admin' }],
+      classroom_teacher_resources: [{ id: 'room', organization_id: org.id }]
+    });
+    run('staff-portal');
+    await tick();
+    assert.equal(doc.body.dataset.portalBrand, brand);
+    assert.deepEqual([...doc.querySelectorAll('#staff-dock a')].map(a => a.textContent), buttons);
+    assert.equal(doc.querySelector('#staff-more a')?.textContent, extra);
+    assert.deepEqual([...doc.querySelectorAll('.staff-tile')].map(a => a.href),
+      [...doc.querySelectorAll('#staff-dock a, #staff-more a')].slice(1).map(a => a.href));
+    state.change('SIGNED_OUT', null);
+    assert.equal(doc.querySelector('.portal-dock, .portal-drawer, .portal-more, .staff-tile'), null);
+  }
+});
+
+test('an inaccessible section, admin link or station does not appear for a teacher', async t => {
+  const { doc, run, menu } = open(t, staffHome + '?section=outreach', {
+    classroom_teacher_resources: [{ organization_id: org.id, id: 'room' }]
+  });
+  run('staff-portal');
+  await tick();
+  assert.deepEqual(menu(), ['Church', 'Kids']);
+  assert.equal(doc.body.dataset.portalBrand, 'church');
+  const kids = open(t, staffHome + '?section=kids', {
+    classroom_teacher_resources: [{ organization_id: org.id, id: 'room' }]
+  });
+  kids.run('staff-portal');
+  await tick();
+  assert.deepEqual([...kids.doc.querySelectorAll('#staff-dock a')].map(a => a.textContent), ['Home', 'Teachers']);
+  assert.equal(kids.doc.querySelector('.staff-tile').search, '?teacher=1');
 });

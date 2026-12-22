@@ -3,6 +3,8 @@
 
   const auth = window.ChampionLifeAuth;
   const printer = window.ClassroomCheckinPrint;
+  const site = window.CHAMPION_LIFE_SUPABASE;
+  const siteSlug = site?.tenantPreview ? null : site?.tenantAccountSlug || 'champion-life';
   const workspace = document.getElementById('classroom-workspace');
   const account = document.getElementById('classroom-account');
   const accountEmail = document.getElementById('classroom-account-email');
@@ -60,6 +62,22 @@
     const section = el('section', null, { class: `campaign-panel classroom-panel ${className}` });
     if (title) section.append(el('h2', title));
     return section;
+  }
+
+  // Screen artwork follows the room name. Printed tags use the saved room settings.
+  function withRoomLogo(node, name = node.textContent, slug = state.organization?.slug) {
+    if (siteSlug !== 'champion-life' || slug !== siteSlug) return node;
+    const room = name.trim().replace(/\s+/g, ' ');
+    const key = /^(infants?|nursery|toddlers?|early elementary|k *[-–] *2)$/i.test(room) ? 'lion'
+      : /^(upper elementary|3 *[-–] *5|level up)$/i.test(room) ? 'crown' : null;
+    if (!key) return node;
+    const src = new Map(printer.roomLogos(slug)).get(key);
+    if (src) {
+      const logo = el('img', null, { class: 'classroom-room-logo', src, alt: '' });
+      logo.addEventListener('error', () => logo.remove());
+      node.prepend(logo);
+    }
+    return node;
   }
 
   function details(title) {
@@ -261,6 +279,7 @@
       resources.hidden = !assigned.length;
       for (const room of assigned) {
         const section = details(`Teacher resources · ${room.name}`);
+        withRoomLogo(section.querySelector('summary'), room.name);
         section.className = 'classroom-teacher';
         section.addEventListener('toggle', () => {
           if (!section.open || section.querySelector('.classroom-panel')) return;
@@ -378,10 +397,18 @@
       const organizations = await rpc('classroom_checkin_context');
       if (requested.has('teacher') || !organizations.length) {
         const org = requested.get('org');
-        const classes = (await resourceCall('classes')).filter(room => !org || room.organization_id === org);
+        const assigned = await resourceCall('classes');
+        const classes = assigned.filter(room => !org || room.organization_id === org);
         if (version !== state.version) return;
         if (classes.length) {
-          renderTeacherClasses(classes);
+          // Teachers without a station grant receive organization IDs only.
+          // Use the site branding only if all their assignments share one organization.
+          const slugs = new Map(organizations.map(item => [item.id, item.slug]));
+          const firstOrg = assigned[0].organization_id;
+          if (!organizations.length && firstOrg && assigned.every(room => room.organization_id === firstOrg)) {
+            slugs.set(firstOrg, siteSlug);
+          }
+          renderTeacherClasses(classes, slugs);
           status.textContent = '';
           return;
         }
@@ -415,6 +442,10 @@
     const allergyAccess = state.configuration.role === 'allergy_roster';
     const volunteer = state.station.mode === 'volunteer';
     const roster = panel(volunteer && !allergyAccess ? 'Attendance & security' : 'Classroom roster');
+    if (state.station.room_id) {
+      const room = state.configuration.rooms.find(item => item.id === state.station.room_id);
+      if (room) withRoomLogo(roster.querySelector('h2'), room.name);
+    }
     const reportActions = el('div', null, { class: 'classroom-actions' });
     const reportStatus = feedback();
     const list = el('div', null, { 'aria-label': 'Live roster' });
@@ -524,7 +555,8 @@
     board.dataset.summary = signature;
     roomCount.textContent = `${summary.room?.checked_in ?? 0} checked in · ${summary.room?.picked_up ?? 0} picked up · ${summary.room?.expected ?? 0} expected`;
     const roomRows = summary.rooms.map(room => [
-      room.name, room.checked_in, room.picked_up, room.expected, roomCapacity(room), staffingText(roomStaff[room.id])
+      withRoomLogo(el('span', room.name)), room.checked_in, room.picked_up, room.expected,
+      roomCapacity(room), staffingText(roomStaff[room.id])
     ]);
     board.replaceChildren(el('h2', 'Attendance board'),
       el('p', `${summary.checked_in} kids checked in`, { role: 'status' }),
@@ -554,7 +586,7 @@
       el('p', `${daily.check_ins} check-ins · ${daily.families} families · ${percentage}% pre-checked in on the app`),
       el('p', sundayComparison(daily.check_ins, daily.prior_sunday_check_ins, summary.prior_sunday)),
       exportButton, attendanceTable(['Service', 'Check-ins'], serviceRows),
-      attendanceTable(['Classroom', 'Check-ins'], dailyRooms));
+      attendanceTable(['Classroom', 'Check-ins'], dailyRooms.map(([name, count]) => [withRoomLogo(el('span', name)), count])));
   }
 
   function sundayComparison(current, previous, date, scope = '') {
@@ -632,7 +664,7 @@
         participant.is_child !== false && printer.careColors(participant).includes(color) && (!filter.checked || participant.own_treats)));
       const sections = rooms.map(room => {
         const group = el('section', null, { class: 'classroom-roster-room', 'data-room-id': room.id });
-        group.append(el('h3', room.name));
+        group.append(withRoomLogo(el('h3', room.name)));
         for (const participant of room.participants) {
           const card = el('article', null, { class: 'classroom-card', 'data-allergy-attendance-id': participant.id });
           card.append(el('h4', participant.name), el('p', participant.allergies?.join(', ') || participant.medical_notes || printer.careMeaning[color], { class: 'classroom-alert' }));
@@ -703,7 +735,8 @@
       let section = oldRooms.get(participant.room_id);
       if (!section) {
         section = el('section', null, { class: 'classroom-roster-room', 'data-room-id': participant.room_id });
-        section.append(el('h3', participant.room_name));
+        const heading = el('h3', participant.room_name);
+        section.append(state.station.room_id ? heading : withRoomLogo(heading));
         oldRooms.set(participant.room_id, section);
         target.append(section);
       }
@@ -1384,7 +1417,7 @@
         const color = palette.find(([pattern]) => pattern.test(room.name))?.[1];
         if (color) chip.style.setProperty('--room-chip-color', color);
         if (/toddler/i.test(room.name)) chip.classList.add('classroom-room-chip-dark');
-        today.append(chip);
+        today.append(withRoomLogo(chip));
       }
     }
 
@@ -1925,13 +1958,13 @@
     return 'staff-classroom-check-in.html?' + params;
   }
 
-  function renderTeacherClasses(classes) {
+  function renderTeacherClasses(classes, slugs) {
     const directory = panel('My classrooms');
     const selectedId = requested.get('class');
     const selectedRoom = selectedId ? classes.find(room => room.id === selectedId) : classes[0];
     for (const room of classes) {
       const group = el('section');
-      group.append(el('h3', room.name), el('p', room.campus));
+      group.append(withRoomLogo(el('h3', room.name), room.name, slugs.get(room.organization_id)), el('p', room.campus));
       for (const [service, title] of [['sunday', 'Sunday morning'], ['wednesday', 'Wednesday night']]) {
         const links = el('div', null, { class: 'classroom-actions', role: 'group', 'aria-label': room.name + ' · ' + title });
         links.append(el('strong', title));
@@ -1945,13 +1978,14 @@
     workspace.replaceChildren(directory);
     if (selectedRoom) {
       workspace.append(classResourceTabs(selectedRoom, {
-        roster: true, tab: requested.get('tab'), service: requested.get('service')
+        roster: true, tab: requested.get('tab'), service: requested.get('service'), slug: slugs.get(selectedRoom.organization_id)
       }));
     } else workspace.append(el('p', 'This classroom is unavailable to your account.'));
   }
 
   function classResourceTabs(room, options = {}) {
     const section = panel(room.name);
+    if (options.roster) withRoomLogo(section.querySelector('h2'), room.name, options.slug);
     const tabs = el('div', null, { class: 'classroom-actions', role: 'group', 'aria-label': 'Classroom views' });
     const content = el('div');
     const message = feedback();
