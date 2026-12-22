@@ -55,7 +55,9 @@
   if (legacy) legacy.hidden = true;
   if (page === 'staff-outreach-registration') {
     const tools = legacy.querySelector('nav');
-    for (const link of tools.querySelectorAll('a[href="staff-people.html"],[aria-current]')) link.hidden = true;
+    for (const link of tools.querySelectorAll('a')) {
+      if (link.hasAttribute('aria-current') || /^\/staff-people(?:\.html)?\/?$/.test(link.pathname)) link.hidden = true;
+    }
     tools.className = 'staff-campaign-tools';
     tools.setAttribute('aria-label', 'Campaign tools');
     shell.querySelector('main').before(tools);

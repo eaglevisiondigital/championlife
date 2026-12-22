@@ -59,3 +59,82 @@ test('a tab left open switches at 1 and 3 PM Central without promising stock', t
   check(false, 'January 9, 2027');
   assert.match(find('#foodInfoTitle').textContent, /ended/);
 });
+
+function alerts(t) {
+  const { window, find, run } = foodPage(t);
+  const posts = [];
+  window.fetch = async (url, options) => {
+    posts.push(new URLSearchParams(options.body));
+    return { ok: false };
+  };
+  run();
+  const form = find('#foodAlertForm');
+  form.elements['first-name'].value = 'Jordan';
+  form.elements['last-name'].value = 'Example';
+  form.elements.email.value = 'jordan@example.invalid';
+  const phone = form.elements.phone;
+  function enter(value) {
+    phone.value = value;
+    phone.dispatchEvent(new window.Event('input', { bubbles: true }));
+  }
+  enter('8505550142');
+  return {
+    enter, phone, posts, status: find('#foodFormStatus'), error: find('#foodPhoneError'),
+    sms: find('[value="Text Message"]'), email: find('[value="Email"]'),
+    submit: () => form.requestSubmit(),
+  };
+}
+
+test('text alerts require 10 to 15 digits even if email is also selected', t => {
+  const a = alerts(t);
+  a.sms.click();
+  for (const value of ['abc', '8505550142x', '850555014', '8505550142123456', '   ']) {
+    a.enter(value);
+    a.submit();
+    assert.equal(a.phone.validity.valid, false);
+    assert.equal(a.error.hidden, false);
+    assert.equal(a.posts.length, 0);
+  }
+  a.email.click();
+  a.submit();
+  assert.equal(a.posts.length, 0);
+  for (const value of ['8505550142', '+1 (850) 555-0142', '123456789012345']) {
+    a.enter(value);
+    assert.equal(a.phone.validity.valid, true);
+    assert.equal(a.error.hidden, true);
+  }
+  a.submit();
+  assert.deepEqual(a.posts[0].getAll('notify-by'), ['Text Message', 'Email']);
+});
+
+test('switching to email removes the text error and keeps the existing required field', t => {
+  const a = alerts(t);
+  a.enter('123');
+  a.sms.click();
+  a.submit();
+  a.email.click();
+  a.sms.click();
+  assert.equal(a.phone.validity.customError, false);
+  assert.equal(a.error.hidden, true);
+  a.enter('');
+  a.submit();
+  assert.equal(a.phone.validity.valueMissing, true);
+  assert.equal(a.posts.length, 0);
+});
+
+test('selecting either method clears only the missing preference warning', async t => {
+  for (const method of ['sms', 'email']) {
+    const a = alerts(t);
+    a.submit();
+    assert.match(a.status.textContent, /Please choose/);
+    assert.equal(a.posts.length, 0);
+    a[method].click();
+    assert.equal(a.status.textContent, '');
+    assert.equal(a.status.classList.contains('error'), false);
+    a.submit();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.match(a.status.textContent, /try again/);
+    a[method === 'sms' ? 'email' : 'sms'].click();
+    assert.match(a.status.textContent, /try again/);
+  }
+});

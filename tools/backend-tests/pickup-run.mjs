@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import { chromium } from 'playwright';
 import { staffWalk, staffReply } from './pickup-staff.mjs';
 import { familyWalk } from './pickup-family.mjs';
-const origin = process.env.LOCAL_CHECK === '1' ? 'http://127.0.0.1:3176' : 'https://deploy-preview-262--championlifechurch.netlify.app';
+const origin = process.env.LOCAL_CHECK === '1' ? 'http://127.0.0.1:3176' : 'https://deploy-preview-263--championlifechurch.netlify.app';
 const api = 'https://synthetic-auth.supabase.co';
 const dir = process.env.EVIDENCE_DIR;
 await mkdir(dir,{recursive:true});
@@ -33,7 +33,7 @@ function identity(staff) {
   return {user,expires_at:exp,token_type:'bearer',refresh_token:'fixture',
     access_token:part({alg:'HS256',typ:'JWT'})+'.'+part({sub:user.id,exp})+'.fixture'};
 }
-const captures=[], results=[], files={}, stats={origin, date:'2026-12-26',timezone:'America/Chicago',previewHead:'791a70af09a524a8d9e2247255873c377fa90156',files,results,captures};
+const captures=[], results=[], files={}, stats={origin, date:'2026-12-26',timezone:'America/Chicago',previewHead:'48817b7e83097db83f9df0f3550153b14c8afa3b',files,results,captures};
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH});
 stats.browser=browser.version();
 const probe = await browser.newContext();
@@ -101,7 +101,7 @@ async function run(width,staff) {
       if(path==='/staff-outreach-registration.html'){
         entry.deliveredNav=body.toString().match(/<nav[^>]*aria-label="Registration"[^>]*>[\s\S]*?<\/nav>/)?.[0];
         entry.sourceNav=(await readFile('staff-outreach-registration.html','utf-8')).match(/<nav[^>]*aria-label="Registration"[^>]*>[\s\S]*?<\/nav>/)?.[0];
-        entry.expectedSelector=(await readFile('assets/js/outreach-prechecklist-navigation.js','utf-8')).split('\n')[4].trim();
+        entry.expectedSelector=(await readFile('assets/js/outreach-prechecklist-navigation.js','utf-8')).split('\n').find(line=>line.includes('const registration =')).trim();
       }
       if(path==='/food'||path==='/food/'||path==='/food.html'){
         const code=t=>[...t.matchAll(/<script>\s*([\s\S]*?renderSchedule\(\)[\s\S]*?)<\/script>/g)].at(-1)?.[1]?.trim();
@@ -119,7 +119,10 @@ async function run(width,staff) {
   await page.clock.setFixedTime(new Date('2026-12-26T13:30:00-06:00'));
   async function snap(name,fullPage=false){
     const filename=name+'-'+width+'.png';
-    await page.evaluate(()=>document.fonts.ready);
+    await page.evaluate(async()=>{
+      await document.fonts.ready;
+      await Promise.allSettled(Array.from(document.images,img=>img.decode()));
+    });
     await page.waitForTimeout(160);
     const state=await page.evaluate(key=>({
       route:location.pathname+location.search+location.hash,at:new Date().toISOString(),
@@ -188,10 +191,16 @@ try {
 }
 console.log('Captures',captures.length,'Preview /food',files['/food']);
 assert.equal(files['/food']?.scriptMatches,true);
+for(const file of ['/assets/js/outreach-prechecklist-navigation.js','/assets/js/staff-portal.js'])assert.equal(files[file]?.matchesSource,true);
+assert.ok(captures.every(c=>c.pageWidth===c.viewport[0]));
 assert.ok(captures.every(c=>c.identity===identity(c.profile==='staff').user.email));
 assert.deepEqual(results.flatMap(r=>r.errors),[]);
 for(const r of results){
   if(r.profile==='staff'){
+    assert.ok(r.staff.checklist.ready && r.staff.checklist.matchesReplay);
+    assert.equal(r.staff.email.navigation,'clicked');
+    assert.equal(r.staff.checklist.navigation,'clicked');
+    assert.deepEqual(r.staff.registration.renderedLinks.filter(l=>!l.hidden).map(l=>l.label),['Pre-Checklist Submissions','Campaign Email']);
     assert.ok(r.staff.home.ready && r.staff.registration.ready && r.staff.email.ready);
     assert.ok(r.staff.registration.matchesReplay && r.staff.email.matchesReplay);
     assert.deepEqual(r.openTab.map(t=>t.today),[false,true,true,false]);
@@ -200,6 +209,24 @@ for(const r of results){
     assert.equal(r.family.main.status,200);
     assert.equal(r.family.main.brokenImages.length,0);
     const v=r.family.submissions;
+    assert.ok(r.family.cta.heading.top-r.family.cta.header.bottom>0);
+    assert.ok(r.family.cta.card.top>=r.family.cta.header.bottom);
+    assert.match(v.none.status,/Please choose/);
+    assert.equal(r.family.afterChoice.status,'');
+    assert.equal(r.family.afterChoice.statusVisible,false);
+    assert.equal(r.family.working.disabled,true);
+    for (const key of ['badPhone','shortPhone','mixedPhone']) {
+      assert.equal(v[key].posts.length,0);
+      assert.equal(v[key].success,null);
+      assert.equal(v[key].invalid[0]?.[0],'phone');
+      assert.match(v[key].phoneError,/10 to 15 digits/);
+    }
+    assert.equal(r.family.corrected.phoneError,'');
+    assert.equal(r.family.corrected.invalid.length,0);
+    assert.ok(v.corrected.success);
+    assert.equal(v.corrected.posts.length,1);
+    assert.match(v.unavailable.status,/try again/);
+
     for(const key of ['none','textWithoutEmail','emailWithoutPhone'])assert.equal(v[key].posts.length,0);
     for(const key of ['text','email','unavailable','retry']){
       const [post]=v[key].posts;
@@ -209,4 +236,4 @@ for(const r of results){
     }
   }
 }
-console.log('Evidence collection complete. Review navigation, validation, and layout separately.');
+console.log('PASS staff tools, mobile validation, choice warning, alert anchor and pickup walk at both widths.');

@@ -17,7 +17,7 @@ jobs:
           node-version: '22'
       - run: npm ci --ignore-scripts --prefix tools/backend-tests
       - run: node --test tools/backend-tests/food-distribution.dom.mjs
-      - name: Walk preview 262 with two synthetic profiles and intercept all form requests
+      - name: Walk preview 263 with two synthetic profiles and intercept all form requests
         env:
           CHROMIUM_PATH: /usr/bin/google-chrome
           EVIDENCE_DIR: pickup

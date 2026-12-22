@@ -67,5 +67,8 @@ export async function staffWalk({page,origin,snap,report}) {
   }
   await visit('home','/staff-home.html?section=outreach',null,'.staff-tile','#staff-tiles .staff-tile strong');
   await visit('registration','/staff-outreach-registration.html',regLink,'#outreach-registration-staff nav a','#outreach-registration-staff nav a');
+  const checklistLink = '.staff-campaign-tools a[href="/staff-outreach-prechecklist.html"]';
+  await visit('checklist','/staff-outreach-prechecklist.html',checklistLink,'.prechecklist-campaigns a','.prechecklist-campaigns a');
+  await page.goBack({waitUntil:'domcontentloaded'});
   await visit('email','/staff-outreach-campaign-email.html',emailLink,'#campaign-email-campaign','#campaign-email-campaign option:not([value=""])');
 }

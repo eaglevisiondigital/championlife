@@ -88,6 +88,8 @@ export async function familyWalk({page,origin,snap,report,forms}) {
   const form=loc('#foodAlertForm')
   const read=async()=>form.evaluate(el=>({
     invalid:Array.from(el.querySelectorAll('input:invalid'),i=>[i.name,i.validationMessage]),
+    phoneError:document.querySelector('#foodPhoneError')?.hidden?'':document.querySelector('#foodPhoneError')?.innerText,
+    statusVisible:document.querySelector('#foodFormStatus')?.checkVisibility(),
     selected:Array.from(el.querySelectorAll(':checked'),e=>e.value),
     status:document.querySelector('#foodFormStatus')?.innerText,disabled:document.querySelector('#foodSubmit')?.disabled,
     button:document.querySelector('#foodSubmit')?.innerText,phone:el.elements.phone.value,
@@ -134,7 +136,7 @@ export async function familyWalk({page,origin,snap,report,forms}) {
   await shot('food-none','.food-field.full','#foodFormStatus')
   await textCheck.check()
   r.afterChoice=await read()
-  if(r.afterChoice.status) await shot('food-after-choice','.food-field.full','#foodFormStatus')
+  await shot('food-after-choice','.food-field.full','#foodSubmit')
   await fresh()
   await textCheck.check()
   await email.fill('')
@@ -169,11 +171,21 @@ export async function familyWalk({page,origin,snap,report,forms}) {
   await fresh('abc')
   await textCheck.check()
   r.badPhoneValidity=await phone.evaluate(el=>({valid:el.validity.valid,value:el.value,type:el.type,pattern:el.pattern}))
-  await shot('food-bad-phone','.food-form-grid','#foodSubmit')
-  const bad=await send('badPhone')
-  if(bad.success) {
+  await send('badPhone')
+  await shot('food-bad-phone','.food-field.full','#foodSubmit')
+  await phone.fill('850555014')
+  await send('shortPhone')
+  await shot('food-short-phone','.food-field.full','#foodSubmit')
+  await emailCheck.check()
+  await phone.fill('8505550142abc')
+  await send('mixedPhone')
+  await shot('food-mixed-phone','.food-field.full','#foodSubmit')
+  await phone.fill('+1 (850) 555-0142')
+  r.corrected=await read()
+  await shot('food-corrected','.food-field.full','#foodSubmit')
+  if((await send('corrected')).success){
     await page.waitForTimeout(750)
-    await shot('food-bad-phone-confirmed','#alerts')
+    await shot('food-corrected-confirmed','#alerts')
   }
   forms.status=200
   r.slash=await open(url+'/')
