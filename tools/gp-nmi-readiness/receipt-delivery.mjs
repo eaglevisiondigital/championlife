@@ -1,5 +1,6 @@
 // Acceptance only. An authorized operator supplies the database and Resend
 // adapters. No secrets, HTTP routes, automatic retries or scheduled sends.
+import {renderGivingNotice, assertBranded} from './giving-email.mjs';
 const protectedIds = new Set(['142b386e-c88e-4e16-b0b5-cc6da822824a','960c7207-aea4-4036-990f-de78fcd47573']);
 const fresh = value => typeof value==='string' &&
   /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(value) && !protectedIds.has(value);
@@ -28,11 +29,7 @@ export function envelope(item, scope) {
   return {
     from:'Champion Life Giving TEST <receipts-test@auth.championlifefwb.com>',
     to:[item.recipient],idempotencyKey:item.idempotency_key,
-    subject:fixture?'[TEST] Synthetic receipt delivery check':'[TEST] Champion Life giving receipt',
-    text:[fixture?'Synthetic delivery check. No payment was made.':'Thank you for testing Champion Life giving.',
-      'Sandbox receipt only. No live gift or tax deduction.',
-      '', 'Where Most Needed — USD 5.00, one time','TEST merchant 1376550',
-      'Order '+item.order_id,'Receipt '+item.receipt_id].join('\n'),
+    ...renderGivingNotice(fixture?'delivery_check':'receipt',{...item,sandbox:true}),
   };
 }
 
@@ -44,6 +41,7 @@ export async function dispatchReceipt(scope, {claim,send,record,lookup}) {
       (scope.channel==='supervised' && scope.partner_verified===true)));
   const item=await claim(scope.receipt_id,scope.channel);
   const payload=envelope(item,scope);
+  assertBranded(payload);
   const sent=await send(payload);
   check(fresh(sent?.id));
   await record(item.receipt_id,sent.id,'sent');
@@ -54,7 +52,7 @@ export async function reconcileReceipt(item,scope,id,{record,lookup}) {
   check(fresh(id));
   const e=await lookup(id);
   check(e?.id===id && e.to?.length===1 && e.to[0]===item.recipient &&
-    e.subject===payload.subject && e.text===payload.text &&
+    e.from===payload.from && e.subject===payload.subject && e.text===payload.text && e.html===payload.html &&
     !e.cc?.length && !e.bcc?.length);
   if(e.last_event==='delivered') return record(item.receipt_id,id,'delivered');
   if(['bounced','failed','suppressed'].includes(e.last_event)) return record(item.receipt_id,id,'failed');

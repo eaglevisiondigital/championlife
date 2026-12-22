@@ -9,13 +9,21 @@ const scope={...item,project:'rypmibgtfdynbxcrdtvc'};
 const payload=envelope(item,scope);
 assert.deepEqual(payload.to,['delivered@resend.dev']);
 assert.ok(!payload.cc && !payload.bcc);
+assert.match(payload.subject,/^\[TEST\] Champion Life Church — Receipt delivery check$/);
+assert.match(payload.html,/src="cid:champion-life-gold"/);
+assert.equal(payload.attachments.length,1);
+assert.equal(payload.attachments[0].contentId,'champion-life-gold');
 for(const patch of [{order_id:'142b386e-c88e-4e16-b0b5-cc6da822824a'},
   {transaction_id:'960c7207-aea4-4036-990f-de78fcd47573'}, {recipient:'other@example.invalid'},
   {merchant:'other'}, {idempotency_key:'other'}, {currency:'CAD'}, {amount_minor:501}, {fund:'Other'},
   {transaction_id:'fake'}, {channel:'other'}]) assert.throws(()=>envelope({...item,...patch},{...scope,...patch}));
 const normal={...item,channel:'supervised',transaction_id:'4132997051',recipient:'fixture@example.invalid'};
 assert.throws(()=>envelope(normal,{...scope,...normal}));
-assert.deepEqual(envelope(normal,{...scope,...normal,partner_verified:true}).to,[normal.recipient]);
+const receipt=envelope(normal,{...scope,...normal,partner_verified:true});
+assert.deepEqual(receipt.to,[normal.recipient]);
+assert.equal(receipt.subject,'[TEST] Champion Life Church — Giving receipt');
+assert.ok(receipt.html.includes(normal.receipt_id) && receipt.html.includes(normal.order_id));
+assert.equal(receipt.attachments[0].content,payload.attachments[0].content);
 const calls=[], id=randomUUID();
 let used=false;
 const adapters={
@@ -26,7 +34,7 @@ const adapters={
 };
 assert.equal(await dispatchReceipt(scope,adapters),'sent');
 await assert.rejects(dispatchReceipt(scope,adapters),/Duplicate/);
-for(const patch of [{id:randomUUID()},{to:['other@example.invalid']},{cc:['other@example.invalid']},{text:'other'}]){
+for(const patch of [{id:randomUUID()},{to:['other@example.invalid']},{cc:['other@example.invalid']},{text:'other'},{html:undefined},{html:'<p>default template</p>'},{from:'other@example.invalid'}]){
   await assert.rejects(reconcileReceipt(item,scope,id,{...adapters,lookup:async()=>({...payload,id,last_event:'delivered',...patch})}));
 }
 assert.equal(await reconcileReceipt(item,scope,id,{...adapters,lookup:async()=>({...payload,id,last_event:'delivered'})}),'delivered');
