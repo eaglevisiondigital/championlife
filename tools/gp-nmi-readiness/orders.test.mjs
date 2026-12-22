@@ -359,6 +359,51 @@ try {
   assert.equal(await ledgerCount(decline.view.session_id),0);
   failure=undefined;
   await success(await checkout('CAD',lines));
+  await db.exec(read('reports.sql'));
+  const dashboard=()=>scalar('select public.gp_test_giving_report()');
+  const report=await scalar('select private.gp_test_report_data()');
+  assert.equal(report.merchant,'1376550');
+  assert.equal(report.funds.length,8);
+  assert.ok(report.funds.every(f=>!f.mapped));
+  assert.equal(report.entries.length,await scalar("select count(*)::int from public.giving_ledger where source='nmi_sandbox'"));
+  const proof=report.entries.filter(r=>r.fund==='Where Most Needed' && r.amount_minor==='500');
+  assert.equal(proof.length,1);
+  assert.equal(proof[0].currency,'USD');
+  assert.equal(proof[0].designation,'Online');
+  assert.equal(proof[0].fund_code,null);
+  assert.ok(proof[0].transaction_id);
+  assert.ok(report.entries.some(r=>r.currency==='CAD' && r.designation==='SowGo Outreach'));
+  assert.ok(report.queue.some(r=>r.status==='failed') && report.queue.some(r=>r.status==='review'));
+  assert.ok(report.recurring.some(r=>r.status==='cancelled' && r.currency==='CAD'));
+  assert.doesNotMatch(JSON.stringify(report),/@|receipt_email|vault_reference|capability|payment_token/);
+  const analyst=randomUUID();
+  await db.exec(`
+    insert into auth.users(id,email,email_confirmed_at) values('${analyst}','synthetic-report@example.invalid',now());
+    insert into public.organization_staff_directory(organization_id,user_id,display_name)
+      values('${organization}','${analyst}','Synthetic analyst');
+    set role anon;
+  `);
+  await assert.rejects(dashboard,/permission denied/);
+  await db.exec(`reset role; set role authenticated; set request.jwt.claim.sub='${analyst}'`);
+  await assert.rejects(dashboard,/access denied/);
+  await assert.rejects(()=>scalar('select private.gp_test_report_data()'),/permission denied/);
+  const grant=async permission=>db.exec(`reset role;
+    insert into public.organization_staff_permissions(organization_id,user_id,permission)
+      values('${organization}','${analyst}','${permission}');set role authenticated`);
+  await grant('finance.reports.read');
+  await grant('finance.gifts.read');
+  await assert.rejects(dashboard,/access denied/);
+  await grant('finance.recurring.read');
+  const finance=await dashboard();
+  assert.equal(finance.can_export,false);
+  assert.deepEqual(finance.entries,report.entries);
+  await grant('finance.export');
+  assert.equal((await dashboard()).can_export,true);
+  await db.exec('reset role; reset request.jwt.claim.sub');
+  await db.exec(read('reports.rollback.sql'));
+  assert.equal(await scalar("select to_regprocedure('public.gp_test_giving_report()')"),null);
+  assert.equal(await scalar("select count(*)::int from public.giving_ledger where source='nmi_sandbox'"),report.entries.length);
+  console.log('PASS TEST ledger RPC, one $5 posting, reviewed attempts separate, recurring, CAD/USD, eight codes, permission and export checks.');
   assert.equal(await scalar("select private.gp_test_window('1376550',false)"),'HELD');
   assert.deepEqual((await db.query(read('window-status.sql'))).rows,
     [{ready_before_entry:false,staged_held:false,closed_after_open:true}]);

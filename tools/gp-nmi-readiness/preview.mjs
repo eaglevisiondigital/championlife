@@ -53,7 +53,8 @@ footer{margin-top:2rem;border-top:1px solid #bbcec8;padding-top:1rem;font-size:.
 <p>Champion Life Giving TEST · Gateway 1376550</p>
 ${enabled?'<p>For supervised testing only. Use synthetic donor details and approved NMI test cards.</p><a href="'+donor.replace('&','&amp;')+'">Check test availability</a>':'<p>Owner setup is pending. Payment entry is disabled. No donation can be made on this page.</p>'}
 ${enabled?'<nav aria-label="Partner pages"><a href="/give.html">Champion Life giving</a><a href="/outreach-partner.html">SowGo Outreach giving</a></nav>':''}
-<footer>Acceptance preview 237 &nbsp;·&nbsp; Build ${sha.slice(0,12)}</footer></main></body></html>`;
+<footer>Acceptance preview 237 &nbsp;·&nbsp; Build ${sha.slice(0,12)}
+${enabled?'<p><a href="/staff-giving-reports.html">Staff giving reports</a></p>':''}</footer></main></body></html>`;
 }
 export async function buildGivingPreview({root,env,output}) {
   const {publishableKey,...config}=resolvePreview(env);
@@ -81,6 +82,21 @@ export async function buildGivingPreview({root,env,output}) {
     files['nmi-giving.html']=await readFile(page,'utf8');
     // Generate sandbox pages, never copy the production pages or embed their payment links.
     Object.assign(files,partnerPages(donor));
+    // Publish only the staff UI. All data is fetched with a signed-in staff session.
+    const reportDir=fileURLToPath(new URL('./reports',import.meta.url));
+    for(const file of ['index.html','reports.js','reports.css','source.js']){
+      const src=join(reportDir,file);
+      if(await realpath(src)!==src)throw Error('Unexpected report symlink.');
+      files['giving-reports/'+file]=await readFile(src,'utf8');
+    }
+    const scripts=['https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2','/assets/js/supabase-config.js',
+      '/assets/js/champion-life-auth.js','/giving-reports/source.js'];
+    const pageHtml=files['giving-reports/index.html'];
+    if(pageHtml.split('<!-- REPORT_SOURCE -->').length!==2)throw Error('Report source marker missing.');
+    files['staff-giving-reports.html']=files['giving-reports/index.html']=pageHtml
+      .replace('<!-- REPORT_SOURCE -->',scripts.map(src=>'<script src="'+src+'"></script>').join('\n'))
+      .replace('href="reports.css"','href="/giving-reports/reports.css"')
+      .replace('src="reports.js"','src="/giving-reports/reports.js"');
   }
   const staticFiles=config.enabled?[...assets,'assets/images/sowgo-logo-light.png']:assets;
   await rm(output,{recursive:true,force:true});

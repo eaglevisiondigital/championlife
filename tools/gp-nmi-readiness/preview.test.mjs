@@ -93,7 +93,14 @@ try {
     assert.equal(result.output,output);
     const files = (await readdir(output,{recursive:true,withFileTypes:true}))
       .filter(entry=>entry.isFile()).map(entry=>join(entry.parentPath,entry.name).slice(output.length+1));
-    assert.deepEqual(files.sort(),[...expected,...(enabled?[partnerLogo,...partnerPaths.map(pageFile)]:[])].sort());
+    const reports=['staff-giving-reports.html','giving-reports/index.html','giving-reports/reports.css',
+      'giving-reports/reports.js','giving-reports/source.js'];
+    assert.deepEqual(files.sort(),[...expected,...(enabled?[partnerLogo,...partnerPaths.map(pageFile),...reports]:[])].sort());
+    if(enabled){
+      assert.equal(await read(reports[0]),await read(reports[1]));
+      assert.match(await read(reports[0]),/src="\/giving-reports\/source.js"/);
+      for(const path of reports)assert.doesNotMatch(await read(path),/142b386e|960c7207|sb_secret_|service_role/i);
+    }
     assert.equal(result.files,files.length);
     assert.equal(await read('assets/js/nmi-public-giving.js'),await readFile(new URL('./donor.js',import.meta.url),'utf8'));
     assert.deepEqual(JSON.parse(await read('preview-status.json')),{
@@ -205,6 +212,24 @@ async function offlineBrowser(enabled,files,headers) {
       await page.getByText(/Secure sandbox giving is unavailable/).waitFor();
       assert.equal(await page.locator('form,button,input,iframe').count(),0);
       assert.deepEqual(actions,[{action:'form',organization_id:organization,form_id:form}]);
+      await page.goto(origin+'/staff-giving-reports.html');
+      await page.getByText(/Sign in through the TEST staff workspace/).waitFor();
+      assert.equal(await page.locator('#report').isVisible(),false);
+      const checked=await page.evaluate(async()=>{
+        let calls=0;
+        window.ChampionLifeAuth={getSession:async()=>({user:{id:'local-analyst'}}),client:{
+          async rpc(name){
+            if(name!=='gp_test_giving_report')throw Error('unexpected RPC');
+            calls++;
+            return {data:{merchant:'1376550',sandbox:true}};
+          }
+        }};
+        const allowed=await window.readGivingReport();
+        window.CHAMPION_LIFE_SUPABASE.url='https://other.invalid';
+        const rejected=await window.readGivingReport().then(()=>false,()=>true);
+        return {allowed,rejected,calls};
+      });
+      assert.deepEqual(checked,{allowed:{merchant:'1376550',sandbox:true},rejected:true,calls:1});
     } else {
       await page.goto(origin+checkout);
       await page.getByRole('heading',{name:'Test checkout on hold'}).waitFor();

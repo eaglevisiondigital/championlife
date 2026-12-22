@@ -1,0 +1,245 @@
+// The preview supplies an authenticated read. This page never writes to the ledger.
+(() => {
+  'use strict';
+  const byId = id => document.getElementById(id);
+  const snapshot = window.givingReportSnapshot === true;
+  const views = {funds:'Funds', routes:'Designations', days:'Daily', entries:'Postings', recurring:'Recurring', queue:'Payment queue'};
+  const codes = ['1211','1212','21132','21131','1217','1214','1215','4144'];
+  const tabs = Object.keys(views);
+  let data, current = 'funds', filter = null, visible;
+  const el = (tag, text = '', className = '') => {
+    const item = document.createElement(tag);
+    item.textContent = text;
+    item.className = className;
+    return item;
+  };
+  const text = value => typeof value === 'string' && value.trim() !== '';
+  const day = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+    Number.isFinite(Date.parse(value)) && new Date(value).toISOString().startsWith(value);
+  const validAmount = row => ['USD','CAD'].includes(row.currency) &&
+    typeof row.amount_minor === 'string' && /^-?\d+$/.test(row.amount_minor);
+  const validReport = r => {
+    if (!r || r.sandbox !== true || r.merchant !== '1376550' || !text(r.as_of) ||
+        !Number.isFinite(Date.parse(r.as_of)) || !text(r.timezone) ||
+        ![r.entries,r.funds,r.recurring,r.queue].every(Array.isArray) ||
+        r.funds.length !== codes.length || !codes.every(code => r.funds.some(f =>
+          f.code === code && text(f.name) && typeof f.mapped === 'boolean'))) return false;
+    const posted = row => day(row.day) && validAmount(row) && text(row.session_id) &&
+      text(row.fund) && text(row.designation);
+    return r.entries.every(row => posted(row) && text(row.kind) &&
+        (row.transaction_id === null || text(row.transaction_id)) &&
+        (row.fund_code === null || r.funds.some(f => f.code === row.fund_code && f.mapped))) &&
+      r.queue.every(row => posted(row) && text(row.operation) && ['review','failed'].includes(row.status)) &&
+      r.recurring.every(row => validAmount(row) && text(row.donor_id) && text(row.fund) &&
+        text(row.status) && (row.next_date === null || day(row.next_date)));
+  };
+
+  function amount(minor, grouped = true) {
+    const absolute = minor < 0n ? -minor : minor;
+    const major = absolute / 100n;
+    return (minor < 0n ? '-' : '') + (grouped ? major.toLocaleString('en-US') : String(major)) +
+      '.' + String(absolute % 100n).padStart(2,'0');
+  }
+  const total = (rows, currency) => rows.reduce((n, row) =>
+    row.currency === currency ? n + BigInt(row.amount_minor) : n, 0n);
+  const summary = rows => [rows.length, total(rows,'USD'), total(rows,'CAD')];
+  const groupBy = key => {
+    const groups = new Map();
+    for (const row of data.entries) {
+      const name = row[key];
+      if (!groups.has(name)) groups.set(name, []);
+      groups.get(name).push(row);
+    }
+    return groups;
+  };
+  const newest = (a,b) => b.day.localeCompare(a.day);
+  const number = title => ({title, style:'number'});
+  const status = {title:'Status', style:'status'};
+  const order = {title:'Order ID', style:'id'};
+  const summaryColumns = [number('Postings'),number('Net USD'),number('Net CAD')];
+  const table = (title, note, columns, rows, empty, drill) => ({
+    title, note, columns:columns.map(c => typeof c === 'string' ? {title:c} : c), rows, empty, drill,
+  });
+
+  function selectView() {
+    if (current === 'funds') {
+      const groups = groupBy('fund_code');
+      const funds = codes.map(code => data.funds.find(f => f.code === code));
+      const rows = funds.map(f => [f.name, f.code, f.mapped ? 'Mapped' : 'Unmapped',
+        ...(f.mapped ? summary(groups.get(f.code) || []) : [null,null,null])]);
+      if (groups.has(null)) rows.push(['Other posted funds',null,'Unassigned',...summary(groups.get(null))]);
+      const mapped = funds.filter(f => f.mapped).length;
+      return table('Giving by fund', mapped + ' of ' + funds.length + ' funds mapped. ' +
+        'Dashes mean the link to a fund is unverified. Open a fund with postings to see the ledger.',
+        ['Fund','Code',status,...summaryColumns], rows, '', row => row[3] > 0 ?
+          {field:'fund_code',key:row[1],name:row[0]} : null);
+    }
+    if (current === 'routes' || current === 'days') {
+      const daily = current === 'days';
+      const field = daily ? 'day' : 'designation';
+      const groups = [...groupBy(field)].sort(([a],[b]) => daily ? b.localeCompare(a) : a.localeCompare(b));
+      return table(daily ? 'Giving by day' : 'Giving by designation',
+        daily ? 'Ledger dates use ' + data.timezone + '. Open a day to see individual postings.' :
+          'Open a designation to see the individual gifts and adjustments.',
+        [daily ? 'Day' : 'Designation', ...summaryColumns],
+        groups.map(([name, rows]) => [name,...summary(rows)]), 'No gifts have posted yet.',
+        row => ({field,key:row[0],name:row[0]}));
+    }
+    if (current === 'entries') {
+      const entries = data.entries.filter(e => !filter || e[filter.field] === filter.key);
+      return table(filter ? 'Postings · ' + filter.name : 'All ledger postings',
+        'Refunds and reversals reduce net giving. Unassigned entries stay separate from numbered funds.',
+        ['Day','Fund','Code','Designation','Entry','Currency',number('Amount'),{title:'Transaction ID',style:'id'},order],
+        entries.sort(newest).map(e => [e.day,e.fund,e.fund_code,e.designation,e.kind,e.currency,
+          BigInt(e.amount_minor),e.transaction_id,e.session_id]), 'No ledger postings to show.');
+    }
+    if (current === 'recurring') {
+      return table('Recurring donors', 'Amounts are per scheduled gift. Only posted payments count toward net giving.',
+        [{title:'Donor ID',style:'id'},'Fund',status,'Next date','Currency',number('Amount')],
+        data.recurring.map(r => [r.donor_id,r.fund,r.status,r.next_date,r.currency,BigInt(r.amount_minor)]),
+        'No recurring gifts are scheduled.');
+    }
+    return table('Failed payments and reviews',
+      'These amounts are excluded from net giving. Verify the gateway result before taking any action.',
+      ['Day',status,'Operation','Fund','Designation','Currency',number('Amount'),order],
+      [...data.queue].sort(newest).map(r => [r.day,r.status,r.operation,r.fund,r.designation,
+        r.currency,BigInt(r.amount_minor),r.session_id]), 'No payments need review.');
+  }
+
+  function draw(view, key = null, focus = false) {
+    current = view;
+    filter = key;
+    for (const id of tabs) {
+      const tab = byId('tab-' + id);
+      tab.setAttribute('aria-selected',String(current === id));
+      tab.tabIndex = current === id ? 0 : -1;
+    }
+    byId('details').setAttribute('aria-labelledby','tab-' + current);
+    visible = selectView();
+    byId('title').textContent = visible.title;
+    byId('note').textContent = visible.note;
+    byId('clear-filter').hidden = !filter;
+    byId('export').hidden = data.can_export !== true;
+    byId('export').disabled = !visible.rows.length || data.can_export !== true;
+    const grid = byId('grid');
+    grid.replaceChildren();
+    if (visible.rows.length) {
+      const region = el('div','','scroll');
+      region.tabIndex = 0;
+      region.setAttribute('role','region');
+      region.setAttribute('aria-labelledby','title');
+      const result = el('table');
+      result.setAttribute('aria-labelledby','title');
+      const header = result.createTHead().insertRow();
+      for (const column of visible.columns) {
+        const th = el('th',column.title,column.style);
+        th.scope = 'col';
+        header.append(th);
+      }
+      const body = result.createTBody();
+      for (const row of visible.rows) {
+        const tr = body.insertRow();
+        const drill = visible.drill?.(row);
+        row.forEach((value,index) => {
+          const td = tr.insertCell();
+          td.className = visible.columns[index].style || '';
+          td.dataset.label = visible.columns[index].title;
+          if (!index && drill) {
+            const button = el('button',value,'link');
+            button.type = 'button';
+            button.onclick = () => draw('entries',drill,true);
+            td.append(button);
+          } else if (td.className === 'status') {
+            const tone = value === 'failed' ? 'failed' :
+              ['review','Unmapped','Unassigned','paused'].includes(value) ? 'attention' : '';
+            td.append(el('span',value[0].toUpperCase()+value.slice(1),'badge '+tone));
+          } else td.textContent = typeof value === 'bigint' ? amount(value) : (value ?? '—');
+        });
+      }
+      region.append(result);
+      grid.append(region);
+    } else grid.append(el('p',visible.empty,'empty'));
+    if (focus) byId('details').focus();
+  }
+
+  function csvCell(value) {
+    if (typeof value === 'bigint') return amount(value,false);
+    const raw = String(value ?? '').replace(/[\u0000-\u001f\u007f]/g,' ');
+    // Prevent formula execution even when spreadsheet software trims whitespace.
+    const safe = /^[\s\u200b-\u200f\ufeff]*[=+@-]/u.test(raw) ? "'" + raw : raw;
+    return '"' + safe.replaceAll('"','""') + '"';
+  }
+  byId('export').onclick = () => {
+    if (!visible?.rows.length || data?.can_export !== true) return;
+    const lines = [visible.columns.map(c => c.title), ...visible.rows];
+    const csv = lines.map(row => row.map(csvCell).join(',')).join('\r\n');
+    const link = el('a');
+    link.download = 'giving-test-1376550-' + current + '-' + new Date(data.as_of).toISOString().slice(0,10) + '.csv';
+    link.href = URL.createObjectURL(new Blob(['\ufeff',csv,'\r\n'],{type:'text/csv;charset=utf-8'}));
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href),1000);
+  };
+
+  tabs.forEach((id,i) => {
+    const tab = el('button',views[id]);
+    tab.type = 'button';
+    tab.id = 'tab-' + id;
+    tab.setAttribute('aria-controls','details');
+    tab.setAttribute('role','tab');
+    tab.onclick = () => draw(id);
+    tab.onkeydown = event => {
+      const move = {Home:0, End:tabs.length-1, ArrowLeft:(i+tabs.length-1)%tabs.length, ArrowRight:(i+1)%tabs.length};
+      if (!Object.hasOwn(move,event.key)) return;
+      event.preventDefault();
+      const next = tabs[move[event.key]];
+      draw(next);
+      byId('tab-' + next).focus();
+    };
+    byId('views').append(tab);
+  });
+  byId('queue-link').onclick = () => draw('queue',null,true);
+  byId('clear-filter').onclick = () => draw('entries',null,true);
+
+  async function load() {
+    data = visible = null;
+    byId('refresh').disabled = true;
+    byId('report').hidden = byId('issue').hidden = true;
+    byId('export').disabled = true;
+    byId('grid').replaceChildren();
+    for (const id of ['usd','cad','usd-lines','cad-lines','queue-count','queue-breakdown','title','note']) byId(id).textContent = '';
+    byId('as-of').textContent = 'Checking finance access…';
+    try {
+      const response = await window.readGivingReport();
+      if (!validReport(response)) throw Error();
+      const time = new Intl.DateTimeFormat('en-US',{
+        dateStyle:'medium',timeStyle:'short',timeZone:response.timezone
+      }).format(new Date(response.as_of));
+      data = response;
+      byId('as-of').textContent = 'All dates · ' + (snapshot ? 'Snapshot ' : 'Updated ') + time + ' · ' + data.timezone;
+      for (const currency of ['USD','CAD']) {
+        const id = currency.toLowerCase();
+        const lines = data.entries.filter(r => r.currency === currency);
+        byId(id).textContent = '$' + amount(total(lines,currency));
+        byId(id + '-lines').textContent = lines.length + (lines.length === 1 ? ' ledger posting' : ' ledger postings');
+      }
+      const count = data.queue.length;
+      const review = data.queue.filter(row => row.status === 'review').length;
+      byId('queue-count').textContent = String(count);
+      byId('queue-breakdown').textContent = review + ' in review · ' + (count - review) + ' failed';
+      draw(current);
+      byId('report').hidden = false;
+    } catch {
+      data = visible = null;
+      byId('as-of').textContent = 'Report unavailable';
+      byId('issue').textContent = snapshot ?
+        'This TEST snapshot could not be verified. Request a new report from the finance team.' :
+        'Sign in through the TEST staff workspace with finance access, then refresh. Only verified TEST reports can be displayed.';
+      byId('issue').hidden = false;
+    } finally {
+      byId('refresh').disabled = false;
+    }
+  }
+  byId('refresh').hidden = snapshot;
+  byId('refresh').onclick = load;
+  load();
+})();
