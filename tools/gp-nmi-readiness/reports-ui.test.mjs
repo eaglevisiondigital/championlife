@@ -19,8 +19,11 @@ const funds = [
 ].map(([code,name]) => ({code,name,mapped:['1211','1212','21131'].includes(code)}));
 const entry = {
   day:'2026-12-22', currency:'USD', amount_minor:'500', kind:'gift', fund_code:'1211',
-  fund:'General Offering', designation:'Online', session_id:'fixture-order-one', transaction_id:'fixture-transaction-one',
+  fund:'General Offering', designation:'Online', session_id:'fixture-order-one', transaction_id:'fixture-transaction-one', settlement_verified:true,
 };
+const captured = {...entry,settlement_verified:false,amount_minor:'999',session_id:'captured-only',transaction_id:'awaiting-sale'};
+const legacy = {...entry,currency:'CAD',amount_minor:'330',session_id:'missing-flag',transaction_id:'old-cad'};
+delete legacy.settlement_verified;
 const review = {
   day:entry.day, status:'review', operation:'sale', amount_minor:'500', currency:'USD',
   session_id:'fixture-review', fund:'Where Most Needed', designation:'Online',
@@ -29,11 +32,13 @@ const fixture = {
   merchant:'1376550', sandbox:true, as_of:'2026-12-22T14:15:00Z', timezone:'UTC', can_export:true, funds,
   entries:[
     entry,
-    {...entry, amount_minor:'-125',kind:'refund',transaction_id:'fixture-refund'},
+    {...entry, amount_minor:'-125',kind:'refund'},
     {...entry, currency:'CAD', amount_minor:'610',session_id:'fixture-cad',transaction_id:'cad-only',
       fund:'Outreach One Time Offering', designation:'SowGo Outreach', fund_code:'21131'},
     {...entry, amount_minor:'25',day:'2026-12-21',fund_code:null,fund:'Unlinked',session_id:'unlinked',
-      transaction_id:null, designation:' \t=SUM(1,2)'},
+      transaction_id:'unlinked-verified', designation:' \t=SUM(1,2)'},
+    captured, legacy,
+    {...entry,settlement_verified:false,kind:'refund',amount_minor:'-200',day:'2026-12-19',designation:'Unconfirmed'},
   ],
   recurring:[{donor_id:'fixture-77',fund:'Tithe',currency:'USD',amount_minor:'2200',status:'active',next_date:'2027-01-22'}],
   queue:[review,{...review,currency:'CAD',amount_minor:'1234',status:'failed',fund:'<img src=x>',session_id:'fixture-failed'}],
@@ -46,6 +51,15 @@ try {
   page.setDefaultTimeout(2500);
   const text = selector => page.locator(selector).innerText();
   const rows = () => page.locator('tbody tr').evaluateAll(trs => trs.map(tr=>Array.from(tr.cells,c=>c.innerText)));
+  const exportView = async name => {
+    const pending = page.waitForEvent('download');
+    await page.locator('#export').click();
+    const downloaded = await pending;
+    assert.equal(downloaded.suggestedFilename(),'giving-test-1376550-'+name+'-2026-12-22.csv');
+    const csv = await readFile(await downloaded.path(),'utf8');
+    await downloaded.delete();
+    return csv;
+  };
   const load = async (report,snapshot=false) => {
     await page.setContent(pageShell);
     await page.addStyleTag({content:css});
@@ -59,6 +73,9 @@ try {
   await load(fixture);
   assert.equal(await text('#usd'),'$4.00');
   assert.equal(await text('#cad'),'$6.10');
+  assert.equal(await text('#usd-lines'),'5 postings · 2 awaiting verification');
+  assert.equal(await text('#cad-lines'),'2 postings · 1 awaiting verification');
+  assert.match(await text('.basis'),/separately against the gateway export/);
   assert.equal(await text('#queue-breakdown'),'1 in review · 1 failed');
   const summaries=await rows();
   assert.equal(summaries.length,9);
@@ -66,27 +83,40 @@ try {
   assert.deepEqual(summaries[1],['Tithe','1212','Mapped','0','0.00','0.00']);
   assert.deepEqual(summaries[2].slice(-4),['Unmapped','—','—','—']);
   assert.deepEqual(summaries[8].slice(-3),['1','0.25','0.00']);
+  const fundCSV=await exportView('funds');
+  assert.match(fundCSV,/"Verified postings","Verified net USD","Verified net CAD"/);
+  assert.match(fundCSV,/"1211","Mapped","2",3.75,0.00/);
+  assert.doesNotMatch(fundCSV,/9\.99|-2\.00|3\.30/);
   await page.getByRole('button',{name:'General Offering'}).click();
   assert.equal((await rows()).length,2);
   assert.match(await text('tbody'),/fixture-transaction-one/);
-  assert.doesNotMatch(await text('tbody'),/unlinked|fixture-review|cad-only/);
+  assert.doesNotMatch(await text('tbody'),/unlinked|fixture-review|cad-only|Awaiting verification/);
+  assert.doesNotMatch(await exportView('entries'),/captured-only|missing-flag|Awaiting verification/);
   await page.locator('#clear-filter').click();
-  assert.equal((await rows()).length,4);
-  const pending = page.waitForEvent('download');
-  await page.locator('#export').click();
-  const downloaded = await pending;
-  assert.equal(downloaded.suggestedFilename(),'giving-test-1376550-entries-2026-12-22.csv');
-  const csv = await readFile(await downloaded.path(),'utf8');
+  assert.equal((await rows()).length,7);
+  assert.equal((await rows()).filter(row=>row[1]==='Awaiting verification').length,3);
+  assert.match(await text('thead'),/Original transaction ID/);
+  const csv = await exportView('entries');
+  assert.match(csv,/"Verification"/);
+  assert.match(csv,/"Original transaction ID"/);
+  assert.match(csv,/"Awaiting verification".*9\.99,"awaiting-sale","captured-only"/);
+  assert.match(csv,/"Awaiting verification".*3\.30,"old-cad","missing-flag"/);
   assert.match(csv,/"'  =SUM\(1,2\)"/);
   assert.match(csv,/,-1.25,/);
   assert.match(csv,/,5.00,"fixture-transaction-one"/);
   assert.doesNotMatch(csv,/fixture-review/);
-  await downloaded.delete();
   await page.click('#tab-routes');
   assert.deepEqual((await rows()).find(r=>r[0]==='Online'),['Online','2','3.75','0.00']);
+  const routeCSV=await exportView('routes');
+  assert.match(routeCSV,/"Online","2",3.75,0.00/);
+  assert.doesNotMatch(routeCSV,/Unconfirmed|9\.99|3\.30/);
+  await page.focus('#tab-routes');
   await page.keyboard.press('ArrowRight');
   assert.equal(await page.locator('#tab-days').getAttribute('aria-selected'),'true');
   assert.deepEqual((await rows())[0],['2026-12-22','3','3.75','6.10']);
+  const dayCSV=await exportView('days');
+  assert.match(dayCSV,/"2026-12-22","3",3.75,6.10/);
+  assert.doesNotMatch(dayCSV,/2026-12-19/);
   await page.click('#tab-recurring');
   assert.deepEqual((await rows())[0],['fixture-77','Tithe','Active','2027-01-22','USD','22.00']);
   await page.click('#queue-link');
@@ -106,6 +136,22 @@ try {
   assert.equal(await page.locator('tbody').count(),0);
   assert.ok(await page.isDisabled('#export'));
 
+  await load({...fixture,entries:[captured]});
+  assert.equal(await text('#usd'),'$0.00');
+  assert.equal(await text('#usd-lines'),'1 posting · 1 awaiting verification');
+  assert.equal(await text('#cad-lines'),'0 postings · 0 awaiting verification');
+  assert.deepEqual((await rows())[0].slice(-3),['0','0.00','0.00']);
+  await page.click('#tab-days');
+  assert.equal(await text('#grid'),'No verified postings yet.');
+  assert.ok(await page.isDisabled('#export'));
+  await page.click('#tab-entries');
+  assert.equal((await rows())[0][1],'Awaiting verification');
+  assert.equal((await rows())[0][7],'9.99');
+  await load({...fixture,entries:[legacy,{...entry,settlement_verified:'true'},{...entry,transaction_id:null}]});
+  assert.equal(await text('#usd'),'$0.00');
+  assert.equal(await text('#cad'),'$0.00');
+  await page.click('#tab-entries');
+  assert.ok((await rows()).every(r=>r[1]==='Awaiting verification'));
   await load({...fixture,can_export:false,entries:[{...entry,amount_minor:'9007199254740993'}]});
   assert.equal(await text('#usd'),'$90,071,992,547,409.93');
   assert.ok(await page.isHidden('#export'));
@@ -128,7 +174,7 @@ try {
   }
   assert.deepEqual(errors,[]);
   assert.deepEqual(requests,[]);
-  console.log('PASS offline TEST dashboard. Exact USD/CAD, signed refunds, unmapped funds, drill-down, schedules, queue, safe CSV, permissions, access loss, mobile layout, snapshot and invalid responses.');
+  console.log('PASS offline TEST dashboard. Verified net USD/CAD, pending captures, signed refunds, legacy records, all postings, aggregate CSVs, unmapped funds, drill-down, schedules, queue, permissions, access loss, mobile layout and snapshot.');
 } finally {
   await browser.close();
 }

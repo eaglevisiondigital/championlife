@@ -36,12 +36,14 @@ button:disabled { opacity:.55; cursor:default }
 :focus-visible { outline:3px solid #b47516; outline-offset:3px }
 #issue { color:#713c13; margin-top:24px; padding:18px; border:1px solid #dac8aa; background:#fff4e0; border-radius:10px }
 .overview {
-  display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); margin:30px 0 24px;
+  display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); margin:30px 0 12px;
   border:1px solid var(--line); background:#fff; border-radius:16px;
 }
 .stat,#queue-link { padding:var(--pad); min-width:0 }
 .stat+.stat { border-left:1px solid var(--line) }
 .stat h2 { color:var(--muted) }
+.basis { max-width:none; margin:0 0 22px; font-size:.84rem }
+.stat .waiting { color:#80520d; font-weight:600 }
 .overview strong { display:block; font-size:clamp(1.5rem,3.3vw,2.4rem); letter-spacing:-.04em; line-height:1.15; font-weight:600; margin:10px 0 8px; overflow-wrap:anywhere }
 #queue-link { position:relative; display:block; text-align:left; width:100%; font-weight:400; background:#f5ecd4; border:0; border-radius:0 15px 15px 0 }
 #queue-link:hover { background:#eee3c4 }
@@ -90,7 +92,8 @@ footer { padding:22px 0; font-size:.82rem }
   .brand svg { width:28px }
   .test { padding:4px 6px; font-size:.67rem }
   .top { gap:8px }
-  .overview { margin:20px 0 16px }
+  .overview { margin:20px 0 10px }
+  .basis { margin-bottom:16px; font-size:.8rem }
 }
 @media(max-width:390px){
   .stat h2 { font-size:.64rem }

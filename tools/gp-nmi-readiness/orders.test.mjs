@@ -85,7 +85,7 @@ async function transport(url,{body,method}) {
       return new Response('<nm_response><transaction><transaction_id>'+id+'</transaction_id>'+
         '<order_id>'+order+'</order_id><processor_id>'+(failure==='numeric'?'8548094':sent.processor_id)+'</processor_id>'+
         '<amount>'+sent.amount.toFixed(2)+'</amount><currency>'+sent.currency+'</currency>'+
-        '<condition>complete</condition></transaction></nm_response>');
+        '<condition>'+(failure==='unsettled'?'pendingsettlement':'complete')+'</condition></transaction></nm_response>');
     }
     throw Error('Unexpected external request');
   } catch(error) {
@@ -359,6 +359,11 @@ try {
   assert.equal(await ledgerCount(decline.view.session_id),0);
   failure=undefined;
   await success(await checkout('CAD',lines));
+  const captured=await checkout('USD',[line('Where Most Needed',517)]);
+  failure='unsettled';
+  assert.equal((await request(captured.payload)).status,'success');
+  failure=undefined;
+  assert.equal(await ledgerCount(captured.view.session_id),1);
   await db.exec(read('reports.sql'));
   const dashboard=()=>scalar('select public.gp_test_giving_report()');
   const report=await scalar('select private.gp_test_report_data()');
@@ -371,6 +376,10 @@ try {
   assert.equal(proof[0].currency,'USD');
   assert.equal(proof[0].designation,'Online');
   assert.equal(proof[0].fund_code,null);
+  assert.equal(proof[0].settlement_verified,true);
+  assert.equal(report.entries.find(e=>e.session_id===captured.view.session_id).settlement_verified,false);
+  assert.ok(report.entries.some(e=>e.currency==='CAD' && e.settlement_verified===true));
+  console.log('PASS posted capture excluded from verified totals, settled USD/CAD included.');
   assert.ok(proof[0].transaction_id);
   assert.ok(report.entries.some(r=>r.currency==='CAD' && r.designation==='SowGo Outreach'));
   assert.ok(report.queue.some(r=>r.status==='failed') && report.queue.some(r=>r.status==='review'));

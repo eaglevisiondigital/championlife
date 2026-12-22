@@ -33,14 +33,15 @@
     <p id="issue" role="alert" hidden></p>
     <section id="report" aria-label="TEST ledger" hidden>
       <div class="overview">
-        <div class="stat"><h2>Net giving · USD</h2><strong id="usd"></strong><span id="usd-lines"></span></div>
-        <div class="stat"><h2>Net giving · CAD</h2><strong id="cad"></strong><span id="cad-lines"></span></div>
+        <div class="stat"><h2>Verified net · USD</h2><strong id="usd"></strong><span id="usd-lines"></span></div>
+        <div class="stat"><h2>Verified net · CAD</h2><strong id="cad"></strong><span id="cad-lines"></span></div>
         <button id="queue-link" type="button">
           <span>Payment queue</span>
           <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 10h14M11 4l6 6-6 6"/></svg>
           <strong id="queue-count"></strong><span id="queue-breakdown"></span>
         </button>
       </div>
+      <p class="basis">Totals include gifts with settlement evidence in the ledger and verified refunds. Finance checks these figures separately against the gateway export.</p>
       <div class="panel">
         <div role="tablist" id="views" aria-label="Giving reports"></div>
         <div role="tabpanel" id="details" tabindex="0">
@@ -59,7 +60,7 @@
           <div id="grid"></div>
         </div>
       </div>
-      <footer>TEST merchant 1376550 · Only posted ledger entries affect net giving. Each currency is reported separately.</footer>
+      <footer>TEST merchant 1376550 · USD and CAD are reported separately. View Postings for entries awaiting verification.</footer>
     </section>
     <noscript>Enable JavaScript to view giving reports.</noscript>
   </main>

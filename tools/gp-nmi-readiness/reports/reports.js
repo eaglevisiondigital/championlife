@@ -40,12 +40,15 @@
     return (minor < 0n ? '-' : '') + (grouped ? major.toLocaleString('en-US') : String(major)) +
       '.' + String(absolute % 100n).padStart(2,'0');
   }
+  // A posted capture can precede settlement. Older responses may have no flag.
+  const verified = row => row.settlement_verified === true && text(row.transaction_id);
   const total = (rows, currency) => rows.reduce((n, row) =>
     row.currency === currency ? n + BigInt(row.amount_minor) : n, 0n);
   const summary = rows => [rows.length, total(rows,'USD'), total(rows,'CAD')];
   const groupBy = key => {
     const groups = new Map();
     for (const row of data.entries) {
+      if (!verified(row)) continue;
       const name = row[key];
       if (!groups.has(name)) groups.set(name, []);
       groups.get(name).push(row);
@@ -56,7 +59,7 @@
   const number = title => ({title, style:'number'});
   const status = {title:'Status', style:'status'};
   const order = {title:'Order ID', style:'id'};
-  const summaryColumns = [number('Postings'),number('Net USD'),number('Net CAD')];
+  const summaryColumns = [number('Verified postings'),number('Verified net USD'),number('Verified net CAD')];
   const table = (title, note, columns, rows, empty, drill) => ({
     title, note, columns:columns.map(c => typeof c === 'string' ? {title:c} : c), rows, empty, drill,
   });
@@ -67,10 +70,10 @@
       const funds = codes.map(code => data.funds.find(f => f.code === code));
       const rows = funds.map(f => [f.name, f.code, f.mapped ? 'Mapped' : 'Unmapped',
         ...(f.mapped ? summary(groups.get(f.code) || []) : [null,null,null])]);
-      if (groups.has(null)) rows.push(['Other posted funds',null,'Unassigned',...summary(groups.get(null))]);
+      if (groups.has(null)) rows.push(['Other verified funds',null,'Unassigned',...summary(groups.get(null))]);
       const mapped = funds.filter(f => f.mapped).length;
       return table('Giving by fund', mapped + ' of ' + funds.length + ' funds mapped. ' +
-        'Dashes mean the link to a fund is unverified. Open a fund with postings to see the ledger.',
+        'Dashes mark missing fund links. Select a fund to see its verified postings.',
         ['Fund','Code',status,...summaryColumns], rows, '', row => row[3] > 0 ?
           {field:'fund_code',key:row[1],name:row[0]} : null);
     }
@@ -79,22 +82,22 @@
       const field = daily ? 'day' : 'designation';
       const groups = [...groupBy(field)].sort(([a],[b]) => daily ? b.localeCompare(a) : a.localeCompare(b));
       return table(daily ? 'Giving by day' : 'Giving by designation',
-        daily ? 'Ledger dates use ' + data.timezone + '. Open a day to see individual postings.' :
-          'Open a designation to see the individual gifts and adjustments.',
+        daily ? 'Ledger dates use ' + data.timezone + '. Select a day to see its verified postings.' :
+          'Select a designation to see its verified gifts and refunds.',
         [daily ? 'Day' : 'Designation', ...summaryColumns],
-        groups.map(([name, rows]) => [name,...summary(rows)]), 'No gifts have posted yet.',
+        groups.map(([name, rows]) => [name,...summary(rows)]), 'No verified postings yet.',
         row => ({field,key:row[0],name:row[0]}));
     }
     if (current === 'entries') {
-      const entries = data.entries.filter(e => !filter || e[filter.field] === filter.key);
-      return table(filter ? 'Postings · ' + filter.name : 'All ledger postings',
-        'Refunds and reversals reduce net giving. Unassigned entries stay separate from numbered funds.',
-        ['Day','Fund','Code','Designation','Entry','Currency',number('Amount'),{title:'Transaction ID',style:'id'},order],
-        entries.sort(newest).map(e => [e.day,e.fund,e.fund_code,e.designation,e.kind,e.currency,
+      const entries = data.entries.filter(e => !filter || (verified(e) && e[filter.field] === filter.key));
+      return table(filter ? 'Verified postings · ' + filter.name : 'All ledger postings',
+        'Entries awaiting verification are excluded from totals. A refund shows the original gift’s transaction ID.',
+        ['Day',{title:'Verification',style:'status'},'Fund','Code','Designation','Entry','Currency',number('Amount'),{title:'Original transaction ID',style:'id'},order],
+        entries.sort(newest).map(e => [e.day,verified(e) ? 'Verified' : 'Awaiting verification',e.fund,e.fund_code,e.designation,e.kind,e.currency,
           BigInt(e.amount_minor),e.transaction_id,e.session_id]), 'No ledger postings to show.');
     }
     if (current === 'recurring') {
-      return table('Recurring donors', 'Amounts are per scheduled gift. Only posted payments count toward net giving.',
+      return table('Recurring donors', 'Amounts are per scheduled gift. Only verified payments count toward net giving.',
         [{title:'Donor ID',style:'id'},'Fund',status,'Next date','Currency',number('Amount')],
         data.recurring.map(r => [r.donor_id,r.fund,r.status,r.next_date,r.currency,BigInt(r.amount_minor)]),
         'No recurring gifts are scheduled.');
@@ -151,7 +154,7 @@
             td.append(button);
           } else if (td.className === 'status') {
             const tone = value === 'failed' ? 'failed' :
-              ['review','Unmapped','Unassigned','paused'].includes(value) ? 'attention' : '';
+              ['review','Unmapped','Unassigned','paused','Awaiting verification'].includes(value) ? 'attention' : '';
             td.append(el('span',value[0].toUpperCase()+value.slice(1),'badge '+tone));
           } else td.textContent = typeof value === 'bigint' ? amount(value) : (value ?? '—');
         });
@@ -219,8 +222,12 @@
       for (const currency of ['USD','CAD']) {
         const id = currency.toLowerCase();
         const lines = data.entries.filter(r => r.currency === currency);
-        byId(id).textContent = '$' + amount(total(lines,currency));
-        byId(id + '-lines').textContent = lines.length + (lines.length === 1 ? ' ledger posting' : ' ledger postings');
+        const confirmed = lines.filter(verified);
+        const waiting = lines.length - confirmed.length;
+        byId(id).textContent = '$' + amount(total(confirmed,currency));
+        const counts = byId(id + '-lines');
+        counts.textContent = lines.length + (lines.length === 1 ? ' posting' : ' postings') + ' · ';
+        counts.append(el('span',waiting + ' awaiting verification',waiting ? 'waiting' : ''));
       }
       const count = data.queue.length;
       const review = data.queue.filter(row => row.status === 'review').length;

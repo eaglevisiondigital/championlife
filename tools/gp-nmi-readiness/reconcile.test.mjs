@@ -376,7 +376,7 @@ function checkGeneralFund(routes) {
 // fixtures below. All DDL and synthetic operations roll back together.
 async function currentAdjustments(routes, receipts) {
   await db.exec('begin');
-  for (const file of ['monthly.sql','orders.sql'])
+  for (const file of ['monthly.sql','orders.sql','reports.sql'])
     await db.exec(await readFile(new URL(file,import.meta.url),'utf8'));
   if (receipts==='candidate') {
     const patch = await readFile(new URL('refund-receipt.sql',import.meta.url),'utf8');
@@ -394,6 +394,14 @@ async function currentAdjustments(routes, receipts) {
     {currency,lines:[line('kids','827','void')]},
   ]);
   const current = await exercise(routes,matrix,receipts);
+  const entries=(await query("select private.gp_test_report_data() as data")).rows[0].data.entries;
+  for(const currency of ['USD','CAD']){
+    const movements=entries.filter(e=>e.currency===currency);
+    assert.equal(movements.length,4);
+    assert.ok(movements.every(e=>e.settlement_verified),JSON.stringify(movements));
+    assert.equal(movements.reduce((n,e)=>n+BigInt(e.amount_minor),0n),504n);
+  }
+  console.log('PASS dashboard net matches settled sales and approved refunds per currency. Voids excluded.');
   const report = run(current);
   assert.equal(report.status,'MATCH',JSON.stringify(report.issues));
   assert.equal(report.legs,6);
