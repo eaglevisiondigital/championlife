@@ -13,8 +13,15 @@
   const currencies = ['USD', 'CAD'];
   const uuid = value => typeof value === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value);
   const requestKey = crypto.randomUUID();
+  const receiptStates = new Map([
+    ['held', 'Receipt delivery is on hold.'],
+    ['claimed', 'The test receipt is being prepared.'],
+    ['sent', 'The test receipt was sent. Delivery has not been confirmed.'],
+    ['delivered', 'The email provider confirmed delivery of the test receipt.'],
+    ['failed', 'The test receipt could not be delivered. Do not submit another gift.'],
+  ]);
   const messages = {
-    success: 'Your sandbox gift was received. Receipt delivery is held.',
+    success: 'Your sandbox gift was received.',
     declined: 'The test payment was declined. No receipt was issued.',
     failed: 'The test payment failed. No receipt was issued.',
     partial: 'Some designations succeeded. Check the order and do not submit another gift.',
@@ -108,7 +115,7 @@
   function verifiedRefund({receipt, legs, session_id, currency, status, total_minor}) {
     const cents = n => typeof n === 'string' && /^(0|[1-9]\d{0,12})$/.test(n);
     if (!receipt || receipt.session_id !== session_id || receipt.sandbox !== true ||
-        receipt.delivery !== 'held' || !currencies.includes(currency) || receipt.currency !== currency ||
+        !receiptStates.has(receipt.delivery) || !currencies.includes(currency) || receipt.currency !== currency ||
         receipt.intended_minor !== total_minor || !cents(receipt.adjustment_minor) || receipt.adjustment_minor === '0' ||
         !['success', 'partial'].includes(status) || !Array.isArray(legs) || !legs.length ||
         !Array.isArray(receipt.funds) || !receipt.funds.length) return false;
@@ -148,7 +155,7 @@
     if (status === 'declined' || status === 'failed')
       return !receipt && legs.every(leg => leg.status === 'failed');
     if (!['success', 'partial'].includes(status) || receipt?.session_id !== session ||
-        receipt.sandbox !== true || receipt.delivery !== 'held' || receipt.currency !== currency ||
+        receipt.sandbox !== true || !receiptStates.has(receipt.delivery) || receipt.currency !== currency ||
         !currencies.includes(currency) || !Array.isArray(receipt.funds)) return false;
     const paid = legs.filter(leg => ['captured', 'settled'].includes(leg.status));
     const failed = legs.filter(leg => leg.status === 'failed');
@@ -179,8 +186,8 @@
     if (hasAdjustment(value)) {
       if (verifiedRefund(value)) {
         message = receipt.session_status === 'refunded'
-          ? 'Your sandbox gift was fully refunded. Receipt delivery is held.'
-          : 'Your sandbox gift was partially refunded. Receipt delivery is held.';
+          ? 'Your sandbox gift was fully refunded.'
+          : 'Your sandbox gift was partially refunded.';
         revised = true;
       } else {
         const leg = value.legs?.[0];
@@ -201,6 +208,7 @@
       element('p', 'Order ' + session),
     );
     if (receipt) {
+      root.append(element('p', receiptStates.get(receipt.delivery), {class: 'giving-note'}));
       if (revised) {
         root.append(element('p', 'Original gift ' + money(receipt.original_minor, receipt.currency)),
           element('p', 'Refunded ' + money(receipt.refunded_minor, receipt.currency)));
@@ -441,7 +449,11 @@
     const name = field(form, 'Name', 'input', 'donor-name', {name: 'name', maxlength: '120'});
     const email = field(form, 'Receipt email', 'input', 'donor-email', {name: 'email', type: 'email', maxlength: '254'});
     const challengeBox = element('div', null, {class: 'giving-full'});
-    form.append(challengeBox, submit, alert);
+    // This identifies a new TEST form only. Never display the checkout capability.
+    const supervision = element('details', null, {class: 'giving-full'});
+    supervision.append(element('summary', 'Supervised test reference'),
+      element('code', requestKey, {id: 'test-request-reference', style: 'overflow-wrap:anywhere'}));
+    form.append(supervision, challengeBox, submit, alert);
     let challenge = null;
     await loadScript('https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit');
     const challengeWidget = window.turnstile.render(challengeBox, {

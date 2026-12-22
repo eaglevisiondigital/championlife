@@ -182,6 +182,16 @@ try {
     assert.deepEqual(scenario.requests.map(r=>r.action),actions);
     assert.equal(scenario.sdkLoads,0);
   };
+  for(const [delivery,message] of [['claimed','being prepared'],['sent','Delivery has not been confirmed'],
+      ['delivered','provider confirmed delivery'],['failed','could not be delivered']]) {
+    await start({saleResult:value=>({...value,receipt:{...value.receipt,delivery}})});
+    await enter('once','USD');
+    await button('Complete test fields').click();
+    await button('Give in sandbox').click();
+    await page.getByText(message,{exact:false}).waitFor();
+    assert.equal(scenario.requests.filter(r=>r.action==='execute').length,1);
+  }
+  console.log('PASS receipt processing, accepted, delivered and failed messages without another gift.');
   const general={id:target.organization.slice(0,-2)+'47',label:'Where Most Needed'};
   await start({form:{confirmation_ready:false,funds:[general,...funds]}});
   assert.equal(await page.locator('#donor-fund').inputValue(),general.id);
@@ -191,6 +201,7 @@ try {
   assert.equal(await page.locator('#donor-fund').inputValue(),general.id);
   await assertVerificationUnavailable(['form']);
   assert.equal(scenario.challenges,0);
+  assert.equal(await page.locator('#test-request-reference').count(),0);
   await start({form:{confirmation_ready:true},
     createReply:{sandbox:true,status:'confirmation_unavailable',retry_automatically:false}});
   await enter('once','USD');
@@ -207,6 +218,8 @@ try {
       assert.equal(await page.locator('#donor-frequency').inputValue(),'monthly');
       assert.deepEqual(await page.locator('#donor-frequency option').allTextContents(),['Monthly','One-time']);
       assert.equal(await page.locator('#donor-amount').inputValue(),'');
+      const reference=await page.locator('#test-request-reference').textContent();
+      assert.match(reference,/^[0-9a-f-]{36}$/);
       await enter(frequency,currency,multiple);
       const pay=button(monthly?'Start monthly test gift':'Give in sandbox');
       await button('Complete test fields').click();
@@ -224,6 +237,8 @@ try {
       const [formRead,created,executed]=scenario.requests;
       assert.deepEqual(scenario.requests.map(r=>r.action),['form','create','execute']);
       assert.equal(formRead.form_id,target.form);
+      assert.equal(created.request_key,reference);
+      assert.notEqual(created.capability,reference);
       assert.equal(created.currency,currency);
       assert.equal(created.frequency,frequency);
       assert.equal(created.starts_on,undefined);
