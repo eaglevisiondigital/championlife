@@ -1,0 +1,34 @@
+name: December 26 pickup preview verification
+on:
+  push:
+    branches: [codex/verify-food-pickup-20261226]
+permissions:
+  contents: read
+jobs:
+  walk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts --prefix tools/backend-tests
+      - run: node --test tools/backend-tests/food-distribution.dom.mjs
+      - name: Walk preview 262 with two synthetic profiles and intercept all form requests
+        env:
+          CHROMIUM_PATH: /usr/bin/google-chrome
+          EVIDENCE_DIR: pickup
+        run: |
+          sdk="$RUNNER_TEMP/sdk.js"
+          curl -fsS --max-time 30 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0' -o "$sdk"
+          SUPABASE_SDK_PATH="$sdk" node tools/backend-tests/pickup-run.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pickup-december-26
+          path: pickup/
+          retention-days: 14
+          if-no-files-found: error
