@@ -3,16 +3,19 @@
 
   const auth = window.ChampionLifeAuth;
   const printer = window.ClassroomCheckinPrint;
+  const site = window.CHAMPION_LIFE_SUPABASE;
+  const siteSlug = site?.tenantPreview ? null : site?.tenantAccountSlug || 'champion-life';
   const workspace = document.getElementById('classroom-workspace');
   const account = document.getElementById('classroom-account');
   const accountEmail = document.getElementById('classroom-account-email');
   const signOut = document.getElementById('classroom-sign-out');
   const signIn = document.getElementById('classroom-sign-in');
   const status = document.getElementById('classroom-status');
-  const importLink = document.getElementById('classroom-import-link');
   const workspaceName = document.getElementById('classroom-workspace-name');
   const requested = new URLSearchParams(location.search);
   const time = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  const calendar = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' });
+  const calendarDay = value => value ? calendar.format(new Date(value)) : '—';
   const roomEligibilityFields = ['min_age', 'max_age', 'min_age_months', 'max_age_months', 'min_grade', 'max_grade'];
   const cardContents = new WeakMap();
   const state = {
@@ -23,7 +26,8 @@
   };
 
   if (!workspace || !printer) return;
-  signIn.href = `discipleship-login.html?${new URLSearchParams({ next: location.pathname + location.search + location.hash })}`;
+  const standaloneSignIn = signIn.getAttribute('href') === 'staff-finish-signup.html';
+  if (!standaloneSignIn) signIn.href = `discipleship-login.html?${new URLSearchParams({ next: location.pathname + location.search + location.hash })}`;
 
   function el(tag, value, attributes = {}) {
     const node = document.createElement(tag);
@@ -58,6 +62,22 @@
     const section = el('section', null, { class: `campaign-panel classroom-panel ${className}` });
     if (title) section.append(el('h2', title));
     return section;
+  }
+
+  // Screen artwork follows the room name. Printed tags use the saved room settings.
+  function withRoomLogo(node, name = node.textContent, slug = state.organization?.slug) {
+    if (siteSlug !== 'champion-life' || slug !== siteSlug) return node;
+    const room = name.trim().replace(/\s+/g, ' ');
+    const key = /^(infants?|nursery|toddlers?|early elementary|k *[-–] *2)$/i.test(room) ? 'lion'
+      : /^(upper elementary|3 *[-–] *5|level up)$/i.test(room) ? 'crown' : null;
+    if (!key) return node;
+    const src = new Map(printer.roomLogos(slug)).get(key);
+    if (src) {
+      const logo = el('img', null, { class: 'classroom-room-logo', src, alt: '' });
+      logo.addEventListener('error', () => logo.remove());
+      node.prepend(logo);
+    }
+    return node;
   }
 
   function details(title) {
@@ -178,63 +198,159 @@
     state.session = null;
     workspace.replaceChildren();
     workspaceName.textContent = 'Staff Workspace';
-    importLink.hidden = true;
+  }
+
+  // Remember identifiers only. Bootstrap still determines which choices are valid.
+  const deviceKey = () => `classroom-checkin:${state.user}`;
+
+  function remembered(key) {
+    try { return JSON.parse(localStorage.getItem(key)) || {}; }
+    catch { return {}; }
+  }
+
+  function rememberStation() {
+    const org = state.organization.id;
+    try {
+      localStorage.setItem(deviceKey(), JSON.stringify({ org }));
+      localStorage.setItem(`${deviceKey()}:${org}`, JSON.stringify({
+        station: state.station?.id, session: state.session?.id
+      }));
+    } catch { /* Private browsing may disable storage. Check-in still works. */ }
   }
 
   function renderShell() {
     const configuration = state.configuration;
-    const controls = panel('Station setup');
-    const selectors = el('div', null, { class: 'classroom-controls' });
+    const org = state.organization.id;
     const organization = select(state.organizations.map(item => [item.id, item.name]), '', { required: true });
-    organization.value = state.organization.id;
+    organization.value = org;
     organization.addEventListener('change', () => void chooseOrganization(organization.value));
-    const stations = select(configuration.stations.map(item => {
-      const campus = configuration.campuses.find(entry => entry.id === item.campus_id);
-      const mode = item.mode === 'classroom' ? 'Classroom' : 'Check-In';
-      return [item.id, `${item.name} · ${campus?.name || ''} · ${mode}`];
-    }), 'Choose a station');
+    const organizationField = field('Organization', organization);
+    const administrator = configuration.role === 'admin';
+    function dailyLink() {
+      const params = new URLSearchParams({ organization: org });
+      if (state.station) params.set('station', state.station.id);
+      if (state.session) params.set('session', state.session.id);
+      return 'staff-classroom-check-in.html?' + params;
+    }
+    if (administrator && requested.get('view') === 'manage') {
+      const actions = el('div', null, { class: 'classroom-actions' });
+      actions.append(el('a', 'Back to daily check-in', { class: 'campaign-button', href: dailyLink() }),
+        el('a', 'Planning Center import', {
+          href: `staff-classroom-import.html?${new URLSearchParams({ org })}`, id: 'classroom-import-link'
+        }));
+      if (state.organizations.length > 1) actions.append(organizationField);
+      workspace.replaceChildren(actions, adminPanel(configuration));
+      return;
+    }
+
+    const controls = panel(null, 'classroom-daily');
+    const selectors = el('div', null, { class: 'classroom-controls' });
+    if (state.organizations.length > 1) selectors.append(organizationField);
+    const stations = select([], 'Choose a station');
+    for (const campus of configuration.campuses) {
+      const group = el('optgroup', null, { label: campus.name });
+      for (const station of configuration.stations.filter(item => item.campus_id === campus.id)) {
+        group.append(el('option', station.name, { value: station.id }));
+      }
+      if (group.childElementCount) stations.append(group);
+    }
     stations.value = state.station?.id || '';
     const sessions = select([], 'Choose a session');
     const operation = el('div', null, { class: 'classroom-roster-layout' });
-    selectors.append(field('Organization', organization), field('Station', stations), field('Session', sessions));
-    controls.append(selectors, el('a', 'My classrooms', { href: 'staff-classroom-check-in.html?teacher=1' }));
-    const administrator = configuration.role === 'admin';
-    importLink.hidden = !administrator;
-    importLink.href = `staff-classroom-import.html?${new URLSearchParams({ org: state.organization.id })}`;
-    workspace.replaceChildren(controls, operation);
-    if (administrator) workspace.append(adminPanel(configuration));
+    selectors.append(field('Station', stations), field('Session', sessions));
+    const manage = el('a', 'Manage', { class: 'campaign-button' });
+    if (administrator) selectors.append(manage);
+    const hint = el('p', null, { class: 'classroom-muted', role: 'status' });
+    controls.append(selectors, hint);
+    const resources = el('div', null, { class: 'classroom-resources', hidden: true });
+    workspace.replaceChildren(controls, resources, operation);
+    let assigned = [];
+    void rpc('classroom_teacher_resources', { p_action: 'classes', p_payload: {} }, { stationScoped: false })
+      .then(classes => {
+        if (!controls.isConnected) return;
+        assigned = classes.filter(room => room.organization_id === org);
+        showResources();
+      }).catch(() => {
+        if (controls.isConnected) controls.append(el('a', 'My classrooms', { href: 'staff-classroom-check-in.html?teacher=1' }));
+      });
+
+    function showResources() {
+      resources.replaceChildren();
+      resources.hidden = !assigned.length;
+      for (const room of assigned) {
+        const section = details(`Teacher resources · ${room.name}`);
+        withRoomLogo(section.querySelector('summary'), room.name);
+        section.className = 'classroom-teacher';
+        section.addEventListener('toggle', () => {
+          if (!section.open || section.querySelector('.classroom-panel')) return;
+          const session = state.session;
+          const now = Date.now();
+          const active = session && room.id === state.station.room_id &&
+            now >= Date.parse(session.starts_at) - session.opens_minutes_before * 60_000 &&
+            now <= Date.parse(session.ends_at);
+          // Fixed-session resources are available only for Sunday and Wednesday services.
+          const weekday = active && new Intl.DateTimeFormat('en-US', { weekday: 'short', timeZone: room.time_zone })
+            .format(new Date(session.starts_at));
+          section.append(classResourceTabs(room, { session: ['Sun', 'Wed'].includes(weekday) ? session : null }));
+        });
+        resources.append(section);
+      }
+      if (assigned.length) resources.append(el('a', 'My classrooms', { href: 'staff-classroom-check-in.html?teacher=1' }));
+    }
 
     function chooseSession() {
       stopStation();
       state.session = configuration.sessions.find(item => item.id === sessions.value && item.campus_id === state.station?.campus_id) || null;
       operation.replaceChildren();
+      const selected = sessions.selectedOptions[0];
+      hint.textContent = state.session
+        ? `${stations.selectedOptions[0].parentElement.label} · ${selected.parentElement.label}`
+        : 'Choose a station and a session to open the roster. This device remembers your choices.';
+      hint.hidden = !configuration.stations.length || (state.station && sessions.options.length === 1);
+      if (administrator) manage.href = dailyLink() + '&view=manage';
+      showResources();
       if (state.session) renderStation(operation);
-      else if (state.station) operation.append(el('p', 'Choose a session for this station.', { class: 'classroom-muted' }));
-      else operation.append(el('p', 'Choose a station to begin.', { class: 'classroom-muted' }));
+      else if (state.station && sessions.options.length === 1) {
+        operation.append(el('p', 'No sessions are scheduled for this station.', { class: 'classroom-muted' }));
+      }
     }
 
     function chooseStation(preferred) {
       state.station = configuration.stations.find(item => item.id === stations.value) || null;
       const allowed = configuration.sessions.filter(item => item.campus_id === state.station?.campus_id);
-      while (sessions.options.length > 1) sessions.remove(1);
-      for (const item of allowed) sessions.append(el('option', `${item.name} · ${time.format(new Date(item.starts_at))}`, { value: item.id }));
+      sessions.replaceChildren(el('option', 'Choose a session', { value: '' }));
+      const campus = configuration.campuses.find(item => item.id === state.station?.campus_id);
+      const when = new Intl.DateTimeFormat('en-US', {
+        timeZone: campus?.time_zone, month: 'short', day: 'numeric', year: 'numeric',
+        hour: 'numeric', minute: '2-digit', timeZoneName: 'short'
+      });
+      for (const item of allowed) {
+        const group = el('optgroup', null, { label: when.format(new Date(item.starts_at)) });
+        group.append(el('option', item.name, { value: item.id }));
+        sessions.append(group);
+      }
       sessions.disabled = !state.station;
-      const now = Date.now();
-      const current = allowed.find(item => new Date(item.starts_at).getTime() - item.opens_minutes_before * 60_000 <= now &&
-        new Date(item.ends_at).getTime() >= now);
-      sessions.value = (allowed.some(item => item.id === preferred) && preferred) || current?.id || (allowed.length === 1 ? allowed[0].id : '');
+      sessions.value = allowed.some(item => item.id === preferred) ? preferred : '';
       chooseSession();
     }
 
     if (!configuration.stations.length) controls.append(el('p', 'No stations are configured for this organization.'));
-    stations.addEventListener('change', () => chooseStation());
-    sessions.addEventListener('change', chooseSession);
-    chooseStation(state.session?.id || requested.get('session'));
+    stations.addEventListener('change', () => {
+      chooseStation(state.session?.id);
+      rememberStation();
+    });
+    sessions.addEventListener('change', () => {
+      chooseSession();
+      rememberStation();
+    });
+    chooseStation(state.session?.id);
   }
 
   async function chooseOrganization(id, preserve = false) {
-    const priorStation = preserve ? state.station?.id : requested.get('station');
-    const priorSession = preserve ? state.session?.id : null;
+    const saved = remembered(`${deviceKey()}:${id}`);
+    const bookmark = !state.organization && (requested.has('station') || requested.has('session'));
+    const priorStation = preserve ? state.station?.id : bookmark ? requested.get('station') : saved.station;
+    const priorSession = preserve ? state.session?.id : bookmark ? requested.get('session') : saved.session;
     stopStation();
     state.organization = state.organizations.find(item => item.id === id);
     if (!state.organization) return;
@@ -242,14 +358,14 @@
     state.session = null;
     const scope = state.scope;
     workspace.replaceChildren();
-    importLink.hidden = true;
-    status.textContent = 'Loading station setup…';
+    status.textContent = 'Loading Classroom Check-In…';
     try {
       const configuration = await staff('bootstrap');
       state.configuration = configuration;
       state.station = configuration.stations.find(item => item.id === priorStation) ||
-        (configuration.stations.length === 1 ? configuration.stations[0] : null);
-      state.session = configuration.sessions.find(item => item.id === priorSession) || null;
+        (!priorStation && configuration.stations.length === 1 ? configuration.stations[0] : null);
+      state.session = configuration.sessions.find(item => item.id === priorSession &&
+        item.campus_id === state.station?.campus_id && (bookmark || Date.parse(item.ends_at) >= Date.now())) || null;
       workspaceName.textContent = state.organization.name;
       status.textContent = '';
       renderShell();
@@ -280,10 +396,19 @@
       account.hidden = false;
       const organizations = await rpc('classroom_checkin_context');
       if (requested.has('teacher') || !organizations.length) {
-        const classes = await resourceCall('classes');
+        const org = requested.get('org');
+        const assigned = await resourceCall('classes');
+        const classes = assigned.filter(room => !org || room.organization_id === org);
         if (version !== state.version) return;
         if (classes.length) {
-          renderTeacherClasses(classes);
+          // Teachers without a station grant receive organization IDs only.
+          // Use the site branding only if all their assignments share one organization.
+          const slugs = new Map(organizations.map(item => [item.id, item.slug]));
+          const firstOrg = assigned[0].organization_id;
+          if (!organizations.length && firstOrg && assigned.every(room => room.organization_id === firstOrg)) {
+            slugs.set(firstOrg, siteSlug);
+          }
+          renderTeacherClasses(classes, slugs);
           status.textContent = '';
           return;
         }
@@ -298,7 +423,7 @@
         status.textContent = 'This account has no Classroom Check-In access.';
         return;
       }
-      const wanted = requested.get('organization') || requested.get('org');
+      const wanted = requested.get('organization') || requested.get('org') || remembered(deviceKey()).org;
       const first = organizations.find(item => item.id === wanted || item.slug === wanted) || organizations[0];
       await chooseOrganization(first.id);
     } catch (error) {
@@ -310,13 +435,17 @@
     return {
       prechecked: participant.print_mode === 'immediate' && participant.printed_at ? 'Expected · labels waiting' : 'Expected · pre-checked',
       checked_in: 'Present', checked_out: 'Checked out', no_show: 'No-show'
-    }[participant.status] || participant.status;
+    }[participant.status] || participant.status?.replaceAll('_', ' ');
   }
 
   function renderStation(container) {
     const allergyAccess = state.configuration.role === 'allergy_roster';
     const volunteer = state.station.mode === 'volunteer';
     const roster = panel(volunteer && !allergyAccess ? 'Attendance & security' : 'Classroom roster');
+    if (state.station.room_id) {
+      const room = state.configuration.rooms.find(item => item.id === state.station.room_id);
+      if (room) withRoomLogo(roster.querySelector('h2'), room.name);
+    }
     const reportActions = el('div', null, { class: 'classroom-actions' });
     const reportStatus = feedback();
     const list = el('div', null, { 'aria-label': 'Live roster' });
@@ -363,24 +492,6 @@
       roster.insertBefore(roomCount, list);
       container.prepend(navigation);
       container.append(board, report);
-      const room = state.configuration.rooms.find(item => item.id === state.station.room_id);
-      const campus = state.configuration.campuses.find(item => item.id === state.station.campus_id);
-      if (room && campus) {
-        const session = state.session;
-        const org = state.organization.id;
-        const admin = state.configuration.role === 'admin';
-        const activeService = () => Date.now() >= new Date(session.starts_at).getTime() - session.opens_minutes_before * 60_000
-          && Date.now() <= new Date(session.ends_at).getTime();
-        if (activeService()) {
-          const attach = () => roster.before(classResourceTabs({
-            ...room, organization_id: org, time_zone: campus.time_zone
-          }, { roster, session }));
-          if (admin) attach();
-          else void resourceCall('classes').then(rooms => {
-            if (scope === state.scope && rooms.some(entry => entry.id === room.id && entry.organization_id === org)) attach();
-          }).catch(() => {});
-        }
-      }
       sections.find(section => '#' + section.id === location.hash)?.scrollIntoView();
     }
     let active = false;
@@ -444,7 +555,8 @@
     board.dataset.summary = signature;
     roomCount.textContent = `${summary.room?.checked_in ?? 0} checked in · ${summary.room?.picked_up ?? 0} picked up · ${summary.room?.expected ?? 0} expected`;
     const roomRows = summary.rooms.map(room => [
-      room.name, room.checked_in, room.picked_up, room.expected, roomCapacity(room), staffingText(roomStaff[room.id])
+      withRoomLogo(el('span', room.name)), room.checked_in, room.picked_up, room.expected,
+      roomCapacity(room), staffingText(roomStaff[room.id])
     ]);
     board.replaceChildren(el('h2', 'Attendance board'),
       el('p', `${summary.checked_in} kids checked in`, { role: 'status' }),
@@ -470,14 +582,15 @@
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     });
-    report.replaceChildren(el('h2', 'Sunday at a glance'), el('p', summary.date),
+    report.replaceChildren(el('h2', 'Sunday at a glance'), el('p', calendarDay(summary.date)),
       el('p', `${daily.check_ins} check-ins · ${daily.families} families · ${percentage}% pre-checked in on the app`),
       el('p', sundayComparison(daily.check_ins, daily.prior_sunday_check_ins, summary.prior_sunday)),
       exportButton, attendanceTable(['Service', 'Check-ins'], serviceRows),
-      attendanceTable(['Classroom', 'Check-ins'], dailyRooms));
+      attendanceTable(['Classroom', 'Check-ins'], dailyRooms.map(([name, count]) => [withRoomLogo(el('span', name)), count])));
   }
 
   function sundayComparison(current, previous, date, scope = '') {
+    date = calendarDay(date);
     if (previous == null) return `No prior-Sunday service data${scope} (${date}).`;
     const delta = current - previous;
     return `Compared with Sunday ${date}${scope}: ${current} vs. ${previous} check-ins (${delta > 0 ? '+' : ''}${delta}).`;
@@ -551,7 +664,7 @@
         participant.is_child !== false && printer.careColors(participant).includes(color) && (!filter.checked || participant.own_treats)));
       const sections = rooms.map(room => {
         const group = el('section', null, { class: 'classroom-roster-room', 'data-room-id': room.id });
-        group.append(el('h3', room.name));
+        group.append(withRoomLogo(el('h3', room.name)));
         for (const participant of room.participants) {
           const card = el('article', null, { class: 'classroom-card', 'data-allergy-attendance-id': participant.id });
           card.append(el('h4', participant.name), el('p', participant.allergies?.join(', ') || participant.medical_notes || printer.careMeaning[color], { class: 'classroom-alert' }));
@@ -622,7 +735,8 @@
       let section = oldRooms.get(participant.room_id);
       if (!section) {
         section = el('section', null, { class: 'classroom-roster-room', 'data-room-id': participant.room_id });
-        section.append(el('h3', participant.room_name));
+        const heading = el('h3', participant.room_name);
+        section.append(state.station.room_id ? heading : withRoomLogo(heading));
         oldRooms.set(participant.room_id, section);
         target.append(section);
       }
@@ -667,7 +781,7 @@
 
   function pickupLabel(person) {
     const label = { trusted: 'Trusted pickup', not_authorized: 'Not authorized', household_adult: 'Household adult' };
-    return `${person.name} · ${label[person.status] || person.status}`;
+    return `${person.name} · ${label[person.status] || person.status?.replaceAll('_', ' ')}`;
   }
 
   function checkoutForm(participant, refresh) {
@@ -1303,7 +1417,7 @@
         const color = palette.find(([pattern]) => pattern.test(room.name))?.[1];
         if (color) chip.style.setProperty('--room-chip-color', color);
         if (/toddler/i.test(room.name)) chip.classList.add('classroom-room-chip-dark');
-        today.append(chip);
+        today.append(withRoomLogo(chip));
       }
     }
 
@@ -1844,13 +1958,13 @@
     return 'staff-classroom-check-in.html?' + params;
   }
 
-  function renderTeacherClasses(classes) {
+  function renderTeacherClasses(classes, slugs) {
     const directory = panel('My classrooms');
     const selectedId = requested.get('class');
     const selectedRoom = selectedId ? classes.find(room => room.id === selectedId) : classes[0];
     for (const room of classes) {
       const group = el('section');
-      group.append(el('h3', room.name), el('p', room.campus));
+      group.append(withRoomLogo(el('h3', room.name), room.name, slugs.get(room.organization_id)), el('p', room.campus));
       for (const [service, title] of [['sunday', 'Sunday morning'], ['wednesday', 'Wednesday night']]) {
         const links = el('div', null, { class: 'classroom-actions', role: 'group', 'aria-label': room.name + ' · ' + title });
         links.append(el('strong', title));
@@ -1864,13 +1978,14 @@
     workspace.replaceChildren(directory);
     if (selectedRoom) {
       workspace.append(classResourceTabs(selectedRoom, {
-        roster: true, tab: requested.get('tab'), service: requested.get('service')
+        roster: true, tab: requested.get('tab'), service: requested.get('service'), slug: slugs.get(selectedRoom.organization_id)
       }));
     } else workspace.append(el('p', 'This classroom is unavailable to your account.'));
   }
 
   function classResourceTabs(room, options = {}) {
     const section = panel(room.name);
+    if (options.roster) withRoomLogo(section.querySelector('h2'), room.name, options.slug);
     const tabs = el('div', null, { class: 'classroom-actions', role: 'group', 'aria-label': 'Classroom views' });
     const content = el('div');
     const message = feedback();
@@ -1906,24 +2021,21 @@
       const payload = { ...base, ...(fixed ? { session_id: options.session.id } : { service_date: date.value }) };
       try {
         if (key === 'roster') {
-          if (options.roster === true) {
-            const rows = await resourceCall('roster', payload);
-            if (request === revision) content.append(rows.length
-              ? attendanceTable(['Participant', 'Status'], rows.map(row => [row.name, statusName(row)]))
-              : el('p', 'No attendance recorded for this date.'));
-            if (rows.length && request === revision) {
-              const people = await walkthroughForRoom('teacher_profiles', payload);
-              if (request === revision) for (const person of people) {
-                content.append(profileForRoom(payload.organization_id, person.household_id, person.id, person.name, person.is_child));
-              }
+          const rows = await resourceCall('roster', payload);
+          if (request === revision) content.append(rows.length
+            ? attendanceTable(['Participant', 'Status'], rows.map(row => [row.name, statusName(row)]))
+            : el('p', 'No attendance recorded for this date.'));
+          if (rows.length && request === revision) {
+            const people = await walkthroughForRoom('teacher_profiles', payload);
+            if (request === revision) for (const person of people) {
+              content.append(profileForRoom(payload.organization_id, person.household_id, person.id, person.name, person.is_child));
             }
-          } else options.roster.hidden = false;
+          }
           return;
         }
-        if (options.roster instanceof Element) options.roster.hidden = true;
         const result = await resourceCall('read', payload);
         if (request !== revision) return;
-        content.append(el('p', result.service_date), el('h3', controls.get(key).textContent),
+        content.append(el('p', calendarDay(result.service_date)), el('h3', controls.get(key).textContent),
           el('h4', 'Class notes'), el('p', result.notes || 'No notes for this service.', { class: 'classroom-resource-notes' }));
         const filename = result.files[key];
         if (filename) content.append(button('Download ' + filename, () => void run(null, message, async () => {
@@ -1970,7 +2082,8 @@
   }
 
   function teacherResourceAdmin(config) {
-    const section = panel('Teacher resources and assignments');
+    const section = details('Teacher resources and assignments');
+    section.classList.add('classroom-setup-section');
     const rooms = config.rooms.filter(room => room.active !== false);
     const picker = select(rooms.map(room => [room.id, room.name]), 'Choose a classroom');
     const content = el('div');
@@ -2020,6 +2133,41 @@
     return section;
   }
 
+  // The current classroom context supplies a tenant slug and campus-level zones.
+  // Never assume the administrator's browser is in the tenant's time zone.
+  function tenantTimeZone(config) {
+    const org = state.organization;
+    const zones = new Set(config.campuses.map(campus => campus.time_zone));
+    const configured = window.ClassroomCheckinTenantTimeZones;
+    return org.time_zone || org.timezone || config.time_zone ||
+      (configured && Object.hasOwn(configured, org.slug) && configured[org.slug]) ||
+      (zones.size === 1 && !zones.has('UTC') ? config.campuses[0].time_zone : '');
+  }
+
+  function campusTimeZones(config, zone) {
+    const section = el('section', null, { class: 'classroom-time-zones' });
+    section.append(el('h3', 'Saved campus time zones'));
+    const message = feedback();
+    for (const campus of config.campuses) {
+      const row = el('div', null, { class: 'classroom-actions' });
+      row.append(el('strong', campus.name), el('span', campus.time_zone));
+      if (zone) {
+        const apply = button(`Set ${zone}`, () => void run(apply, message, async () => {
+          // save_campus is a full upsert. Re-read the campus to preserve its other settings.
+          const latest = (await staff('bootstrap')).campuses.find(item => item.id === campus.id);
+          if (!latest) throw new Error('This campus is no longer available.');
+          const { id, name, latitude, longitude, radius_miles } = latest;
+          await staff('save_campus', { id, name, latitude, longitude, radius_miles, time_zone: zone });
+          if (await chooseOrganization(state.organization.id, true)) status.textContent = `${name} time zone saved.`;
+        }), { disabled: campus.time_zone === zone, 'aria-label': `Set ${zone} for ${campus.name}` });
+        row.append(apply);
+      }
+      section.append(row);
+    }
+    section.append(message);
+    return section;
+  }
+
   function adminPanel(config) {
     const container = panel('Manage Classroom Check-In');
     const campuses = config.campuses.map(campus => [campus.id, campus.name]);
@@ -2028,13 +2176,15 @@
     const gradeField = () => input('number', { min: '-1' });
     const ageField = () => input('number', { min: '0' });
 
+    const campusZone = tenantTimeZone(config);
+    if (config.campuses.length) container.append(campusTimeZones(config, campusZone));
     container.append(tagPolicySettings(), teacherResourceAdmin(config));
 
     configurationForm(container, 'Campus', 'campus', config.campuses, {
       name: ['Campus name', nameField()],
       time_zone: ['Time zone', input('text', {
-        required: true, maxlength: '64', placeholder: 'America/Chicago', spellcheck: 'false', autocapitalize: 'none'
-      }), 'UTC'],
+        required: true, maxlength: '64', placeholder: 'Region/City', spellcheck: 'false', autocapitalize: 'none'
+      }), campusZone],
       latitude: ['Latitude', input('number', { min: '-90', max: '90', step: 'any' })],
       longitude: ['Longitude', input('number', { min: '-180', max: '180', step: 'any' })],
       radius_miles: ['Geofence radius in miles', input('number', { min: '.001', max: '10', step: 'any', required: true }), .5]
@@ -2169,7 +2319,8 @@
     try {
       const result = await auth.client.auth.signOut({ scope: 'local' });
       if (result.error) throw result.error;
-      await boot();
+      if (standaloneSignIn) await boot();
+      else location.replace('/account/champion-life/sign-in');
     } catch {
       status.textContent = 'Sign-out could not be confirmed. Try signing out again.';
     } finally {

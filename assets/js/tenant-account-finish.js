@@ -171,7 +171,8 @@
       });
       const retained = error ? null : await verifiedUser(sharedAuth, data?.session);
       if (retained?.id !== userId) throw new Error('Callback account no longer matches');
-      if (active) location.replace(routes.sanitizeNext(requestedNext));
+      const destination = window.StaffSections ? await window.StaffSections.landing(retained, requestedNext) : requestedNext;
+      if (active) location.replace(routes.sanitizeNext(destination));
     }
 
     async function validateLink(link) {
