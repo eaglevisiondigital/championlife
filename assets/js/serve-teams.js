@@ -14,6 +14,7 @@
   const printContent = document.getElementById('serve-print-content');
   const url = new URL(location.href);
   const labels = { confirmed: 'Confirmed', pending: 'Pending', declined: 'Declined' };
+  const noAccess = 'The schedule is unavailable for this account. Ask your team leader to check your access.';
   const weekDays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   const dayMs = 86_400_000;
   const dateLong = new Intl.DateTimeFormat(undefined, { dateStyle: 'full', timeZone: 'UTC' });
@@ -189,7 +190,26 @@
     } catch (error) {
       if (version !== requestVersion) return;
       if (error.code === '42501') clearWorkspace();
-      updateStatus(error.code === '42501' ? 'The schedule is unavailable for this account.' : 'Could not load the schedule. Refresh the page to try again.', true);
+      updateStatus(error.code === '42501' ? noAccess : 'Could not load the schedule. Refresh the page to try again.', true);
+    }
+  }
+
+  function saveError(action, code) {
+    switch (code) {
+      case '42501':
+        return 'You cannot make this change. Ask your team leader to check your access.';
+      case '23505':
+        return action === 'save_service_type'
+          ? 'A service type with this name already exists. Choose a different name.'
+          : 'This entry already exists. Check the schedule before adding it again.';
+      case '23514':
+        if (action === 'set_leader') return 'Add another team leader before removing the last one.';
+        if (action === 'assign') return 'Check that the position is open and the volunteer qualifies for it.';
+        return 'We could not save this change. Check the details and try again.';
+      case '22023':
+        return 'Check the information you entered and try again.';
+      default:
+        return 'Could not save this change. Try again.';
     }
   }
 
@@ -215,8 +235,7 @@
         await load(message);
       } catch (error) {
         if (organization?.id !== organizationAtSubmit || currentUser !== userAtSubmit || !form.isConnected) return;
-        const expected = ['22023', '23505', '23514', '42501'].includes(error.code);
-        updateStatus(expected && error.message ? error.message : 'Could not save this change. Try again.', true);
+        updateStatus(saveError(action, error.code), true);
       } finally {
         submit.disabled = false;
       }
@@ -790,7 +809,7 @@
           if (version !== sessionVersion) return;
           if (context.error) throw context.error;
           org = context.data.organizations.find(item => item.slug === requested)?.id;
-          if (!org) return updateStatus('There is no Serve Teams workspace for this organization.');
+          if (!org) return updateStatus('Serve Teams is unavailable for this organization. Open Serve Teams from Staff Home.');
         }
         await window.StaffTeamServing.open(org, () => version === sessionVersion);
         if (version === sessionVersion) updateStatus();
@@ -800,14 +819,14 @@
       const selected = requested ? result.data.find(item => item.id === requested || item.slug === requested) : result.data[0];
       if (!selected) {
         clearWorkspace();
-        updateStatus('There is no Serve Teams workspace for this account and organization.');
+        updateStatus(noAccess);
         return;
       }
       await chooseOrganization(selected, result.data, true);
     } catch (error) {
       if (version !== sessionVersion) return;
       clearWorkspace();
-      if (error.code === '42501') return updateStatus('The schedule is unavailable for this account.');
+      if (error.code === '42501') return updateStatus(noAccess);
       updateStatus('Team schedules are temporarily unavailable.', true);
       workspace.append(button('Try again', () => {
         clearWorkspace();

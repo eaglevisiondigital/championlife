@@ -7,6 +7,7 @@
   if (!root || !el) return;
 
   const pageSize = 100;
+  const noAccess = 'Your account has no team schedule access. Ask your team leader to check your access.';
   const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
   const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const orgParam = new URLSearchParams(location.search).get('org') || '';
@@ -32,7 +33,7 @@
   function accessDenied(error) {
     if (error?.code !== '42501' && error?.status !== 401 && error?.status !== 403) return false;
     startup++;
-    showState('Your account has no team schedule access.');
+    showState(noAccess);
     return true;
   }
 
@@ -84,7 +85,7 @@
           offset += result.items.length;
           status.textContent = roster.options.length > 1 ? '' : 'No volunteers match this search.';
         } catch (error) {
-          if (isCurrent() && !accessDenied(error)) status.textContent = 'The team roster could not be loaded.';
+          if (isCurrent() && !accessDenied(error)) status.textContent = 'We could not load the roster. Select Find volunteers to try again.';
         } finally {
           find.disabled = false;
           more.disabled = false;
@@ -129,9 +130,9 @@
         }
         status.textContent = {
           '23514': 'Acknowledge the background-check warning to continue.',
-          '23505': 'This volunteer already has that assignment.',
+          '23505': 'This volunteer already has that assignment. Check the role and time.',
           '40001': 'The assignment changed. Reload the schedule and try again.'
-        }[error.code] || 'The assignment could not be saved.';
+        }[error.code] || 'We could not save the assignment. Check the schedule before trying again.';
       } finally {
         submit.disabled = false;
       }
@@ -188,7 +189,7 @@
                 if (isCurrent()) load(result.items.length === 1 ? Math.max(0, offset - pageSize) : offset, 'Assignment removed.');
               } catch (error) {
                 if (isCurrent() && !accessDenied(error)) status.textContent = error.code === '40001'
-                  ? 'The assignment changed. Reload the schedule and try again.' : 'The assignment could not be removed.';
+                  ? 'The assignment changed. Reload the schedule and try again.' : 'We could not remove the assignment. Reload the schedule and try again.';
               } finally {
                 remove.disabled = false;
               }
@@ -219,7 +220,13 @@
           view.append(add);
         }
       } catch (error) {
-        if (isCurrent() && !accessDenied(error)) status.textContent = 'The team schedule could not be loaded.';
+        if (!isCurrent() || accessDenied(error)) return;
+        status.textContent = 'We could not load the schedule for ' + team.team_name + '.';
+        const retry = button('Try again');
+        retry.addEventListener('click', () => {
+          if (isCurrent()) load(offset, message);
+        });
+        view.append(retry);
       }
     }
 
@@ -232,7 +239,7 @@
     const { teams } = await request('context');
     if (!isSignedIn()) return;
     const allowed = org ? teams.filter(team => team.organization_id === org) : teams;
-    if (!allowed.length) return showState('Your account has no team schedule access.');
+    if (!allowed.length) return showState(noAccess);
     renderWorkspace(allowed, isSignedIn);
   }
 
@@ -251,7 +258,7 @@
   async function boot() {
     const current = ++startup;
     const isSignedIn = () => startup === current && root.isConnected;
-    if (!auth?.client) return showState('Team schedules are currently unavailable.');
+    if (!auth?.client) return showState('Team schedules are unavailable. Refresh the page to try again.');
     try {
       const user = await auth.getUser();
       if (!isSignedIn()) return;
@@ -259,7 +266,7 @@
       if (!userId) return showState('Sign in to view your team schedules.', true);
       await loadTeams(isSignedIn);
     } catch (error) {
-      if (isSignedIn() && !accessDenied(error)) showState('Team schedules are currently unavailable.');
+      if (isSignedIn() && !accessDenied(error)) showState('Team schedules are unavailable. Refresh the page to try again.');
     }
   }
 
