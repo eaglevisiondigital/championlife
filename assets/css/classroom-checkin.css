@@ -506,3 +506,59 @@ body.classroom-staff #staff-main .classroom-care-tabs [aria-selected="false"]:no
     & .classroom-status-chip { justify-self: end; text-align: center; }
   }
 }
+
+@media print {
+  html:has(body.classroom-printing), body.classroom-printing { background: #fff !important; }
+  .classroom-print-label-heading:has(.classroom-print-label-dot:nth-child(2)) h2 { font-size: 15pt; }
+  .classroom-print-label-heading:has(.classroom-print-label-dot:nth-child(3)) h2 { font-size: 12pt; }
+  .classroom-print-label-heading .classroom-print-room { font-size: 9pt; }
+  .classroom-participant-label .classroom-print-notes { color: #15272e; font-size: 8pt; }
+  .classroom-participant-label .classroom-print-notes .classroom-print-allergies { font-size: 9pt; }
+  .classroom-print-roster table { table-layout: fixed; }
+  .classroom-print-roster thead th { white-space: nowrap; }
+  .classroom-print-roster .classroom-print-dot { white-space: nowrap; }
+  .classroom-print-roster .classroom-print-dot::before {
+    display: inline-block; content: ""; width: 6pt; height: 6pt; border-radius: 50%;
+    background-color: currentColor; margin-right: 2pt; vertical-align: baseline;
+  }
+  .classroom-print-roster .classroom-print-inline-allergies { color: #ac111c; }
+  .classroom-print-full-roster th:first-child { width: .38in; }
+  .classroom-print-full-roster th:nth-child(2) { width: 33%; }
+  .classroom-print-full-roster .classroom-print-with-age th:nth-child(3) { width: .48in; }
+  .classroom-print-full-roster th:nth-last-child(-n+2) { width: .82in; }
+  .classroom-print-full-roster tr > :first-child { text-align: center; }
+  .classroom-print-full-roster .classroom-print-allergy-count { float: right; }
+  .classroom-print-allergy-roster table { border-top-color: var(--list-color); }
+  .classroom-print-allergy-roster th:first-child { width: 26%; }
+  .classroom-print-allergy-roster th:nth-child(2) { width: 19%; }
+  .classroom-print-allergy-roster th:nth-child(3) { width: 18%; }
+  .classroom-print-allergy-roster td:nth-child(3) { color: var(--list-color); }
+  .classroom-print-allergy-roster small { color: #475f69; }
+}
+
+@media screen {
+  body.classroom-staff #staff-main .station-search {
+    & .station-family > .station-heading small { display: block; line-height: 1.5; }
+    & .station-family .station-kid-summary { display: none; }
+    & .station-family .station-match-state { color: #075d3b; background: #dcf4e7; }
+    & .station-family.station-compact {
+      display: flex; flex-wrap: wrap; align-items: center; gap: .65rem;
+      background: var(--station-bg); border: 1px solid var(--station-line); padding: .8rem;
+      border-radius: 1rem; margin-block: .7rem;
+    }
+    & .station-compact > .station-heading { margin: 0; flex: 1 1 20rem; }
+    & .station-compact > .station-heading .station-kid-summary { display: block; color: var(--station-ink); }
+    & .station-compact > :is(.station-contacts, .classroom-parent-prompt, .station-arrival-note),
+    & .station-compact > .classroom-actions > .classroom-secondary-action { display: none; }
+    & .station-compact > .classroom-actions { margin: 0; }
+    & .station-compact > .classroom-actions > .classroom-primary-action { min-height: 3rem; padding: .6rem 1rem; font-size: .98rem; }
+    & .station-compact > details { flex-basis: 100%; margin: 0; }
+    & .station-arrival-note {
+      display: flex; align-items: center; flex-wrap: wrap; gap: .65rem; margin-top: .85rem;
+      padding: .85rem; background: var(--station-bg); border: 1px dashed #82a6aa; border-radius: .8rem;
+    }
+    & .station-arrival-note p { margin: 0; flex: 1 1 16rem; }
+    & .station-placement { display: block; padding: .6rem .8rem; background: var(--station-tint); border-radius: .65rem; }
+    & .station-contacts > button > small { color: var(--station-muted); }
+  }
+}

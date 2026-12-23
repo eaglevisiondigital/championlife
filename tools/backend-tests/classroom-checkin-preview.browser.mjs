@@ -593,10 +593,15 @@ async function verifyGeofence() {
       assert.equal(target.hash, '#check-in-' + household);
       await page.context().setGeolocation(campus);
       await capture(page, 'geofence-alert', nearby);
+      const options = nearby.locator('.kids-choice input');
+      assert(await options.count() > 1);
+      const omitted = await options.first().inputValue();
+      await options.first().uncheck();
       await start.click();
       const session = page.locator('#check-in-' + household + ' select[name=session]');
       await page.waitForFunction(() => document.activeElement?.name === 'session');
       assert.equal(await session.inputValue(), sessions.service);
+      assert.equal(await page.locator('#check-in-' + household + ' select[name="room-' + omitted + '"]').inputValue(), '');
       await screenshot('check-in');
       await visit();
       assert(await nearby.isHidden());
@@ -928,12 +933,13 @@ async function verifyStaffAndParents() {
   await mark('Station email search', 'The volunteer searched by the synthetic guardian’s uppercase email. The same household appeared without exposing the stored email in the results.', async () => {
     const search = desk.getByLabel(stationSearchLabel);
     await search.waitFor();
-    await capture(desk, '07-find-family');
+    await capture(desk, '07-find-family', desk.locator('.station-search'));
     await search.fill(users.parent.email.toUpperCase());
     await desk.getByRole('button', { name: 'Search', exact: true }).click();
     const card = desk.locator(`article[data-household-id="${household}"]`);
     const proceed = card.getByRole('button', { name: 'Continue', exact: true });
     await proceed.waitFor();
+    await capture(desk, '07-family-results', desk.locator('.station-search'));
     const reprint = card.getByRole('button', { name: 'Reprint Tags', exact: true });
     assert((await proceed.boundingBox()).height > (await reprint.boundingBox()).height);
     const contact = card.locator('.station-contacts button').filter({ hasText: 'Avery Migration' });
@@ -969,6 +975,8 @@ async function verifyStaffAndParents() {
     await submit.click();
     const review = desk.getByRole('heading', { name: 'Review Labels', exact: true }).locator('..');
     await review.waitFor();
+    assert.deepEqual((await review.locator('[data-care]').evaluateAll(nodes =>
+      nodes.map(node => node.dataset.care))).sort(), ['blue', 'green', 'red', 'yellow']);
     await capture(desk, '11-review-labels', review);
     await review.getByRole('button', { name: 'Edit', exact: true }).click();
     await submit.waitFor();
@@ -1264,6 +1272,7 @@ async function verifyStaffAndParents() {
 
   await mark('Parent profile images', 'The signed-in synthetic parent saved initial images for the adult and child using a file upload and a simulated camera file.', async () => {
     const profiles = viewer.locator('#classroom-family-households');
+    await capture(viewer, '05-my-family', profiles.locator('.kids-profiles').first());
     const adult = await uploadProfile(viewer, profiles, 'Avery Migration', 'AM');
     await capture(viewer, '05-parent-photo', adult);
     const child = await uploadProfile(viewer, profiles, 'Sage Migration', 'SM', true);
@@ -1292,7 +1301,9 @@ async function verifyStaffAndParents() {
         await viewer.reload();
         const printed = viewer.locator('#classroom-family-receipt-' + current.id);
         await printed.getByText('Your labels are waiting at the station.').waitFor();
+        await capture(viewer, '04-tags-ready', printed);
         await printed.getByRole('button', { name: 'Show My Code' }).click();
+        assert(await printed.locator('code').isVisible());
         await capture(viewer, '04-already-printed', printed);
       }
       const scan = current.print_mode === 'arrival' ? current.scan_token : current.security_code;

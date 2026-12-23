@@ -1,8 +1,6 @@
 (() => {
   'use strict';
 
-  const dateTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'short', timeStyle: 'short' });
-
   function node(tag, text, className) {
     const result = document.createElement(tag);
     if (text != null) result.textContent = text;
@@ -15,7 +13,10 @@
     green: 'Snack Preference', blue: 'Medical' };
 
   function careColors(participant) {
-    if (Array.isArray(participant.colors) && participant.colors.length) return participant.colors;
+    // Print red first even if a previous edit saved the colors in a different order.
+    if (Array.isArray(participant.colors) && participant.colors.length) {
+      return Object.keys(careMeaning).filter(color => participant.colors.includes(color));
+    }
     return [...(participant.allergies?.length ? ['red'] : []), ...(participant.medical_notes ? ['blue'] : [])];
   }
 
@@ -64,8 +65,8 @@
       line.append(allergies);
       fragment.append(line);
     }
-    if (participant.emergency_note) fragment.append(node('p', `Emergency note: ${participant.emergency_note}`));
-    if (participant.medical_notes) fragment.append(node('p', `Medical notes: ${participant.medical_notes}`));
+    if (participant.emergency_note) fragment.append(node('p', (printed ? 'Emergency: ' : 'Emergency note: ') + participant.emergency_note));
+    if (participant.medical_notes) fragment.append(node('p', (printed ? 'Medical: ' : 'Medical notes: ') + participant.medical_notes));
     if (participant.own_treats) fragment.append(node('p', 'Own treats from home'));
     return fragment;
   }
@@ -177,8 +178,12 @@
     return container;
   }
 
-  function formatAction(at, by) {
-    return at ? [dateTime.format(new Date(at)), by].filter(Boolean).join(' · ') : '';
+  function formatAction(at, by, context = {}) {
+    if (!at) return '';
+    const dateTime = new Intl.DateTimeFormat('en-US', {
+      dateStyle: 'short', timeStyle: 'short', timeZone: context.time_zone
+    });
+    return [dateTime.format(new Date(at)), by].filter(Boolean).join(' · ');
   }
 
   function groupByRoom(rows) {
@@ -215,18 +220,22 @@
     for (const room of rooms) {
       const section = node('section', null, 'classroom-print-roster-room');
       section.dataset.roomId = room.id;
-      const table = rosterTable(['✓', 'Child', 'Age', 'Care', 'In', 'Out']);
+      // Some station roles receive a reduced roster. Use only the supplied fields,
+      // without looking up a birth date or copying pickup codes from a receipt.
+      const showAge = room.participants.some(person => person.age != null);
+      const table = rosterTable(['✓', 'Child', ...(showAge ? ['Age'] : []), 'Care Notes', 'In', 'Out']);
+      if (showAge) table.classList.add('classroom-print-with-age');
       for (const participant of room.participants) {
         const row = table.tBodies[0].insertRow();
         const marked = row.insertCell();
-        marked.textContent = participant.status === 'prechecked' ? '☐' : '☑';
+        marked.textContent = participant.status === 'prechecked' ? '☐' : '☑\uFE0E';
         marked.setAttribute('aria-label', statusName(participant));
         const name = row.insertCell();
         name.className = 'classroom-print-roster-name';
         name.append(document.createTextNode(participant.name));
         for (const color of careColors(participant)) name.append(allergyDot(false, color));
         if (participant.allergies?.length) name.append(node('span', allergiesText(participant), 'classroom-print-inline-allergies'));
-        row.insertCell().textContent = participant.age ?? '';
+        if (showAge) row.insertCell().textContent = participant.age ?? '';
         const care = [participant.emergency_note, participant.medical_notes, participant.own_treats && 'Own treats from home'];
         row.insertCell().textContent = care.filter(Boolean).join(' · ');
         row.insertCell().textContent = dateLabel(participant.checked_in_at, context);
@@ -238,7 +247,7 @@
       section.append(node('h1', room.name + ' · Roster'), node('p', [serviceLabel(context), title].filter(Boolean).join(' · ')),
         staffLine(roomStaff[room.id]), node('span', 'Printed ' + dateLabel(new Date(), context), 'classroom-print-stamp'),
         table, node('strong', 'Expected ' + room.participants.length + ' · Here ' + here.length +
-          ' · Picked Up ' + pickedUp + ' · Severe Allergies in Room ' + allergies),
+          ' · Picked Up ' + pickedUp), node('strong', 'Severe Allergies in Room ' + allergies, 'classroom-print-allergy-count'),
         node('p', 'If a child leaves the room, mark the time and initial it here.', 'classroom-print-footnote'));
       container.append(section);
     }
@@ -248,6 +257,7 @@
 
   function allergyRoster(title, rows, color = 'red', roomStaff = {}, context = {}) {
     const container = node('section', null, 'classroom-print-roster classroom-print-allergy-roster');
+    container.style.setProperty('--list-color', careColorFill[color]);
     const rooms = groupByRoom(rows).map(room => ({
       ...room, participants: room.participants.filter(participant =>
         participant.is_child && participant.status === 'checked_in' && careColors(participant).includes(color))

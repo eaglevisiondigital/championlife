@@ -20,7 +20,7 @@ const examples = ['red', 'yellow', 'green', 'blue'].map((color, index) => ({
   id: String(index), name: 'Child ' + color, colors: [color], is_child: true, room_name: 'Infants', room_id: '0', status: 'checked_in'
 }));
 
-async function open(t, { organizations = [], assigned = rooms, query = 'teacher=1', site = {}, simulateAttendance = false, signedOut = false } = {}) {
+async function open(t, { organizations = [], assigned = rooms, query = 'teacher=1', site = {}, simulateAttendance = false, stationRows = examples, signedOut = false } = {}) {
   const { window } = new JSDOM(read('staff-classroom-check-in.html'), {
     url: 'https://example.test/staff-classroom-check-in.html?' + query, runScripts: 'outside-only', pretendToBeVisual: simulateAttendance
   });
@@ -46,7 +46,7 @@ async function open(t, { organizations = [], assigned = rooms, query = 'teacher=
             sessions: [{ id: 'service', campus_id: 'main', name: 'Service', starts_at: '2027-01-03T16:00:00Z' }]
           } };
         }
-        if (simulateAttendance && name === 'classroom_checkin_staff' && args.p_action === 'roster') return { data: examples };
+        if (simulateAttendance && name === 'classroom_checkin_staff' && args.p_action === 'roster') return { data: stationRows };
         if (simulateAttendance && name === 'classroom_walkthrough' && ['roster_colors', 'teacher_profiles'].includes(args.p_action)) return { data: examples };
         if (simulateAttendance && name === 'classroom_walkthrough' && args.p_action === 'room_staff') return { data: { '0': team } };
         if (simulateAttendance && name === 'classroom_attendance_summary') {
@@ -125,6 +125,21 @@ test('the classroom and teacher rosters show staffing, room totals and four keyb
     }
     assert.equal(tabs[0].getAttribute('aria-selected'), 'true');
   }
+});
+
+test('roster times and staff attribution agree across the campus midnight boundary', async t => {
+  const root = await open(t, {
+    organizations: [church], query: 'station=0&session=service', simulateAttendance: true,
+    stationRows: [{ ...examples[0], status: 'checked_out',
+      checked_in_at: '2027-01-04T05:45:00Z', checked_in_by_name: 'Chris Checkin',
+      checked_out_at: '2027-01-04T06:05:00Z', checked_out_by_name: 'Terry Teacher' }]
+  });
+  const card = root.querySelector('#classroom-roster [data-attendance-id]');
+  assert.equal(card.querySelector('.roster-line time').textContent, '11:45 PM');
+  assert.match(card.querySelector('.classroom-status-chip').textContent, /12:05 AM/);
+  const actorDetails = card.querySelector('p.classroom-muted').textContent;
+  assert.match(actorDetails, /Checked in: 1\/3\/27, 11:45 PM · Chris Checkin/);
+  assert.match(actorDetails, /Checked out: 1\/4\/27, 12:05 AM · Terry Teacher/);
 });
 
 test('only a classroom kiosk shows totals, including a prior Sunday with zero arrivals', async t => {

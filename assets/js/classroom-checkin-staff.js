@@ -675,6 +675,7 @@
         if (signature !== state.rosterSignature) {
           state.rosterSignature = signature;
           renderRoster(list, rows, refresh, volunteer ? work.openArrival : null);
+          work.updateArrivalNotices(rows);
         }
         if (volunteer) await work.refreshQueue();
         if (scope !== state.scope) return;
@@ -1024,7 +1025,8 @@
 
   function rosterParticipant(participant, refresh, openArrival) {
     const card = el('article', null, { class: 'classroom-card', 'data-attendance-id': participant.id });
-    card.append(rosterLine(participant, stationContext().time_zone), printer.safetyDetails(participant, false, false));
+    const context = stationContext();
+    card.append(rosterLine(participant, context.time_zone), printer.safetyDetails(participant, false, false));
     const controls = el('div', null, { class: 'roster-tools' });
     const profiles = details('Photos and Care');
     profiles.append(careEditor(participant.household_id, participant.participant_id, participant.name, participant.relationship === 'child'));
@@ -1032,8 +1034,8 @@
       if (person.status === 'household_adult') profiles.append(careEditor(participant.household_id, person.id, person.name));
     }
     controls.append(profiles);
-    const arrived = printer.formatAction(participant.checked_in_at, participant.checked_in_by_name || participant.checked_in_by);
-    const released = printer.formatAction(participant.checked_out_at, participant.checked_out_by_name || participant.checked_out_by);
+    const arrived = printer.formatAction(participant.checked_in_at, participant.checked_in_by_name || participant.checked_in_by, context);
+    const released = printer.formatAction(participant.checked_out_at, participant.checked_out_by_name || participant.checked_out_by, context);
     if (arrived || released) card.append(el('p', [arrived && 'Checked in: ' + arrived, released && 'Checked out: ' + released]
       .filter(Boolean).join(' · '), { class: 'classroom-muted' }));
     if (participant.status === 'checked_in') {
@@ -1303,6 +1305,7 @@
     let refresh = async () => {};
     let searchRevision = 0;
     let searchTimer;
+    const arrivals = new Map();
     let arrivalRevision = 0;
     let lookupCredential;
     let reviewedArrival;
@@ -1386,11 +1389,51 @@
       confirm.focus({ preventScroll: true });
     }
 
-    function showFamilies(households, empty) {
+    // Use only the current station's authorized roster. Search results alone
+    // don't establish that anyone has checked in or that a label is ready.
+    function showArrivalNotice(card) {
+      const records = arrivals.get(card.dataset.householdId) || [];
+      const expected = records.filter(row => row.status === 'prechecked');
+      const badge = card.querySelector('.station-match-state');
+      const notice = card.querySelector('.station-arrival-note');
+      badge.hidden = !records.length;
+      notice.hidden = !expected.length;
+      if (!records.length) return;
+      if (!expected.length) {
+        badge.textContent = 'Checked In';
+        return;
+      }
+      const times = expected.map(row => Date.parse(row.prechecked_at)).filter(Number.isFinite);
+      const time = times.length ? new Intl.DateTimeFormat('en-US', {
+        hour: 'numeric', minute: '2-digit', timeZone: stationContext().time_zone
+      }).format(Math.min(...times)) : '';
+      badge.textContent = ['Pre-Checked In', time].filter(Boolean).join(' · ');
+      notice.firstChild.textContent = expected.every(row => row.printed_at)
+        ? 'Labels have already been printed. Confirm collection at arrivals. Reprint only if a tag is missing.'
+        : 'Review the pre-check-in at arrivals before printing tags.';
+    }
+
+    function updateArrivalNotices(rows) {
+      arrivals.clear();
+      for (const row of rows) {
+        if (!row.household_id || !['prechecked', 'checked_in'].includes(row.status)) continue;
+        if (!arrivals.has(row.household_id)) arrivals.set(row.household_id, []);
+        arrivals.get(row.household_id).push({
+          status: row.status, prechecked_at: row.prechecked_at, printed_at: row.printed_at
+        });
+      }
+      for (const card of results.querySelectorAll('article[data-household-id]')) showArrivalNotice(card);
+    }
+
+    function showFamilies(households, empty, setupRooms) {
       results.replaceChildren();
       if (!households.length) results.append(el('p', empty, { class: 'classroom-muted' }));
       const options = {
-        checkIn, compact: households.length > 1,
+        checkIn, compact: households.length > 1, setupRooms,
+        openArrival: volunteer ? () => {
+          arrival.scrollIntoView({ block: 'center' });
+          arrivalCredential.focus({ preventScroll: true });
+        } : null,
         reprintFamily: async household => {
           const receipt = await walkthrough('reprint_family', atStation({ household_id: household.household_id }));
           if (!receipt) throw new Error('This household has no labels for the selected session.');
@@ -1401,7 +1444,11 @@
           return loadSearch(query.value.trim());
         }
       };
-      for (const household of households) results.append(familyCard(household, options));
+      for (const household of households) {
+        const card = familyCard(household, options);
+        showArrivalNotice(card);
+        results.append(card);
+      }
     }
 
     async function print(receipt, { queued = false } = {}) {
@@ -1591,16 +1638,36 @@
     }
 
     const modes = el('div', null, { class: 'station-modes', role: 'group', 'aria-label': 'Search by' });
+    // Pasted phone numbers and email addresses work on the initial search.
+    // Choosing a tab explicitly switches both the keyboard and validation.
+    let chosenMode = '';
+    function selectMode(mode) {
+      for (const item of modes.children) item.setAttribute('aria-pressed', String(item.value === mode));
+      query.inputMode = mode;
+    }
     for (const [label, mode, hint] of [['Last Name', 'text', 'Enter a last name'], ['Email', 'email', 'Enter the full email address'],
       ['Phone', 'tel', 'Enter at least three digits']]) {
       const choice = button(label, () => {
-        for (const item of modes.children) item.setAttribute('aria-pressed', String(choice === item));
-        query.inputMode = mode;
+        if (query.inputMode !== mode) {
+          query.value = '';
+          resetSearch();
+        }
+        chosenMode = mode;
+        selectMode(mode);
         query.placeholder = hint;
         query.focus();
         query.select();
-      }, { 'aria-pressed': String(mode === 'text') });
+      }, { value: mode, 'aria-pressed': String(mode === 'text') });
       modes.append(choice);
+    }
+    function searchProblem(value) {
+      const phone = /^[+()\d.\s-]+$/.test(value);
+      const mode = chosenMode || (value.includes('@') ? 'email' : phone ? 'tel' : 'text');
+      selectMode(mode);
+      if (mode === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) return 'Enter the full email address.';
+      if (mode === 'tel' && (!phone || value.replace(/\D/g, '').length < 3)) return 'Enter at least three phone digits.';
+      if (mode === 'text' && (value.length < 2 || phone || value.includes('@'))) return 'Enter at least two letters of a name.';
+      return '';
     }
     function resetSearch() {
       clearTimeout(searchTimer);
@@ -1615,19 +1682,25 @@
     query.addEventListener('input', () => {
       resetSearch();
       const value = query.value.trim();
-      if (value.length < 2 || (query.inputMode === 'email' && !/^\S+@\S+\.\S+$/.test(value)) ||
-          (query.inputMode === 'tel' && value.replace(/\D/g, '').length < 3)) return;
+      if (searchProblem(value)) return;
       searchTimer = setTimeout(() => {
         if (query.isConnected) void run(null, searchStatus, () => loadSearch(value));
       }, 400);
     });
     form.append(field('Last name, email, or phone', query));
-    bind(form, 'Search', searchStatus, () => loadSearch(query.value.trim()));
-    const creation = volunteer ? familyCreation(household => {
-      showFamilies([household]);
+    bind(form, 'Search', searchStatus, () => {
+      const value = query.value.trim();
+      const problem = searchProblem(value);
+      if (problem) throw new Error(problem);
+      return loadSearch(value);
+    });
+    const creation = volunteer ? familyCreation((household, setupRooms) => {
+      resetSearch();
+      showFamilies([household], '', setupRooms);
       results.scrollIntoView({ block: 'nearest' });
     }) : null;
     search.append(modes, form);
+    results.className = 'station-matches';
     if (creation) {
       creation.control.addEventListener('click', () => { query.value = ''; resetSearch(); });
       search.append(creation.control);
@@ -1688,7 +1761,7 @@
     queue.append(queueMessage, queueList);
     return {
       panels: volunteer ? [search, arrival, queue, receipts] : [search, receipts],
-      refreshQueue,
+      refreshQueue, updateArrivalNotices,
       openArrival() { arrivalCredential.focus(); },
       loadRegistrations() { void run(null, searchStatus, () => loadSearch('')); },
       setRefresh(value) { refresh = value; }
@@ -1778,24 +1851,34 @@
     return icon;
   }
 
-  function familyCard(household, { checkIn, refreshFamilies, reprintFamily, compact }) {
+  function familyCard(household, { checkIn, refreshFamilies, reprintFamily, compact, setupRooms, openArrival }) {
     const card = el('article', null, { class: 'classroom-card station-family', 'data-household-id': household.household_id });
     const intro = el('header', null, { class: 'station-heading' });
     const identity = el('div');
-    identity.append(el('h3', household.household_name),
-      el('small', [household.checkin_contact_name, household.checkin_contact_phone].filter(Boolean).join(' · ')));
-    intro.append(initial(household.household_name), identity);
+    const badge = el('span', null, { class: 'station-pill station-match-state', hidden: true });
+    intro.append(initial(household.household_name), identity, badge);
+    const notice = el('aside', null, { class: 'station-arrival-note', hidden: true });
+    notice.append(el('p'));
+    if (openArrival) notice.append(button('Go to Arrivals', openArrival));
     const form = el('form', null, { class: 'classroom-section', hidden: true });
     const message = feedback();
     const preview = el('div', null, { class: 'station-family-preview', hidden: compact });
     const kids = household.participants.filter(person => person.relationship === 'child');
     const people = kids.length ? kids : household.participants;
+    const contacts = new Map(household.participants.map(person => [person.id, checkInContacts(household, person)]));
+    const guardianNames = (household.guardians || []).filter(guardian =>
+      people.some(person => contacts.get(person.id).some(([id]) => id === guardian.id))).map(guardian => guardian.name);
+    const guardianSummary = guardianNames.length ? guardianNames.join(' & ') : household.checkin_contact_name;
+    const childSummary = kids.map(child => child.name.split(' ')[0] + (child.age == null ? '' : ' (' + child.age + ')'));
+    identity.append(el('h3', household.household_name));
+    if (childSummary.length) identity.append(el('small', childSummary.join(' · '), { class: 'station-kid-summary' }));
+    identity.append(el('small', [guardianSummary, household.checkin_contact_phone].filter(Boolean).join(' · ')));
     const rows = el('div', null, { class: 'station-family-members' });
     rows.append(el('h4', kids.length ? 'Children in This Family' : 'Family Members'));
     for (const person of people) {
       const item = el('div');
       const rooms = roomOptions(person);
-      const room = rooms.length === 1 ? rooms[0][1] : '';
+      const room = rooms.find(([id]) => id === setupRooms?.get(person.id))?.[1] || (rooms.length === 1 ? rooms[0][1] : '');
       const detail = [person.name, person.age != null ? 'Age ' + person.age : kids.length ? 'Child' : 'Participant', room];
       item.append(initial(person.name, room), el('strong', detail.filter(Boolean).join(' · ')));
       if (person.allergies?.length) item.append(el('span', person.allergies.join(', '), { class: 'classroom-alert' }));
@@ -1807,10 +1890,16 @@
     preview.append(rows);
     const toggle = button('Family Details', () => {
       preview.hidden = !preview.hidden;
+      card.classList.toggle('station-compact', preview.hidden);
+      toggle.textContent = preview.hidden ? 'Family Details' : 'Hide Details';
       toggle.setAttribute('aria-expanded', String(!preview.hidden));
     }, { 'aria-expanded': 'false', class: 'classroom-secondary-action' });
-    if (compact) intro.append(toggle);
+    if (compact) {
+      card.classList.add('station-compact');
+      intro.append(toggle);
+    }
     const proceed = button('Continue', () => {
+      card.classList.remove('station-compact');
       form.hidden = false;
       preview.hidden = true;
       actions.hidden = true;
@@ -1823,6 +1912,7 @@
       preview.hidden = false;
       actions.hidden = false;
       toggle.hidden = false;
+      toggle.textContent = 'Hide Details';
       toggle.setAttribute('aria-expanded', 'true');
       proceed.focus({ preventScroll: true });
       card.scrollIntoView({ block: 'start' });
@@ -1831,14 +1921,13 @@
       { class: 'classroom-secondary-action' });
     const actions = el('div', null, { class: 'classroom-actions' });
     actions.append(proceed, reprint);
-    card.append(intro, prompt, chooseContact, preview, actions, message);
+    card.append(intro, prompt, chooseContact, preview, notice, actions, message);
     const today = el('section', null, { 'aria-label': 'Classrooms today' });
     const count = el('strong', null, { role: 'status', class: 'station-selection' });
     const grid = el('div', null, { class: 'station-children' });
     const selection = [];
     const assignmentRooms = state.configuration.role === 'admin' ? state.configuration.rooms.filter(room =>
       room.active !== false && room.assignment_only && room.campus_id === state.station.campus_id) : [];
-    const contacts = new Map(household.participants.map(participant => [participant.id, checkInContacts(household, participant)]));
     const allContacts = new Map([...contacts.values()].flat());
     const contact = select([], 'Choose a check-in contact', { required: true });
     const contactStatus = feedback();
@@ -1883,7 +1972,10 @@
           contact.value = id;
           markContact();
         }, { value: id, 'aria-label': name });
-        choice.append(el('strong', name), el('span', null, { class: 'station-pill' }));
+        const guardian = household.guardians?.find(person => person.id === id);
+        choice.append(el('strong', name));
+        if (guardian?.phone) choice.append(el('small', guardian.phone));
+        choice.append(el('span', null, { class: 'station-pill' }));
         chooseContact.append(choice);
       }
       prompt.hidden = chooseContact.hidden = !allowed.length;
@@ -1901,6 +1993,12 @@
       const roomField = field(`Room for ${participant.name}`, room);
       roomField.hidden = true;
       if (available.length === 1) room.value = available[0][0];
+      const chosenRoom = setupRooms?.get(participant.id);
+      if (chosenRoom && available.some(([id]) => id === chosenRoom)) {
+        room.value = chosenRoom;
+        roomField.hidden = false;
+        include.checked = room.required = true;
+      }
       if (!available.length) include.disabled = true;
       include.addEventListener('change', () => {
         room.required = include.checked;
@@ -2011,6 +2109,26 @@
     return section;
   }
 
+  // Room choices here are suggestions only. The saved household's eligible
+  // room IDs are authoritative, including the campus and assignment checks.
+  function setupRoomOptions(birth, grade) {
+    const { starts_at, time_zone } = stationContext();
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: time_zone, year: 'numeric', month: 'numeric', day: 'numeric'
+    }).formatToParts(new Date(starts_at));
+    const day = Object.fromEntries(parts.map(part => [part.type, Number(part.value)]));
+    const [year, month, date] = birth.split('-').map(Number);
+    const months = birth ? (day.year - year) * 12 + day.month - month - Number(day.day < date) : null;
+    const age = months == null ? null : Math.floor(months / 12);
+    const level = grade === '' ? null : Number(grade);
+    const within = (value, min, max) => (min == null || (value != null && value >= min)) &&
+      (max == null || (value != null && value <= max));
+    return state.configuration.rooms.filter(room => room.active !== false && !room.assignment_only &&
+      room.campus_id === state.station.campus_id && (!state.station.room_id || room.id === state.station.room_id) &&
+      (months == null || months >= 0) && within(age, room.min_age, room.max_age) &&
+      within(months, room.min_age_months, room.max_age_months) && within(level, room.min_grade, room.max_grade));
+  }
+
   function familyCreation(onFamily) {
     const section = el('section', null, { id: 'classroom-new-family', class: 'classroom-new-family', hidden: true,
       'aria-labelledby': 'classroom-new-family-heading' });
@@ -2043,10 +2161,11 @@
       field('Only add the primary contact', contactOnly, 'classroom-inline full'), group, add);
     const review = el('div', null, { class: 'full station-setup-review' });
     function reviewFamily() {
-      const kids = contactOnly.checked ? [] : subject.map(item => item.firstName.value.trim()).filter(Boolean);
+      const kids = contactOnly.checked ? [] : subject.filter(item => item.firstName.value.trim()).map(item =>
+        [item.firstName.value.trim(), item.room.value && item.room.selectedOptions[0].textContent].filter(Boolean).join(' · '));
       review.replaceChildren(el('h4', '3 of 3 · Review the Family', { class: 'station-step' }),
         el('strong', [first.value.trim(), ...kids].filter(Boolean).join(' · ')),
-        el('p', 'Confirm names, allergies and medical notes with the guardian. Choose eligible rooms and add optional profile photos after saving.'));
+        el('p', 'Confirm names, allergies and medical notes with the guardian. Review classroom choices and add optional photos before check-in.'));
     }
     form.addEventListener('input', reviewFamily);
     form.append(review);
@@ -2082,9 +2201,27 @@
       const medical = el('textarea', null, { maxlength: '1200' });
       const emergency = el('textarea', null, { maxlength: '1200' });
       const ownTreats = el('input', null, { type: 'checkbox' });
-      const item = { card, firstName, lastName, birth, grade, relationship, allergy, noAllergies, medical, emergency, ownTreats };
+      const room = select([], 'Choose After Saving');
+      const classroom = field('Classroom', room);
+      const placement = el('small', null, { class: 'full station-placement' });
+      function updatePlacement() {
+        const child = !relationship.value || relationship.value === 'child';
+        classroom.hidden = placement.hidden = !child;
+        const previous = room.value;
+        const options = child ? setupRoomOptions(birth.value, grade.value) : [];
+        room.replaceChildren(el('option', 'Choose After Saving', { value: '' }));
+        for (const option of options) room.append(el('option', option.name, { value: option.id }));
+        if (options.some(option => option.id === previous)) room.value = previous;
+        room.disabled = !options.length;
+        placement.textContent = options.length
+          ? 'Choose a classroom now or after saving. Confirm the room before printing.'
+          : 'Enter the date of birth and grade to see matching classrooms. You can also review placement after saving.';
+      }
+      for (const input of [birth, grade, relationship]) input.addEventListener('input', updatePlacement);
+      updatePlacement();
+      const item = { card, firstName, lastName, birth, grade, relationship, room, allergy, noAllergies, medical, emergency, ownTreats };
       card.append(el('legend', `Participant ${subject.length + 1}`), field('Participant first name', firstName), field('Participant last name', lastName),
-        field('Household relationship', relationship), field('Date of birth', birth), field('Grade', grade),
+        field('Household relationship', relationship), field('Date of birth', birth), field('Grade', grade), classroom, placement,
         el('p', 'For minors, record allergy information supplied by a parent or guardian.', { class: 'classroom-muted full' }),
         field('Allergies, one per line', allergy), field('Confirmed no known allergies', noAllergies, 'classroom-inline'), field('Medical notes', medical),
         field('Emergency note', emergency), field('Own treats from home', ownTreats, 'classroom-inline'));
@@ -2110,6 +2247,8 @@
     bind(form, 'Save household', message, async () => {
       cancel.disabled = true;
       try {
+        const placements = contactOnly.checked ? [] : subject.filter(item => item.relationship.value === 'child' && item.room.value)
+          .map(item => ({ name: [trimmed(item.firstName.value), trimmed(item.lastName.value)].join(' '), room: item.room.value }));
         const created = await staff('create_family', atStation({
           household_name: trimmed(household.value), checkin_contact_first_name: trimmed(first.value), checkin_contact_last_name: trimmed(last.value),
           checkin_contact_phone: trimmed(phone.value), checkin_contact_email: trimmed(email.value),
@@ -2126,9 +2265,20 @@
             };
           })
         }));
+        // The server sorts the saved participants. Never apply a choice by
+        // array position or guess when siblings share a full name.
+        const choices = new Map();
+        for (const placement of placements) {
+          const matches = created.participants.filter(person => person.relationship === 'child' && person.name === placement.name);
+          if (matches.length === 1 && roomOptions(matches[0]).some(([id]) => id === placement.room)) {
+            choices.set(matches[0].id, placement.room);
+          }
+        }
         closeForm();
-        onFamily(created);
-        status.textContent = 'Household saved. Choose participants and rooms to check in.';
+        onFamily(created, choices);
+        status.textContent = placements.length && choices.size !== placements.length
+          ? 'Household saved. Review the unconfirmed classroom choices before check-in.'
+          : 'Household saved. Choose participants and rooms to check in.';
       } finally {
         cancel.disabled = false;
       }

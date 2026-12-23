@@ -282,3 +282,18 @@
 }
 .kids-profiles > .kids-member-card {margin-block:1.4rem .6rem}
 .kids-profiles h3 {margin-top:1.8rem}
+
+.kids-choice {display:block; cursor:pointer}
+.kids-choice input {margin-left:auto; width:1.45rem; height:1.45rem; flex:none; accent-color:#147d89}
+.kids-choice:has(input:checked) .kids-member-card {border-color:#147d89; background:#f7fcfc}
+.kids-credential[hidden] {display:none}
+.kids-receipt-status {align-self:center; margin:0; font-weight:800}
+.kids-print-summary,.kids-receipt-note {background:#f5f9f9; border:1px dashed #97b8bb; border-radius:.75rem; padding:.8rem; font-size:.9rem}
+.kids-profiles {max-width:38rem; margin:auto}
+.kids-profiles section > .kids-member-card {margin-block:1.4rem .35rem}
+.kids-profiles > a {margin-top:1rem; display:flex; justify-content:center}
+.kids-profiles h4 {margin-top:1.6rem}
+.kids-room-badge,.kids-pickup span {display:inline-block; margin:.3rem .25rem 0 0; padding:.24rem .55rem; border-radius:1rem; color:white; font-size:.8rem; font-weight:700}
+.kids-pickup {font-size:.82rem; margin-top:.65rem}
+.kids-pickup strong {display:block; color:#12444c}
+.kids-pickup span {color:#19454e; background:#e1eeee}

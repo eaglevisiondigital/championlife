@@ -131,8 +131,17 @@ jobs:
           name: classroom-checkin-proof-${{ github.event.pull_request.head.sha }}
           path: |
             ${{ runner.temp }}/classroom-*.json
-            ${{ runner.temp }}/classroom-*.pdf
-            ${{ runner.temp }}/classroom-*.png
+            ${{ runner.temp }}/classroom-hosted-*.pdf
+            ${{ runner.temp }}/classroom-hosted-*.png
+            ${{ runner.temp }}/classroom-preview-*.png
+      - name: Save the local browser captures separately
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: classroom-local-captures-${{ github.event.pull_request.head.sha }}
+          path: |
+            ${{ runner.temp }}/classroom-local-*.pdf
+            ${{ runner.temp }}/classroom-local-*.png
       - name: Require the local browser run to pass
         if: always() && steps.local-browser.outcome == 'failure'
         run: exit 1
