@@ -180,7 +180,7 @@ async function offlineBrowser(enabled,files,headers) {
         return route.fulfill({headers:{'access-control-allow-origin':origin},json:{
           available:true, sandbox:true, label:'Synthetic giving', form_id:form, currency:'USD',
           currencies:['USD','CAD'], monthly_allowed:true, recurring_allowed:false,
-          funds, confirmation_ready:true
+          funds:funds.map(f=>({...f,purpose:'charitable_contribution'})), confirmation_ready:true
         }});
       }
       if (!formHeld && url.href==='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit')
