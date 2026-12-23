@@ -12,7 +12,7 @@
 
   // One foreground watcher per signed-in view. Only the session ID leaves
   // the browser. Eligibility and the per-household claim are server-side.
-  window.ClassroomCheckinGeofence = function start({ organization, nearby, button, status, onStart }) {
+  window.ClassroomCheckinGeofence = function start({ organization, nearby, button, status, onStart, nearbyChildren }) {
     const geo = navigator.geolocation;
     if (!geo) return;
     const claimed = new Set();
@@ -44,9 +44,11 @@
     function show(service, household) {
       active = service.session_id;
       const heading = document.createElement('h2');
-      heading.textContent = 'Time to Check In Your Kids';
+      heading.textContent = 'You’re Near ' + (nearbyChildren && document.documentElement.dataset.portalBrand === 'kids' ? 'Champion Life' : 'Campus');
       const detail = document.createElement('p');
-      detail.textContent = 'You’re near campus. Check in for ' + service.name + ' now.';
+      const minutes = Math.ceil((Date.parse(service.starts_at) - Date.now()) / 60000);
+      detail.textContent = service.name + (minutes > 0 ? ' starts in ' + minutes + (minutes === 1 ? ' minute.' : ' minutes.') : ' is underway.') +
+        ' Check in now and skip the line.';
       const link = document.createElement('a');
       link.className = 'family-action';
       link.textContent = 'Start Check-In';
@@ -57,9 +59,10 @@
       });
       const dismiss = document.createElement('button');
       dismiss.type = 'button';
-      dismiss.textContent = 'Dismiss';
+      dismiss.textContent = 'Not Today';
       dismiss.addEventListener('click', clearPrompt);
-      nearby.replaceChildren(heading, detail, link, dismiss);
+      const children = nearbyChildren?.(service.session_id, household) || [];
+      nearby.replaceChildren(heading, detail, ...children, link, dismiss);
       nearby.hidden = false;
       expiry = setTimeout(clearPrompt, Math.max(0, Date.parse(service.ends_at) - Date.now()));
     }

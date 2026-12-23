@@ -51,7 +51,7 @@
     camera.srcObject?.getTracks().forEach(track => track.stop());
     camera.srcObject = null;
     camera.hidden = true;
-    byId('scan').textContent = 'Scan QR Code';
+    byId('scan').textContent = 'Scan Security Tag';
   }
 
   function resetTimer() {
@@ -91,16 +91,40 @@
     byId('sign-in').disabled = !client;
   }
 
+  // Only the paired classroom receives room totals. Occupancy falls at pickup,
+  // while both service totals include children who have already left.
+  function displayRoom(room) {
+    const count = document.createElement('output');
+    count.id = 'kiosk-count';
+    count.setAttribute('aria-label', 'Checked In');
+    count.textContent = room.checked_in_count;
+    const capacity = document.createElement('p');
+    capacity.id = 'kiosk-capacity';
+    if (room.capacity == null) capacity.textContent = 'Capacity not set';
+    else {
+      const spaces = room.capacity - room.checked_in_count;
+      const available = spaces > 0 ? spaces + ' open' : spaces === 0 ? 'Full' : -spaces + ' over capacity';
+      capacity.textContent = 'Capacity ' + room.capacity + ' · ' + available;
+    }
+    const comparison = document.createElement('p');
+    comparison.id = 'kiosk-comparison';
+    if (room.prior_sunday && room.service_check_ins != null) {
+      const date = new Date(room.prior_sunday).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+      const prior = room.prior_service_check_ins;
+      const arrivals = room.service_check_ins === 1 ? '1 arrival' : room.service_check_ins + ' arrivals';
+      comparison.textContent = arrivals + ' this service. ' + (prior == null
+        ? 'No matching service on Sunday, ' + date + '.'
+        : prior + ' at the same time on Sunday, ' + date + '.');
+    } else comparison.textContent = 'Prior Sunday comparison unavailable.';
+    byId('room').replaceChildren(count, 'Checked In', capacity, comparison);
+  }
+
   function home() {
     if (station.mode === 'classroom') {
       show('room', station.room_name, 'This total updates automatically.');
-      const count = document.createElement('output');
-      count.id = 'kiosk-count';
-      count.setAttribute('aria-label', 'Checked In');
-      count.textContent = station.checked_in_count;
-      byId('room').append(count, 'Checked In');
+      displayRoom(station);
     } else {
-      show('family', 'Family Check-In', 'Enter the security code from your check-in receipt or scan its QR code.');
+      show('family', 'Family Check-In', 'Enter your security code or scan your security tag.');
       byId('scan').hidden = !canScan;
       credential.focus({ preventScroll: true });
     }
@@ -147,6 +171,7 @@
     }
     byId('print').textContent = 'Print Labels';
     byId('print').classList.add('primary');
+    byId('edit').hidden = Boolean(receipt.printed_at);
     byId('print').hidden = Boolean(receipt.printed_at);
     byId('complete').hidden = !receipt.printed_at;
     resetTimer();
@@ -183,6 +208,11 @@
     stopCamera();
     void submit('lookup', station.token, credential.value.trim(), review);
   });
+  byId('edit').addEventListener('click', () => {
+    home();
+    status.textContent = 'Take your receipt to the check-in desk. Staff can edit the labels before printing.';
+    resetTimer();
+  });
   byId('print').addEventListener('click', async () => {
     if (printing) return;
     const current = generation;
@@ -193,7 +223,8 @@
       if (current !== generation) return;
       instructions.textContent = 'Confirm check-in once you have all your labels.';
       byId('complete').hidden = false;
-      byId('print').textContent = 'Print Again';
+      byId('edit').hidden = true;
+      byId('print').textContent = 'Reprint Tags';
       byId('print').classList.remove('primary');
       status.textContent = '';
     } catch {
@@ -224,7 +255,13 @@
     resetTimer();
     byId('scan').textContent = 'Stop Camera';
     try {
-      scan = detector = new BarcodeDetector({ formats: ['qr_code'] });
+      // The app uses a QR tag. An optional printed tag uses Code 128.
+      scan = detector = {};
+      const supported = await BarcodeDetector.getSupportedFormats?.();
+      if (scan !== detector) return;
+      const formats = ['qr_code', 'code_128'].filter(format => !supported || supported.includes(format));
+      if (!formats.length) throw new Error('Security tag scanning is unavailable.');
+      scan = detector = new BarcodeDetector({ formats });
       const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } } });
       if (scan !== detector) return stream.getTracks().forEach(track => track.stop());
       camera.srcObject = stream;
@@ -255,14 +292,15 @@
       const result = await rpc('status', active.token);
       if (active !== station) return;
       if (station.mode === 'classroom') {
-        byId('count').textContent = result.checked_in_count;
+        Object.assign(station, result);
+        displayRoom(station);
         status.textContent = '';
       }
     } catch (error) {
       if (active !== station) return;
       if (error.code === '42501') showLogin('This station session has ended.');
       else if (station.mode === 'classroom') {
-        byId('count').textContent = '…';
+        byId('room').replaceChildren();
         status.textContent = 'Reconnecting…';
       }
     } finally {

@@ -239,3 +239,46 @@
   background: white;
   border-color: #afced2;
 }
+
+/* Parent cards use the same room colors as the staffed station. */
+[data-portal-brand="kids"] .kids-member-card {
+  display:flex; align-items:center; gap:.75rem; padding:.8rem; margin:.4rem 0;
+  background:#f7f9f9; border:1px solid #d5e3e6; border-radius:.9rem; text-align:left;
+  overflow-wrap:anywhere;
+}
+.kids-member-card small {display:block; line-height:1.5}
+.kids-member-card small:empty {display:none}
+.kids-initial {
+  display:grid; place-items:center; flex:none; width:2.6rem; height:2.6rem;
+  color:#fff; border-radius:50%; font-weight:800;
+}
+.kids-state {margin-inline-start:auto; border-radius:.65rem; padding:.25rem .55rem; color:#08585e; background:#daf2ee}
+.kids-allergy {color:#a30b22; font-weight:700}
+#classroom-family-main .kids-selected {border:2px solid #147d89; background:#e9f6f7}
+#classroom-family-main .classroom-family-receipt {
+  display:flex; flex-direction:column; align-items:stretch; max-width:28rem; margin:1rem auto;
+  text-align:center; padding:clamp(.8rem,3vw,1.4rem); gap:.65rem;
+}
+.classroom-family-receipt p {margin:.35rem 0}
+.classroom-family-receipt h3 {font-size:1.55rem}
+.kids-credential {display:grid; justify-items:center; gap:.6rem; max-width:19rem; width:100%; margin:auto}
+.kids-credential strong {text-transform:uppercase; font-size:.82rem; letter-spacing:.1em}
+.kids-credential code {
+  font-size:clamp(1.1rem,6vw,1.85rem); letter-spacing:.18em; padding:.35em .3em .35em .5em;
+  background:#f6fafa; border:2px solid #a9c6c9; border-radius:.6rem; color:#132d39;
+}
+.kids-credential svg {max-height:4.2rem}
+.kids-credential img {width:100%; max-width:13rem}
+#classroom-family-nearby {
+  text-align:center; max-width:30rem; margin:1rem auto; border:1px solid #a4cbd0;
+  background:linear-gradient(#e6f6f8,#fff 17rem); padding:clamp(1rem,4vw,1.8rem);
+}
+#classroom-family-nearby h2 {font-size:1.8rem; font-weight:850}
+#classroom-family-nearby :is(.family-action,button) {
+  display:flex; justify-content:center; width:100%; margin-top:.7rem; min-height:3.3rem; font-weight:800;
+}
+#classroom-family-nearby .family-action, #classroom-family-main .classroom-family-checkin > button {
+  background:#f98214; color:#1a252c; border-color:#e76900; width:100%; justify-content:center;
+}
+.kids-profiles > .kids-member-card {margin-block:1.4rem .6rem}
+.kids-profiles h3 {margin-top:1.8rem}

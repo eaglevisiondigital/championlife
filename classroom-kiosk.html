@@ -61,16 +61,17 @@
             autocomplete="off" maxlength="36" aria-describedby="kiosk-instructions" required>
         </label>
         <button type="submit" id="kiosk-review" class="primary">Review Check-In</button>
-        <button type="button" id="kiosk-scan" hidden>Scan QR Code</button>
+        <button type="button" id="kiosk-scan" hidden>Scan Security Tag</button>
         <video id="kiosk-camera" playsinline muted hidden></video>
       </form>
       <section id="kiosk-arrival" hidden>
         <ul id="kiosk-participants"></ul>
+        <button type="button" id="kiosk-edit">Edit at Desk</button>
         <button type="button" id="kiosk-print">Print Labels</button>
         <button type="button" id="kiosk-complete" class="primary">Confirm Check-In</button>
         <button type="button" id="kiosk-cancel">Start Over</button>
       </section>
-      <button type="button" id="kiosk-done" class="primary" hidden>Next Family</button>
+      <button type="button" id="kiosk-done" class="primary" hidden>Done / Next Family</button>
       <section id="kiosk-room" hidden></section>
     </div>
   </main>

@@ -127,6 +127,22 @@ for (const file of await inventory(path.join(root, 'dist'))) {
   }
 }
 
+// The successor is authorized only on PR 265. Keep tenant sign-in and
+// never fall back to the original walkthrough or a branch deploy.
+for (const [context, id, expected] of [
+  ['deploy-preview', 265, 'isolated-preview'], ['deploy-preview', 218, 'blocked'], ['branch-deploy', 265, 'blocked']
+]) {
+  const result = await buildSite({ root, env: {
+    CONTEXT: context, NETLIFY: 'true', HEAD: 'codex/kids-geofence-tablet-kiosk',
+    DEPLOY_PRIME_URL: `https://deploy-preview-${id}--championlifechurch.netlify.app`
+  } });
+  assert.equal(result.backend, expected);
+  const config = await readFile(path.join(root, 'dist', configPath), 'utf8');
+  assert.equal(config.includes('https://eoaewbocjejdiljemoht.supabase.co'), expected !== 'blocked');
+  assert(!config.includes(production.url));
+  assert.match(await readFile(path.join(root, 'dist/_redirects'), 'utf8'), /discipleship-login.html \/tenant-account-legacy.html 200!/);
+}
+
 const kidsPreview = await buildSite({ root, env: {
   CONTEXT: 'deploy-preview', NETLIFY: 'true', HEAD: 'codex/gp-kids-checkin-full-build-20261206',
   DEPLOY_PRIME_URL: 'https://deploy-preview-218--championlifechurch.netlify.app'
