@@ -193,8 +193,9 @@ function assertServedAsset(actual, expected, file, description, servingOrigin) {
 async function verifyHostedAssets(origin) {
   for (const filename of [
     'classroom-check-in.html', 'staff-classroom-check-in.html', 'family-hub.html',
+    'classroom-kiosk.html', 'assets/css/classroom-checkin-kiosk.css', 'assets/js/classroom-checkin-kiosk.js',
     'assets/css/classroom-checkin.css', 'assets/css/classroom-checkin-family.css',
-    'assets/js/classroom-checkin-staff.js', 'assets/js/classroom-checkin-family.js',
+    'assets/js/classroom-checkin-staff.js', 'assets/js/classroom-checkin-family.js', 'assets/js/classroom-checkin-geofence.js',
     'assets/js/classroom-checkin-profile.js', 'assets/js/family-hub.js',
     'assets/js/classroom-checkin-import.js', 'assets/js/classroom-checkin-print.js', 'assets/js/classroom-checkin-qr.js',
     roomConfigurationPath, 'assets/js/vendor/qrcode-generator.js',
@@ -291,7 +292,7 @@ async function open(profile, { signIn, geolocation, simulatedCamera = false } = 
       return route.fulfill({ contentType: 'application/javascript',
         body: `window.CHAMPION_LIFE_SUPABASE = ${JSON.stringify({ url: syntheticBackend, publishableKey: 'sb_publishable_SYNTHETIC_ONLY' })};` });
     }
-    if (target.origin === origin && target.pathname === '/' + roomConfigurationPath) {
+    if (profile !== 'kiosk' && target.origin === origin && target.pathname === '/' + roomConfigurationPath) {
       return route.fulfill({ contentType: 'application/javascript',
         body: `window.ClassroomCheckinTenantArtwork = ${JSON.stringify(labelConfiguration)};
           window.ClassroomCheckinTenantTimeZones = { 'synthetic-classroom-preview': 'America/Chicago' };` });
@@ -312,14 +313,16 @@ async function open(profile, { signIn, geolocation, simulatedCamera = false } = 
         signIns.push(profile);
         return json({ session });
       }
-      if (!target.pathname.startsWith('/rest/v1/rpc/') || !verified ||
-          request.headers().authorization !== 'Bearer ' + session?.access_token) {
+      const kiosk = profile === 'kiosk' && target.pathname === '/rest/v1/rpc/classroom_kiosk' &&
+        !request.headers().authorization;
+      if (!kiosk && (!target.pathname.startsWith('/rest/v1/rpc/') || !verified ||
+          request.headers().authorization !== 'Bearer ' + session?.access_token)) {
         return json({ code: '42501', message: 'Synthetic session required' }, 403);
       }
       const name = target.pathname.split('/').at(-1);
       apiRequests.push({ profile, name, action: payload?.p_action, keys: Object.keys(payload?.p_payload || {}) });
       try {
-        return json(await dbFixture.rpc(profile, name, payload));
+        return json(await dbFixture.rpc(profile, name, payload, kiosk ? 'anon' : 'authenticated'));
       } catch (error) {
         apiErrors.push({ profile, name, action: payload.p_action, code: error.code, message: error.message });
         return json({ code: error.code || 'test_failure', message: error.message }, error.code === '42501' ? 403 : 400);
@@ -492,6 +495,183 @@ async function regressions() {
   await page.getByRole('heading', { name: 'Minden, Louisiana', exact: true }).waitFor();
   await launch(page, '/outreach-register.html');
   await page.getByRole('heading', { name: 'Outreach Registration', exact: true }).waitFor();
+}
+
+async function verifyGeofence() {
+  const { db } = dbFixture;
+  const stored = (await db.query(`select geofence_address,latitude::float8,longitude::float8,radius_miles::float8,time_zone
+    from private.classroom_campuses where organization_id=$1 and id=$2`, [organization, campuses.main])).rows[0];
+  assert.deepEqual(stored, { geofence_address: '650 Denton Boulevard NW, Fort Walton Beach, FL 32547',
+    latitude: 30.439878, longitude: -86.624367, radius_miles: 1, time_zone: 'America/Chicago' });
+  const campus = { latitude: stored.latitude, longitude: stored.longitude };
+  const boundary = { ...campus, latitude: campus.latitude + 180 / (Math.PI * 3958.7613) };
+  const outside = { ...campus, latitude: boundary.latitude + .001 };
+  const page = await open('parent', { geolocation: campus });
+  const nearby = page.locator('#classroom-family-nearby');
+  const prompts = () => apiRequests.filter(row => row.action === 'geofence_prompt');
+  const route = path(parentPage, { organization });
+  const screenshot = async name => {
+    if (artifact) await page.screenshot({ path: artifact.replace(/\.json$/, '-geofence-' + name + '.png') });
+  };
+  const visit = async () => {
+    const request = page.waitForResponse(response => response.url().endsWith('/rpc/classroom_checkin_family') &&
+      response.request().method() === 'POST' && response.request().postDataJSON().p_action === 'geofence_sessions');
+    await launch(page, route);
+    const services = await (await request).json();
+    await page.locator('#classroom-family-households form.classroom-family-checkin').waitFor();
+    await page.getByText('Nearby prompts are enabled on this page.', { exact: true }).waitFor();
+    return services;
+  };
+  try {
+    await page.setViewportSize({ width: 820, height: 1100 });
+    await mark('Campus and service window', { stored, atCampus: true, minutesBeforeService: 61, alert: false }, async () => {
+      await db.query("update private.classroom_sessions set starts_at=now()+interval '61 minutes' where id=$1", [sessions.service]);
+      assert.deepEqual(await visit(), []);
+      assert(await nearby.isHidden());
+      assert.equal(prompts().length, 0);
+      await screenshot('too-early');
+    });
+    await db.query("update private.classroom_sessions set starts_at=now()+interval '30 minutes' where id=$1", [sessions.service]);
+    await mark('Outside one mile', 'At 1.07 miles, 30 minutes before service, no prompt or claim. Manual check-in is available.', async () => {
+      await page.context().setGeolocation(outside);
+      assert.equal((await visit())[0].session_id, sessions.service);
+      assert(await nearby.isHidden());
+      assert.equal(prompts().length, 0);
+      await screenshot('outside');
+    });
+    await mark('Entry and deep link', 'At one mile, 30 minutes before service, one alert opens the matching family and service. Further fixes and a reload do not repeat the alert.', async () => {
+      await page.context().setGeolocation(boundary);
+      const start = nearby.getByRole('link', { name: 'Start Check-In' });
+      await start.waitFor();
+      const target = new URL(await start.getAttribute('href'), origin);
+      assert.equal(target.searchParams.get('session'), sessions.service);
+      assert.equal(target.hash, '#check-in-' + household);
+      await page.context().setGeolocation(campus);
+      await screenshot('alert');
+      await start.click();
+      const session = page.locator('#check-in-' + household + ' select[name=session]');
+      await page.waitForFunction(() => document.activeElement?.name === 'session');
+      assert.equal(await session.inputValue(), sessions.service);
+      await screenshot('check-in');
+      await visit();
+      assert(await nearby.isHidden());
+      for (const request of prompts()) assert.deepEqual(request.keys, ['session_id']);
+      const rows = (await db.query('select household_id,session_id from private.classroom_geofence_prompts')).rows;
+      assert.deepEqual(rows, [{ household_id: household, session_id: sessions.service }]);
+    });
+    await mark('Family Hub link', 'A different service prompts once in Family Hub. Its link selects the right service in Kids Check-In.', async () => {
+      await db.query("update private.classroom_sessions set starts_at=now()+interval '40 minutes' where id=$1", [sessions.arrival]);
+      await launch(page, '/family-hub.html');
+      const start = page.locator('#family-nearby').getByRole('link', { name: 'Start Check-In' });
+      await start.waitFor();
+      await start.click();
+      await page.waitForFunction(() => document.activeElement?.name === 'session');
+      assert.equal(await page.locator('#check-in-' + household + ' select[name=session]').inputValue(), sessions.arrival);
+    });
+    await mark('Location declined', 'Denied location access produces no error. The manual check-in form remains usable.', async () => {
+      await page.context().clearPermissions();
+      await page.addInitScript(() => {
+        // A deterministic denial, even where headless browser defaults differ.
+        Object.defineProperty(navigator, 'geolocation', { value: {
+          getCurrentPosition(success, denied) { denied({ code: 1 }); }
+        } });
+      });
+      await launch(page, route);
+      await page.locator('#classroom-family-enable-location').click();
+      await page.locator('#classroom-family-households form.classroom-family-checkin').waitFor();
+      assert.equal(await page.locator('#classroom-family-location-status').innerText(), '');
+      assert(await nearby.isHidden());
+      const form = page.locator('#check-in-' + household);
+      await form.locator('select[name=session]').selectOption(sessions.arrival);
+      await form.locator(`[data-participant-id="${people.sibling}"] select`).selectOption(rooms.elementary);
+      await form.getByRole('button', { name: 'Pre-Check In', exact: true }).click();
+      await page.locator('#classroom-family-receipt-list article').first().getByText(/Sky Migration/).waitFor();
+    });
+  } finally {
+    await page.close();
+  }
+}
+
+async function verifyKiosk() {
+  await mark('Tablet kiosk', 'An authorized volunteer paired the family desk and a classroom. Login and family views fit 360 × 640 and 600 × 960 in both orientations without counts. Manual and simulated QR lookup found the same child. The anonymous tablet printed labels, confirmed arrival, cleared the family and showed one child only after signing into the classroom.', async () => {
+    const desk = await open('volunteer');
+    const tablet = await open('kiosk', { simulatedCamera: true });
+    async function snapshot(view, size, width, height) {
+      await tablet.setViewportSize({ width, height });
+      const logos = await tablet.locator('header img:visible, main img:visible').evaluateAll(async images => {
+        await Promise.all(images.map(image => image.decode()));
+        return images.map(image => [image.closest('header,main').localName, image.getAttribute('src')]);
+      });
+      assert.deepEqual(logos, [['header', championArtwork.screenLogos.crown], ['main', championArtwork.screenLogos.lion]]);
+      assert.equal(await tablet.locator('a, nav').count(), 0);
+      if (view !== 'room') {
+        assert.equal(await tablet.locator('#kiosk-count').count(), 0);
+        assert.doesNotMatch(await tablet.locator('body').innerText(), /checked in/i);
+      }
+      assert(await tablet.evaluate(() =>
+        document.documentElement.scrollWidth <= innerWidth && document.documentElement.scrollHeight <= innerHeight &&
+        [...document.querySelectorAll('input,button')].every(el =>
+          !el.getClientRects().length || (el.offsetWidth >= 44 && el.offsetHeight >= 44))
+      ), view + ' fits ' + width + ' × ' + height + ' with touch targets at least 44px square');
+      const suffix = '-kiosk-' + view + '-' + size + (width > height ? '-landscape.png' : '-portrait.png');
+      if (artifact) await tablet.screenshot({ path: artifact.replace(/(?:\.json)?$/, suffix) });
+    }
+    async function pair() {
+      await desk.getByText('Tablet Kiosk', { exact: true }).click();
+      await desk.getByRole('button', { name: 'Get Station Code' }).click();
+      const code = desk.locator('#classroom-kiosk-code');
+      await code.waitFor();
+      const digits = await code.innerText();
+      assert.match(digits, /^\d{10}$/);
+      for (const digit of digits) await tablet.getByRole('button', { name: digit, exact: true }).click();
+      await tablet.locator('#kiosk-sign-in').click();
+      await tablet.locator('#kiosk-sign-out').waitFor();
+    }
+    try {
+      await Promise.all([
+        launch(desk, selectedStation(stations.desk, sessions.service)),
+        launch(tablet, '/classroom-kiosk.html'),
+      ]);
+      for (const view of ['login', 'family']) {
+        if (view === 'family') {
+          await pair();
+          await tablet.locator('#kiosk-credential').waitFor();
+        }
+        for (const [size, width, height] of [['6in', 360, 640], ['8in', 600, 960]]) {
+          await snapshot(view, size, width, height);
+          await snapshot(view, size, height, width);
+        }
+      }
+      const receipt = await parent('precheck', parentOrder(sessions.service, [people.child], rooms.elementary, 'arrival'));
+      await tablet.locator('#kiosk-credential').fill(receipt.security_code);
+      await tablet.locator('#kiosk-review').click();
+      const child = tablet.locator('#kiosk-participants').getByText('Sage Migration');
+      await child.waitFor();
+      await tablet.locator('#kiosk-cancel').click();
+      assert.equal(await tablet.locator('#kiosk-credential').inputValue(), '');
+      await tablet.evaluate(token => { window.classroomTestScan = token; }, receipt.scan_token);
+      await tablet.locator('#kiosk-scan').click();
+      await child.waitFor();
+      assert(await tablet.locator('#kiosk-complete').isHidden());
+      await tablet.locator('#kiosk-print').click();
+      await pdf(tablet, async surface => {
+        assert.match(await surface.innerText(), /Sage Migration/);
+        assert.doesNotMatch(await surface.innerText(), /Peanut|medical note|Phone:/i);
+      });
+      await tablet.locator('#kiosk-complete').click();
+      await tablet.locator('#kiosk-done').click();
+      assert.equal(await tablet.locator('#kiosk-participants').innerText(), '');
+      assert.equal(await tablet.locator('#kiosk-count').count(), 0);
+      assert(await tablet.evaluate(() => !localStorage.length && !sessionStorage.length));
+      await tablet.locator('#kiosk-sign-out').click();
+      await desk.getByLabel('Station', { exact: true }).selectOption(stations.classroom);
+      await pair();
+      assert.equal(await tablet.locator('#kiosk-count').innerText(), '1');
+      await snapshot('room', '8in', 960, 600);
+    } finally {
+      await Promise.all([desk.close(), tablet.close()]);
+    }
+  });
 }
 
 async function verifyDailyClassroom() {
@@ -811,7 +991,7 @@ async function verifyStaffAndParents() {
   });
 
   await mark(16, 'Chromium simulated a device at the inclusive half-mile boundary. Foreground prompt reached the parent and its RPC sent only the session ID.', async () => {
-    await viewer.locator('#classroom-family-nearby').getByText(/You’re near Synthetic Kids Church|You're near Synthetic Kids Church/i).first().waitFor();
+    await viewer.locator('#classroom-family-nearby').getByRole('link', { name: 'Start Check-In' }).waitFor();
     const fields = apiRequests.filter(row => row.action === 'geofence_prompt').map(row => row.keys);
     assert(fields.length);
     for (const keys of fields) assert.deepEqual(keys, ['session_id']);
@@ -857,7 +1037,7 @@ async function verifyStaffAndParents() {
     await form.locator('select[name=session]').selectOption(sessions.immediate);
     await form.locator(`[data-participant-id="${people.sibling}"] select`).selectOption(rooms.elementary);
     assert.equal(await form.locator('select[name=print_mode]').count(), 0);
-    await form.getByRole('button', { name: 'Pre-check in', exact: true }).click();
+    await form.getByRole('button', { name: 'Pre-Check In', exact: true }).click();
     const panel = viewer.locator('#classroom-family-receipts');
     await panel.getByText('Sky Migration', { exact: false }).first().waitFor();
     await panel.getByRole('img', { name: 'Check-in security QR code' }).first().waitFor();
@@ -916,12 +1096,12 @@ async function verifyStaffAndParents() {
     await launch(viewer, parentRoute);
     const card = viewer.locator(`[data-participant-profile-id="${people.child}"]`);
     await viewer.getByText(/confirm.*allerg|allerg.*confirm/i).first().waitFor();
-    await viewer.getByText('Edit profile · Sage Migration', { exact: true }).click();
+    await viewer.getByText('Edit Profile · Sage Migration', { exact: true }).click();
     await card.getByLabel(/emergency/i).fill('Updated by the synthetic parent');
     await card.locator('[name=confirm_allergies]').check();
     const saveResult = viewer.waitForResponse(response => response.url().endsWith('/rest/v1/rpc/classroom_checkin_family') &&
       response.request().postDataJSON()?.p_action === 'update_profile');
-    await card.getByRole('button', { name: 'Save profile', exact: true }).click();
+    await card.getByRole('button', { name: 'Save Profile', exact: true }).click();
     assert((await saveResult).ok());
     const state = (await parent('context')).households.flatMap(item => item.participants).find(item => item.id === people.child);
     assert.equal(state.emergency_note, 'Updated by the synthetic parent');
@@ -1421,7 +1601,7 @@ async function verifyAllergyRound() {
     await editor.getByLabel('Emergency note', { exact: true }).waitFor();
     await control.locator('select').selectOption(rooms.elementary);
     await neverFilled.locator('select').selectOption(rooms.elementary);
-    await form.getByRole('button', { name: 'Pre-check in', exact: true }).click();
+    await form.getByRole('button', { name: 'Pre-Check In', exact: true }).click();
     await viewer.locator('#classroom-family-receipts').getByText(nameA, { exact: false }).first().waitFor();
     receipt = (await parent('context')).receipts.find(item => item.session_id === session.id);
     assert.equal(receipt.state, 'prechecked');
@@ -1436,7 +1616,7 @@ async function verifyAllergyRound() {
     const state = await readProfile(people.allergyA);
     assert.equal(state.allergy_review_due, false);
     assert(Math.abs(Date.now() - Date.parse(state.allergy_confirmed_at)) < 60_000);
-    if (!(await editor.isVisible())) await viewer.getByText(`Edit profile · ${nameA}`, { exact: true }).click();
+    if (!(await editor.isVisible())) await viewer.getByText(`Edit Profile · ${nameA}`, { exact: true }).click();
     const displayed = await editor.locator('time').getAttribute('datetime');
     assert.equal(Date.parse(displayed), Date.parse(state.allergy_confirmed_at));
     assert.deepEqual(state.allergies, ['food dye', 'oranges']);
@@ -1672,8 +1852,13 @@ try {
   if (hosted) await verifyHostedAssets(new URL(hosted).origin);
   if (alias) await verifyHostedAssets(origin);
   await mark('25 disposable migration replay', 'Reproduced the old branch’s missing automatic RLS prerequisite, then verified the canonical bootstrap clears the first historical migration error.', verifyPreviewMigrationPrerequisite);
-  dbFixture = await createClassroomPreviewFixture({ staffNavigation: true });
   browser = await chromium.launch(process.env.TEST_CHROMIUM_BIN ? { executablePath: process.env.TEST_CHROMIUM_BIN } : {});
+  dbFixture = await createClassroomPreviewFixture({ staffNavigation: true, championCampus: true });
+  await verifyKiosk();
+  await verifyGeofence();
+  await dbFixture.close();
+  apiRequests.length = 0;
+  dbFixture = await createClassroomPreviewFixture({ staffNavigation: true });
   await verifyDailyClassroom();
   await verifyStaffAndParents();
   await verifyRoomAssignments();

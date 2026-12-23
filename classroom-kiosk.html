@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Tablet Kiosk | Kids Check-In</title>
+  <link rel="stylesheet" href="assets/css/classroom-checkin.css">
+  <link rel="stylesheet" href="assets/css/classroom-checkin-kiosk.css">
+</head>
+<body>
+  <header>
+    <img id="kiosk-crown" alt="Champion Kids" hidden>
+    <strong>Kids Check-In</strong>
+    <span id="kiosk-label">Tablet Kiosk</span>
+    <button id="kiosk-sign-out" type="button" hidden>Sign Out</button>
+  </header>
+  <main>
+    <div class="kiosk-card">
+      <div class="kiosk-intro">
+        <img id="kiosk-lion" alt="" hidden>
+        <div>
+          <h1 id="kiosk-title" tabindex="-1">Station Sign-In</h1>
+          <p id="kiosk-session" hidden></p>
+          <p id="kiosk-instructions">Enter the 10-digit code from the staff screen for this room or station.</p>
+        </div>
+        <label id="kiosk-pairing">
+          Station Code
+          <input id="kiosk-code" form="kiosk-login" type="password" autocomplete="one-time-code" inputmode="none"
+            pattern="[0-9]{10}" maxlength="10" aria-describedby="kiosk-instructions" required>
+        </label>
+        <p id="kiosk-status" role="status" aria-atomic="true"></p>
+      </div>
+      <form id="kiosk-login">
+        <div id="kiosk-keypad">
+          <button type="button">1</button>
+          <button type="button">2</button>
+          <button type="button">3</button>
+          <button type="button">4</button>
+          <button type="button">5</button>
+          <button type="button">6</button>
+          <button type="button">7</button>
+          <button type="button">8</button>
+          <button type="button">9</button>
+          <button type="button" id="kiosk-clear">Clear</button>
+          <button type="button">0</button>
+          <button type="button" aria-label="Delete Last Digit" id="kiosk-delete">
+            <svg width="26" height="24" viewBox="0 0 26 24" fill="none" stroke="currentColor" stroke-width="2"
+              stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M2 12 9 4h14v16H9z M12 9l6 6 M18 9l-6 6"/>
+            </svg>
+          </button>
+        </div>
+        <button type="submit" id="kiosk-sign-in" class="primary">Sign In</button>
+      </form>
+      <form id="kiosk-family" autocomplete="off" hidden>
+        <label>
+          Security Code
+          <input id="kiosk-credential" type="text" autocapitalize="characters" spellcheck="false"
+            autocomplete="off" maxlength="36" aria-describedby="kiosk-instructions" required>
+        </label>
+        <button type="submit" id="kiosk-review" class="primary">Review Check-In</button>
+        <button type="button" id="kiosk-scan" hidden>Scan QR Code</button>
+        <video id="kiosk-camera" playsinline muted hidden></video>
+      </form>
+      <section id="kiosk-arrival" hidden>
+        <ul id="kiosk-participants"></ul>
+        <button type="button" id="kiosk-print">Print Labels</button>
+        <button type="button" id="kiosk-complete" class="primary">Confirm Check-In</button>
+        <button type="button" id="kiosk-cancel">Start Over</button>
+      </section>
+      <button type="button" id="kiosk-done" class="primary" hidden>Next Family</button>
+      <section id="kiosk-room" hidden></section>
+    </div>
+  </main>
+  <noscript>Turn on JavaScript to use the check-in station.</noscript>
+  <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script defer src="assets/js/supabase-config.js"></script>
+  <script defer src="assets/js/vendor/qrcode-generator.js"></script>
+  <script defer src="assets/js/classroom-checkin-qr.js"></script>
+  <script defer src="assets/js/classroom-checkin-room-configuration.js"></script>
+  <script defer src="assets/js/classroom-checkin-print.js"></script>
+  <script defer src="assets/js/classroom-checkin-kiosk.js"></script>
+</body>
+</html>

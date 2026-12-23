@@ -26,14 +26,13 @@
     checked_out: 'Checked out', no_show: 'No-show'
   };
   const pendingCheckIns = new Set();
-  const earthRadiusMiles = 3958.7613;
+  const initialSession = new URLSearchParams(location.search).get('session');
   const organizationFromUrl = new URLSearchParams(location.search).get('organization');
   let tenant = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(organizationFromUrl || '') ? organizationFromUrl.toLowerCase() : null;
   let userId = null;
   let state = null;
   let generation = 0;
-  let locationEnabled = false;
-  let findingLocation = false;
+  let stopNearby;
   let signingOut = false;
   let pageHidden = document.visibilityState === 'hidden';
 
@@ -45,6 +44,10 @@
     logo.src = '/brand-assets/champion-life/kids/champion-kids-logo-crown-color.jpg';
     logo.alt = 'Champion Kids';
     familyHubLink.before(logo);
+    const lion = element('img');
+    lion.src = '/brand-assets/champion-life/kids/champion-kids-logo-lion-color.jpg';
+    lion.alt = '';
+    byId('classroom-family-main').querySelector('h1').prepend(lion);
   }
 
   function element(tag, text, className) {
@@ -87,6 +90,8 @@
 
   function clearPrivateContent() {
     generation++;
+    stopNearby?.();
+    stopNearby = null;
     state = null;
     households.replaceChildren();
     receiptList.replaceChildren();
@@ -104,7 +109,6 @@
 
   function signedOut() {
     userId = null;
-    locationEnabled = false;
     clearPrivateContent();
     status.textContent = 'Sign in with your verified account to start check-in.';
     const next = '/classroom-check-in.html' + (tenant ? '?' + new URLSearchParams({ organization: tenant }) : '');
@@ -117,7 +121,7 @@
   function profileEditor(household, participant) {
     const details = element('details', null, 'classroom-family-profile');
     details.id = `classroom-family-profile-${household.id}-${participant.id}`;
-    details.append(element('summary', `Edit profile · ${participant.first_name} ${participant.last_name}`));
+    details.append(element('summary', `Edit Profile · ${participant.first_name} ${participant.last_name}`));
     const form = element('form', null, 'classroom-family-editor');
     form.dataset.participantProfileId = participant.id;
     const addInput = (title, name, type, value, maxLength, required = false) => {
@@ -138,13 +142,13 @@
       field.value = value ?? '';
       form.append(label(title, field));
     };
-    addInput('First name', 'first_name', 'text', participant.first_name, 100, true);
-    addInput('Last name', 'last_name', 'text', participant.last_name, 100, true);
-    addInput('Date of birth', 'birth_date', 'date', participant.birth_date);
+    addInput('First Name', 'first_name', 'text', participant.first_name, 100, true);
+    addInput('Last Name', 'last_name', 'text', participant.last_name, 100, true);
+    addInput('Date of Birth', 'birth_date', 'date', participant.birth_date);
     addInput('Grade', 'grade', 'text', participant.grade, 40);
     form.append(profile.allergyFields(participant));
-    addNotes('Medical notes', 'medical_notes', participant.medical_notes, 2000);
-    const save = element('button', 'Save profile');
+    addNotes('Medical Notes', 'medical_notes', participant.medical_notes, 2000);
+    const save = element('button', 'Save Profile');
     save.type = 'submit';
     const feedback = element('p');
     feedback.setAttribute('role', 'status');
@@ -196,7 +200,8 @@
   function checkinForm(household, sessions, previous, preferredSession) {
     const form = element('form', null, 'classroom-family-checkin');
     form.dataset.householdId = household.id;
-    form.append(element('h3', 'Your family’s check-in'));
+    form.id = 'check-in-' + household.id;
+    form.append(element('h3', 'Your Family’s Check-In'));
     const sessionSelect = element('select');
     sessionSelect.name = 'session';
     for (const session of sessions) {
@@ -206,7 +211,7 @@
     const targetSession = sessions.find(session => session.id === (preferredSession || previous?.session));
     if (targetSession) sessionSelect.value = targetSession.id;
     const participantList = element('div', null, 'classroom-family-participant-list');
-    const submit = element('button', 'Pre-check in');
+    const submit = element('button', 'Pre-Check In');
     submit.type = 'submit';
     const feedback = element('p');
     feedback.setAttribute('role', 'status');
@@ -285,7 +290,7 @@
     panel.id = `classroom-family-receipt-${receipt.id}`;
     panel.tabIndex = -1;
     const detail = element('div');
-    detail.append(element('h3', receipt.session_name || 'Check-in receipt'));
+    detail.append(element('h3', receipt.session_name || 'Check-In Receipt'));
     const participantList = element('ul');
     for (const participant of receipt.participants) {
       participantList.append(element('li', `${participant.name} · ${participant.room_name} · ${statuses[participant.status]}`));
@@ -298,7 +303,7 @@
     }
     panel.append(detail);
     const credential = element('div');
-    credential.append(element('p', 'Security code'), element('code', receipt.security_code));
+    credential.append(element('p', 'Security Code'), element('code', receipt.security_code));
     if (receipt.state === 'prechecked' || receipt.state === 'checked_in') {
       const qr = window.ClassroomCheckinQr?.image(receipt.scan_token);
       if (qr) credential.append(qr);
@@ -332,7 +337,7 @@
     if (!data.organization) return;
     tenant = data.organization.id;
     updateFamilyHubLink();
-    locationPanel.hidden = !navigator.geolocation;
+    locationPanel.hidden = !navigator.geolocation || !window.ClassroomCheckinGeofence;
     for (const household of data.households) {
       const panel = element('section', null, 'family-household');
       panel.append(element('h2', household.name));
@@ -429,7 +434,17 @@
         'Choose your organization to continue.' : 'Your account needs a verified link to an active household.');
       if (data.organization) {
         void loadNotices(request, data.organization.id);
-        if (!preferredSession) void enablePreviouslyGrantedLocation(request);
+        if (preferredSession && data.sessions.some(row => row.id === preferredSession)) {
+          byId(location.hash.slice(1))?.querySelector('select[name=session]')?.focus();
+          history.replaceState(null, '', location.pathname + '?' + new URLSearchParams({ organization: tenant }));
+        }
+        stopNearby = window.ClassroomCheckinGeofence?.({
+          organization: tenant, nearby, button: locationButton, status: locationStatus,
+          onStart: async (id, household) => {
+            await load({ preferredSession: id });
+            byId('check-in-' + household)?.querySelector('select[name=session]')?.focus();
+          }
+        });
       }
     } catch (error) {
       if (request === generation) {
@@ -446,73 +461,6 @@
     }
   }
 
-  function distanceMiles(position, campus) {
-    const radians = degrees => degrees * Math.PI / 180;
-    const latitude = radians(position.latitude);
-    const campusLatitude = radians(Number(campus.latitude));
-    const difference = Math.sin((latitude - campusLatitude) / 2) ** 2 + Math.cos(latitude) *
-      Math.cos(campusLatitude) * Math.sin(radians(position.longitude - Number(campus.longitude)) / 2) ** 2;
-    return earthRadiusMiles * 2 * Math.asin(Math.sqrt(Math.min(1, difference)));
-  }
-
-  async function checkLocation({ interaction = false, refreshSessions = false } = {}) {
-    if (findingLocation || pageHidden || !state?.organization || !navigator.geolocation) return;
-    const request = generation;
-    const organization = state.organization;
-    findingLocation = true;
-    locationButton.disabled = true;
-    if (interaction) locationStatus.textContent = 'Checking your location…';
-    try {
-      const position = await new Promise((resolve, reject) => {
-        navigator.geolocation.getCurrentPosition(resolve, reject, { maximumAge: 0, timeout: 10000 });
-      });
-      if (request !== generation || pageHidden) return;
-      locationEnabled = true;
-      locationStatus.textContent = 'Nearby prompts are enabled on this page.';
-      locationButton.hidden = true;
-      const current = refreshSessions ? await rpc('context', {}, organization.id) : state;
-      if (request !== generation || pageHidden) return;
-      const nearbySessions = current.sessions.flatMap(session => {
-        if (session.campus.latitude == null || session.campus.longitude == null || Date.parse(session.ends_at) <= Date.now()) return [];
-        const distance = distanceMiles(position.coords, session.campus);
-        return distance <= Number(session.campus.radius_miles) + 1e-9 ? [{ session, distance }] : [];
-      }).sort((left, right) => left.distance - right.distance);
-      if (!nearbySessions.length || !nearby.hidden) return;
-      const { session } = nearbySessions[0];
-      const result = await rpc('geofence_prompt', { session_id: session.id }, organization.id);
-      if (!result.prompt || request !== generation || pageHidden) return;
-      const button = element('button', 'Start check-in');
-      button.type = 'button';
-      button.addEventListener('click', async () => {
-        await load({ preferredSession: session.id });
-        households.querySelector('select[name=session]')?.focus();
-      });
-      nearby.replaceChildren(element('p', `You're near ${organization.name}. Start check-in?`), button);
-      nearby.hidden = false;
-    } catch {
-      if (request === generation) {
-        locationStatus.textContent = 'Location is unavailable. You can still start check-in here.';
-        locationButton.hidden = false;
-      }
-    } finally {
-      findingLocation = false;
-      locationButton.disabled = false;
-    }
-  }
-
-  async function enablePreviouslyGrantedLocation(request) {
-    if (locationEnabled) {
-      void checkLocation();
-      return;
-    }
-    try {
-      const permission = await navigator.permissions?.query({ name: 'geolocation' });
-      if (permission?.state === 'granted' && request === generation) void checkLocation();
-    } catch {
-      // The button remains available on browsers that cannot report location permission state.
-    }
-  }
-
   tenantSelect.addEventListener('change', () => {
     tenant = tenantSelect.value || null;
     updateFamilyHubLink();
@@ -520,7 +468,6 @@
     void load();
   });
   refreshButton.addEventListener('click', () => void load());
-  locationButton.addEventListener('click', () => void checkLocation({ interaction: true, refreshSessions: true }));
   signOut.addEventListener('click', async () => {
     signingOut = true;
     clearPrivateContent();
@@ -557,9 +504,6 @@
     pageHidden = document.visibilityState === 'hidden';
     void load();
   });
-  setInterval(() => {
-    if (locationEnabled && !pageHidden) void checkLocation({ refreshSessions: true });
-  }, 60000);
   updateFamilyHubLink();
-  void load();
+  void load({ preferredSession: initialSession });
 })();

@@ -438,6 +438,44 @@
     }[participant.status] || participant.status?.replaceAll('_', ' ');
   }
 
+  function kioskPairing() {
+    const section = details('Tablet Kiosk');
+    const message = feedback();
+    const code = el('strong', null, { id: 'classroom-kiosk-code' });
+    const actions = el('div', null, { class: 'classroom-actions' });
+    let expiry;
+
+    async function pair(revoke) {
+      issue.disabled = disconnect.disabled = true;
+      code.textContent = '';
+      clearTimeout(expiry);
+      try {
+        const result = await rpc('classroom_kiosk_pair', {
+          p_organization: state.organization.id, p_station: state.station.id,
+          p_session: state.session.id, p_revoke: revoke
+        });
+        if (revoke) {
+          message.textContent = 'The tablet and any unused code for this session are disconnected.';
+          return;
+        }
+        code.textContent = result.code;
+        message.textContent = 'Enter this code once on the tablet within five minutes.';
+        expiry = setTimeout(() => {
+          code.textContent = '';
+          message.textContent = 'This code has expired.';
+        }, Math.max(0, Date.parse(result.expires_at) - Date.now()));
+      } finally {
+        issue.disabled = disconnect.disabled = false;
+      }
+    }
+
+    const issue = button('Get Station Code', () => void run(issue, message, () => pair(false)));
+    const disconnect = button('Disconnect Tablet', () => void run(disconnect, message, () => pair(true)));
+    actions.append(issue, disconnect, code, message);
+    section.append(el('p', 'Open /classroom-kiosk.html on the tablet. A new code disconnects the previous tablet for this station.'), actions);
+    return section;
+  }
+
   function renderStation(container) {
     const allergyAccess = state.configuration.role === 'allergy_roster';
     const volunteer = state.station.mode === 'volunteer';
@@ -469,6 +507,7 @@
       return;
     }
 
+    container.append(kioskPairing());
     const manual = button('Refresh roster', () => void run(manual, reportStatus, refresh));
     reportActions.append(manual);
     roster.append(list);

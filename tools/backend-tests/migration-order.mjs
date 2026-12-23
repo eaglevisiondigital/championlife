@@ -103,7 +103,9 @@ export const classroomCheckinMigrationOrder=[
   '20261209140300_classroom_preprint_review.sql',
   '20261210110000_classroom_immediate_label_review.sql',
   '20261210110100_classroom_read_queued_review.sql',
-  '20261210121000_classroom_puppet_skits.sql'
+  '20261210121000_classroom_puppet_skits.sql',
+  '20261223000100_classroom_geofence.sql',
+  '20261223000200_classroom_kiosk.sql'
 ];
 export const serveTeamsMigrationOrder=[
   '20261206100000_global_propel_serve_teams.sql',

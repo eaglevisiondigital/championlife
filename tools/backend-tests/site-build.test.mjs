@@ -48,7 +48,7 @@ for (const cfg of [null, previewConfiguration(valid, production),previewConfigur
 const manifest = JSON.parse(await readFile(path.join(root, 'tools/site-build/public-files.json')));
 withoutServeTeamsFiles(manifest);
 const peopleRoutes = ['family-hub.html', 'member-intake.html', 'staff-member-intake.html', 'staff-serving.html'];
-const classroomRoutes = ['classroom-check-in.html', 'staff-classroom-check-in.html', 'staff-classroom-import.html'];
+const classroomRoutes = ['classroom-check-in.html', 'classroom-kiosk.html', 'staff-classroom-check-in.html', 'staff-classroom-import.html'];
 for (const file of [...peopleRoutes, ...classroomRoutes, 'serve-teams.html', 'my-serving.html']) {
   assert(manifest.includes(file), file);
   const page = new JSDOM(await readFile(path.join(root, file), 'utf8'), { url: 'https://example.test/' + file });

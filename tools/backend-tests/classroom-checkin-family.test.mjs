@@ -133,9 +133,11 @@ try {
 
   assert.deepEqual(await parent('geofence_prompt', { session_id: nextSession }), { prompt: false });
   await assert.rejects(() => parent('geofence_prompt', { session_id: session, latitude: 31 }), { code: '22023' });
-  assert.deepEqual(await parent('geofence_prompt', { session_id: session }), { prompt: true });
+  assert.deepEqual(await parent('geofence_prompt', { session_id: session }), { prompt: true, household_id: f.household });
   assert.deepEqual(await parent('geofence_prompt', { session_id: session }), { prompt: false });
-  console.log('PASS prompt event deduplicates by parent and open session, and rejects coordinates');
+  await actor(f.otherDonor);
+  assert.deepEqual(await parent('geofence_prompt', { session_id: session }), { prompt: false });
+  console.log('PASS shared household prompt deduplicates across verified parents per service and rejects coordinates');
 
   await db.exec('reset role');
   await db.query(`insert into private.classroom_tag_policies (organization_id, mode, updated_by)
