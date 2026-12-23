@@ -40,6 +40,11 @@ async function password() {
       { headers: { Authorization:'Bearer ' + process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN } });
     assert.ok(response.ok, 'Workflow identity unavailable');
     const { value } = await response.json();
+    if (i === 0) {
+      const {workflow_ref,sha,head_ref,base_ref,ref,run_id,run_attempt,repository_id} =
+        JSON.parse(Buffer.from(value.split('.')[1],'base64url').toString());
+      console.log('Public run references', {workflow_ref,sha,head_ref,base_ref,ref,run_id,run_attempt,repository_id});
+    }
     const setup = await fetch(project + '/functions/v1/sowgo-check-267', {
       method:'POST', redirect:'error', headers:{ Authorization:'Bearer ' + value }
     });
@@ -91,8 +96,10 @@ const saved = async (action, values) => {
 let signedIn = false;
 try {
   const staff = origin + '/staff-outreach-registration.html';
-  await page.goto(staff);
-  await page.getByRole('heading',{name:'Sign In to Continue'}).waitFor();
+  await page.goto(staff,{waitUntil:'domcontentloaded'});
+  await page.waitForLoadState('domcontentloaded');
+  await page.waitForURL(/\/account\/champion-life\/sign-in/);
+  await page.locator('#password-email').waitFor();
   assert.equal(await panel.count(), 0);
   await shot('00-signed-out');
   await page.goto(origin+'/account/champion-life/sign-in?brand=sowgo&next=%2Fstaff-outreach-registration.html');
