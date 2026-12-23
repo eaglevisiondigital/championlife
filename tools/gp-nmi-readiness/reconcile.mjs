@@ -39,6 +39,7 @@ for (const [id, accounting_code, code, label, designation] of [
   [prefix+'43','1214','kids',"Children's",'kids'],
   [prefix+'42','1215','youth','Youth','youth'],
   ['da98dae1-f618-482c-935d-b963410dd935','4144','st-thomas-mission-trip','St Thomas Missions Payments','sowgo-outreach'],
+  ['e792febc-942f-4aca-8c03-6b83e5cb34b3',null,'greece-lebanon-trip','Support for Greece/Lebanon Trip','sowgo-outreach'],
 ]) {
   funds.set(id, {code, accounting_code, label, name: funds.get(id)?.name ?? label, designation});
 }
@@ -47,7 +48,7 @@ for (const [id, fund] of funds) {
   fundIds.set(fund.code, id);
   if (fund.accounting_code) fundIds.set(fund.accounting_code, id);
 }
-const maxLines = 6;
+const maxLines = 9;
 function requireValue(ok, reason) {
   if (!ok) throw new Error(reason);
 }

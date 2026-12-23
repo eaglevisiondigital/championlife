@@ -34,7 +34,9 @@ try {
       requireCheck(result.form_id===form && result.recurring_allowed===false && result.monthly_allowed===true &&
         result.currency==='USD' && Array.isArray(result.currencies) && result.currencies.length===2 &&
         ['USD','CAD'].every(code=>result.currencies.includes(code)) &&
-        Array.isArray(result.funds) && result.funds.length===8 && funds.length===8 &&
+        Array.isArray(result.funds) && result.funds.length===9 && funds.length===9 &&
+        Array.isArray(result.line_frequencies) && result.line_frequencies.length===4 &&
+        ['once','weekly','biweekly','monthly'].every(f=>result.line_frequencies.includes(f)) &&
         funds.every(({id,label},i)=>result.funds[i]?.id===id && result.funds[i]?.label===label &&
           result.funds[i]?.purpose==='charitable_contribution'),
         'Wrong TEST inventory');

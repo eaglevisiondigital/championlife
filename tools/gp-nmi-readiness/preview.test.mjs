@@ -18,7 +18,7 @@ const form = '7fd20a07-1839-40fb-a852-3a99dd2cbb11';
 const checkout = '/nmi-giving.html?organization=' + organization + '&form=' + form;
 const general = '7777a1a0-d6b9-4d6c-91c4-7d50c2b2e432';
 const outreach = {monthly:'a4de7e43-5ec3-4841-ba3d-0954fbb39f0f', once:'c93bd4fe-a42c-4d37-bfa5-e98e3c32e9b1'};
-const funds = JSON.parse(await readFile(new URL('./target.json',import.meta.url))).funds.map(({id,label})=>({id,label}));
+const funds = JSON.parse(await readFile(new URL('./target.json',import.meta.url))).funds;
 const partnerPaths = ['/give.html','/outreach-giving.html','/outreach-partner.html','/outreach-give/'];
 const pageFile = path => path.slice(1) + (path.endsWith('/')?'index.html':'');
 const partnerLogo = 'assets/images/sowgo-logo-light.png';
@@ -97,7 +97,7 @@ try {
       .filter(entry=>entry.isFile()).map(entry=>join(entry.parentPath,entry.name).slice(output.length+1));
     const reports=['staff-giving-reports.html','giving-reports/index.html','giving-reports/reports.css',
       'giving-reports/reports.js','giving-reports/source.js','staff-giving-sign-in.html'];
-    assert.deepEqual(files.sort(),[...expected,...(enabled?[partnerLogo,...partnerPaths.map(pageFile),...reports]:[])].sort());
+    assert.deepEqual(files.sort(),[...expected,...(enabled?['assets/css/donor.css',partnerLogo,...partnerPaths.map(pageFile),...reports]:[])].sort());
     if(enabled){
       assert.equal(await read(reports[0]),await read(reports[1]));
       assert.match(await read(reports[0]),/src="\/giving-reports\/source.js"/);
@@ -142,7 +142,9 @@ try {
           assert(files.includes(pageFile(url.pathname)),'Missing local destination '+url.pathname);
         }
       }
-      assert.equal(await read('nmi-giving.html'),await readFile(join(source,'nmi-giving.html'),'utf8'));
+      assert.match(await read('nmi-giving.html'),/assets\/css\/donor.css/);
+      assert.match(await read('nmi-giving.html'),/SANDBOX · TEST 1376550/);
+      assert.equal(await read('assets/css/donor.css'),await readFile(new URL('./donor.css',import.meta.url),'utf8'));
     }
     if (env===base || enabled) await offlineBrowser(enabled,new Set(files),headers);
   }
@@ -180,7 +182,8 @@ async function offlineBrowser(enabled,files,headers) {
         return route.fulfill({headers:{'access-control-allow-origin':origin},json:{
           available:true, sandbox:true, label:'Synthetic giving', form_id:form, currency:'USD',
           currencies:['USD','CAD'], monthly_allowed:true, recurring_allowed:false,
-          funds:funds.map(f=>({...f,purpose:'charitable_contribution'})), confirmation_ready:true
+          line_frequencies:['once','weekly','biweekly','monthly'],
+          funds:funds.map(({id,label})=>({id,label,purpose:'charitable_contribution'})), confirmation_ready:true
         }});
       }
       if (!formHeld && url.href==='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit')
@@ -197,9 +200,9 @@ async function offlineBrowser(enabled,files,headers) {
       await page.getByRole('link',{name:'Check test availability'}).click();
       assert.equal(page.url(),origin+checkout);
       assert.equal(await page.locator('#donor-fund').inputValue(),general);
-      assert.deepEqual(await page.locator('#donor-fund option').allTextContents(),funds.map(f=>f.label));
-      assert.equal(await page.locator('#donor-frequency').inputValue(),'monthly');
-      await page.locator('#donor-frequency').selectOption('once');
+      assert.deepEqual(await page.locator('#donor-fund option').allTextContents(),['General Offering','Tithe','Outreach','Guest Minister',"Children's",'Youth']);
+      assert.equal(await page.locator('#donor-frequency :checked').inputValue(),'monthly');
+      await page.locator('#donor-frequency [value=once]').check();
       await page.getByRole('button',{name:'Add another designation'}).click();
       assert.equal(await page.getByRole('combobox',{name:'Designation',exact:true}).count(),2);
       assert(await page.getByRole('button',{name:'Continue to secure payment'}).isEnabled());
@@ -257,10 +260,16 @@ async function verifyPartnerPages(page,actions) {
       assert.deepEqual(actions,[]);
       await link.click();
       assert.equal(page.url(),origin+checkout+'&frequency='+frequency+'&fund='+fund);
-      assert.equal(await page.locator('#donor-frequency').inputValue(),frequency);
-      assert.equal(await page.locator('#donor-fund').inputValue(),fund);
-      assert.equal(await page.locator('#donor-fund option:checked').textContent(),
-        isChurch ? 'General Offering' : frequency==='monthly' ? 'Outreach Monthly Partner' : 'Outreach One-Time');
+      assert.equal(await page.locator('#donor-frequency :checked').inputValue(),frequency);
+      if (isChurch) {
+        assert.equal(await page.locator('#donor-fund').inputValue(),fund);
+        assert.equal(await page.locator('#donor-fund option:checked').textContent(),'General Offering');
+      } else {
+        assert.equal(await page.locator('#donor-fund').inputValue(),'outreach');
+        assert.equal(await page.locator('#donor-outreach :checked').inputValue(),fund);
+        assert.equal(await page.locator('#donor-outreach :checked + span').textContent(),frequency==='monthly'?'Monthly Partner':'One-Time');
+      }
+      assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
       assert.deepEqual(actions,[{action:'form',organization_id:organization,form_id:form}]);
     }
   }

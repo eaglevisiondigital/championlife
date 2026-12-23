@@ -13,7 +13,7 @@ with bounds as (
     and a.merchant_reference='1376550' and g.nonsecret_account_reference=a.merchant_reference
     and not a.enabled and a.last_verified_at is not null and b.start_at < b.end_at
 ), bindings as (
-  -- Five historical funds and the eight ruled identities. The receipt label
+  -- Five historical funds and nine donor identities, including the unassigned trip. The receipt label
   -- Children's belongs to the Kids record. Its frozen internal label is Kids.
   select fund::uuid as fund_id, code, accounting_code, name,
     '7fd20a07-1839-40fb-a852-3a99dd2cbb'||dest as destination,
@@ -34,7 +34,8 @@ with bounds as (
     ('7b80c46d-59a8-4b7e-a014-cd2152a92257','guest-minister','1217','Guest Minister',31,21),
     ('7fd20a07-1839-40fb-a852-3a99dd2cbb43','kids','1214','Kids',33,21),
     ('7fd20a07-1839-40fb-a852-3a99dd2cbb42','youth','1215','Youth',32,21),
-    ('da98dae1-f618-482c-935d-b963410dd935','st-thomas-mission-trip','4144','St Thomas Missions Payments',34,24)
+    ('da98dae1-f618-482c-935d-b963410dd935','st-thomas-mission-trip','4144','St Thomas Missions Payments',34,24),
+    ('e792febc-942f-4aca-8c03-6b83e5cb34b3','greece-lebanon-trip','','Support for Greece/Lebanon Trip',34,24)
   ) as routes(fund,code,accounting_code,name,dest,route)
 ), sessions as (
   select s.id, c.form_id, s.currency, s.status, s.intended_minor::text,

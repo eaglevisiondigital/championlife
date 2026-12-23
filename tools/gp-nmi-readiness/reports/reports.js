@@ -83,12 +83,17 @@
       const funds = codes.map(code => data.funds.find(f => f.code === code));
       const rows = funds.map(f => [fundTitle(f.code, f.name), f.code, f.mapped ? 'Mapped' : 'Unmapped',
         ...(f.mapped ? summary(groups.get(f.code) || []) : [null,null,null])]);
-      if (groups.has(null)) rows.push(['Other verified funds',null,'Unassigned',...summary(groups.get(null))]);
+      const trip = 'Support for Greece/Lebanon Trip';
+      const unassigned = groups.get(null) || [];
+      const tripEntries = unassigned.filter(e=>e.fund===trip);
+      const other = unassigned.filter(e=>e.fund!==trip);
+      if (tripEntries.length) rows.push([trip,null,'Unassigned',...summary(tripEntries)]);
+      if (other.length) rows.push(['Other verified funds',null,'Unassigned',...summary(other)]);
       const mapped = funds.filter(f => f.mapped).length;
       return table('Giving by fund', mapped + ' of ' + funds.length + ' funds mapped. ' +
-        'Dashes mark missing fund links. Select a fund to see its verified postings.',
+        'Support for Greece/Lebanon Trip is unassigned pending David’s accounting code. Select a fund to see its verified postings.',
         ['Fund','Code',status,...summaryColumns], rows, '', row => row[3] > 0 ?
-          {field:'fund_code',key:row[1],name:row[0]} : null);
+          {field:'fund_code',key:row[1],name:row[0],trip:row[1]===null?row[0]===trip:null} : null);
     }
     if (current === 'routes' || current === 'days') {
       const daily = current === 'days';
@@ -106,7 +111,8 @@
         row => ({field,key:keys.get(row),name:row[0]}));
     }
     if (current === 'entries') {
-      const entries = data.entries.filter(e => !filter || (verified(e) && e[filter.field] === filter.key));
+      const entries = data.entries.filter(e => !filter || (verified(e) && e[filter.field] === filter.key &&
+          (filter.trip==null || filter.trip===(e.fund==='Support for Greece/Lebanon Trip'))));
       return table(filter ? 'Verified postings · ' + filter.name : 'All ledger postings',
         'Entries awaiting verification are excluded from totals. A refund shows the original gift’s transaction ID.',
         ['Day',{title:'Verification',style:'status'},'Fund','Code','Designation','Entry','Currency',number('Amount'),{title:'Original transaction ID',style:'id'},order],
@@ -114,9 +120,10 @@
           BigInt(e.amount_minor),e.transaction_id,e.session_id]), 'No ledger postings to show.');
     }
     if (current === 'recurring') {
+      const cadence = new Map([['monthly','Monthly'],['weekly','Weekly'],['biweekly','Every 2 weeks']]);
       return table('Recurring donors', 'Amounts are per scheduled gift. Only verified payments count toward net giving.',
-        [{title:'Donor ID',style:'id'},'Fund',status,'Next date','Currency',number('Amount')],
-        data.recurring.map(r => [r.donor_id,r.fund,r.status,r.next_date,r.currency,BigInt(r.amount_minor)]),
+        [{title:'Donor ID',style:'id'},'Fund','Frequency',status,'Next date','Currency',number('Amount')],
+        data.recurring.map(r => [r.donor_id,r.fund,cadence.get(r.frequency) ?? 'Unverified',r.status,r.next_date,r.currency,BigInt(r.amount_minor)]),
         'No recurring gifts are scheduled.');
     }
     return table('Failed payments and reviews',

@@ -17,6 +17,7 @@
     {"code":"1217","id":"7b80c46d-59a8-4b7e-a014-cd2152a92257","label":"Guest Minister"},
     {"code":"1214","id":"7fd20a07-1839-40fb-a852-3a99dd2cbb43","label":"Children's"},
     {"code":"1215","id":"7fd20a07-1839-40fb-a852-3a99dd2cbb42","label":"Youth"},
-    {"code":"4144","id":"da98dae1-f618-482c-935d-b963410dd935","label":"St Thomas Missions Payments"}
+    {"code":"4144","id":"da98dae1-f618-482c-935d-b963410dd935","label":"St Thomas Missions Payments"},
+    {"code":"","id":"e792febc-942f-4aca-8c03-6b83e5cb34b3","label":"Support for Greece/Lebanon Trip"}
   ]
 }

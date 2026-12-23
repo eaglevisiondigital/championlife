@@ -333,11 +333,11 @@ async function checkGeneralFund(routes) {
   const {funds}=JSON.parse(await readFile(new URL('target.json',import.meta.url),'utf8'));
   const expected=[
     {id:fixtureId(47),code:null,label:'Where Most Needed',slug:code,dest:31},
-    ...funds.map((f,i)=>({...f, dest:[31,31,34,34,31,33,32,34][i],
+    ...funds.map((f,i)=>({...f, code:f.code||null, dest:[31,31,34,34,31,33,32,34,34][i],
       slug:['general-offering','tithe','outreach-monthly-partner','outreach-one-time-offering',
-        'guest-minister','kids','youth','st-thomas-mission-trip'][i]})),
+        'guest-minister','kids','youth','st-thomas-mission-trip','greece-lebanon-trip'][i]})),
   ];
-  assert.equal(expected.length,9);
+  assert.equal(expected.length,10);
   const matrix=['USD','CAD'].flatMap(currency=>expected.map((f,i)=>({
     currency,lines:[line(currency==='USD' && f.code ? f.code : f.slug,String(500+i))],
   })));
@@ -349,7 +349,7 @@ async function checkGeneralFund(routes) {
   // must not come from the plan under test.
   const sql=await exportSql(plan);
   const bindings=(await query(sql.split('), sessions as (')[0]+') select * from bindings')).rows;
-  assert.equal(bindings.length,13);
+  assert.equal(bindings.length,14);
   for (const currency of ['USD','CAD']) for (const [i,fund] of expected.entries()) {
     const session_id=randomUUID(), leg_id=randomUUID(), line_id=randomUUID(), order_id=randomUUID();
     const transaction_id='synthetic-general-'+currency+'-'+i;
@@ -388,13 +388,13 @@ async function checkGeneralFund(routes) {
         [fixtureId(dest),designation[dest],dest===34?'ccprocessorb':'ccprocessora']);
     }
     assert.deepEqual(designations.map(r=>[r.designation,r.gateway_sales]),
-      [['Online','2008'],['Champion Youth','507'],['Champion Kids','506'],['SowGo Outreach','1515']]);
-    assert.deepEqual(processors.map(p=>p.gateway_sales),['3021','1515']);
+      [['Online','2008'],['Champion Youth','507'],['Champion Kids','506'],['SowGo Outreach','2024']]);
+    assert.deepEqual(processors.map(p=>p.gateway_sales),['3021','2024']);
   }
   // Reject same-processor swaps, a stale default, altered route proofs,
   // and an invalid SQL route even when both currencies still balance.
   for (const [i,target] of [[0,fixtureId(41)],[0,expected[1].id],[1,fixtureId(47)],[1,expected[2].id],[3,expected[4].id],
-    [6,expected[7].id],[7,expected[6].id],[6,expected[1].id],[7,expected[1].id],[8,expected[1].id]]) {
+    [6,expected[7].id],[7,expected[6].id],[6,expected[1].id],[7,expected[1].id],[8,expected[1].id],[9,expected[1].id],[9,expected[8].id]]) {
     const misposted=structuredClone(ledger);
     misposted.legs[i].fund_id=misposted.movements[i].fund_id=target;
     assert.equal(reconcile(plan,gateway,misposted,matrix).status,'HOLD');
@@ -416,14 +416,14 @@ async function checkGeneralFund(routes) {
     assert.equal(reconcile(plan,churchOnly.gateway,churchOnly.ledger,matrix).status,'HOLD');
   }
   console.log('PASS 1214 Champion Kids and 1215 Champion Youth kept separate on TEST A. USD/CAD 4144 requires SowGo TEST B. Swaps and church misroutes held.');
-  const lines=[code,'online','kids','youth','sowgo-outreach','online-b','online-c'].map(f=>line(f,'500'));
+  const lines=expected.map(f=>line(f.slug,'500'));
   const checkout = lines => makePlan(routes,start_at,end_at,mode,[{currency:'USD',lines}]);
-  assert.equal(checkout(lines.slice(0,6)).checkouts[0].length,6);
+  assert.equal(checkout(lines.slice(1)).checkouts[0].length,9);
   assert.throws(()=>checkout(lines),/Invalid checkout currency or lines/);
-  for (const f of expected.slice(1))
+  for (const f of expected.filter(f=>f.code))
     assert.throws(()=>checkout([line(f.code,'500'),line(f.slug,'500')]),/duplicate fund/);
   for (const obsolete of ['21134','7112']) assert.throws(()=>checkout([line(obsolete,'500')]),/Unknown/);
-  console.log('PASS eight accounting codes, slugs, SQL fund/destination and route pins, both currencies. Where Most Needed separate, aliases deduplicated, six-line cap preserved.');
+  console.log('PASS eight accounting codes, slugs, SQL fund/destination and route pins, both currencies. Where Most Needed separate, aliases deduplicated, nine distinct lines, trip stays unassigned on TEST B.');
 }
 
 // Exercise the current SQL stack while preserving both original per-leg
@@ -503,7 +503,7 @@ assert.deepEqual(report.designations.map(x=>[x.name,x.sales,x.declines,x.refunds
   [['online',6,0,0,'18936','0','18936'],['youth',1,0,1,'1202','1202','0'],['kids',1,1,0,'1303','0','1303'],
    ['sowgo-outreach',2,0,0,'3710','0','3710']]);
 assert.deepEqual(report.funds.map(x=>x.gateway_sales),
-  ['8936','1202','1303','3710','5000','5000','0','0','0','0','0','0','0']);
+  ['8936','1202','1303','3710','5000','5000','0','0','0','0','0','0','0','0']);
 for(const row of [...report.processors,...report.designations,...report.funds]) assert.equal(row.difference,'0');
 assert.equal(new Set(fixture.gateway.events.filter(e=>e.amount_minor==='5000').map(e=>e.transaction_id)).size,3);
 console.log('PASS original USD matrix, 11 legs and zero variance.');

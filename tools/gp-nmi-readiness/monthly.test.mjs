@@ -110,7 +110,7 @@ async function edgeDue(mandate,initial,other) {
     env.set(key,'SYNTHETIC_LOCAL_PLACEHOLDER_NO_CREDENTIALS');
   }
   const sales=[],lookups=[],errors=[];
-  let changed=false,dbError;
+  let changed=false,dbError,denied=false;
   async function transport(url,options) {
     try {
       const {method,body}=options;
@@ -145,6 +145,8 @@ async function edgeDue(mandate,initial,other) {
         return Response.json({response:'1',id:'fixture-due',processor_id:'ccprocessorb',currency:'CAD',amount:'3.89'});
       }
       if (url==='https://sandbox.nmi.com/api/query.php') {
+        if (body.get('order_id')) return new Response(denied ?
+          '<nm_response><error_response>User not found</error_response></nm_response>' : '<nm_response/>');
         lookups.push(body.get('transaction_id'));
         return new Response('<nm_response><transaction><transaction_id>fixture-due</transaction_id>'+
           '<order_id>'+sales[0].order_details.order_id+'</order_id><processor_id>ccprocessorb</processor_id>'+
@@ -174,6 +176,10 @@ async function edgeDue(mandate,initial,other) {
       assert.doesNotMatch(text,/SYNTHETIC_LOCAL_PLACEHOLDER|SYNTHETIC-AUTH-|vault_reference|customer_reference|initial_transaction_id|fixture-vault/);
       return JSON.parse(text);
     }
+    denied=true;
+    assert.equal((await send(staff,200)).status,'confirmation_unavailable');
+    assert.equal(sales.length,0);
+    denied=false;
     changed=true;
     const mismatch=await send(staff,200,other.id);
     assert.equal(mismatch.operation_status,'review');

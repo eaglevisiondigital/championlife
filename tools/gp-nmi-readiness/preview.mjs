@@ -40,7 +40,7 @@ export function resolvePreview(env) {
       [env.GUEST_FLOW_PUBLIC_SITE_KEY,env.FORMS_PUBLIC_SITE_KEY,env.OUTREACH_PUBLIC_SITE_KEY].includes(siteKey))
     throw Error('Invalid or shared GP Giving public configuration.');
   return {enabled:true,project,origin,siteKey,publishableKey,
-    funds:target.funds.map(({id,label})=>({id,label}))};
+    funds:target.funds.map(({id,label,code})=>({id,label,code}))};
 }
 function landing(enabled, sha) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -80,7 +80,19 @@ export async function buildGivingPreview({root,env,output}) {
   if (config.enabled) {
     const page=join(root,'nmi-giving.html');
     if(await realpath(page)!==resolve(page))throw Error('Unexpected preview symlink.');
-    files['nmi-giving.html']=await readFile(page,'utf8');
+    const stylesheet=fileURLToPath(new URL('./donor.css',import.meta.url));
+    if(await realpath(stylesheet)!==stylesheet)throw Error('Unexpected preview symlink.');
+    files['assets/css/donor.css']=await readFile(stylesheet,'utf8');
+    const shell=await readFile(page,'utf8');
+    const styles='<link rel="stylesheet" href="assets/css/giving.css"><link rel="stylesheet" href="assets/css/payments.css">';
+    if(!shell.includes(styles) || !shell.includes('<body>'))throw Error('Unexpected TEST giving shell.');
+    files['nmi-giving.html']=shell.replace(styles,'<link rel="stylesheet" href="/assets/css/donor.css">')
+      .replace('<title>Giving · Champion Life</title>','<title>Giving · Champion Life TEST</title>')
+      .replace('<body>',`<body>
+<header class="brand"><div>
+  <img src="/assets/images/logo-gold.png" alt="Champion Life Church" width="2049" height="400">
+  <span>SANDBOX · TEST 1376550</span>
+</div></header>`);
     // Generate sandbox pages, never copy the production pages or embed their payment links.
     Object.assign(files,partnerPages(donor,target.funds));
     // Publish only the staff UI. All data is fetched with a signed-in staff session.

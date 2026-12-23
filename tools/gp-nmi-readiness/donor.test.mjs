@@ -12,13 +12,16 @@ const project = 'https://' + target.projectRef + '.supabase.co';
 const checkout = target.origin + '/nmi-giving.html?organization=' + target.organization + '&form=' + target.form;
 const assets = new Set(['/nmi-giving.html', '/assets/css/giving.css', '/assets/css/payments.css',
   '/assets/js/giving-utils.js', '/assets/js/champion-life-auth.js', '/assets/js/nmi-giving-client.js']);
-const funds = target.funds.map(({id,label}) => ({id,label}));
-assert.deepEqual(target.funds.map(row=>row.code),['1211','1212','21132','21131','1217','1214','1215','4144']);
+const funds = target.funds;
+const outer = ['General Offering','Tithe','Outreach','Guest Minister',"Children's",'Youth'];
+const radioLabels = ['Monthly Partner','One-Time','Support for St Thomas','Support for Greece/Lebanon Trip'];
+const frequencies = ['Monthly','One-time','Weekly','Every 2 weeks'];
+assert.deepEqual(target.funds.map(row=>row.code),['1211','1212','21132','21131','1217','1214','1215','4144','']);
 assert.deepEqual(funds.map(row=>row.label),['General Offering','Tithe','Outreach Monthly Partner',
-  'Outreach One-Time','Guest Minister',"Children's",'Youth','St Thomas Missions Payments']);
-const eligible = funds.map(f=>({...f,purpose:'charitable_contribution'}));
+  'Outreach One-Time','Guest Minister',"Children's",'Youth','St Thomas Missions Payments','Support for Greece/Lebanon Trip']);
+const eligible = funds.map(({id,label})=>({id,label,purpose:'charitable_contribution'}));
 const form = {available:true, sandbox:true, form_id:target.form, label:'Offline fixture', monthly_allowed:true,
-  currency:'USD', currencies:['USD', 'CAD'], recurring_allowed:false, confirmation_ready:true, funds:eligible};
+  line_frequencies:['once','weekly','biweekly','monthly'], currency:'USD', currencies:['USD', 'CAD'], recurring_allowed:false, confirmation_ready:true, funds:eligible};
 const key = 'PGLITE-NONKEY-FORSQL-MOCKUP';
 const token = 'synthetic-completed-card-token';
 const errors = [];
@@ -46,18 +49,18 @@ function dispatch(payload) {
     const create = scenario.requests.find(p=>p.action==='create');
     const {session_id, total_minor, currency} = order;
     const lines = create.lines.map(row=>({...row, fund:funds.find(f=>f.id===row.fund_id).label}));
-    const monthly = create.frequency === 'monthly';
-    const recurring = monthly ? [{
-      id:randomUUID(), status:scenario.draft?'draft':'active', frequency:'monthly', amount_minor:total_minor, currency,
-      fund_id:lines[0].fund_id, designation:lines[0].fund, next_run_at:scenario.draft?null:'2027-02-28T00:00:00+00:00',
-    }] : [];
+    const recurring = lines.filter(row=>row.frequency!=='once').map(row=>({
+      id:randomUUID(), status:scenario.draft?'draft':'active', frequency:row.frequency, amount_minor:row.amount_minor, currency,
+      fund_id:row.fund_id, designation:['21132','21131','4144',''].includes(funds.find(f=>f.id===row.fund_id).code)
+        ? 'sowgo-outreach' : 'online', next_run_at:scenario.draft?null:'2027-02-28T00:00:00+00:00',
+    }));
     scenario.value = {...order, status:'success', recurring,
       legs:order.legs.map(leg=>({...leg,status:scenario.draft?'captured':'settled'})),
       receipt:{currency,total_minor,session_id,sandbox:true,delivery:'held',funds:lines}};
     return scenario.saleResult ? scenario.saleResult(scenario.value) : scenario.value;
   }
   if (payload.action === 'execute' && payload.operation === 'recurring_cancel') {
-    scenario.value.recurring[0].status = 'cancelled';
+    scenario.value.recurring.find(row=>row.id===payload.instruction_id).status = 'cancelled';
     return scenario.value;
   }
   if (payload.action === 'status')
@@ -134,16 +137,22 @@ try {
     scenario={requests:[],sdkLoads:0,challenges:0,...options};
     await page.goto(checkout+params);
   };
+  const choose = (frequency,suffix='') => page.locator('#donor-frequency'+suffix+' [value='+frequency+']').check();
+  const outreach = async (id,suffix='') => {
+    await page.locator('#donor-fund'+suffix).selectOption('outreach');
+    await page.locator('#donor-outreach'+suffix+' [value="'+id+'"]').check();
+  };
   const enter = async (frequency, currency, multi=false) => {
-    await page.locator('#donor-frequency').selectOption(frequency);
+    await choose(frequency);
     await page.locator('#donor-currency').selectOption(currency);
-    assert.equal(await button('Add another designation').isDisabled(),frequency==='monthly');
+    assert.equal(await button('Add another designation').isDisabled(),false);
     await page.getByLabel('Amount in '+currency,{exact:true}).fill('12.03');
     if (multi) {
       await button('Add another designation').click();
-      await page.locator('#donor-fund-2').selectOption(funds[3].id);
+      await outreach(funds[3].id,'-2');
+      await choose(frequency,'-2');
       await page.locator('#donor-amount-2').fill('1.99');
-      assert.equal(await page.locator('#donor-frequency [value=monthly]').isDisabled(),true);
+      assert.equal(await page.locator('#donor-frequency [value=monthly]').isDisabled(),false);
       assert.equal(await page.getByLabel('Amount in '+currency,{exact:true}).count(),2);
     }
     await page.locator('#donor-name').fill('Offline fixture');
@@ -170,7 +179,7 @@ try {
     assert.equal(scenario.challenges,0);
     assert.equal(scenario.sdkLoads,0);
   }
-  for (const params of ['&frequency=weekly','&fund='+funds[0].id+'&fund='+funds[1].id,'&frequency=monthly&frequency=once']) {
+  for (const params of ['&frequency=daily','&fund='+funds[0].id+'&fund='+funds[1].id,'&frequency=monthly&frequency=once']) {
     await start({},params);
     await page.getByText('Sandbox checkout is on hold.').waitFor();
     assert.equal(scenario.challenges,0);
@@ -188,22 +197,22 @@ try {
   for (const ready of [true,false]) {
     const old={form:{funds:previous,confirmation_ready:ready}};
     await start(old);
-    await page.getByText(/Preview only. These eight funds/).waitFor();
+    await page.getByText(/Preview only|TEST payment verification is unavailable/).waitFor();
     assert.equal(await page.locator('#donor-fund').inputValue(),funds[0].id);
-    assert.deepEqual(await page.locator('#donor-fund option').allTextContents(),funds.map(row=>row.label));
-    assert.equal(await page.locator('#donor-frequency').inputValue(),'monthly');
+    assert.deepEqual(await page.locator('#donor-fund option').allTextContents(),outer);
+    assert.equal(await page.locator('#donor-frequency :checked').inputValue(),'monthly');
     assert.equal(await page.locator('#donor-name,#donor-email,#test-request-reference').count(),0);
-    assert(await page.locator('#donor-amount').isDisabled());
+    assert(await page.locator('#donor-amount').isEditable());
     assert(await button('Continue to secure payment').isDisabled());
     await page.locator('form.giving-form').evaluate(form=>form.requestSubmit());
     assert.deepEqual(scenario.requests.map(r=>r.action),['form']);
     assert.equal(scenario.sdkLoads+scenario.challenges,0);
     await start(old,'&fund='+funds[3].id);
-    assert.equal(await page.locator('#donor-fund').inputValue(),funds[3].id);
+    assert.equal(await page.locator('#donor-outreach :checked').inputValue(),funds[3].id);
     await start(old,'&fund='+legacy[4]);
     await page.getByText(/This TEST designation is unavailable/).waitFor();
   }
-  console.log('PASS old seven-link server displays the approved eight for review only. Neither Query state can unlock payment on it.');
+  console.log('PASS old seven-link server displays the approved nine for review only. Neither Query state can unlock payment on it.');
   for (const stale of [funds,[{...eligible[0],purpose:'unknown'},...eligible.slice(1)],eligible.slice(1),eligible.toReversed(),[...eligible,{id:legacy[4],label:'Where Most Needed'}],
     [{...eligible[0],label:'Where Most Needed'},...eligible.slice(1)],[{...eligible[0],id:legacy[4]},...eligible.slice(1)]]) {
     await start({form:{funds:stale}});
@@ -211,19 +220,24 @@ try {
     assert.equal(await page.locator('form').count(),0);
     assert.equal(scenario.challenges,0);
   }
-  for (const {id,label} of funds) {
+  for (const {id,label,code} of funds) {
     await start({},'&fund='+id);
-    assert.equal(await page.locator('#donor-fund').inputValue(),id);
-    assert.equal(await page.locator('#donor-fund option:checked').innerText(),label);
-    await page.locator('#donor-frequency').selectOption('once');
-    assert.equal(await page.locator('#donor-fund').inputValue(),id);
+    const outreachChoice = ['21132','21131','4144',''].includes(code);
+    const selected = page.locator(outreachChoice?'#donor-outreach :checked':'#donor-fund');
+    assert.equal(await selected.inputValue(),id);
+    if (outreachChoice) {
+      assert.equal(await page.locator('#donor-fund').inputValue(),'outreach');
+      assert.deepEqual(await page.locator('#donor-outreach label').allTextContents(),radioLabels);
+    } else assert.equal(await page.locator('#donor-fund option:checked').innerText(),label);
+    await choose('once');
+    assert.equal(await selected.inputValue(),id);
     assert.deepEqual(scenario.requests.map(r=>r.action),['form']);
   }
-  console.log('PASS eight exact TEST designations, explicit links retained, five retired links rejected, stale or mislabelled forms held.');
+  console.log('PASS nine exact TEST designations, explicit links retained, five retired links rejected, stale or mislabelled forms held.');
   const assertVerificationUnavailable = async (actions) => {
     await page.getByRole('alert').filter({hasText:/TEST payment verification is unavailable. No payment was submitted/}).waitFor();
     assert.equal(await page.locator('#donor-name, #donor-email, #nmi-save').count(),0);
-    assert(await page.locator('#donor-amount').isDisabled());
+    assert(await page.locator('#donor-amount').isEditable());
     assert(await button('Continue to secure payment').isDisabled());
     assert.equal(await button('Give in sandbox').count(),0);
     await page.locator('form.giving-form').evaluate(form=>form.requestSubmit());
@@ -243,9 +257,9 @@ try {
   for (const confirmation_ready of [false,undefined,null,'true']) {
     await start({form:{confirmation_ready}});
     assert.equal(await page.locator('#donor-fund').inputValue(),funds[0].id);
-    assert.deepEqual(await page.locator('#donor-fund option').allTextContents(),funds.map(f=>f.label));
-    assert.equal(await page.locator('#donor-frequency').inputValue(),'monthly');
-    await page.locator('#donor-frequency').selectOption('once');
+    assert.deepEqual(await page.locator('#donor-fund option').allTextContents(),outer);
+    assert.equal(await page.locator('#donor-frequency :checked').inputValue(),'monthly');
+    await choose('once');
     await page.locator('#donor-currency').selectOption('CAD');
     assert.equal(await page.locator('#donor-fund').inputValue(),funds[0].id);
     await assertVerificationUnavailable(['form']);
@@ -257,16 +271,128 @@ try {
   await enter('once','USD');
   await assertVerificationUnavailable(['form','create']);
   assert.equal(scenario.challenges,1);
-  assert.equal(await page.locator('#donor-frequency').inputValue(),'once');
+  assert.equal(await page.locator('#donor-frequency :checked').inputValue(),'once');
   console.log('PASS offline TEST verification unavailable at form load or create. Selectors retained, no payment or status requests.');
+  // A new local worksheet remains available while either Query or the server rollout is pending.
+  for (const state of [{confirmation_ready:false},{line_frequencies:undefined},{funds:eligible.slice(0,8)}]) {
+    await start({form:state});
+    await page.locator('#donor-amount').fill('2.35');
+    await choose('weekly');
+    await button('Add another designation').click();
+    await outreach(funds[8].id,'-2');
+    await choose('biweekly','-2');
+    await page.locator('#donor-amount-2').fill('1.65');
+    await page.getByText('USD 4.00',{exact:true}).waitFor();
+    await button('Remove gift 1').click();
+    await page.getByText('USD 1.65',{exact:true}).waitFor();
+    assert.equal(await page.locator('#donor-frequency-2 :checked').inputValue(),'biweekly');
+    assert.equal(await page.locator('#donor-outreach-2 :checked').inputValue(),funds[8].id);
+    assert(await button('Continue to secure payment').isDisabled());
+    await page.locator('form.giving-form').evaluate(form=>form.requestSubmit());
+    assert.deepEqual(scenario.requests.map(r=>r.action),['form']);
+    assert.equal(scenario.sdkLoads+scenario.challenges,0);
+  }
+  await start({saleResult:()=>({sandbox:true,status:'confirmation_unavailable',retry_automatically:false})});
+  await enter('once','USD');
+  await button('Complete test fields').click();
+  await twice(button('Give in sandbox'));
+  await page.getByRole('alert').filter({hasText:/verification is unavailable.*Do not submit another gift/}).waitFor();
+  await page.getByText('Order '+scenario.value.session_id).waitFor();
+  assert.equal(await page.getByText(/No payment was submitted/).count(),0);
+  assert.deepEqual(scenario.requests.map(r=>r.action),['form','create','execute']);
+  assert(await button('Check status').isEnabled());
+  console.log('PASS editable local review only when unverified or missing capabilities. Execute guard preserves order ID with no replay.');
+
+  // Require a visible choice, including on a forged submit which bypasses HTML required checks.
+  await start();
+  await page.locator('#donor-amount').fill('2.00');
+  await page.locator('#donor-name').fill('Offline fixture');
+  await page.locator('#donor-email').fill('offline@example.invalid');
+  const submitUnchecked = () => page.locator('form.giving-form').evaluate(form=>form.dispatchEvent(new Event('submit',{cancelable:true})));
+  await page.locator('#donor-fund').selectOption('outreach');
+  assert.equal(await page.locator('#donor-outreach :checked').count(),0);
+  await submitUnchecked();
+  await page.getByText('Select a designation and frequency for every gift.').waitFor();
+  await page.locator('#donor-fund').selectOption(funds[0].id);
+  await page.locator('#donor-frequency :checked').evaluate(el=>el.checked=false);
+  await submitUnchecked();
+  await page.getByText('Select a designation and frequency for every gift.').waitFor();
+  assert.deepEqual(scenario.requests.map(r=>r.action),['form']);
+
+  await start();
+  await page.locator('#donor-currency').selectOption('CAD');
+  await page.locator('#donor-name').fill('Offline fixture');
+  await page.locator('#donor-email').fill('offline@example.invalid');
+  const choices=['once','monthly','weekly','biweekly','monthly','once','weekly','monthly','once'];
+  const expected=[];
+  for (const [i,fund] of funds.entries()) {
+    const suffix=i?'-'+(i+1):'';
+    if (i) await button('Add another designation').click();
+    const select=page.locator('#donor-fund'+suffix);
+    assert.equal(await select.inputValue(),funds[0].id);
+    assert.equal(await page.locator('#donor-frequency'+suffix+' :checked').inputValue(),'monthly');
+    assert.deepEqual(await page.locator('#donor-frequency'+suffix+' label').allTextContents(),frequencies);
+    await page.locator('#donor-amount'+suffix).fill(String(i+1));
+    if (i===1) {
+      await button('Continue to secure payment').click();
+      await page.locator('.availability').filter({hasText:'Choose a different designation for each gift.'}).waitFor();
+      assert.deepEqual(scenario.requests.map(r=>r.action),['form']);
+    }
+    if (['21132','21131','4144',''].includes(fund.code)) await outreach(fund.id,suffix);
+    else await select.selectOption(fund.id);
+    await choose(choices[i],suffix);
+    expected.push({fund_id:fund.id,amount_minor:String((i+1)*100),frequency:choices[i]});
+  }
+  assert(await button('Add another designation').isDisabled());
+  await twice(button('Continue to secure payment'));
+  await button('Complete test fields').click();
+  const confirmMixed=button('Confirm test gifts');
+  assert(await confirmMixed.isDisabled());
+  for (const [i,fund] of funds.entries()) {
+    const interval=frequencies[['monthly','once','weekly','biweekly'].indexOf(choices[i])];
+    await page.getByText(fund.label+' — CAD '+(i+1)+'.00 · '+interval,{exact:true}).waitFor();
+  }
+  await page.locator('#nmi-save').check();
+  await twice(confirmMixed);
+  await page.getByText('Received CAD 45.00').waitFor();
+  assert.deepEqual(scenario.requests.map(r=>r.action),['form','create','execute']);
+  assert.equal(scenario.requests[1].frequency,'mixed');
+  assert.deepEqual(scenario.requests[1].lines,expected);
+  assert.equal(scenario.requests[2].save_method,true);
+  assert.equal(scenario.requests[2].payment_token,token);
+  assert.equal(scenario.requests[2].leg_id,scenario.value.legs.at(-1).id);
+  assert.deepEqual(await page.evaluate(()=>window.metrics),{checks:1,mounts:1,completed:1,destroys:1});
+  await page.getByText('Tithe — CAD 2.00 monthly',{exact:true}).waitFor();
+  await page.getByText('St Thomas Missions Payments — CAD 8.00 monthly',{exact:true}).waitFor();
+  const schedule=scenario.value.recurring.find(row=>row.frequency==='biweekly');
+  page.once('dialog',d=>d.accept());
+  await twice(button('Cancel gift every 2 weeks'));
+  await page.getByText('Gift every 2 weeks · cancelled').waitFor();
+  assert.equal(scenario.requests.at(-1).instruction_id,schedule.id);
+  assert.equal(scenario.value.recurring.filter(row=>row.status==='cancelled').length,1);
+  assert.equal(scenario.requests.filter(r=>r.payment_token).length,1);
+  console.log('PASS exact choices required, duplicates blocked, nine independent gifts, mixed frequencies, one token and scoped cancellation.');
+  for (const [frequency,caption] of [['weekly','Start weekly test gift'],['biweekly','Start test gift every 2 weeks']]) {
+    await start();
+    await enter(frequency,'USD');
+    await button('Complete test fields').click();
+    assert(await button(caption).isDisabled());
+    await page.locator('#nmi-save').check();
+    await twice(button(caption));
+    await page.getByText('Received USD 12.03').waitFor();
+    assert.equal(scenario.requests[1].frequency,frequency);
+    assert.equal(scenario.requests[1].lines[0].frequency,frequency);
+    assert.equal(scenario.requests[2].save_method,true);
+  }
+
   for (const currency of ['USD','CAD']) {
     for (const mode of ['once','monthly','multiple']) {
       const monthly=mode==='monthly';
       const multiple=mode==='multiple';
       const frequency=monthly?'monthly':'once';
       await start();
-      assert.equal(await page.locator('#donor-frequency').inputValue(),'monthly');
-      assert.deepEqual(await page.locator('#donor-frequency option').allTextContents(),['Monthly','One-time']);
+      assert.equal(await page.locator('#donor-frequency :checked').inputValue(),'monthly');
+      assert.deepEqual(await page.locator('#donor-frequency label').allTextContents(),frequencies);
       assert.equal(await page.locator('#donor-amount').inputValue(),'');
       const reference=await page.locator('#test-request-reference').textContent();
       assert.match(reference,/^[0-9a-f-]{36}$/);
@@ -292,8 +418,8 @@ try {
       assert.equal(created.currency,currency);
       assert.equal(created.frequency,frequency);
       assert.equal(created.starts_on,undefined);
-      assert.deepEqual(created.lines,[{fund_id:funds[0].id,amount_minor:'1203'},
-        ...multiple?[{fund_id:funds[3].id,amount_minor:'199'}]:[]]);
+      assert.deepEqual(created.lines,[{fund_id:funds[0].id,amount_minor:'1203',frequency},
+        ...multiple?[{fund_id:funds[3].id,amount_minor:'199',frequency}]:[]]);
       assert.equal(executed.session_id,scenario.value.session_id);
       assert.equal(executed.leg_id,scenario.value.legs.at(-1).id);
       assert.equal(executed.operation,'sale');
@@ -404,7 +530,7 @@ try {
   // A forged sibling leg or a stale session must stop before creating any card fields.
   for (const mutate of [v=>v.currency='USD',v=>v.sandbox=false,v=>v.total_minor='1',
     v=>v.legs[0].component_key='SECOND-UNUSED-SAMPLE-MOCKUP',v=>v.legs[0].merchant_reference='other',
-    v=>v.legs[0].id=v.legs[1].id,v=>v.legs[0].amount_minor='2',v=>v.legs[1].status='settled']) {
+    v=>v.legs[0].id=v.legs[1].id,v=>v.legs[0].amount_minor='2',v=>v.legs[0].frequency='weekly',v=>delete v.legs[0].frequency,v=>v.legs[1].status='settled']) {
     await start({mutate});
     await enter('once','CAD',true);
     await page.getByText(/order could not be verified/).waitFor();

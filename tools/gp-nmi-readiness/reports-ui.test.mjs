@@ -40,7 +40,7 @@ const fixture = {
     captured, legacy,
     {...entry,settlement_verified:false,kind:'refund',amount_minor:'-200',day:'2026-12-19',designation:'Unconfirmed'},
   ],
-  recurring:[{donor_id:'fixture-77',fund:'Tithe',currency:'USD',amount_minor:'2200',status:'active',next_date:'2027-01-22'}],
+  recurring:[{donor_id:'fixture-77',fund:'Tithe',frequency:'biweekly',currency:'USD',amount_minor:'2200',status:'active',next_date:'2027-01-22'}],
   queue:[review,{...review,currency:'CAD',amount_minor:'1234',status:'failed',fund:'<img src=x>',session_id:'fixture-failed'}],
 };
 try {
@@ -155,7 +155,7 @@ try {
   assert.match(dayCSV,/"2026-12-22","3",3.75,6.10/);
   assert.doesNotMatch(dayCSV,/2026-12-19/);
   await page.click('#tab-recurring');
-  assert.deepEqual((await rows())[0],['fixture-77','Tithe','Active','2027-01-22','USD','22.00']);
+  assert.deepEqual((await rows())[0],['fixture-77','Tithe','Every 2 weeks','Active','2027-01-22','USD','22.00']);
   await page.click('#queue-link');
   assert.match(await text('tbody'),/fixture-review/);
   assert.match(await text('tbody'),/<img src=x>/);

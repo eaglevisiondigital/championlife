@@ -64,15 +64,17 @@ function acceptanceGateway(source) {
     return reply(200,await rpc('create',data.organization_id,payload));`);
   insert("if(data.action==='operations')", `if(data.action==='monthly_due'){
     if(!actor||!uuid(data.instruction_id)||data.payment_token!==undefined)throw Error();
+    if(!await checkConfirmation({config,fetcher,readSecret}))
+      return reply(200,{sandbox:true,status:'confirmation_unavailable',retry_automatically:false});
     const due=await rpc('monthly_due',data.organization_id,{instruction_id:data.instruction_id,actor_id:actor});
-    return reply(200,await executeDue({config,rpc,readSecret,fetcher},due));
+    return reply(200,await executeDue({config,rpc,readSecret,fetcher},due,data.instruction_id));
    }
    if(data.action==='operations')`);
   insert("const prepared=await rpc('prepare'", `if(data.operation==='sale'){
     return reply(200,await executeOrder({config,rpc,readSecret,fetcher},p,data.payment_token));
    }
    const prepared=await rpc('prepare'`);
-  return "import {checkConfirmation,confirmationReady} from './confirmation.mjs';\nimport {scoped} from './runtime.mjs';\nimport {executeOrder,executeDue} from './orders.mjs';\n"+source;
+  return "import {checkConfirmation,confirmationReady} from './confirmation.mjs';\nimport {scoped,executeOrder,executeDue} from './orders.mjs';\n"+source;
 }
 // Keep the shared adapter unchanged. Wire only the two acceptance bundles.
 // Never let an HTTP 200 Classic error become an authenticated empty batch.
