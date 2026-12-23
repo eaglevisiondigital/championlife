@@ -26,7 +26,6 @@
     checked_out: 'Checked out', no_show: 'No-show'
   };
   const pendingCheckIns = new Set();
-  const initialSession = new URLSearchParams(location.search).get('session');
   const organizationFromUrl = new URLSearchParams(location.search).get('organization');
   let tenant = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(organizationFromUrl || '') ? organizationFromUrl.toLowerCase() : null;
   let userId = null;
@@ -386,7 +385,9 @@
     }
   }
 
-  async function load({ message, preferredSession } = {}) {
+  // INITIAL_SESSION can restart a load before the first context returns.
+  // Keep the URL selection until the matching form has rendered.
+  async function load({ message, preferredSession = new URLSearchParams(location.search).get('session') } = {}) {
     if (pageHidden || signingOut) return;
     const saved = formState();
     clearPrivateContent();
@@ -505,5 +506,5 @@
     void load();
   });
   updateFamilyHubLink();
-  void load({ preferredSession: initialSession });
+  void load();
 })();

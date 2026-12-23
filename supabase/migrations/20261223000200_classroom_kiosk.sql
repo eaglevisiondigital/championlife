@@ -97,6 +97,7 @@ begin
     and r.labels_collected_at is null
     and exists(select 1 from private.classroom_attendance a where (a.organization_id,a.receipt_id)=(p_org,r.id) and a.status='prechecked')
     for update;
+  if not found and p_action='kiosk_lookup' then return null; end if;
   if not found then raise exception 'No incoming check-in matches that receipt' using errcode='42501'; end if;
   if p_action='arrival_lookup' then return private.classroom_receipt_view(p_org,batch.id,true); end if;
   if p_action='print_ack' then
@@ -110,7 +111,9 @@ begin
       where (organization_id,id)=(p_org,batch.id);
     return private.classroom_receipt_view(p_org,batch.id,true);
   end if;
-  if batch.printed_at is null and batch.print_mode='immediate' then
+  -- Staff may inspect a receipt to resolve a problem. A family tablet must
+  -- pass every arrival check before seeing any part of a pre-checked batch.
+  if p_action='arrival_complete' and batch.printed_at is null and batch.print_mode='immediate' then
     raise exception 'Confirm label printing before recording pickup' using errcode='23514';
   end if;
   select s.ends_at into session_end from private.classroom_sessions s
@@ -137,6 +140,8 @@ begin
   end loop;
   event_time := clock_timestamp();
   if event_time >= session_end then raise exception 'This check-in window is closed' using errcode='23514'; end if;
+  if p_action='kiosk_lookup' then return private.classroom_receipt_view(p_org,batch.id,true); end if;
+  if p_action is distinct from 'arrival_complete' then raise exception 'Unknown arrival action' using errcode='22023'; end if;
   with arrived as (
     update private.classroom_attendance set status='checked_in',checked_in_at=event_time,checked_in_by=p_actor
     where (organization_id,receipt_id)=(p_org,batch.id) and status='prechecked'
@@ -295,14 +300,17 @@ begin
     return invalid_receipt;
   end if;
   begin
-    receipt := private.classroom_arrival(org,station,kiosk.session_id,'arrival_lookup',
+    receipt := private.classroom_arrival(org,station,kiosk.session_id,'kiosk_lookup',
       jsonb_build_object('credential',credential),kiosk.issued_by);
-  exception when insufficient_privilege then
+  exception when insufficient_privilege or check_violation then
+    raise exception 'Ask a volunteer to help with this check-in.' using errcode='23514';
+  end;
+  if receipt is null then
     update private.classroom_kiosks set last_failure=clock_timestamp(),review_hash=null,reviewed_at=null,
       failed_attempts=case when last_failure>clock_timestamp()-interval '1 minute' then failed_attempts+1 else 1 end
       where (organization_id,station_id)=(org,kiosk.station_id);
     return invalid_receipt;
-  end;
+  end if;
 
   -- Require a recent review of the same batch. A staff edit invalidates it.
   fingerprint := sha256(convert_to(receipt::text,'UTF8'));
@@ -311,12 +319,6 @@ begin
       -- Only the staff desk can review and release a queued label batch.
       return jsonb_build_object('print_mode','immediate','printed_at',null);
     end if;
-    begin
-      perform private.classroom_require_clearance(org,(item->>'room_id')::uuid,kiosk.issued_by)
-        from jsonb_array_elements(receipt->'participants') item;
-    exception when insufficient_privilege then
-      raise exception 'Ask a cleared volunteer to help with this check-in.' using errcode='23514';
-    end;
     update private.classroom_kiosks set review_hash=fingerprint,reviewed_at=clock_timestamp(),
       failed_attempts=0,last_failure=null where (organization_id,station_id)=(org,kiosk.station_id);
     return jsonb_build_object('slug',slug,'print_mode',receipt->'print_mode','printed_at',receipt->'printed_at',

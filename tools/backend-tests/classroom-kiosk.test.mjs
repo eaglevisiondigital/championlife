@@ -78,6 +78,35 @@ try {
   assert.equal((await kiosk('lookup', token, family.scan_token)).error.code, '22023');
   await db.exec("update private.classroom_kiosks set last_failure=now()-interval '2 minutes'");
   await assert.rejects(complete(), blocked);
+  // A restriction on just one child must withhold the entire family receipt.
+  const noReceipt = () => assert.rejects(kiosk('lookup', token, family.scan_token), {
+    code: '23514', message: 'Ask a volunteer to help with this check-in.',
+  });
+  await db.query(`insert into private.classroom_pickup_people
+    (organization_id,participant_id,person_id,status,updated_by) values ($1,$2,$3,'not_authorized',$4)`,
+  [organization, people.young, people.parent, users.administrator.id]);
+  await noReceipt();
+  await assert.rejects(kiosk('lookup', token, family.security_code), blocked);
+  const staffReview = await rpc('volunteer', 'classroom_checkin_staff', {
+    p_organization: organization, p_action: 'arrival_lookup',
+    p_payload: { station_id: stations.desk, session_id: sessions.service, credential: family.security_code },
+  });
+  assert.equal(staffReview.id, family.id);
+  await db.query(`delete from private.classroom_pickup_people
+    where (organization_id,participant_id,person_id)=($1,$2,$3)`, [organization, people.young, people.parent]);
+  await db.query('update private.classroom_rooms set active=false where id=$1', [rooms.preK]);
+  await noReceipt();
+  await db.query('update private.classroom_rooms set active=true where id=$1', [rooms.preK]);
+  const setHouseholdStatus = status => db.exec(`
+    alter table public.households disable trigger user;
+    update public.households set status='${status}' where id='${household}';
+    alter table public.households enable trigger user;
+  `);
+  await setHouseholdStatus('archived');
+  await noReceipt();
+  await setHouseholdStatus('active');
+  await assert.rejects(complete(), blocked);
+  console.log('PASS kiosk withholds the whole receipt after a pickup restriction, room closure or household archival, while staff lookup still works');
   const review = await kiosk('lookup', token, family.scan_token);
   assert.equal(review.print_mode, 'arrival');
   assert.equal(review.print_enabled, false);

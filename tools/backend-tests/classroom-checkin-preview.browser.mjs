@@ -106,6 +106,9 @@ function browserSdk(user, project, initialSession) {
     getUser: async () => ({ data: { user: session?.user ?? null }, error: null }),
     onAuthStateChange(callback) {
       listeners.add(callback);
+      queueMicrotask(() => {
+        if (listeners.has(callback)) callback('INITIAL_SESSION', session);
+      });
       return { data: { subscription: { unsubscribe: () => listeners.delete(callback) } } };
     },
     signInWithOtp: payload => post('/auth/v1/otp', payload),
@@ -559,14 +562,30 @@ async function verifyGeofence() {
       const rows = (await db.query('select household_id,session_id from private.classroom_geofence_prompts')).rows;
       assert.deepEqual(rows, [{ household_id: household, session_id: sessions.service }]);
     });
-    await mark('Family Hub link', 'A different service prompts once in Family Hub. Its link selects the right service in Kids Check-In.', async () => {
+    await mark('Family Hub link', 'At the campus center, 40 minutes before a second service, Family Hub prompts once. Its link selects that service in Kids Check-In after the initial auth event.', async () => {
       await db.query("update private.classroom_sessions set starts_at=now()+interval '40 minutes' where id=$1", [sessions.arrival]);
       await launch(page, '/family-hub.html');
       const start = page.locator('#family-nearby').getByRole('link', { name: 'Start Check-In' });
       await start.waitFor();
+      await screenshot('hub-alert');
       await start.click();
       await page.waitForFunction(() => document.activeElement?.name === 'session');
       assert.equal(await page.locator('#check-in-' + household + ' select[name=session]').inputValue(), sessions.arrival);
+      assert.equal(new URL(page.url()).searchParams.has('session'), false);
+      await screenshot('hub-check-in');
+    });
+    await mark('Location unavailable', 'With no location API, manual check-in remains available without a location prompt or error.', async () => {
+      const manual = await open('parent');
+      try {
+        await manual.addInitScript(() => Object.defineProperty(navigator, 'geolocation', { value: undefined }));
+        await launch(manual, route);
+        await manual.locator('#classroom-family-households form.classroom-family-checkin').waitFor();
+        assert(await manual.locator('#classroom-family-location').isHidden());
+        assert(await manual.locator('#classroom-family-nearby').isHidden());
+        assert.equal(await manual.locator('#classroom-family-status').innerText(), '');
+      } finally {
+        await manual.close();
+      }
     });
     await mark('Location declined', 'Denied location access produces no error. The manual check-in form remains usable.', async () => {
       await page.context().clearPermissions();
