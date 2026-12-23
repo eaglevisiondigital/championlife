@@ -1,0 +1,139 @@
+PR #254 | Volunteer application decisions | TEST only
+2026-12-23T10:47:49Z
+Draft parent  9acb5a55c4b77187e09a42780167d99199f480c5
+Node v22.23.5
+npm 10.9.9
+postgres (PostgreSQL) 17.6
+File SHA-256
+9f553a17255912daafb00e878af943b73a3bcd83a3cbcdc0b1f91bf7a61ac62e  supabase/release/staff-volunteer-application-decisions.sql
+6170245f7a0714d73ec9812ce0c78322a840b53705a11c104d319593fbbc1741  supabase/release/staff-volunteer-application-decisions-check.sql
+1b72cb8b566f97367cb4a25f4d76f6c9d4ab0f30977709f93b258501f6e6ccba  supabase/release/staff-volunteer-application-decisions-rollback.sql
+0a9e9cd3bd1629023b204c9e34abebbe31677f0769a372e25eba916adbac25c5  tools/backend-tests/st-thomas-volunteer.test.mjs
+87d52bf8607ffdc44d9547687017b2484657c9bbb3e7a06cd64c4b6f2e1d471a  tools/backend-tests/outreach-team-travel.guardian.mjs
+
+Operator rehearsal on a separate disposable St Thomas fixture
+The service pr254_test used only that cluster's Unix socket. The check output
+shows five selected CSV fields. After the first check an authorized synthetic
+reviewer approved one application. Exit 3 is the expected refusal. A fresh
+individual review then saved under_review with its current revision and note.
+The forward file was used only to build the TEST scenario.
+
+TEST PostgreSQL (private Unix socket, TCP disabled) 17.6
+BASELINE  workspace=d08e144392f774e64b6d6956646b7a3b  check=81327bd34a76fa3cd85363a46a816969  validated=true  approvals=0
+psql (PostgreSQL) 16.2
+$ psql -X -v ON_ERROR_STOP=1 -d service=pr254_test -f supabase/release/staff-volunteer-application-decisions.sql
+BEGIN
+SET
+ALTER TABLE
+DO
+COMMIT
+exit 0
+$ psql -X -v ON_ERROR_STOP=1 -d service=pr254_test -f supabase/release/staff-volunteer-application-decisions-check.sql --csv
+function_md5=a63ed6e349e5987e399126d075294d24 constraint_md5=0594618112a8565ef9ab8f270eb29593 wrapper_md5=87cbeab6ac1b92d50138c090e5d6336f convalidated=t outstanding_approvals=0
+exit 0
+$ psql -X -v ON_ERROR_STOP=1 -d service=pr254_test -f supabase/release/staff-volunteer-application-decisions-check.sql --csv
+function_md5=a63ed6e349e5987e399126d075294d24 constraint_md5=0594618112a8565ef9ab8f270eb29593 wrapper_md5=87cbeab6ac1b92d50138c090e5d6336f convalidated=t outstanding_approvals=1
+exit 0
+$ psql -X -v ON_ERROR_STOP=1 -d service=pr254_test -f supabase/release/staff-volunteer-application-decisions-rollback.sql
+psql:supabase/release/staff-volunteer-application-decisions-rollback.sql:35: ERROR:  Reconcile application_approved records before rollback. No decisions were changed.
+CONTEXT:  PL/pgSQL function inline_code_block line 23 at RAISE
+BEGIN
+SET
+SET
+SET
+exit 3
+$ psql -X -v ON_ERROR_STOP=1 -d service=pr254_test -f supabase/release/staff-volunteer-application-decisions-check.sql --csv
+function_md5=a63ed6e349e5987e399126d075294d24 constraint_md5=0594618112a8565ef9ab8f270eb29593 wrapper_md5=87cbeab6ac1b92d50138c090e5d6336f convalidated=t outstanding_approvals=0
+exit 0
+$ psql -X -v ON_ERROR_STOP=1 -d service=pr254_test -f supabase/release/staff-volunteer-application-decisions-rollback.sql
+BEGIN
+SET
+SET
+SET
+DO
+CREATE FUNCTION
+ALTER TABLE
+DO
+COMMIT
+exit 0
+$ psql -X -v ON_ERROR_STOP=1 -d service=pr254_test -f supabase/release/staff-volunteer-application-decisions-check.sql --csv
+function_md5=d08e144392f774e64b6d6956646b7a3b constraint_md5=81327bd34a76fa3cd85363a46a816969 wrapper_md5=87cbeab6ac1b92d50138c090e5d6336f convalidated=t outstanding_approvals=0
+exit 0
+PASS psql refused the outstanding approval, then restored the baseline and kept the individually reviewed record, note and history.
+
+Regression suites from tools/backend-tests
+The following excerpts preserve the output of the rollback cases. Other
+checks in these suites are omitted. Each suite exited with status 0.
+
+$ npm run test:volunteer-native
+TEST PostgreSQL (private Unix socket, TCP disabled) 17.6
+BASELINE  workspace=d08e144392f774e64b6d6956646b7a3b  check=81327bd34a76fa3cd85363a46a816969  validated=true  approvals=0
+Wrapper=87cbeab6ac1b92d50138c090e5d6336f  owner=postgres  ACL={postgres=X/postgres,authenticated=X/postgres}
+INSTALLED  workspace=a63ed6e349e5987e399126d075294d24  check=0594618112a8565ef9ab8f270eb29593  validated=true  approvals=0
+RESTORED  workspace=d08e144392f774e64b6d6956646b7a3b  check=81327bd34a76fa3cd85363a46a816969  validated=true  approvals=0
+PASS clean install and rollback restore the captured definitions, function identities, owners and grants
+PASS repeat rollback refuses the already restored baseline without changes
+PASS competing review lock times out (55P03), leaving the installed state intact
+PASS rollback refuses workspace, wrapper, owner and grant drift and a missing, changed or unvalidated constraint
+PASS error between DDL steps rolls back the function replacement too
+BLOCKED  workspace=a63ed6e349e5987e399126d075294d24  check=0594618112a8565ef9ab8f270eb29593  validated=true  approvals=1
+PASS a row-filtered preflight returns an unknown count instead of zero
+PASS outstanding approvals block rollback without changing the decision, note or audit
+RECONCILED  workspace=a63ed6e349e5987e399126d075294d24  check=0594618112a8565ef9ab8f270eb29593  validated=true  approvals=0
+RESTORED  workspace=d08e144392f774e64b6d6956646b7a3b  check=81327bd34a76fa3cd85363a46a816969  validated=true  approvals=0
+PASS rollback after reviewed decisions retains history and notes, removes approval and restores individual review
+St Thomas volunteer applications passed backfill, new signup, campaign selection, review, access and no-mail checks.
+
+$ npm run test:volunteer
+PASS old workspace retains review without unsupported decisions or late results from another campaign
+PASS row decisions never open or fetch a private detail record
+25 volunteer staff DOM/security checks passed
+TEST PGlite (in memory) 18.3
+BASELINE  workspace=d08e144392f774e64b6d6956646b7a3b  check=81327bd34a76fa3cd85363a46a816969  validated=true  approvals=0
+Wrapper=87cbeab6ac1b92d50138c090e5d6336f  owner=postgres  ACL={postgres=X/postgres,authenticated=X/postgres}
+INSTALLED  workspace=a63ed6e349e5987e399126d075294d24  check=0594618112a8565ef9ab8f270eb29593  validated=true  approvals=0
+RESTORED  workspace=d08e144392f774e64b6d6956646b7a3b  check=81327bd34a76fa3cd85363a46a816969  validated=true  approvals=0
+PASS clean install and rollback restore the captured definitions, function identities, owners and grants
+PASS repeat rollback refuses the already restored baseline without changes
+PASS rollback refuses workspace, wrapper, owner and grant drift and a missing, changed or unvalidated constraint
+PASS error between DDL steps rolls back the function replacement too
+BLOCKED  workspace=a63ed6e349e5987e399126d075294d24  check=0594618112a8565ef9ab8f270eb29593  validated=true  approvals=1
+PASS a row-filtered preflight returns an unknown count instead of zero
+PASS outstanding approvals block rollback without changing the decision, note or audit
+RECONCILED  workspace=a63ed6e349e5987e399126d075294d24  check=0594618112a8565ef9ab8f270eb29593  validated=true  approvals=0
+RESTORED  workspace=d08e144392f774e64b6d6956646b7a3b  check=81327bd34a76fa3cd85363a46a816969  validated=true  approvals=0
+PASS rollback after reviewed decisions retains history and notes, removes approval and restores individual review
+St Thomas volunteer applications passed backfill, new signup, campaign selection, review, access and no-mail checks.
+
+$ npm run test:team-travel:native
+PASS all three linked participants initially receive their confirmed itinerary
+PASS passenger not_selected updates only the affected itinerary disclosures and records the application review
+PASS passenger application_approved updates only the affected itinerary disclosures and records the application review
+PASS guardian not_selected updates only the affected itinerary disclosures and records the application review
+PASS guardian application_approved updates only the affected itinerary disclosures and records the application review
+PASS driver not_selected updates only the affected itinerary disclosures and records the application review
+PASS driver application_approved updates only the affected itinerary disclosures and records the application review
+PASS participant pages refresh application and Team labels and hide or restore confirmed itinerary details
+PASS one remaining Minden approval blocks rollback without changing applications, audit or travel
+PASS individual reviews preserve notes and record the three decisions, leaving zero Minden approvals
+PASS rollback preserves decisions, audit, Team and seats. Guardian and minor itineraries stay hidden, driver itinerary stays visible
+33 linked participant page renders verified through rollback
+25 guardian correction/complete-confirmation checks passed (native PostgreSQL)
+
+$ npm run test:team-travel
+PASS all three linked participants initially receive their confirmed itinerary
+PASS passenger not_selected updates only the affected itinerary disclosures and records the application review
+PASS passenger application_approved updates only the affected itinerary disclosures and records the application review
+PASS guardian not_selected updates only the affected itinerary disclosures and records the application review
+PASS guardian application_approved updates only the affected itinerary disclosures and records the application review
+PASS driver not_selected updates only the affected itinerary disclosures and records the application review
+PASS driver application_approved updates only the affected itinerary disclosures and records the application review
+PASS participant pages refresh application and Team labels and hide or restore confirmed itinerary details
+PASS one remaining Minden approval blocks rollback without changing applications, audit or travel
+PASS individual reviews preserve notes and record the three decisions, leaving zero Minden approvals
+PASS rollback preserves decisions, audit, Team and seats. Guardian and minor itineraries stay hidden, driver itinerary stays visible
+33 linked participant page renders verified through rollback
+25 guardian correction/complete-confirmation checks passed (PGlite)
+
+$ node site-build.test.mjs
+PASS site build: public artifact equality/exclusions, production defaults, preview isolation, unsafe keys/hosts, visible blocked state, no-client guard and symlink rejection
