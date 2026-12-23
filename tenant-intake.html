@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="referrer" content="no-referrer">
+  <title>Lead intake · Private preview</title>
+  <style>
+    * { box-sizing: border-box }
+    body { margin: 0; color: #13253d; background: #f4f7fb; font: 16px/1.55 system-ui, sans-serif; border-top: 5px solid #145bc4 }
+    header, main { width: min(92%, 38rem); margin: 2rem auto }
+    header { display: flex; align-items: center; justify-content: space-between; gap: 1rem }
+    main { background: white; border: 1px solid #dbe3ee; padding: clamp(1.3rem, 5vw, 2.5rem); border-radius: 1rem }
+    h1 { margin: .15rem 0 .4rem; font-size: 2rem; line-height: 1.2; letter-spacing: -.03em }
+    p { margin: .5rem 0 1.25rem; color: #475c77 }
+    #tenant { font-weight: 700; color: #145bc4; margin: 0 }
+    #identity, footer { font-size: .875rem; color: #536782; overflow-wrap: anywhere }
+    label, dt { display: block; font-weight: 600; margin-top: .9rem }
+    input { display: block; width: 100%; margin-top: .2rem; font: inherit; border: 1px solid #a7b5c8; border-radius: .45rem; padding: .55rem .75rem }
+    button, a { color: #145bc4; font: inherit; font-weight: 600; cursor: pointer }
+    button { border: none; background: transparent }
+    button[type=submit] { margin-top: 1.25rem; padding: .7rem 1.25rem; color: white; background: #145bc4; border-radius: .5rem }
+    button:disabled { opacity: .65 }
+    dd { margin: .15rem 0; overflow-wrap: anywhere }
+    footer { margin-top: 1.75rem; border-top: 1px solid #dbe3ee; padding-top: 1rem }
+    #status:empty { display: none }
+  </style>
+</head>
+<body>
+  <header><strong>Partner Platform</strong><button id="logout" hidden>Sign out</button></header>
+  <main>
+    <p id="tenant">Private preview</p>
+    <h1>Lead intake</h1>
+    <p id="identity"></p>
+    <p id="status" role="status">Checking access…</p>
+    <a hidden id="login" href="/account/champion-life/sign-in?next=/tenant-intake">Sign in</a>
+    <form hidden autocomplete="off">
+      <p>Use a synthetic contact with an @example.test address.</p>
+      <label>First name<input required name="first" maxlength="100"></label>
+      <label>Last name<input required name="last" maxlength="100"></label>
+      <label>Email address<input required name="email" type="email" maxlength="76"></label>
+      <button type="submit">Submit intake</button>
+    </form>
+    <dl hidden></dl>
+    <footer>PR #242 · Isolated preview<br>nlntehumnadomoianqxx.supabase.co</footer>
+  </main>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="/assets/js/supabase-config.js"></script>
+  <script type="module" src="/assets/js/tenant-intake.js"></script>
+</body>
+</html>

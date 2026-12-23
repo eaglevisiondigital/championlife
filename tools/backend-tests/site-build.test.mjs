@@ -147,17 +147,42 @@ const passwordHeaders = await readFile(path.join(root, 'dist/_headers'), 'utf8')
 assert.match(passwordHeaders, /\/staff-finish-signup\.html\n  Cache-Control: no-store\n  Referrer-Policy: no-referrer\n/);
 assert.match(passwordHeaders, /\/staff-finish-signup\n  Cache-Control: no-store\n  Referrer-Policy: no-referrer\n/);
 
-// The combined walkthrough uses intercepted requests and disposable local SQL.
-// Even a copied preview URL must not bind it to the #218 account project.
-const combined = await buildSite({ root, env: {
-  CONTEXT: 'deploy-preview', NETLIFY: 'true', HEAD: 'codex/gp-family-hub-combined-20261215',
-  DEPLOY_PRIME_URL: 'https://deploy-preview-218--championlifechurch.netlify.app',
-} });
-assert.equal(combined.backend, 'blocked');
-assert.equal(await readFile(path.join(root, 'dist', configPath), 'utf8'), blocked);
-assert.equal(await readFile(path.join(root, 'dist/_redirects'), 'utf8'), kidsRedirects);
-assert.equal(await readFile(path.join(root, 'dist/_headers'), 'utf8'), passwordHeaders);
-assert.equal(await readFile(path.join(root, 'dist/staff-classroom-check-in.html'), 'utf8'), checkInPreview);
+// The hosted Partner binding belongs to exactly one branch / Netlify origin pair.
+const partnerEnv = {
+  CONTEXT: 'deploy-preview', NETLIFY: 'true', HEAD: 'codex/gp-partner-proof-20261216',
+  DEPLOY_PRIME_URL: 'https://deploy-preview-242--championlifechurch.netlify.app',
+};
+const partnerBuild = await buildSite({ root, env: partnerEnv });
+assert.equal(partnerBuild.backend, 'isolated-preview');
+for (const file of ['tenant-intake.html', 'assets/js/tenant-intake.js']) {
+  assert((await inventory(path.join(root, 'dist'))).includes(file));
+}
+const partnerConfig = await readFile(path.join(root, 'dist', configPath), 'utf8');
+const partnerTargets = JSON.parse(await readFile(path.join(root, 'config/platform/acceptance-targets.json'), 'utf8'));
+assert.equal(partnerConfig, previewScript({
+  url: 'https://nlntehumnadomoianqxx.supabase.co',
+  publishableKey: partnerTargets.previewBuilds[partnerEnv.HEAD].publishableKey,
+  outreachSiteKey: '1x00000000000000000000AA',
+}));
+for (const override of [{ CONTEXT: 'branch-deploy' }, { NETLIFY: '' }, { HEAD: 'another-branch' }]) {
+  const rejected = await buildSite({ root, env: { ...partnerEnv, ...override } });
+  assert.equal(rejected.backend, 'blocked');
+  assert(!(await inventory(path.join(root, 'dist'))).includes('tenant-intake.html'));
+  assert.equal(await readFile(path.join(root, 'dist', configPath), 'utf8'), blocked);
+}
+
+// Even a copied preview URL must not bind either to the #218 account project.
+for (const branch of ['codex/gp-family-hub-combined-20261215', 'codex/gp-partner-proof-20261216']) {
+  const walkthrough = await buildSite({ root, env: {
+    CONTEXT: 'deploy-preview', NETLIFY: 'true', HEAD: branch,
+    DEPLOY_PRIME_URL: 'https://deploy-preview-218--championlifechurch.netlify.app',
+  } });
+  assert.equal(walkthrough.backend, 'blocked');
+  assert.equal(await readFile(path.join(root, 'dist', configPath), 'utf8'), blocked);
+  assert.equal(await readFile(path.join(root, 'dist/_redirects'), 'utf8'), kidsRedirects);
+  assert.equal(await readFile(path.join(root, 'dist/_headers'), 'utf8'), passwordHeaders);
+  assert.equal(await readFile(path.join(root, 'dist/staff-classroom-check-in.html'), 'utf8'), checkInPreview);
+}
 
 // Hostile/unlisted files stay out, invalid manifests and symlinks cannot escape the root.
 const fixture = await mkdtemp(path.join(os.tmpdir(), 'champion-site-build-'));

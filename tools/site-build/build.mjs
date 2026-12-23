@@ -186,13 +186,20 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
     JSON.parse(await readFile(path.join(root, 'tools/site-build/public-files.json'), 'utf8'));
   const previewWatchAssets = tenantPreview ? (await import('./tenant-watch.mjs')).tenantWatchAssets : [];
   const branch = env.HEAD || env.BRANCH;
-  // Both walkthroughs compare the same static routes. Only #218 has an Auth binding.
+  // The Classroom walkthrough compares the same static routes in each preview. Only #218 uses the Kids Auth project.
   const classroomPasswordPreview = context === 'deploy-preview' && [
     'codex/gp-kids-checkin-full-build-20261206',
     'codex/gp-family-hub-combined-20261215',
+    'codex/gp-partner-proof-20261216',
   ].includes(branch);
   if (classroomPasswordPreview) {
     files.push('discipleship-login.html', 'staff-finish-signup.html', 'assets/js/staff-finish-signup.js');
+  }
+  // Keep the synthetic intake and readback off all other builds.
+  if (context === 'deploy-preview' && env.NETLIFY === 'true' &&
+      branch === 'codex/gp-partner-proof-20261216' &&
+      env.DEPLOY_PRIME_URL === 'https://deploy-preview-242--championlifechurch.netlify.app') {
+    files.push('tenant-intake.html', 'assets/js/tenant-intake.js');
   }
   if (isolated && branch === 'codex/r2-3-multi-fund-checkout-20261129') {
     const candidateFiles = JSON.parse(await readFile(path.join(root, 'tools/site-build/nmi-preview-files.json'), 'utf8'));

@@ -157,6 +157,12 @@ try {
         if (url.pathname === '/assets/js/supabase-config.js') {
           return route.fulfill({ body: '', contentType: 'application/javascript' });
         }
+        if (!preview && url.pathname === '/getting-a-grip.html') {
+          // Exercise both the source links and Netlify's clean URLs on every local run.
+          const page = await readFile(join(dist, 'getting-a-grip.html'), 'utf8');
+          const body = page.replaceAll('href="getting-a-grip-1.html"', 'href="/getting-a-grip-1"');
+          return route.fulfill({ body, contentType: 'text/html' });
+        }
         return route.continue();
       }
       if (url.hostname === 'cdn.jsdelivr.net' && url.pathname.startsWith('/npm/@supabase/supabase-js@')) {
@@ -194,7 +200,9 @@ try {
     await page.getByText(course.title, { exact: true }).first().waitFor();
     assert.equal(await page.getByText(otherCourse.title, { exact: true }).count(), 0);
     await page.locator('a[data-partner-course]').first().click();
-    await page.locator('a[data-partner-course-lesson]').first().click();
+    await page.locator('a[data-partner-course-lesson="1"]').first().waitFor();
+    assert.equal(await page.locator('a[data-partner-course-lesson="12"]').count(), 0);
+    await page.locator('a[data-partner-course-lesson="1"]').first().click();
     await page.waitForFunction(() => window.fixtureCalls?.some(([name]) => name === 'partner_grip_lesson'));
     const requested = await page.evaluate(() => window.fixtureCalls.find(([name]) => name === 'partner_grip_lesson')[1]);
     assert.equal(requested.p_org, first.id);
