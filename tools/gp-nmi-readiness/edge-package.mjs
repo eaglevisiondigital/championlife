@@ -74,6 +74,26 @@ function acceptanceGateway(source) {
    const prepared=await rpc('prepare'`);
   return "import {checkConfirmation,confirmationReady} from './confirmation.mjs';\nimport {scoped} from './runtime.mjs';\nimport {executeOrder,executeDue} from './orders.mjs';\n"+source;
 }
+// Keep the shared adapter unchanged. Wire only the two acceptance bundles.
+// Never let an HTTP 200 Classic error become an authenticated empty batch.
+export function acceptanceQuery(source,name) {
+  const edits=[
+    ["new URLSearchParams({security_key:key,...params,result_limit:'100',page_number:String(page)})",
+      "queryBody(config,scope,key,params,'100',String(page))"],
+    ["return queryProjection(new TextDecoder().decode(bytes),scope);",
+      `const xml=new TextDecoder('utf-8',{fatal:true}).decode(bytes).trim();
+  if(queryError(xml))fail();
+  if(/^(?:<\\?xml[^?]*\\?>\\s*)?<nm_response\\s*\\/>$/.test(xml))return [];
+  const rows=queryProjection(xml,scope);
+  if(!rows.length && !/^(?:<\\?xml[^?]*\\?>\\s*)?<nm_response>\\s*<\\/nm_response>$/.test(xml))fail();
+  return rows.map(row=>({...row,processor_id:testProcessor(row.processor_id)}));`]
+  ];
+  for(const [needle,change] of edits) {
+    if(source.split(needle).length!==2)throw Error('Review changed TEST Query adapter');
+    source=source.replace(needle,change);
+  }
+  return `import {queryBody,queryError,testProcessor} from '../../${name}/query-auth.mjs';\n`+source;
+}
 export function bundle(name) {
   if(!names.includes(name)) throw Error('Unexpected acceptance function');
   const receiver=name===names[1];
@@ -85,13 +105,15 @@ export function bundle(name) {
     {name:entrypoint_path,content:read(receiver?'edge/receiver.ts':'edge/donor.ts')},
     {name:name+'/runtime.mjs',content:read('edge/runtime.mjs')},
     {name:name+'/gateway.mjs',content:gateway},
+    {name:name+'/query-auth.mjs',content:read('edge/query-auth.mjs')},
     ...receiver ? [] : [{name:name+'/orders.mjs',content:read('edge/orders.mjs')},
       {name:name+'/confirmation.mjs',content:read('edge/confirmation.mjs')}],
     ...paths.map(p=>{
-      const name='_shared/payments/'+p;
-      const source=read(functions+name);
+      const path='_shared/payments/'+p;
+      const source=read(functions+path);
+      if(p==='nmi-query.mjs')return {name:path,content:acceptanceQuery(source,name)};
       const content=p==='nmi.mjs'?(receiver?acceptanceAdapter(source):acceptanceSale(acceptanceAdapter(source))):p==='nmi-executor.mjs'?acceptanceExecutor(source):source;
-      return {name,content};
+      return {name:path,content};
     })
   ];
   return {name,files,entrypoint_path,verify_jwt:false};

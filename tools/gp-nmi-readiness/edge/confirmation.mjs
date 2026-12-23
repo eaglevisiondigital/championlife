@@ -4,7 +4,7 @@ import {credential,reference,decimalMinor} from '../_shared/payments/nmi.mjs';
 import {queryProjection} from '../_shared/payments/nmi-query.mjs';
 import {pin,gateway,merchant,organization} from './runtime.mjs';
 
-const aliases = new Map([['8548094','ccprocessora'],['8548095','ccprocessorb']]);
+import {queryBody,queryError,testProcessor} from './query-auth.mjs';
 const reason = category => Object.assign(new Error('TEST confirmation unavailable'),{category});
 const uncertain = category => ({status:'review',authoritative:false,category});
 const sleep = ms => new Promise(resolve=>setTimeout(resolve,ms));
@@ -18,7 +18,7 @@ async function query({config,scope,readSecret,fetcher},params) {
   const response=await fetcher('https://sandbox.nmi.com/api/query.php',{
     method:'POST',redirect:'error',signal:AbortSignal.timeout(4000),
     headers:{'Content-Type':'application/x-www-form-urlencoded',Accept:'application/xml'},
-    body:new URLSearchParams({security_key:key,...params,result_limit:'2',page_number:'0'})
+    body:queryBody(config,scope,key,params,'2','0')
   });
   if(!response.ok) throw reason([401,403].includes(response.status)?'query_access_denied':'query_http_error');
   const reader=response.body?.getReader();
@@ -35,7 +35,7 @@ async function query({config,scope,readSecret,fetcher},params) {
   const xml=(chunks.join('')+decoder.decode()).trim();
   // Classic API errors can arrive as HTTP 200. Never treat an error as an
   // authenticated empty report and never persist the raw message, key or XML.
-  if(/<error(?:_response|_message)?[\s/>]/i.test(xml)){
+  if(queryError(xml)){
     throw reason(/user not found|unauthori[sz]ed|invalid (?:security key|username)|access denied|permission denied/i.test(xml)?
       'query_access_denied':'query_error');
   }
@@ -100,7 +100,7 @@ export async function confirmSale(transport,dispatch,providerId,wait=sleep) {
       if(rows.length!==1)return uncertain('query_ambiguous');
       const row=rows[0];
       if(row.order_reference!==order || (providerId && row.provider_reference!==providerId) ||
-         (aliases.get(row.processor_id)??row.processor_id)!==scope.processor_id ||
+         testProcessor(row.processor_id)!==scope.processor_id ||
          row.currency!==scope.currency || row.amount_minor!==dispatch.amount_minor ||
          row.refunded_minor!=='0')return uncertain('routing_error');
       if(!['captured','settled','failed'].includes(row.status)){
