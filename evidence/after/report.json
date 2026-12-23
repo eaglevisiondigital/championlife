@@ -1,0 +1,735 @@
+{
+  "source": "https://deploy-preview-264--championlifechurch.netlify.app",
+  "syntheticMember": "jordan@example.invalid",
+  "viewport": {
+    "width": 1440,
+    "height": 1024
+  },
+  "assets": {
+    "/my-discipleship": {
+      "sha256": "3db918ac346566fa2681ef31125cccf042645ee352fbc74abea8eb78fa122074",
+      "matchesCheckout": false,
+      "mainMatches": true
+    },
+    "/assets/css/styles.css": {
+      "sha256": "b8acd59baefcd15f9ad6fbd7752a8bf08dc2c73d82e23fd65f6f88ceba6f5380",
+      "matchesCheckout": true
+    },
+    "/assets/css/styles-base-20260915.css": {
+      "sha256": "eebed7553d9805a66dd787e9a988ff2d7063669f4091842b87803e444e246098",
+      "matchesCheckout": true
+    },
+    "/assets/css/member-courses.css": {
+      "sha256": "14d4f11c292937dad3fc721e6343a53b6a253eb287acbf85aa31e84f075beafa",
+      "matchesCheckout": true
+    },
+    "/assets/js/dream-track-common.js": {
+      "sha256": "40c4f8df0ada6715e0eeb57958a3b6321a9a205a87d835f0843142bb97d46e9f",
+      "matchesCheckout": true
+    },
+    "/assets/css/dream-track.css": {
+      "sha256": "062892c6334016c10d1f5ee657863433ddf44463a47b93d09545c0efd343062a",
+      "matchesCheckout": true
+    },
+    "/assets/js/site.js": {
+      "sha256": "dd764c9e7a010e8ccdaa3721c8259f9c1c744d108575f74effdc9f1a4b83dc8c",
+      "matchesCheckout": true
+    },
+    "/assets/js/champion-life-auth.js": {
+      "sha256": "3f1d80e331ff8f447956c37e143b16bc342b2a69c72232b4acd0ea2abfe0db83",
+      "matchesCheckout": true
+    },
+    "/assets/images/logo-gold.png": {
+      "sha256": "0a58d621918aeffc58ab72a30311054432461014b52eae5dd973da1f3cc59a69",
+      "matchesCheckout": true
+    },
+    "/assets/images/lockliel-powered-logo.webp": {
+      "sha256": "d6edec937a7a13886f80598f19fa057ab84a0cc77c1511833cec2c18c58c4075",
+      "matchesCheckout": true
+    },
+    "/assets/js/dream-track-dashboard.js": {
+      "sha256": "11d0a0a339ae2e4ffdfd278d1a22982a39ac4f6ee29a8e6fc6f0b7e8c1170b5a",
+      "matchesCheckout": true
+    },
+    "/assets/images/footer-raise-reign-reach.png": {
+      "sha256": "5aed7045392d9d02cf839c52611bf4c7eba54b7b0fc2ed1c23642215818ab8df",
+      "matchesCheckout": true
+    },
+    "/getting-a-grip": {
+      "sha256": "5b11504e172a94e48a2be29a37e05bf4bceb2619fa35463b31cb9926732beb5c",
+      "matchesCheckout": false,
+      "mainMatches": true
+    },
+    "/dream-track": {
+      "sha256": "5121e9a537a8a1bf70e5228baa6f60e514e709a59393c43941eb5d6b18fca5c6",
+      "matchesCheckout": false,
+      "mainMatches": true
+    },
+    "/assets/css/grip-course.css": {
+      "sha256": "e7e5f449e6b8fdc9caadb0ca4866e4d8c290d4046dbea3b19ae724afa37c7a7b",
+      "matchesCheckout": true
+    },
+    "/assets/js/dream-track.js": {
+      "sha256": "9852bca85e1734542adc52784055127cb3ba00128696af3133c799800887752b",
+      "matchesCheckout": true
+    },
+    "/dream-track-3": {
+      "sha256": "50da4098996381de7d10e1a5d2ba4e6f8d1518089ae9f0e5826b873b78eac5ef",
+      "matchesCheckout": false,
+      "mainMatches": true
+    }
+  },
+  "calls": [
+    "POST /rest/v1/rpc/claim_st_lucia_registration",
+    "GET /rest/v1/outreach_registrations",
+    "GET /rest/v1/courses",
+    "GET /rest/v1/lesson_progress",
+    "GET /rest/v1/profiles",
+    "POST /rest/v1/rpc/claim_minden_registration",
+    "GET /rest/v1/outreach_registrations",
+    "POST /rest/v1/rpc/dream_track claim_pending",
+    "POST /rest/v1/rpc/own_dream_track_badge",
+    "POST /rest/v1/rpc/dream_track dashboard",
+    "POST /rest/v1/rpc/own_dream_track_badge",
+    "POST /rest/v1/rpc/dream_track lesson"
+  ],
+  "captures": [
+    {
+      "file": "discipleship.png",
+      "url": "https://deploy-preview-264--championlifechurch.netlify.app/my-discipleship",
+      "clip": {
+        "x": 0,
+        "y": 0,
+        "width": 1440,
+        "height": 1155
+      },
+      "sha256": "8a3fb5144097f1f5e69db423484eb5e17818ea2d0930591e898a3cf52478fe6a"
+    },
+    {
+      "file": "course-list.png",
+      "url": "https://deploy-preview-264--championlifechurch.netlify.app/my-discipleship",
+      "clip": {
+        "x": 0,
+        "y": 1146,
+        "width": 1440,
+        "height": 1633
+      },
+      "sha256": "4b3ba4c0f32058712dea8111d1f3e8ea3992a44941f0e6086767b32825cb623b"
+    },
+    {
+      "file": "discipleship-full.png",
+      "url": "https://deploy-preview-264--championlifechurch.netlify.app/my-discipleship",
+      "clip": {
+        "x": 0,
+        "y": 0,
+        "width": 1440,
+        "height": 3389
+      },
+      "sha256": "f3e6dd39b831a29435767ca6fa37b2af5553306257de881a30c0dd62496d83d3"
+    },
+    {
+      "file": "course-first.png",
+      "url": "https://deploy-preview-264--championlifechurch.netlify.app/my-discipleship",
+      "viewport": {
+        "width": 1440,
+        "height": 1024
+      },
+      "sha256": "7a6a73f73ae34a4f988a52e9087f335049bdf403aed41ecf9bb3ae8da642e660"
+    },
+    {
+      "file": "overview.png",
+      "url": "https://deploy-preview-264--championlifechurch.netlify.app/getting-a-grip",
+      "clip": {
+        "x": 0,
+        "y": 1703,
+        "width": 1440,
+        "height": 2008
+      },
+      "sha256": "02c679d4df11c59a0ba0d34c767138ed5fbbc6445fb788747848c336d8c17e5e"
+    },
+    {
+      "file": "overview-top.png",
+      "url": "https://deploy-preview-264--championlifechurch.netlify.app/getting-a-grip",
+      "clip": {
+        "x": 0,
+        "y": 0,
+        "width": 1440,
+        "height": 697
+      },
+      "sha256": "3fa2b7d0028314e6879a7839b49d6e9f6cf4649b678ad59d568989c63ef80dda"
+    },
+    {
+      "file": "dream-track.png",
+      "url": "https://deploy-preview-264--championlifechurch.netlify.app/dream-track",
+      "clip": {
+        "x": 0,
+        "y": 0,
+        "width": 1440,
+        "height": 1024
+      },
+      "sha256": "4512615366c08330185785442e8b486fb135d276a3b45755fffef56282e460d6"
+    },
+    {
+      "file": "dream-track-lesson.png",
+      "url": "https://deploy-preview-264--championlifechurch.netlify.app/dream-track-3",
+      "clip": {
+        "x": 0,
+        "y": 0,
+        "width": 1440,
+        "height": 1024
+      },
+      "sha256": "e08e704b9444319adabc229c47ead75d987f07dbbcd0610d8183e49df7132167"
+    },
+    {
+      "file": "dream-track-lesson-full.png",
+      "url": "https://deploy-preview-264--championlifechurch.netlify.app/dream-track-3",
+      "clip": {
+        "x": 0,
+        "y": 0,
+        "width": 1440,
+        "height": 4594
+      },
+      "sha256": "337fa838fdd8d8329a9ce030d5930289e56517147a22b35409374a8cf17b2535"
+    }
+  ],
+  "omitted": [
+    "https://deploy-preview-264--championlifechurch.netlify.app/.netlify/scripts/cdp",
+    "https://deploy-preview-264--championlifechurch.netlify.app/.netlify/scripts/cdp",
+    "https://www.youtube.com/embed/aIqJHWLol4w",
+    "https://deploy-preview-264--championlifechurch.netlify.app/.netlify/scripts/cdp",
+    "https://deploy-preview-264--championlifechurch.netlify.app/.netlify/scripts/cdp",
+    "https://www.youtube.com/iframe_api"
+  ],
+  "errors": [],
+  "browser": "159.0.8154.58",
+  ".dash-status, .dash-side .btn, #dream-dashboard .dream-card, #dream-dashboard .btn": [
+    {
+      "text": "Course Overview",
+      "x": 135,
+      "y": 643.640625,
+      "width": 270,
+      "height": 48,
+      "background": "rgb(200, 165, 75)",
+      "color": "rgb(17, 17, 17)"
+    },
+    {
+      "text": "Family Hub",
+      "x": 135,
+      "y": 703.640625,
+      "width": 270,
+      "height": 48,
+      "background": "rgb(200, 165, 75)",
+      "color": "rgb(17, 17, 17)"
+    },
+    {
+      "text": "Update Member Information",
+      "x": 135,
+      "y": 763.640625,
+      "width": 270,
+      "height": 48,
+      "background": "rgb(200, 165, 75)",
+      "color": "rgb(17, 17, 17)"
+    },
+    {
+      "text": "Sign Out",
+      "x": 135,
+      "y": 823.640625,
+      "width": 270,
+      "height": 48,
+      "background": "rgba(0, 0, 0, 0)",
+      "color": "rgb(68, 68, 68)"
+    },
+    {
+      "text": "1. Dream Track IntroPassed · 90%Review Lesson",
+      "x": 479,
+      "y": 617.875,
+      "width": 267.328125,
+      "height": 188.71875,
+      "background": "rgb(255, 255, 255)",
+      "color": "rgb(23, 23, 23)"
+    },
+    {
+      "text": "Review Lesson",
+      "x": 496,
+      "y": 741.59375,
+      "width": 176,
+      "height": 48,
+      "background": "rgb(200, 165, 75)",
+      "color": "rgb(17, 17, 17)"
+    },
+    {
+      "text": "2. God’s DreamPassed · 85%Review Lesson",
+      "x": 758.328125,
+      "y": 617.875,
+      "width": 267.328125,
+      "height": 188.71875,
+      "background": "rgb(255, 255, 255)",
+      "color": "rgb(23, 23, 23)"
+    },
+    {
+      "text": "Review Lesson",
+      "x": 775.328125,
+      "y": 741.59375,
+      "width": 176,
+      "height": 48,
+      "background": "rgb(200, 165, 75)",
+      "color": "rgb(17, 17, 17)"
+    },
+    {
+      "text": "3. New Birth0% Mastered · 31% WatchedContinue Lesson",
+      "x": 1037.65625,
+      "y": 617.875,
+      "width": 267.34375,
+      "height": 188.71875,
+      "background": "rgb(255, 255, 255)",
+      "color": "rgb(23, 23, 23)"
+    },
+    {
+      "text": "Continue Lesson",
+      "x": 1054.65625,
+      "y": 741.59375,
+      "width": 176,
+      "height": 48,
+      "background": "rgb(200, 165, 75)",
+      "color": "rgb(17, 17, 17)"
+    },
+    {
+      "text": "4. Holy SpiritLocked",
+      "x": 479,
+      "y": 818.59375,
+      "width": 267.328125,
+      "height": 140.71875,
+      "background": "rgb(255, 255, 255)",
+      "color": "rgb(23, 23, 23)"
+    },
+    {
+      "text": "5. HealingLocked",
+      "x": 758.328125,
+      "y": 818.59375,
+      "width": 267.328125,
+      "height": 140.71875,
+      "background": "rgb(255, 255, 255)",
+      "color": "rgb(23, 23, 23)"
+    },
+    {
+      "text": "6. Abundant LifeLocked",
+      "x": 1037.65625,
+      "y": 818.59375,
+      "width": 267.34375,
+      "height": 140.71875,
+      "background": "rgb(255, 255, 255)",
+      "color": "rgb(23, 23, 23)"
+    },
+    {
+      "text": "7. Church GovernmentLocked",
+      "x": 479,
+      "y": 971.3125,
+      "width": 267.328125,
+      "height": 140.71875,
+      "background": "rgb(255, 255, 255)",
+      "color": "rgb(23, 23, 23)"
+    },
+    {
+      "text": "Complete",
+      "x": 1176,
+      "y": 1528.359375,
+      "width": 112,
+      "height": 32,
+      "background": "rgb(233, 246, 229)",
+      "color": "rgb(43, 104, 39)"
+    },
+    {
+      "text": "Complete",
+      "x": 1176,
+      "y": 1624.265625,
+      "width": 112,
+      "height": 32,
+      "background": "rgb(233, 246, 229)",
+      "color": "rgb(43, 104, 39)"
+    },
+    {
+      "text": "In Progress",
+      "x": 1176,
+      "y": 1720.171875,
+      "width": 112,
+      "height": 32,
+      "background": "rgb(255, 243, 207)",
+      "color": "rgb(121, 93, 16)"
+    },
+    {
+      "text": "Not Started",
+      "x": 1176,
+      "y": 1816.078125,
+      "width": 112,
+      "height": 32,
+      "background": "rgb(239, 237, 231)",
+      "color": "rgb(102, 102, 102)"
+    },
+    {
+      "text": "Not Started",
+      "x": 1176,
+      "y": 1911.984375,
+      "width": 112,
+      "height": 32,
+      "background": "rgb(239, 237, 231)",
+      "color": "rgb(102, 102, 102)"
+    },
+    {
+      "text": "Not Started",
+      "x": 1176,
+      "y": 2007.890625,
+      "width": 112,
+      "height": 32,
+      "background": "rgb(239, 237, 231)",
+      "color": "rgb(102, 102, 102)"
+    },
+    {
+      "text": "Not Started",
+      "x": 1176,
+      "y": 2103.796875,
+      "width": 112,
+      "height": 32,
+      "background": "rgb(239, 237, 231)",
+      "color": "rgb(102, 102, 102)"
+    },
+    {
+      "text": "Not Started",
+      "x": 1176,
+      "y": 2199.703125,
+      "width": 112,
+      "height": 32,
+      "background": "rgb(239, 237, 231)",
+      "color": "rgb(102, 102, 102)"
+    },
+    {
+      "text": "Not Started",
+      "x": 1176,
+      "y": 2295.609375,
+      "width": 112,
+      "height": 32,
+      "background": "rgb(239, 237, 231)",
+      "color": "rgb(102, 102, 102)"
+    },
+    {
+      "text": "Not Started",
+      "x": 1176,
+      "y": 2391.515625,
+      "width": 112,
+      "height": 32,
+      "background": "rgb(239, 237, 231)",
+      "color": "rgb(102, 102, 102)"
+    },
+    {
+      "text": "Not Started",
+      "x": 1176,
+      "y": 2487.421875,
+      "width": 112,
+      "height": 32,
+      "background": "rgb(239, 237, 231)",
+      "color": "rgb(102, 102, 102)"
+    },
+    {
+      "text": "Not Started",
+      "x": 1176,
+      "y": 2583.328125,
+      "width": 112,
+      "height": 32,
+      "background": "rgb(239, 237, 231)",
+      "color": "rgb(102, 102, 102)"
+    },
+    {
+      "text": "Not Started",
+      "x": 1176,
+      "y": 2679.234375,
+      "width": 112,
+      "height": 32,
+      "background": "rgb(239, 237, 231)",
+      "color": "rgb(102, 102, 102)"
+    }
+  ],
+  ".grip-row > span:last-child, .page-hero .btn": [
+    {
+      "text": "Start Course",
+      "x": 110,
+      "y": 546.828125,
+      "width": 140.390625,
+      "height": 48,
+      "background": "rgb(200, 165, 75)",
+      "color": "rgb(17, 17, 17)"
+    },
+    {
+      "text": "My Discipleship",
+      "x": 262.390625,
+      "y": 546.828125,
+      "width": 166.03125,
+      "height": 48,
+      "background": "rgba(0, 0, 0, 0)",
+      "color": "rgb(255, 255, 255)"
+    },
+    {
+      "text": "Download Full Workbook",
+      "x": 440.421875,
+      "y": 546.828125,
+      "width": 243.53125,
+      "height": 48,
+      "background": "rgba(0, 0, 0, 0)",
+      "color": "rgb(255, 255, 255)"
+    },
+    {
+      "text": "Open →",
+      "x": 1233,
+      "y": 2162.375,
+      "width": 80,
+      "height": 25.59375,
+      "background": "rgba(0, 0, 0, 0)",
+      "color": "rgb(21, 21, 21)"
+    },
+    {
+      "text": "Open →",
+      "x": 1233,
+      "y": 2260.5625,
+      "width": 80,
+      "height": 25.59375,
+      "background": "rgba(0, 0, 0, 0)",
+      "color": "rgb(21, 21, 21)"
+    },
+    {
+      "text": "Open →",
+      "x": 1233,
+      "y": 2358.75,
+      "width": 80,
+      "height": 25.59375,
+      "background": "rgba(0, 0, 0, 0)",
+      "color": "rgb(21, 21, 21)"
+    },
+    {
+      "text": "Open →",
+      "x": 1233,
+      "y": 2456.9375,
+      "width": 80,
+      "height": 25.59375,
+      "background": "rgba(0, 0, 0, 0)",
+      "color": "rgb(21, 21, 21)"
+    },
+    {
+      "text": "Open →",
+      "x": 1233,
+      "y": 2555.125,
+      "width": 80,
+      "height": 25.59375,
+      "background": "rgba(0, 0, 0, 0)",
+      "color": "rgb(21, 21, 21)"
+    },
+    {
+      "text": "Open →",
+      "x": 1233,
+      "y": 2653.3125,
+      "width": 80,
+      "height": 25.59375,
+      "background": "rgba(0, 0, 0, 0)",
+      "color": "rgb(21, 21, 21)"
+    },
+    {
+      "text": "Open →",
+      "x": 1233,
+      "y": 2751.5,
+      "width": 80,
+      "height": 25.59375,
+      "background": "rgba(0, 0, 0, 0)",
+      "color": "rgb(21, 21, 21)"
+    },
+    {
+      "text": "Open →",
+      "x": 1233,
+      "y": 2849.6875,
+      "width": 80,
+      "height": 25.59375,
+      "background": "rgba(0, 0, 0, 0)",
+      "color": "rgb(21, 21, 21)"
+    },
+    {
+      "text": "Open →",
+      "x": 1233,
+      "y": 2947.875,
+      "width": 80,
+      "height": 25.59375,
+      "background": "rgba(0, 0, 0, 0)",
+      "color": "rgb(21, 21, 21)"
+    },
+    {
+      "text": "Open →",
+      "x": 1233,
+      "y": 3046.0625,
+      "width": 80,
+      "height": 25.59375,
+      "background": "rgba(0, 0, 0, 0)",
+      "color": "rgb(21, 21, 21)"
+    },
+    {
+      "text": "Open →",
+      "x": 1233,
+      "y": 3144.25,
+      "width": 80,
+      "height": 25.59375,
+      "background": "rgba(0, 0, 0, 0)",
+      "color": "rgb(21, 21, 21)"
+    },
+    {
+      "text": "Open →",
+      "x": 1233,
+      "y": 3242.4375,
+      "width": 80,
+      "height": 25.59375,
+      "background": "rgba(0, 0, 0, 0)",
+      "color": "rgb(21, 21, 21)"
+    },
+    {
+      "text": "Open →",
+      "x": 1233,
+      "y": 3340.625,
+      "width": 80,
+      "height": 25.59375,
+      "background": "rgba(0, 0, 0, 0)",
+      "color": "rgb(21, 21, 21)"
+    }
+  ],
+  "#dream-app .dream-card, #dream-app .btn": [
+    {
+      "text": "1. Dream Track IntroPassed · 90%Review Lesson",
+      "x": 110,
+      "y": 472.375,
+      "width": 296,
+      "height": 188.71875,
+      "background": "rgb(255, 255, 255)",
+      "color": "rgb(23, 23, 23)"
+    },
+    {
+      "text": "Review Lesson",
+      "x": 127,
+      "y": 596.09375,
+      "width": 176,
+      "height": 48,
+      "background": "rgb(200, 165, 75)",
+      "color": "rgb(17, 17, 17)"
+    },
+    {
+      "text": "2. God’s DreamPassed · 85%Review Lesson",
+      "x": 418,
+      "y": 472.375,
+      "width": 296,
+      "height": 188.71875,
+      "background": "rgb(255, 255, 255)",
+      "color": "rgb(23, 23, 23)"
+    },
+    {
+      "text": "Review Lesson",
+      "x": 435,
+      "y": 596.09375,
+      "width": 176,
+      "height": 48,
+      "background": "rgb(200, 165, 75)",
+      "color": "rgb(17, 17, 17)"
+    },
+    {
+      "text": "3. New Birth0% Mastered · 31% WatchedContinue Lesson",
+      "x": 726,
+      "y": 472.375,
+      "width": 296,
+      "height": 188.71875,
+      "background": "rgb(255, 255, 255)",
+      "color": "rgb(23, 23, 23)"
+    },
+    {
+      "text": "Continue Lesson",
+      "x": 743,
+      "y": 596.09375,
+      "width": 176,
+      "height": 48,
+      "background": "rgb(200, 165, 75)",
+      "color": "rgb(17, 17, 17)"
+    },
+    {
+      "text": "4. Holy SpiritLocked",
+      "x": 1034,
+      "y": 472.375,
+      "width": 296,
+      "height": 188.71875,
+      "background": "rgb(255, 255, 255)",
+      "color": "rgb(23, 23, 23)"
+    },
+    {
+      "text": "5. HealingLocked",
+      "x": 110,
+      "y": 673.09375,
+      "width": 296,
+      "height": 140.71875,
+      "background": "rgb(255, 255, 255)",
+      "color": "rgb(23, 23, 23)"
+    },
+    {
+      "text": "6. Abundant LifeLocked",
+      "x": 418,
+      "y": 673.09375,
+      "width": 296,
+      "height": 140.71875,
+      "background": "rgb(255, 255, 255)",
+      "color": "rgb(23, 23, 23)"
+    },
+    {
+      "text": "7. Church GovernmentLocked",
+      "x": 726,
+      "y": 673.09375,
+      "width": 296,
+      "height": 140.71875,
+      "background": "rgb(255, 255, 255)",
+      "color": "rgb(23, 23, 23)"
+    }
+  ],
+  ".grip-video-tools .btn, .grip-submit-zone .btn": [
+    {
+      "text": "Minimize Video",
+      "x": 131,
+      "y": 852.375,
+      "width": 223.3125,
+      "height": 48,
+      "background": "rgb(22, 25, 30)",
+      "color": "rgb(255, 255, 255)"
+    },
+    {
+      "text": "Full Screen",
+      "x": 366.3125,
+      "y": 852.375,
+      "width": 223.3125,
+      "height": 48,
+      "background": "rgb(22, 25, 30)",
+      "color": "rgb(255, 255, 255)"
+    },
+    {
+      "text": "Watch / Cast On TV",
+      "x": 131,
+      "y": 912.375,
+      "width": 458.625,
+      "height": 48,
+      "background": "rgb(200, 165, 75)",
+      "color": "rgb(17, 17, 17)"
+    },
+    {
+      "text": "Check Answers",
+      "x": 669.625,
+      "y": 4284.40625,
+      "width": 308.6875,
+      "height": 48,
+      "background": "rgb(200, 165, 75)",
+      "color": "rgb(17, 17, 17)"
+    },
+    {
+      "text": "Save Now",
+      "x": 990.3125,
+      "y": 4284.40625,
+      "width": 308.6875,
+      "height": 48,
+      "background": "rgb(200, 165, 75)",
+      "color": "rgb(17, 17, 17)"
+    }
+  ]
+}

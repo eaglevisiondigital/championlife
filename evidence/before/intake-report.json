@@ -1,0 +1,208 @@
+{
+  "source": "da9d46a18a078ca7eddf20774f3431be972ef322",
+  "phase": "before",
+  "viewport": {
+    "width": 1440,
+    "height": 1024
+  },
+  "assets": {
+    "/member-intake.html": {
+      "sha256": "00653626dcc4233fad4e171e9c0bb7727f116fd231f209a0dc89186305a15ef7"
+    },
+    "/assets/css/outreach-campaigns.css": {
+      "sha256": "3b062e4113e2b8da3fdb02769b1ffdf29e8a5d4cb86784c2b8f8bd9abbfbda81"
+    },
+    "/assets/css/staff-portal.css": {
+      "sha256": "265bee098b6a6fd8dcf2cc3987d1126089d5372115b7333f1309a3cafdf9496e"
+    },
+    "/assets/css/member-intake.css": {
+      "sha256": "7a4248a55c8eb412e658943ac0406b453a7e44c91b3698675353dd8a74b0b363"
+    },
+    "/assets/images/logo-gold.png": {
+      "sha256": "0a58d621918aeffc58ab72a30311054432461014b52eae5dd973da1f3cc59a69"
+    },
+    "/assets/js/champion-life-auth.js": {
+      "sha256": "3f1d80e331ff8f447956c37e143b16bc342b2a69c72232b4acd0ea2abfe0db83"
+    },
+    "/assets/js/member-intake.js": {
+      "sha256": "b29f6a310bf29ee9cb3a8b7508efe32c12cf1d962d40827938f573e937678091"
+    }
+  },
+  "calls": [
+    {
+      "action": "self_context",
+      "tenant": null,
+      "payload": {},
+      "result": {
+        "email": "jamie.quinn@example.invalid",
+        "person": {
+          "email": "jamie.quinn@example.invalid",
+          "phone": "(555) 321-7890",
+          "last_name": "Quinn",
+          "first_name": "Jamie"
+        },
+        "spouse": null,
+        "children": [],
+        "household": null,
+        "can_manage": true,
+        "has_household": false,
+        "spouse_active": false,
+        "has_invitation": false,
+        "manager_choice": null,
+        "organization_id": "39585941-bf85-4183-9916-c5b77208f599",
+        "spouse_editable": true
+      }
+    },
+    {
+      "action": "self_save",
+      "tenant": "39585941-bf85-4183-9916-c5b77208f599",
+      "payload": {
+        "primary": {
+          "first_name": "Jamie",
+          "last_name": "Quinn",
+          "email": "jamie.quinn@example.invalid",
+          "phone": "(555) 321-7890"
+        },
+        "household": {
+          "marital_status": "married"
+        },
+        "manager_choice": "primary",
+        "spouse": {
+          "first_name": "Sam",
+          "last_name": "Quinn",
+          "email": "sam.quinn@example.invalid"
+        },
+        "children": [
+          {
+            "first_name": "Taylor",
+            "last_name": "Quinn",
+            "birth_date": "2019-01-12",
+            "grade": "2"
+          }
+        ]
+      },
+      "error": {
+        "code": "23505",
+        "message": "Spouse details require staff reconciliation",
+        "where": "PL/pgSQL function private.member_household_intake(uuid,text,jsonb) line 156 at RAISE\nSQL function \"member_household_intake\" statement 1"
+      }
+    }
+  ],
+  "captures": [
+    {
+      "file": "intake-error.png",
+      "url": "https://intake-review.invalid/member-intake.html",
+      "identity": "jamie.quinn@example.invalid",
+      "width": 1440,
+      "height": 2324,
+      "sha256": "66453c7a3557f724f0f1659779baf1ee9a78ed63498cd16b323d988def31c15b",
+      "status": "A record changed or matches more than one entry. Review it with the church office before trying again."
+    }
+  ],
+  "errors": [],
+  "database": "Private in-memory PGlite using the repository migrations and synthetic authenticated identity. No live API calls.",
+  "browser": "159.0.8154.58",
+  "baseline": {
+    "file": "supabase/migrations/20261203000300_member_household_intake.sql",
+    "sha256": "73244f0e1598ca43d454744dc092ca0ae1a79281f1f1a3f1d6aa91f96562b27c"
+  },
+  "collisions": [
+    "existing spouse email"
+  ],
+  "identity": {
+    "email": "jamie.quinn@example.invalid",
+    "uid": "f494c136-9a01-4e52-ae33-68ce310b2b4d",
+    "org": "39585941-bf85-4183-9916-c5b77208f599",
+    "person": "74e7a9a5-1d19-4f75-a64b-37a658b4d307",
+    "role": "authenticated"
+  },
+  "initial": {
+    "verifiedPerson": "74e7a9a5-1d19-4f75-a64b-37a658b4d307",
+    "people": [
+      {
+        "id": "74e7a9a5-1d19-4f75-a64b-37a658b4d307",
+        "first_name": "Jamie",
+        "last_name": "Quinn",
+        "email": "jamie.quinn@example.invalid",
+        "phone": "(555) 321-7890",
+        "user_id": "f494c136-9a01-4e52-ae33-68ce310b2b4d",
+        "household_id": null,
+        "active": null,
+        "relationship": null,
+        "is_family_manager": null,
+        "birth_date": null,
+        "grade": null
+      },
+      {
+        "id": "2dd1a608-c23a-4186-8604-b84c633539ec",
+        "first_name": "Samuel",
+        "last_name": "Private",
+        "email": "sam.quinn@example.invalid",
+        "phone": "555-867-0001",
+        "user_id": "dcf9c4e3-9ce3-4f1a-a9bb-cb47e883aaab",
+        "household_id": null,
+        "active": null,
+        "relationship": null,
+        "is_family_manager": null,
+        "birth_date": null,
+        "grade": null
+      }
+    ],
+    "families": [],
+    "pairs": [],
+    "invites": [],
+    "requests": [],
+    "unchanged": {
+      "privateSpouse": "3a4c9836b9150c00f9dd73639dcbf1bcc79c2c3c10e8acb854a9f12d2149a708",
+      "duplicateRows": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "otherTenantPeople": "71bd071f18eec19cee5765b7805afa60b5e3949ca5c1d7e24760ce1db3d55426",
+      "portalLinks": "1efc12f8ad453890ae6749a59ba47477dc311a7cb49933a6c7aa8a9951f88c43",
+      "staffGrants": "e252deb3e7ef05095b305ded24748c30e437aac480739a81bc5f3f4ea8bd35ee"
+    }
+  },
+  "final": {
+    "verifiedPerson": "74e7a9a5-1d19-4f75-a64b-37a658b4d307",
+    "people": [
+      {
+        "id": "74e7a9a5-1d19-4f75-a64b-37a658b4d307",
+        "first_name": "Jamie",
+        "last_name": "Quinn",
+        "email": "jamie.quinn@example.invalid",
+        "phone": "(555) 321-7890",
+        "user_id": "f494c136-9a01-4e52-ae33-68ce310b2b4d",
+        "household_id": null,
+        "active": null,
+        "relationship": null,
+        "is_family_manager": null,
+        "birth_date": null,
+        "grade": null
+      },
+      {
+        "id": "2dd1a608-c23a-4186-8604-b84c633539ec",
+        "first_name": "Samuel",
+        "last_name": "Private",
+        "email": "sam.quinn@example.invalid",
+        "phone": "555-867-0001",
+        "user_id": "dcf9c4e3-9ce3-4f1a-a9bb-cb47e883aaab",
+        "household_id": null,
+        "active": null,
+        "relationship": null,
+        "is_family_manager": null,
+        "birth_date": null,
+        "grade": null
+      }
+    ],
+    "families": [],
+    "pairs": [],
+    "invites": [],
+    "requests": [],
+    "unchanged": {
+      "privateSpouse": "3a4c9836b9150c00f9dd73639dcbf1bcc79c2c3c10e8acb854a9f12d2149a708",
+      "duplicateRows": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "otherTenantPeople": "71bd071f18eec19cee5765b7805afa60b5e3949ca5c1d7e24760ce1db3d55426",
+      "portalLinks": "1efc12f8ad453890ae6749a59ba47477dc311a7cb49933a6c7aa8a9951f88c43",
+      "staffGrants": "e252deb3e7ef05095b305ded24748c30e437aac480739a81bc5f3f4ea8bd35ee"
+    }
+  },
+  "passed": true
+}
