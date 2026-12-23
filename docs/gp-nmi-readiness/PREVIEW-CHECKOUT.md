@@ -1,6 +1,6 @@
 # PR #237 · TEST checkout
 
-Keep checkout closed until DT confirms the read-back. The hosted preview and the acceptance functions deploy separately. The browser requires current form data, a ready order and the correct TEST merchant. No production publish, credential or job is part of this build.
+**December 23, 2026. Keep checkout closed.** DT’s read-back, Step Zero and separate TEST authorization are all required. See the [handoff](HOSTED-PREP.md) and [binding inventory](OWNER-KEY-PASS.md). The hosted preview and the acceptance functions deploy separately. The browser requires current form data, a ready order and the correct TEST merchant. No production publish, credential or job is part of this build.
 
 ## What changed
 
@@ -14,10 +14,18 @@ Keep checkout closed until DT confirms the read-back. The hosted preview and the
 
 Use acceptance project `rypmibgtfdynbxcrdtvc` and merchant `1376550` for this checkout. The separate 1370202 four-processor read adapter has no payment permission. Never use that key to service 1376550. The protected review remains untouched.
 
-1. Do not replay the original migrations. For the existing nine-link installation, [the December 23 forward patch](../../tools/gp-nmi-readiness/approval-rev8.sql) runs only once under the verified revision 7 hold. It moves the fresh-gift predicate from 6 to 8 and preserves all order and grant checks. It cannot open the window or authorize a gift. Check both switches at 7, no fresh approval and the post-install digest in the patch. An unexpected revision requires review. The next supervised opening and closure would be 8 and 9.
+1. Do not replay the original migrations. For the existing nine-link installation, [the December 23 forward patch](../../tools/gp-nmi-readiness/approval-rev8.sql) was installed once under the verified revision 7 hold. Do not reapply it. It moved the fresh-gift predicate from 6 to 8 and preserves all order and grant checks. It cannot open the window or authorize a gift. Check both switches at 7, no fresh approval and the post-install digest in the patch. An unexpected revision requires review. The next supervised opening and closure would be 8 and 9.
 2. Review both outputs of `node tools/gp-nmi-readiness/edge-package.mjs` together with that SQL. Recheck both functions against those files after a separately authorized acceptance deployment. A successful static build alone cannot prove that the service can process these requests.
 3. Verify Customer Vault and merchant-initiated payment support through the Eagle Vision partner account. Sharing a public key does not establish vault portability. The private `gp_test_vault_permissions` table starts empty. Only a documented partner confirmation for TEST 1376550 across processors 8548094 and 8548095 permits recording a nonsecret evidence reference there. Without that confirmation the mixed order stops before card fields. Dispatch also rechecks authorization.
 4. Complete Step Zero, including the SDK hostnames and the TEST webhook registration, before any card entry. Freeze the [independent USD/CAD checkout matrix](RECONCILIATION.md#freeze-an-independent-run-matrix) before a supervised run. After closure verify [window status](OWNER-STAGING.md#verify-staging-or-closure) and reconcile the complete gateway and platform exports for both currencies, including refunds and voids.
+
+## Staff reports
+
+The sign-in page and giving report use a separate TEST staff session. A successful password check alone grants no finance role. Require a signed-in finance user, verified access to the eight mapped funds, a fresh report after a permission change and removal of the temporary account and grants. Keep credentials and private report contents out of CI.
+
+CSV export requests a fresh authorized report. If export permission is missing, keep the file unavailable. If a visible figure changes, review the updated view and request a new export. A saved snapshot cannot authorize a download. Only independently verified ledger movements count in the USD and CAD totals.
+
+The giving preview job checks the two published staff scripts against the same commit used by the offline browser test. A byte match does not establish authenticated dashboard access.
 
 ## Offline verification
 

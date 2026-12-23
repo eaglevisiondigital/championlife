@@ -6,7 +6,7 @@
   const views = {funds:'Funds', routes:'Designations', days:'Daily', entries:'Postings', recurring:'Recurring', queue:'Payment queue'};
   const codes = ['1211','1212','21132','21131','1217','1214','1215','4144'];
   const tabs = Object.keys(views);
-  let data, current = 'funds', filter = null, visible;
+  let data, current = 'funds', filter = null, visible, leaving = false;
   const el = (tag, text = '', className = '') => {
     const item = document.createElement(tag);
     item.textContent = text;
@@ -149,8 +149,8 @@
     byId('title').textContent = visible.title;
     byId('note').textContent = visible.note;
     byId('clear-filter').hidden = !filter;
-    byId('export').hidden = data.can_export !== true;
-    byId('export').disabled = !visible.rows.length || data.can_export !== true;
+    byId('export').hidden = snapshot || data.can_export !== true;
+    byId('export').disabled = !visible.rows.length || byId('export').hidden;
     const grid = byId('grid');
     grid.replaceChildren();
     if (visible.rows.length) {
@@ -199,16 +199,31 @@
     const safe = /^[\s\u200b-\u200f\ufeff]*[=+@-]/u.test(raw) ? "'" + raw : raw;
     return '"' + safe.replaceAll('"','""') + '"';
   }
-  byId('export').onclick = () => {
-    if (!visible?.rows.length || data?.can_export !== true) return;
+  function viewCsv() {
     const lines = [visible.columns.map(c => c.title), ...visible.rows];
-    const csv = lines.map(row => row.map(csvCell).join(',')).join('\r\n');
+    return lines.map(row => row.map(csvCell).join(',')).join('\r\n');
+  }
+  byId('export').onclick = () => {
+    if (snapshot || leaving || !visible?.rows.length || data?.can_export !== true) return;
+    // Fetch the signed-in report again. Only export the exact view reviewed.
+    load({csv:viewCsv(),filter});
+  };
+  function offerDownload(request) {
+    const allowed = data.can_export === true;
+    const csv = allowed ? viewCsv() : null;
+    if (!allowed || !visible.rows.length || csv !== request.csv) {
+      byId('issue').textContent = allowed ?
+        'This report changed. Review the updated figures before exporting again.' :
+        'You can view this report. CSV export permission is required to download it.';
+      byId('issue').hidden = false;
+      return;
+    }
     const link = el('a');
     link.download = 'giving-test-1376550-' + current + '-' + new Date(data.as_of).toISOString().slice(0,10) + '.csv';
     link.href = URL.createObjectURL(new Blob(['\ufeff',csv,'\r\n'],{type:'text/csv;charset=utf-8'}));
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href),1000);
-  };
+  }
 
   tabs.forEach((id,i) => {
     const tab = el('button',views[id]);
@@ -230,16 +245,28 @@
   byId('queue-link').onclick = () => draw('queue',null,true);
   byId('clear-filter').onclick = () => draw('entries',null,true);
 
-  async function load() {
+  function clearReport() {
     data = visible = null;
     byId('refresh').disabled = true;
     byId('report').hidden = byId('issue').hidden = true;
     byId('export').disabled = true;
     byId('grid').replaceChildren();
     for (const id of ['usd','cad','usd-lines','cad-lines','queue-count','queue-breakdown','title','note']) byId(id).textContent = '';
+  }
+  function leave() {
+    leaving = true;
+    clearReport();
+  }
+  window.addEventListener('pagehide',leave);
+  byId('staff-logout').addEventListener('click',leave);
+
+  async function load(request = null) {
+    if (leaving) return;
+    clearReport();
     byId('as-of').textContent = 'Checking finance access…';
     try {
       const response = await window.readGivingReport();
+      if (leaving) return;
       if (!validReport(response)) throw Error();
       const time = new Intl.DateTimeFormat('en-US',{
         dateStyle:'medium',timeStyle:'short',timeZone:response.timezone
@@ -260,10 +287,12 @@
       const review = data.queue.filter(row => row.status === 'review').length;
       byId('queue-count').textContent = String(count);
       byId('queue-breakdown').textContent = review + ' in review · ' + (count - review) + ' failed';
-      draw(current);
+      draw(current,request?.filter);
       byId('report').hidden = false;
+      if (request) offerDownload(request);
     } catch {
-      data = visible = null;
+      if (leaving) return;
+      clearReport();
       byId('as-of').textContent = 'Report unavailable';
       byId('issue').textContent = snapshot ?
         'This TEST snapshot could not be verified. Request a new report from the finance team.' :
@@ -271,10 +300,10 @@
         'Sign in through the TEST staff workspace with finance access, then refresh. Only verified TEST reports can be displayed.';
       byId('issue').hidden = false;
     } finally {
-      byId('refresh').disabled = false;
+      byId('refresh').disabled = leaving;
     }
   }
   byId('refresh').hidden = snapshot;
-  byId('refresh').onclick = load;
+  byId('refresh').onclick = () => load();
   load();
 })();

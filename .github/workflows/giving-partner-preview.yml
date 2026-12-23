@@ -48,5 +48,13 @@ jobs:
           path: routing-evidence/
           if-no-files-found: error
           retention-days: 14
+      - name: Exercise finance export access and changed figures in offline Chromium
+        env:
+          TEST_CHROMIUM_BIN: /usr/bin/google-chrome
+        run: node tools/gp-nmi-readiness/reports-ui.test.mjs
+      - name: Match the public finance scripts to the tested preview revision
+        env:
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node tools/gp-nmi-readiness/reports-hosted.mjs
       - name: Test duplicate checkout and settlement claims on disposable PostgreSQL
         run: TEST_POSTGRES_BIN="$(pg_config --bindir)" node tools/gp-nmi-readiness/four-processor/claims.test.mjs

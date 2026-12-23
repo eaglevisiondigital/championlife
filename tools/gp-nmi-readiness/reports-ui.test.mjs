@@ -178,6 +178,70 @@ try {
     await page.click('#tab-'+view);
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'mobile width '+view);
   }
+  // A previously granted export must not survive access loss or export changes.
+  await load(fixture);
+  const undesired=[];
+  const watch=download=>undesired.push(download.suggestedFilename());
+  page.on('download',watch);
+  await page.evaluate(()=>{
+    window.readCount=0;
+    window.readGivingReport=async()=>{window.readCount++; throw Error('confidential error');};
+  });
+  await page.click('#export');
+  assert.equal(await page.evaluate(()=>window.readCount),1,'CSV must recheck finance access');
+  assert.ok(await page.isHidden('#report'));
+  assert.ok(await page.isDisabled('#export'));
+  assert.equal(await page.locator('tbody').count(),0);
+  assert.doesNotMatch(await text('body'),/confidential error|General Offering|fixture-/);
+  await load(fixture);
+  await page.evaluate(r=>{window.readGivingReport=async()=>({...r,can_export:false});},fixture);
+  await page.click('#export');
+  assert.ok(await page.isHidden('#export'));
+  assert.ok(await page.isVisible('#report'));
+  assert.match(await text('#issue'),/export permission/i);
+  // If a refund changed the displayed subtotal, show the revised view first.
+  await load(fixture);
+  await page.getByRole('button',{name:'General Offering',exact:true}).click();
+  await page.evaluate(r=>{window.readGivingReport=async()=>r;},
+    {...fixture,entries:[entry,{...entry,amount_minor:'-500',kind:'refund'}]});
+  await page.click('#export');
+  assert.match(await text('#issue'),/changed/i);
+  assert.match(await text('#title'),/General Offering/);
+  assert.equal((await rows()).length,2);
+  assert.equal(await text('#usd'),'$0.00');
+  assert.deepEqual(undesired,[]);
+  page.off('download',watch);
+  const revised=await exportView('entries');
+  assert.match(revised,/-5.00/);
+  assert.doesNotMatch(revised,/captured-only|missing-flag|Awaiting verification|-1.25/);
+  assert.ok(await page.isHidden('#issue'));
+  // A late successful read may not resume export after leaving the page.
+  for(const action of ['logout','pagehide']){
+    await load(fixture);
+    page.on('download',watch);
+    await page.evaluate(r=>{
+      window.readCount=0;
+      window.readGivingReport=()=>new Promise(resolve=>{
+        window.readCount++;
+        window.finishReport=()=>resolve(r);
+      });
+      document.querySelector('#export').click();
+      document.querySelector('#export').click();
+    },fixture);
+    assert.equal(await page.evaluate(()=>window.readCount),1);
+    assert.ok(await page.isDisabled('#export'));
+    await page.evaluate(async action=>{
+      if(action==='logout')document.querySelector('#staff-logout').click();
+      else window.dispatchEvent(new PageTransitionEvent('pagehide'));
+      window.finishReport();
+      await new Promise(resolve=>setTimeout(resolve,0));
+    },action);
+    assert.ok(await page.isHidden('#report'));
+    assert.equal(await page.locator('tbody').count(),0);
+    assert.deepEqual(undesired,[]);
+    page.off('download',watch);
+  }
+  await load(fixture);
   // Refresh a previously visible report after access is revoked.
   await page.evaluate(()=>{window.readGivingReport=async()=>{throw Error('private detail');};});
   await page.click('#refresh');
@@ -207,6 +271,7 @@ try {
   assert.ok(await page.isHidden('#export'));
   await load({...fixture,entries:[],queue:[review],recurring:[],funds:funds.map(f=>({...f,mapped:false}))},true);
   assert.match(await text('#as-of'),/Snapshot/);
+  assert.ok(await page.isHidden('#export'));
   assert.ok(await page.isHidden('#refresh'));
   assert.equal(await text('#usd'),'$0.00');
   assert.equal(await text('#queue-count'),'1');
@@ -224,7 +289,7 @@ try {
   }
   assert.deepEqual(errors,[]);
   assert.deepEqual(requests,[]);
-  console.log('PASS offline TEST dashboard. Verified net USD/CAD, pending captures, signed refunds, legacy records, all postings, aggregate CSVs, unmapped funds, drill-down, schedules, queue, permissions, access loss, mobile layout and snapshot.');
+  console.log('PASS offline TEST dashboard. Verified net USD/CAD, pending captures, signed refunds, legacy records, all postings, aggregate CSVs, unmapped funds, drill-down, schedules, queue, export reauthorization, fresh filtered CSV, sign-out during export, access loss, mobile layout and snapshot.');
 } finally {
   await browser.close();
 }

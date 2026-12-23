@@ -1,19 +1,38 @@
 # GP Giving · TEST transaction reconciliation
 
-**Local rehearsal passed. Hosted proof is pending DT’s confirmation of David’s key pass.** The offline comparator checks a plan, independent gateway events and the platform export. A separately frozen checkout matrix enables USD, CAD and authorization voids. The ledger export is a single read-only query for `champion-life-nmi-giving-acceptance` (`rypmibgtfdynbxcrdtvc`), TEST merchant **1376550** and platform gateway `7fd20a07-1839-40fb-a852-3a99dd2cbb1f`.
+**December 23, 2026. Checkout is closed.** DT has placed the gateway keys. The [current handoff](HOSTED-PREP.md) explains the remaining gates. This guide covers TEST 1376550 only. Use the [separate procedure for 1370202](../../tools/gp-nmi-readiness/four-processor/SETTLEMENT.md) for the four-processor proof.
 
-## Approved TEST routes
+The offline comparator checks a plan, independent gateway events and the platform export. A separately frozen checkout matrix enables USD, CAD and authorization voids. The ledger export is a single read-only query for `champion-life-nmi-giving-acceptance` (`rypmibgtfdynbxcrdtvc`), TEST merchant **1376550** and platform gateway `7fd20a07-1839-40fb-a852-3a99dd2cbb1f`.
+
+## TEST routes and numbered funds
 
 The [route file](../../tools/gp-nmi-readiness/owner-routes.template.json) contains four designations. Each has exactly `processor_id` and `proof_reference`. Keep the two TEST processor records separate. No MID, descriptor or settlement account is inferred.
 
 | Designation | TEST processor | Proof reference |
 | --- | --- | --- |
-| Online, including Online B and C | `ccprocessora` | `DT-20261217-NMI-1376550-8548094` |
-| Youth | `ccprocessora` | `DT-20261217-NMI-1376550-8548094` |
-| Kids | `ccprocessora` | `DT-20261217-NMI-1376550-8548094` |
+| Online | `ccprocessora` | `DT-20261217-NMI-1376550-8548094` |
+| Champion Youth | `ccprocessora` | `DT-20261217-NMI-1376550-8548094` |
+| Champion Kids | `ccprocessora` | `DT-20261217-NMI-1376550-8548094` |
 | SowGo Outreach | `ccprocessorb` | `DT-20261217-NMI-1376550-8548095` |
 
-The original four-checkout USD rehearsal uses one-time `nmi-giving` gifts. Every line gets its own order ID and sale attempt, including the three equal Online gifts. Every successful sale needs its own NMI transaction ID and one matching immutable gift in `public.giving_ledger`. The original matrix contains no authorization or void. An unexpected authorization or void in this interval blocks a match.
+Use the numbered strings below in a new matrix. Verify the full identity and exact title against [target.json](../../tools/gp-nmi-readiness/target.json). Processor A carries three distinct logical designations on this TEST merchant.
+
+| Accounting code | Name | Designation |
+|---|---|---|
+| 1211 | General Offering | Online |
+| 1212 | Tithe | Online |
+| 21132 | SowGo Outreach Monthly Partner | SowGo Outreach |
+| 21131 | SowGo Outreach One Time | SowGo Outreach |
+| 1217 | Guest Minister | Online |
+| 1214 | Champion Kids | Champion Kids |
+| 1215 | Champion Youth | Champion Youth |
+| 4144 | St Thomas Missions Payments | SowGo Outreach |
+
+The ninth TEST choice uses the separate key `greece-lebanon-trip` on SowGo Outreach. Keep its accounting code unassigned until David supplies it. Keep the prior Where Most Needed order separate from General Offering. Use historical identifiers only to examine earlier records or reproduce old fixtures.
+
+## Historical fixtures
+
+The original four-checkout USD rehearsal uses one-time `nmi-giving` gifts. Each line has its own gateway order reference and transaction. Lines in one checkout share the platform order ID, even for equal amounts. Every successful sale needs its own NMI transaction ID and one matching immutable gift in `public.giving_ledger`. The original matrix contains no authorization or void. An unexpected authorization or void in this interval blocks a match.
 
 ## Original USD rehearsal
 
@@ -30,8 +49,8 @@ The synthetic gateway and local ledger matched with **$0.00 variance**. The two 
 | Group | Sales | Refunds | Voids | Principal |
 | --- | ---: | ---: | ---: | ---: |
 | Online including B and C | $189.36 | $0.00 | $0.00 | $189.36 |
-| Youth | $12.02 | $12.02 | $0.00 | $0.00 |
-| Kids | $13.03 | $0.00 | $0.00 | $13.03 |
+| Champion Youth | $12.02 | $12.02 | $0.00 | $0.00 |
+| Champion Kids | $13.03 | $0.00 | $0.00 | $13.03 |
 | SowGo Outreach | $37.10 | $0.00 | $0.00 | $37.10 |
 | Processor A | $214.41 | $12.02 | $0.00 | $202.39 |
 | Processor B | $37.10 | $0.00 | $0.00 | $37.10 |
@@ -61,12 +80,12 @@ The mixed PGlite fixture uses equal amounts across currencies on purpose. Each c
 
 ### Freeze an independent run matrix
 
-Each outer element describes one checkout with a single currency. Each distinct fund gets one line. The approved codes are `online`, `online-b`, `online-c`, `youth`, `kids` and `sowgo-outreach`. Use integer-cent strings. A sale may have a refund up to principal. Declines and voids require `refund_minor="0"`. Use a separate single-line checkout for an authorization void. This illustrative schema does not authorize any transactions.
+Each outer element describes one checkout with a single currency. Each distinct fund gets one line. Use the eight accounting codes above, or the separate unassigned trip key when specifically in scope. Use integer-cent strings. A sale may have a refund up to principal. Declines and voids require `refund_minor="0"`. Use a separate single-line checkout for an authorization void. This illustrative schema does not authorize any transactions.
 
 ```json
 [
-  {"currency":"USD","lines":[{"fund":"online","amount_minor":"731","result":"sale","refund_minor":"0"}]},
-  {"currency":"CAD","lines":[{"fund":"kids","amount_minor":"827","result":"void","refund_minor":"0"}]}
+  {"currency":"USD","lines":[{"fund":"1211","amount_minor":"500","result":"sale","refund_minor":"0"}]},
+  {"currency":"CAD","lines":[{"fund":"1214","amount_minor":"827","result":"void","refund_minor":"0"}]}
 ]
 ```
 
@@ -160,6 +179,6 @@ The existing `reconcile.test.mjs --fixtures` command also writes `import-USD`, `
 
 ### Receipt checks after adjustments
 
-This local candidate includes [refund-receipt.sql](../../tools/gp-nmi-readiness/refund-receipt.sql) for a disposable acceptance rehearsal after the monthly and order patches. No hosted installation is implied. The test repeats the original behavior before checking the candidate. At the baseline, matching ledger totals can coexist with an obsolete donor receipt. A posted refund must append exactly one immutable receipt and one held outbox entry, preserving the original receipt. Verify original, cumulative refunded and remaining cents by leg. Verify that duplicate results and late sale lookups leave these amounts unchanged. An authorization void has no gift posting, receipt or outbox entry.
+The original unused-install fixture includes [refund-receipt.sql](../../tools/gp-nmi-readiness/refund-receipt.sql) for a disposable acceptance rehearsal after the monthly and order patches. Do not apply this fixture to the previously opened acceptance project. A separate review is required for a refund after delivery of the original receipt. The test repeats the original behavior before checking the candidate. At the baseline, matching ledger totals can coexist with an obsolete donor receipt. A posted refund must append exactly one immutable receipt and one held outbox entry, preserving the original receipt. Verify original, cumulative refunded and remaining cents by leg. Verify that duplicate results and late sale lookups leave these amounts unchanged. An authorization void has no gift posting, receipt or outbox entry.
 
 The preview donor view checks the receipt against the affected legs. It suppresses stale or inconsistent amounts. The top-level checkout state can still describe the original payment, so an adjustment requires the leg and the latest receipt. Delivery stays held. Resend evidence and a designated TEST inbox are separate hosted requirements.
