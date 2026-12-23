@@ -22,7 +22,12 @@ async function deployed() {
   const response = await fetch(origin + '/assets/js/supabase-config.js', {
     redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(12000),
   });
-  return response.ok && await response.text() === expected;
+  if (!response.ok || await response.text() !== expected) return false;
+  for (const file of ['assets/js/tenant-intake.js', 'assets/js/tenant-account-sign-in.js', 'assets/js/partner-platform.js']) {
+    const asset = await fetch(origin + '/' + file, { redirect: 'error', signal: AbortSignal.timeout(12000) });
+    if (!asset.ok || await asset.text() !== await readFile(file, 'utf8')) return false;
+  }
+  return true;
 }
 for (let i = 0; !await deployed(); i++) {
   if (i >= 35) throw Error('PR #242 has not published the isolated binding');
@@ -36,6 +41,10 @@ const policy = await settings.json();
 console.log('Verified preview and Auth settings', origin, url, {
   password: policy.external?.email, autoConfirm: policy.mailer_autoconfirm, signupDisabled: policy.disable_signup,
 });
+const staff = process.env.GP_INTAKE_PROOF_EMAIL;
+const password = process.env.GP_INTAKE_PROOF_PASSWORD;
+assert.equal(Boolean(staff), Boolean(password), 'Provide both synthetic staff credentials or neither');
+if (staff) assert.match(staff, /^[a-z0-9._+-]+@example\.test$/);
 const browser = await chromium.launch();
 try {
   const page = await browser.newPage({ viewport: { width: 1200, height: 840 }, serviceWorkers: 'block' });
@@ -47,13 +56,95 @@ try {
     }
     return route.abort();
   });
-  await page.goto(origin + '/account/champion-life/sign-in', { waitUntil: 'domcontentloaded' });
+  page.on('response', response => {
+    const u = new URL(response.url());
+    if (u.origin === url && response.status() >= 400) console.log('Supabase HTTP', u.pathname, response.status());
+  });
+  page.setDefaultTimeout(20000);
+  const signIn = origin + '/account/champion-life/sign-in?next=/partner-platform';
+  await page.goto(signIn, { waitUntil: 'domcontentloaded' });
   assert.equal(new URL(page.url()).origin, origin);
   assert.deepEqual(await page.evaluate(() => window.CHAMPION_LIFE_SUPABASE), config);
   await page.locator('#open-password-sign-in').click();
   await page.locator('#password-email').waitFor();
   await page.screenshot({ path: join(dir, '01-sign-in.png'), fullPage: true });
   console.log('PASS Hosted password form with verified isolated configuration');
+  if (staff) {
+    await page.locator('#password-email').fill(staff);
+    await page.locator('#sign-in-password').fill(password);
+    const signedIn = page.waitForResponse(r => r.url() === url + '/auth/v1/token?grant_type=password' &&
+      r.request().method() === 'POST');
+    await page.locator('#password-sign-in button[type=submit]').click();
+    assert.equal((await signedIn).status(), 200, 'Hosted password sign-in failed');
+    await page.locator('[data-tenant-slug="remnant-nation"]').waitFor();
+    await page.getByRole('heading', { name: 'Remnant Nation proof course' }).waitFor();
+    await page.screenshot({ path: join(dir, '02-signed-in.png'), fullPage: true });
+    console.log('PASS Signed-in Partner Platform loaded the Remnant Nation course');
+
+    // Fetch direct Edge JSON with the real session. No token enters the logs or evidence.
+    // The Edge endpoint has no browser CORS support. Use a server-side request.
+    const direct = await (async () => {
+      const token = await page.evaluate(async () => (await window.ChampionLifeAuth.getSession()).access_token);
+      const results = [];
+      for (const slug of ['remnant-nation', 'lockliel']) {
+        const trace = crypto.randomUUID();
+        const r = await fetch(url + '/functions/v1/gp-intake/tenants/' + slug + '/partner-platform.json', {
+          redirect: 'error', cache: 'no-store',
+          headers: { apikey: publishableKey, authorization: 'Bearer ' + token,
+            'x-partner-request': trace, accept: 'application/json' },
+        });
+        const body = await r.json();
+        results.push({ status: r.status, slug: body.organization?.slug, correlated: body.request_id === trace,
+          course: body.courses?.[0]?.title });
+      }
+      return results;
+    })();
+    const checkDirect = () => {
+      assert.equal(direct[0].status, 200);
+      assert.equal(direct[0].slug, 'remnant-nation');
+      assert.equal(direct[0].course, 'Remnant Nation proof course');
+      assert.equal(direct[1].status, 403);
+      assert.equal(direct[1].slug, undefined);
+      assert(direct.every(r => r.correlated));
+      console.log('PASS Direct Partner delivery 200, cross-tenant 403');
+    };
+
+    const contact = 'preview-' + crypto.randomUUID() + '@example.test';
+    await page.goto(origin + '/tenant-intake');
+    await page.getByText('Signed in as ' + staff, { exact: true }).waitFor();
+    await page.getByText('Remnant Nation', { exact: true }).waitFor();
+    await page.getByLabel('First name').fill('Avery');
+    await page.getByLabel('Last name').fill('Preview');
+    await page.getByLabel('Email address').fill(contact);
+    await page.screenshot({ path: join(dir, '03-submit.png'), fullPage: true });
+    const submitted = page.waitForResponse(r => r.url() === url + '/rest/v1/rpc/submit_tenant_intake' &&
+      r.request().method() === 'POST');
+    await page.getByRole('button', { name: 'Submit intake' }).click();
+    const response = await submitted;
+    assert.equal(response.status(), 200);
+    assert.equal(await response.request().headerValue('authorization'), null);
+    const request_id = response.request().postDataJSON().p_request;
+    await page.getByRole('heading', { name: 'Lead delivered' }).waitFor();
+    assert.equal(new URL(page.url()).searchParams.get('request'), request_id);
+    await page.reload();
+    for (const value of ['Lead delivered', 'Avery Preview', contact, 'Lead', request_id]) {
+      await page.getByText(value, { exact: true }).waitFor();
+    }
+    await page.screenshot({ path: join(dir, '04-delivered.png'), fullPage: true });
+    console.log('PASS Persisted Lead read back after reload', request_id);
+    await page.getByRole('button', { name: 'Sign out' }).click();
+    await page.locator('#login').waitFor();
+    await page.goto(origin + '/tenant-intake?request=' + request_id);
+    await page.locator('#login').waitFor();
+    assert.equal(await page.locator('dd').count(), 0);
+    console.log('PASS Receipt inaccessible after sign-out');
+    await writeFile(join(dir, 'delivery.json'), JSON.stringify({
+      request_id, direct, organization: 'remnant-nation', mode: 'lead', tag: 'Lead', verifiedAfterReload: true,
+    }, null, 2));
+    checkDirect();
+  } else {
+    console.log('Binding only. No synthetic account was supplied for the signed-in proof.');
+  }
   assert(await deployed());
   await writeFile(join(dir, 'binding.json'), JSON.stringify({
     revision: process.env.GITHUB_SHA, preview: origin, project: url, verified: new Date().toISOString(),

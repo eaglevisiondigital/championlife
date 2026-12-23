@@ -29,7 +29,45 @@ jobs:
       - run: npm ci --ignore-scripts --prefix tools/backend-tests
       - run: node tools/backend-tests/site-build.test.mjs
       - run: tools/backend-tests/node_modules/.bin/playwright install --with-deps chromium
-      - run: node tools/backend-tests/tenant-intake.hosted.mjs
+      # The operator pairs the disposable login with this run's digest only.
+      # No admin keys, existing passwords or email delivery are involved.
+      - name: Prepare a single-use synthetic login for the isolated SQL fixture
+        id: fixture
+        run: |
+          command -v htpasswd >/dev/null || sudo apt-get install -y apache2-utils
+          node --input-type=module <<'NODE'
+          import { randomBytes, createHash } from 'node:crypto';
+          import { execFileSync } from 'node:child_process';
+          import { appendFileSync, writeFileSync } from 'node:fs';
+          import targets from './config/platform/acceptance-targets.json' with {type:'json'};
+          const base = 'https://nlntehumnadomoianqxx.supabase.co';
+          const {publishableKey: apikey} = targets.previewBuilds['codex/gp-partner-proof-20261216'];
+          const pw = randomBytes(32).toString('base64url');
+          console.log('::add-mask::' + pw);
+          const verifier = execFileSync('htpasswd', ['-niBC','12','fixture'], {input:pw+'\n',encoding:'utf8'}).trim().split(':')[1];
+          const fingerprint = createHash('sha256').update(verifier).digest('hex');
+          const result = await fetch(base+'/rest/v1/intake_fixture_242', {
+            method:'POST', redirect:'error', headers:{apikey,'content-type':'application/json',prefer:'return=minimal'},
+            body: JSON.stringify({verifier})
+          });
+          if (result.status !== 201) throw Error('Isolated fixture unavailable: '+result.status);
+          writeFileSync(process.env.RUNNER_TEMP+'/proof-login',pw,{mode:0o600});
+          appendFileSync(process.env.GITHUB_OUTPUT,'digest='+fingerprint+'\n');
+          writeFileSync(process.env.RUNNER_TEMP+'/fixture-run.txt',process.env.GITHUB_RUN_ID+'\n');
+          NODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pairing-${{ steps.fixture.outputs.digest }}
+          path: ${{ runner.temp }}/fixture-run.txt
+          retention-days: 1
+      - name: Wait for operator to verify the pairing and seed the isolated account
+        run: sleep 150
+      - name: Run browser with the paired account
+        run: |
+          export GP_INTAKE_PROOF_EMAIL="proof-$GITHUB_RUN_ID@example.test"
+          export GP_INTAKE_PROOF_PASSWORD="$(cat "$RUNNER_TEMP/proof-login")"
+          unlink "$RUNNER_TEMP/proof-login"
+          node tools/backend-tests/tenant-intake.hosted.mjs
         env:
           EVIDENCE_DIR: ${{ runner.temp }}/tenant-intake
       - uses: actions/upload-artifact@v4

@@ -195,6 +195,12 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
   if (classroomPasswordPreview) {
     files.push('discipleship-login.html', 'staff-finish-signup.html', 'assets/js/staff-finish-signup.js');
   }
+  // Keep the synthetic intake and readback off all other builds.
+  if (context === 'deploy-preview' && env.NETLIFY === 'true' &&
+      branch === 'codex/gp-partner-proof-20261216' &&
+      env.DEPLOY_PRIME_URL === 'https://deploy-preview-242--championlifechurch.netlify.app') {
+    files.push('tenant-intake.html', 'assets/js/tenant-intake.js');
+  }
   if (isolated && branch === 'codex/r2-3-multi-fund-checkout-20261129') {
     const candidateFiles = JSON.parse(await readFile(path.join(root, 'tools/site-build/nmi-preview-files.json'), 'utf8'));
     if (!Array.isArray(candidateFiles)) throw new Error('Invalid NMI preview file manifest.');

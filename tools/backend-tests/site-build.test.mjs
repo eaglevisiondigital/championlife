@@ -144,6 +144,9 @@ const partnerEnv = {
 };
 const partnerBuild = await buildSite({ root, env: partnerEnv });
 assert.equal(partnerBuild.backend, 'isolated-preview');
+for (const file of ['tenant-intake.html', 'assets/js/tenant-intake.js']) {
+  assert((await inventory(path.join(root, 'dist'))).includes(file));
+}
 const partnerConfig = await readFile(path.join(root, 'dist', configPath), 'utf8');
 const partnerTargets = JSON.parse(await readFile(path.join(root, 'config/platform/acceptance-targets.json'), 'utf8'));
 assert.equal(partnerConfig, previewScript({
@@ -154,6 +157,7 @@ assert.equal(partnerConfig, previewScript({
 for (const override of [{ CONTEXT: 'branch-deploy' }, { NETLIFY: '' }, { HEAD: 'another-branch' }]) {
   const rejected = await buildSite({ root, env: { ...partnerEnv, ...override } });
   assert.equal(rejected.backend, 'blocked');
+  assert(!(await inventory(path.join(root, 'dist'))).includes('tenant-intake.html'));
   assert.equal(await readFile(path.join(root, 'dist', configPath), 'utf8'), blocked);
 }
 
