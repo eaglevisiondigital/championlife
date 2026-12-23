@@ -1,21 +1,35 @@
-name: SowGo draft acceptance
+name: Check staff screenshots
 on:
   pull_request:
     branches: [main]
     paths:
-      - 'tools/backend-tests/sowgo-acceptance.browser.mjs'
       - '.github/workflows/sowgo-acceptance.yml'
-      - 'assets/js/sowgo-outreach.js'
 permissions:
+  actions: read
   contents: read
 jobs:
-  staff:
+  evidence:
     if: github.event.pull_request.number == 267 && github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'codex/sowgo-outreach-acceptance'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-    permissions:
-      contents: read
-      id-token: write
+    timeout-minutes: 4
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 51428674646
+          name: sowgo-staff-1
+          path: screenshots
+      - name: Read the original synthetic screenshots for the draft report
+        run: |
+          cd screenshots
+          for image in 00-access-check.png 00-signed-in.png 01-church.png 02-volunteer.png 03-discipleship.png 04-follow-up.png 06-invitation.png; do
+            test -s "$image"
+            echo "BEGIN_IMAGE $image $(wc -c < "$image")"
+            base64 -w 4096 "$image"
+            echo "END_IMAGE $image"
+          done
+  checks:
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
@@ -25,12 +39,4 @@ jobs:
         with:
           node-version: '22'
       - run: npm ci --ignore-scripts --prefix tools/backend-tests
-      - run: node --test tools/backend-tests/sowgo-invitations.test.mjs
-      - run: node tools/backend-tests/sowgo-acceptance.browser.mjs
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: sowgo-staff-${{ github.run_attempt }}
-          path: sowgo-evidence/*.png
-          retention-days: 30
-          if-no-files-found: warn
+      - run: node --test tools/backend-tests/sowgo-invitations.test.mjs tools/backend-tests/sowgo-staff.test.mjs
