@@ -3,11 +3,8 @@
 import {organization, form, gateway, merchant, pin, scoped as commonScope} from './runtime.mjs';
 import {createNmiAdapter, credential, reference} from '../_shared/payments/nmi.mjs';
 import {checkConfirmation, confirmSale} from './confirmation.mjs';
+import {routeProcessor} from './query-auth.mjs';
 
-const processors = new Map([
-  ['7fd20a07-1839-40fb-a852-3a99dd2cbb21','ccprocessora'],
-  ['7fd20a07-1839-40fb-a852-3a99dd2cbb24','ccprocessorb']
-]);
 const frequencies = new Set(['once','weekly','biweekly','monthly']);
 const uuid = x => typeof x==='string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(x);
 const amount = x => typeof x==='string' && /^[1-9][0-9]{0,12}$/.test(x);
@@ -50,7 +47,7 @@ function validate(claim, work, expected, instruction) {
       claim.id!==work.id || claim.order_reference!==work.id || !claim.lease ||
       s.organization_id!==organization || s.gateway_id!==gateway || s.merchant_reference!==merchant ||
       s.secret_version!==1 || s.environment!=='sandbox' || s.provider!=='nmi' || s.route_verified!==true ||
-      !processors.has(s.route_id) || processors.get(s.route_id)!==s.processor_id ||
+      !routeProcessor(s.route_id) || routeProcessor(s.route_id)!==s.processor_id ||
       !['USD','CAD'].includes(s.currency) || !/^[1-9][0-9]*$/.test(claim.amount_minor)) {
     throw Error('Invalid TEST sale scope');
   }
@@ -119,8 +116,7 @@ async function sale(ctx, work, expected, method, instruction) {
       provisional = paid(observed?.status) ? observed.providerId : undefined;
       // A known contradiction requires review even if a different record happens to match.
       const processor=observed?.processor;
-      const numeric=scope.processor_id==='ccprocessora'?'8548094':'8548095';
-      const conflict=(processor && processor!==scope.processor_id && processor!==numeric) ||
+      const conflict=(processor && processor!==scope.processor_id) ||
         (observed?.currency && observed.currency!==scope.currency) ||
         (observed?.amount && observed.amount!==dispatch.amount_minor);
       result=conflict ? {...review(),category:'routing_error'} :
@@ -157,7 +153,7 @@ export async function executeOrder(ctx, request, paymentToken) {
   const recurring = frequency!=='once';
   if (session_id!==request.session_id || !['USD','CAD'].includes(currency) ||
       !frequenciesMatch(attempts,frequency) || attempts[0].leg_id!==request.leg_id ||
-      attempts.some(a=>!uuid(a.id) || !uuid(a.leg_id) || !amount(a.amount_minor) || !processors.has(a.route_id)) ||
+      attempts.some(a=>!uuid(a.id) || !uuid(a.leg_id) || !amount(a.amount_minor) || !routeProcessor(a.route_id)) ||
       new Set(attempts.map(a=>a.id)).size!==attempts.length ||
       new Set(attempts.map(a=>a.leg_id)).size!==attempts.length ||
       request.save_method!==(recurring || attempts.length>1) ||

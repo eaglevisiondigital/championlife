@@ -24,3 +24,20 @@ export function queryError(xml) {
 export function testProcessor(id) {
   return id==='8548094'?'ccprocessora':id==='8548095'?'ccprocessorb':id;
 }
+
+const processors = new Map([
+  ['7fd20a07-1839-40fb-a852-3a99dd2cbb21','ccprocessora'],
+  ['7fd20a07-1839-40fb-a852-3a99dd2cbb24','ccprocessorb']
+]);
+export const routeProcessor = route => processors.get(route);
+
+// Only a claimed 1376550 sale may accept the numeric equivalent of the
+// server-selected route. Keep other echoes unchanged for strict rejection.
+export function saleProcessor(config,scope,id) {
+  if (config.project!==pin.project || scope.organization_id!==organization ||
+      scope.gateway_id!==gateway || scope.merchant_reference!==merchant ||
+      scope.provider!=='nmi' || scope.environment!=='sandbox' || scope.secret_version!==1 ||
+      scope.route_verified!==true || !scope.processor_id ||
+      routeProcessor(scope.route_id)!==scope.processor_id) return id;
+  return testProcessor(id);
+}

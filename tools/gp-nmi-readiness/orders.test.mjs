@@ -26,6 +26,7 @@ for (const key of ['SUPABASE_SERVICE_ROLE_KEY','SUPABASE_ANON_KEY','NMI_GIVING_T
 }
 const sales = [];
 const lookups = [];
+const numericProcessor = alias => ({ccprocessora:8548094,ccprocessorb:8548095})[alias];
 const transportErrors = [];
 const withheld = /fixture-token-|fixture-vault-|SYNTHETIC_LOCAL_PLACEHOLDER|fixture-turnstile|customer_reference|vault_reference/;
 let handler, lastSqlError, failure, client=0;
@@ -61,7 +62,9 @@ async function transport(url,{body,method}) {
       if(failure==='numeric')return Response.json({response:'1',id,processor_id:8548094,amount:sent.amount});
       if(failure==='decline' || (failure==='second-decline' && sent.payment_details.customer_vault_id))
         return Response.json({response:'2',response_code:'200'});
-      return Response.json({response:'1',id,processor_id:sent.processor_id,currency:sent.currency,
+      const echo=failure==='numeric-vault'?numericProcessor(sent.processor_id):
+        failure==='wrong-processor'?8548095:failure==='unknown-processor'?9999999:sent.processor_id;
+      return Response.json({response:'1',id,processor_id:echo,currency:sent.currency,
         amount:sent.amount.toFixed(2),customer_vault_id:failure==='missing-vault'?undefined:customer});
     }
     if(url==='https://sandbox.nmi.com/api/query.php') {
@@ -83,7 +86,7 @@ async function transport(url,{body,method}) {
       // The next claim must consult the current approval before dispatch.
       if(failure==='revoked') await db.exec('delete from private.gp_test_vault_permissions');
       return new Response('<nm_response><transaction><transaction_id>'+id+'</transaction_id>'+
-        '<order_id>'+order+'</order_id><processor_id>'+(failure==='numeric'?'8548094':sent.processor_id)+'</processor_id>'+
+        '<order_id>'+order+'</order_id><processor_id>'+(['numeric','numeric-vault'].includes(failure)?numericProcessor(sent.processor_id):sent.processor_id)+'</processor_id>'+
         '<amount>'+sent.amount.toFixed(2)+'</amount><currency>'+sent.currency+'</currency>'+
         '<condition>'+(failure==='unsettled'?'pendingsettlement':'complete')+'</condition></transaction></nm_response>');
     }
@@ -273,6 +276,24 @@ try {
     await success(await checkout(currency,multi(150)));
     await success(await checkout(currency,[line('SowGo Outreach',162)],'monthly'));
   }
+  failure='numeric-vault';
+  await success(await checkout('USD',multi(231)));
+  await success(await checkout('CAD',[line('SowGo Outreach',235)],'monthly'));
+  failure=undefined;
+  for(const [i,scenario] of ['wrong-processor','unknown-processor'].entries()) {
+    const order=await checkout('USD',[line('Online',236+i)],'monthly');
+    const before=sales.length, beforeQueries=lookups.length;
+    failure=scenario;
+    const response=await request(order.payload);
+    assert.equal(response.status,'pending');
+    assert.equal(response.receipt,null);
+    assert.equal(await ledgerCount(order.view.session_id),0);
+    assert.equal(await scalar('select count(*)::int from private.nmi_giving_vault_bindings where session_id=$1',[order.view.session_id]),0);
+    assert.equal(lookups.length,beforeQueries);
+    assert.equal(sales.length,before+1);
+    failure=undefined;
+  }
+  console.log('PASS numeric TEST echoes across multi-fund and monthly vault paths. Mismatched or unknown echoes leave zero ledger entries and zero vault bindings.');
   // A denial inside HTTP 200 must stop before creating any database order.
   const sessionCount=()=>scalar('select count(*)::int from public.giving_sessions');
   const countBefore=await sessionCount(), beforeBlocked=sales.length;
@@ -312,22 +333,33 @@ try {
   console.log('PASS Query denied before create, lost sale reply by order, incomplete echoes, numeric processor, delayed indexing, access loss after sale, one dispatch per order.');
   // Signed events trigger independent Query read-back. An order mismatch
   // must stay under review even when every other field is correct.
-  for(const correct of [false,true]) {
-    const {payload,view}=await checkout('CAD',[line('Kids',correct?221:222)]);
+  for(const [fund,minor,correct] of [['Kids',222,false],['Kids',221,true],['SowGo Outreach',223,true]]) {
+    const {payload,view}=await checkout('CAD',[line(fund,minor)]);
     failure='wrong-order';
     assert.equal((await request(payload)).status,'pending');
     assert.equal(await ledgerCount(view.session_id),0);
     const {id,sent}=sales.at(-1);
-    const raw=JSON.stringify({event_id:randomUUID(),event_type:'transaction.sale.success',
-      event_body:{merchant:{id:merchant},transaction_id:id,processor_id:sent.processor_id,features:{is_test_mode:true}}});
-    const signature=createHmac('sha256',env.get('PAYMENTS_7FD20A07183940FBA8523A99DD2CBB1F_SANDBOX_WEBHOOK_V1'))
-      .update('fixture.'+raw).digest('hex');
-    if(correct) failure=undefined;
-    const before=lookups.length;
-    for(const duplicate of [false,true]) {
+    const event_id=randomUUID();
+    const deliver=async processor_id=>{
+      const raw=JSON.stringify({event_id,event_type:'transaction.sale.success',
+        event_body:{merchant:{id:merchant},transaction_id:id,processor_id,features:{is_test_mode:true}}});
+      const signature=createHmac('sha256',env.get('PAYMENTS_7FD20A07183940FBA8523A99DD2CBB1F_SANDBOX_WEBHOOK_V1'))
+        .update('fixture.'+raw).digest('hex');
       const res=await receiver(new Request(pin.project+'/functions/v1/nmi-giving-webhook?organization='+organization+'&gateway='+gateway,
         {method:'POST',body:raw,headers:{'Webhook-Signature':'t=fixture,s='+signature}}));
       if(transportErrors.length) throw transportErrors[0];
+      return res;
+    };
+    if(correct) failure='numeric-vault';
+    const before=lookups.length;
+    const numeric=numericProcessor(sent.processor_id);
+    for(const wrong of [9999999,numeric===8548094?8548095:8548094]) {
+      assert.equal((await deliver(wrong)).status,409);
+      assert.equal(lookups.length,before);
+      assert.equal(await ledgerCount(view.session_id),0);
+    }
+    for(const duplicate of [false,true]) {
+      const res=await deliver(correct?numeric:sent.processor_id);
       assert.equal(res.status,200,lastSqlError);
       assert.deepEqual(await res.json(),{accepted:true,duplicate});
       assert.deepEqual(lookups.slice(before),[id]);
@@ -337,7 +369,7 @@ try {
     }
     failure=undefined;
   }
-  console.log('PASS signed webhook matched original attempt, rejected a mismatched order, suppressed duplicate lookup.');
+  console.log('PASS signed webhooks matched both TEST processor numbers, rejected unknown and opposite processors, held a mismatched order, suppressed duplicate lookup.');
   for(const [i,scenario] of ['decline','wrong-order','missing-vault','second-decline','revoked'].entries()) {
     const order=await checkout('USD',multi(170+10*i));
     failure=scenario;

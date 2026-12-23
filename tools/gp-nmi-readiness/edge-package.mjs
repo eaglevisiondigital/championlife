@@ -21,9 +21,11 @@ function acceptanceSale(source) {
   const read='const reader = res.body?.getReader();';
   if([anchor,input,read].some(a=>source.split(a).length!==2))
     throw Error('Review changed sale adapter');
-  return source.replace(input,input+' observeSale,')
+  return "import {saleProcessor} from '../../nmi-giving/query-auth.mjs';\n"+
+    source.replace(input,input+' observeSale,')
     .replace(read,'if (op === "sale" && observeSale) observeSale({http:res.status});\n    '+read)
     .replace(anchor,anchor+`
+    if (op === "sale" && result.processor_id) result.processor_id = saleProcessor(config, scope, result.processor_id);
     if (op === "sale" && observeSale) observeSale({
       http:res.status,code:/^[0-9]{3}$/.test(String(data?.response_code))?String(data.response_code):null,
       status:result.status,category:result.category,providerId:result.provider_reference,

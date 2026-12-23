@@ -4,6 +4,11 @@
 import {merchant,plan,reconcile} from './plan.mjs';
 function requireProof(test){if(!test)throw Error('Hold for independent review')}
 
+// The order and fund are local joins. Never replace a conflicting gateway echo.
+function agreesWithLeg(record,leg){
+  return ['order','code','mid'].every(key=>!Object.hasOwn(record,key)||record[key]===leg[key]);
+}
+
 export function simulator(map) {
   const claimed=new Set();
   return async ({order,lines},test)=>{
@@ -30,7 +35,8 @@ export function simulator(map) {
       };
       const result=await test.sale(request);
       requireProof(result?.testMode===true && result.merchant===merchant && result.approved===true &&
-        result.processor===leg.processor && result.reference===leg.reference && result.transaction &&
+        result.processor===leg.processor && result.reference===leg.reference && agreesWithLeg(result,leg) &&
+        typeof result.transaction==='string' && /^[a-zA-Z0-9_-]{1,100}$/.test(result.transaction) &&
         !ids.has(result.transaction));
       ids.add(result.transaction);
       if(!vault){
@@ -40,9 +46,10 @@ export function simulator(map) {
       }
       const row=await test.lookup(leg.reference,result.transaction);
       requireProof(row?.transaction===result.transaction && row.reference===leg.reference &&
-        row.processor===leg.processor && row.amount_minor===leg.amount_minor && row.currency===leg.currency &&
+        row.processor===leg.processor && row.mid===leg.mid && agreesWithLeg(row,leg) &&
+        row.amount_minor===leg.amount_minor && row.currency===leg.currency &&
         row.merchant===merchant && row.testMode===true && ['captured','settled'].includes(row.status));
-      records.push({...row,order:leg.order,code:leg.code});
+      records.push({order:leg.order,code:leg.code,...row});
     }
     // The independent fixture inventory ties each processor to its actual MID.
     // The proof fails unless this mapping and final settlement are evidenced.

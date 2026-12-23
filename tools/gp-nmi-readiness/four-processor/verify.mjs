@@ -69,6 +69,15 @@ function gateway(change={}){
 }
 for (const all of [false,true]) {
   const info=make(all),execute=simulator(map),{gateway:g,stats}=gateway();
+  // Check both supported shapes, omitted local joins and matching echoes.
+  if(all)for(const operation of ['sale','lookup']){
+    const original=g[operation];
+    g[operation]=(...args)=>{
+      const result=original(...args);
+      const code=info.lines[stats.sales.length-1].code;
+      return {...result,order:info.order,code,mid:map.routes[routeByCode[code]].mid};
+    };
+  }
   const out=await execute(info,g);
   assert.equal(out.count,all?8:4);
   assert.equal(stats.tokens,1);assert.equal(stats.sales.length,out.count);assert.equal(stats.queries,out.count);
@@ -93,6 +102,33 @@ for(const change of [{modeLost:true},{sale:{customer_vault_id:null}},{sale:{appr
   const {stats,gateway:g}=gateway(change);
   await assert.rejects(simulator(map)(make(),g));assert.equal(stats.sales.length,1);refused++;
 }
+// Exercise each fault in a fresh rehearsal. A final reconciliation error alone
+// would permit additional legs to run before the contradiction is noticed.
+const faults=[
+  ['sale',{mid:map.routes.Youth.mid}],['sale',{order:crypto.randomUUID()}],['sale',{code:'1212'}],
+  ...[null,'',42,'bad tx','a'.repeat(101)].map(transaction=>['sale',{transaction}]),
+  ['lookup',{mid:map.routes.Youth.mid}],['lookup',{mid:undefined}],['lookup',{mid:null}],
+  ['lookup',{order:crypto.randomUUID()}],['lookup',{code:'1212'}],
+  ['lookup',{order:null}],['lookup',{code:undefined}],
+  ['sale',{transaction:'fixture-tx-1'},2],['lookup',{mid:map.routes.Online.mid},2]
+];
+for(const [operation,fault,stopAt=1] of faults){
+  const {stats,gateway:g}=gateway(),run=simulator(map),info=make();
+  const original=g[operation];
+  g[operation]=(...args)=>{
+    const result=original(...args);
+    return stats.sales.length===stopAt?{...result,...fault}:result;
+  };
+  await assert.rejects(run(info,g),/Hold for independent review/);
+  assert.equal(stats.tokens,1);
+  assert.equal(stats.sales.length,stopAt);
+  assert.equal(stats.queries,operation==='sale'?stopAt-1:stopAt);
+  await assert.rejects(run(info,g),/Hold for independent review/);
+  assert.equal(stats.tokens,1);
+  assert.equal(stats.sales.length,stopAt);
+  refused++;
+}
+console.log('PASS',faults.length,'isolated early stops. No later leg or replay after invalid MID, order, fund or transaction evidence.');
 const p=await plan(map,initial.order,sample);
 const records=p.legs.map((x,i)=>({...x,merchant,testMode:true,status:'settled',transaction:'fixture-'+i}));
 for(const bad of [records.slice(1),records.concat(records[0]),...[{transaction:'fixture-1'},{mid:'other'},{status:'captured'},

@@ -1,6 +1,7 @@
 // Preserves the bounded, strict UTF-8 signature reader deployed as acceptance v9.
 // Source e1abdef, with an additional TEST-only scope check before secret selection.
 import {organization, gateway as testGateway, merchant} from './runtime.mjs';
+import {testProcessor} from './query-auth.mjs';
 import { dedicatedAcceptance } from '../_shared/payments/acceptance-pin.mjs';
 import { verifyNmiWebhook, webhookProjection } from '../_shared/payments/nmi.mjs';
 import { executeNmiGiving } from '../_shared/payments/nmi-executor.mjs';
@@ -87,6 +88,12 @@ export function createGivingWebhook(config, fetcher = fetch, readSecret = () => 
       if (event.merchant_reference!==merchant || JSON.parse(raw).event_body?.features?.is_test_mode!==true) {
         throw Error('Expected TEST delivery');
       }
+      // The signature and digest cover the original bytes. Only the scoped
+      // RPC projection uses aliases. SQL still matches the frozen leg route.
+      const processor = testProcessor(event.processor_id);
+      if (event.kind!=='subscription' && !['ccprocessora','ccprocessorb'].includes(processor)) {
+        throw Error('Unexpected TEST processor');
+      }
       const scope = await rpc('webhook_scope', org, { gateway_id: gateway });
       if (event.merchant_reference !== scope.merchant_reference) {
         throw Error('Webhook merchant mismatch');
@@ -100,7 +107,7 @@ export function createGivingWebhook(config, fetcher = fetch, readSecret = () => 
         event_id: event.event_id,
         digest,
         merchant_reference: event.merchant_reference,
-        processor_id: event.processor_id,
+        processor_id: processor,
         provider_reference: event.provider_reference,
         kind: event.kind,
         status: event.status,

@@ -47,7 +47,9 @@ try{
     const base=shared.replace('dup_seconds:900','dup_seconds:1200');
     if(name==='nmi-giving') {
       assert.match(adapter,/if \(op === "sale" && observeSale\)/);
-      assert.equal(adapter.replace('fetcher = fetch, observeSale,','fetcher = fetch,')
+      assert.equal(adapter.replace("import {saleProcessor} from '../../nmi-giving/query-auth.mjs';\n",'')
+        .replace('fetcher = fetch, observeSale,','fetcher = fetch,')
+        .replace('\n    if (op === "sale" && result.processor_id) result.processor_id = saleProcessor(config, scope, result.processor_id);','')
         .replace('\n    if (op === "sale" && observeSale) observeSale({http:res.status});','')
         .replace(/\n    if \(op === "sale" && observeSale\)[\s\S]*?\}\);/,''),base);
     } else assert.equal(adapter,base);
@@ -100,6 +102,28 @@ try{
     ]);
   }
   console.log('PASS both TEST adapters use 1200 seconds for order-bound sales and authorizations only. Mock transport.');
+  for(const [suffix,alias,number,wrong] of [['21','ccprocessora',8548094,8548095],['24','ccprocessorb',8548095,8548094]]) {
+    const route={...scope,route_id:organization.slice(0,-2)+suffix,merchant_reference:merchant,processor_id:alias};
+    const run=(echo,patch={},operation='sale')=>createNmiAdapter({
+      config:{...config,organization_id:organization,gateway_id:gateway},scope:{...route,...patch},readSecret,
+      fetcher:async()=>Response.json({response:'1',id:'fixture-id',processor_id:echo,
+        amount:'1.00',customer_vault_id:'fixture-vault'})
+    })[operation]({...charge,order_reference:'fixture-order',save_method:true});
+    for(const echo of [alias,number,String(number)]) {
+      const result=await run(echo);
+      assert.equal(result.processor_id,alias);
+      assert.equal(result.customer_reference,'fixture-vault');
+    }
+    for(const echo of [wrong,String(wrong),9999999,'unrecognized',undefined]) {
+      await assert.rejects(run(echo),{category:'routing_error'});
+    }
+    for(const patch of [{merchant_reference:'other'},{merchant_reference:undefined},
+        {route_id:organization},{route_id:organization.slice(0,-2)+(suffix==='21'?'24':'21')}]) {
+      await assert.rejects(run(number,patch),{category:'routing_error'});
+    }
+    await assert.rejects(run(number,{},'authorize'),{category:'routing_error'});
+  }
+  console.log('PASS only pinned TEST sales retain customer references on matching numeric processor echoes. Wrong, unknown and unbound echoes rejected.');
   assert.equal(runtime(fixture).readSecret(signature),'');
   assert.equal(runtime(fixture).readSecret(payment.replace('V1','V2')),'');
   for(const k of [payment,signature,'NMI_GIVING_TURNSTILE_SECRET','NMI_GIVING_NETWORK_PEPPER']){
@@ -114,14 +138,16 @@ try{
   assert.deepEqual(calls,[]);
   const result=await request(payload);
   assert.equal(result.status,200);assert.equal((await result.json()).available,false);
-  const signed=async (id,test)=>{
+  const signed=async (id,test,processor='ccprocessora')=>{
     const raw=JSON.stringify({event_id:'fixture',event_type:'transaction.sale.success',
-      event_body:{merchant:{id},transaction_id:'fixture-id',processor_id:'fixture-processor',features:{is_test_mode:test}}});
+      event_body:{merchant:{id},transaction_id:'fixture-id',processor_id:processor,features:{is_test_mode:test}}});
     const mac=createHmac('sha256',fixture.get(signature)).update('fixture.'+raw).digest('hex');
     return hook(raw,gateway,'t=fixture,s='+mac);
   };
   assert.equal((await signed('other',true)).status,409);
   assert.equal((await signed(merchant,false)).status,409);
+  assert.equal((await signed(merchant,true,'fixture-processor')).status,409);
+  assert.equal((await signed(merchant,true,9999999)).status,409);
   assert.deepEqual(calls,['form']);
   assert.equal((await signed(merchant,true)).status,200);
   assert.deepEqual(calls,['form','webhook_scope','webhook']);
