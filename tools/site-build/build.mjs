@@ -186,7 +186,7 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
     JSON.parse(await readFile(path.join(root, 'tools/site-build/public-files.json'), 'utf8'));
   const previewWatchAssets = tenantPreview ? (await import('./tenant-watch.mjs')).tenantWatchAssets : [];
   const branch = env.HEAD || env.BRANCH;
-  // The Classroom walkthrough compares the same static routes in each preview. Only #218 has an Auth binding.
+  // The Classroom walkthrough compares the same static routes in each preview. Only #218 uses the Kids Auth project.
   const classroomPasswordPreview = context === 'deploy-preview' && [
     'codex/gp-kids-checkin-full-build-20261206',
     'codex/gp-family-hub-combined-20261215',

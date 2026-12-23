@@ -137,7 +137,26 @@ const passwordHeaders = await readFile(path.join(root, 'dist/_headers'), 'utf8')
 assert.match(passwordHeaders, /\/staff-finish-signup\.html\n  Cache-Control: no-store\n  Referrer-Policy: no-referrer\n/);
 assert.match(passwordHeaders, /\/staff-finish-signup\n  Cache-Control: no-store\n  Referrer-Policy: no-referrer\n/);
 
-// Family Hub and Partner walkthroughs use intercepted requests and disposable local SQL.
+// The hosted Partner binding belongs to exactly one branch / Netlify origin pair.
+const partnerEnv = {
+  CONTEXT: 'deploy-preview', NETLIFY: 'true', HEAD: 'codex/gp-partner-proof-20261216',
+  DEPLOY_PRIME_URL: 'https://deploy-preview-242--championlifechurch.netlify.app',
+};
+const partnerBuild = await buildSite({ root, env: partnerEnv });
+assert.equal(partnerBuild.backend, 'isolated-preview');
+const partnerConfig = await readFile(path.join(root, 'dist', configPath), 'utf8');
+const partnerTargets = JSON.parse(await readFile(path.join(root, 'config/platform/acceptance-targets.json'), 'utf8'));
+assert.equal(partnerConfig, previewScript({
+  url: 'https://nlntehumnadomoianqxx.supabase.co',
+  publishableKey: partnerTargets.previewBuilds[partnerEnv.HEAD].publishableKey,
+  outreachSiteKey: '1x00000000000000000000AA',
+}));
+for (const override of [{ CONTEXT: 'branch-deploy' }, { NETLIFY: '' }, { HEAD: 'another-branch' }]) {
+  const rejected = await buildSite({ root, env: { ...partnerEnv, ...override } });
+  assert.equal(rejected.backend, 'blocked');
+  assert.equal(await readFile(path.join(root, 'dist', configPath), 'utf8'), blocked);
+}
+
 // Even a copied preview URL must not bind either to the #218 account project.
 for (const branch of ['codex/gp-family-hub-combined-20261215', 'codex/gp-partner-proof-20261216']) {
   const walkthrough = await buildSite({ root, env: {
