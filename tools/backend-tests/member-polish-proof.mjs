@@ -50,7 +50,14 @@ const {parseFragment,serialize}=await import('parse5');
 function main(body){
   const content=body.toString().match(/<main\b[^>]*>[\s\S]*?<\/main>/)?.[0];
   assert.ok(content,'Member content missing');
-  return serialize(parseFragment(content)).replace(/href="\/?([a-zA-Z0-9_-]+)(?:\.html)?\/?"/g,'href="$1"');
+  const fragment=parseFragment(content);
+  // Netlify can move the href after class. Retain every attribute value.
+  function normalize(node){
+    node.attrs?.sort((a,b)=>a.name.localeCompare(b.name));
+    node.childNodes?.forEach(normalize);
+  }
+  normalize(fragment);
+  return serialize(fragment).replace(/href="\/?([a-zA-Z0-9_-]+)(?:\.html)?\/?"/g,'href="$1"');
 }
 await context.route('**/*',async route=>{
   const req=route.request(), url=new URL(req.url()),path=url.pathname,method=req.method();
