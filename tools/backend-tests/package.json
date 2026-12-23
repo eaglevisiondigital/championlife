@@ -21,7 +21,7 @@
     "test:registration-confirmation": "node --test outreach-registration-confirmation.test.mjs && node outreach-registration-confirmations.test.mjs",
     "test:outreach-campaign-email": "node --test outreach-campaign-email-worker.test.mjs outreach-campaign-email.test.mjs && node outreach-campaign-email.dom.mjs",
     "test:people-round-1": "node people-serving-foundation.test.mjs && node people-serving.dom.mjs && node member-household-intake.test.mjs && node member-intake.dom.mjs && node family-hub.test.mjs && node family-hub.dom.mjs && node dream-team-person-applications.test.mjs",
-    "test:people-round-1:native": "node people-round-1.integration.mjs",
+    "test:people-round-1:native": "node people-round-1.integration.mjs && TEST_NATIVE_PG=1 node member-household-intake.test.mjs",
     "test:tenant-2": "node tenant-owner-invite.test.mjs && node tenant-preview.test.mjs && node tenant-provisioning.test.mjs && node tenant-feature-isolation.test.mjs && node tenant-quick-giving.test.mjs && node --test tenant-watch.test.mjs",
     "test:tenant-2:native": "TEST_NATIVE_PG=1 npm run test:tenant-2",
     "test:tenant-preview:browser": "node tenant-feature-isolation.browser.mjs",

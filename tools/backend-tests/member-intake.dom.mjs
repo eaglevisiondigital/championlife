@@ -9,6 +9,7 @@ const org = '00000000-0000-4000-8000-000000000001';
 const secondOrg = '00000000-0000-4000-8000-000000000002';
 const person = '00000000-0000-4000-8000-000000000003';
 const child = '00000000-0000-4000-8000-000000000004';
+const request = '00000000-0000-4000-8000-000000000005';
 const primary = {first_name: 'Primary', last_name: 'Member', email: 'member@example.test', phone: '850-555-0101'};
 const spouse = {first_name: 'Independent', last_name: 'Spouse', email: 'spouse@example.test', phone: '850-555-0102'};
 const household = {name: 'Member household', marital_status: 'married', anniversary: '2020-05-02', home_address: '100 Sample Street'};
@@ -126,6 +127,151 @@ test('self-service creates spouse and children one at a time with independent em
     }
   });
 });
+
+test('PM001 asks before saving a separate profile and keeps the entire household draft', async t => {
+  let attempts = 0;
+  const h = await harness(t, {getData: ({p_action}) => {
+    if (p_action === 'self_save' && ++attempts === 1) return {error: {code: 'PM001'}};
+    return {organization_id: org, email: primary.email, can_manage: true, household, person: attempts ? primary : null};
+  }});
+  const choice = h.root.querySelector('[name=separate_profile]');
+  assert.equal(choice.parentElement.hidden, true);
+  const details = group(h.root, 'Your contact details');
+  set(details, 'first_name', primary.first_name);
+  set(details, 'last_name', primary.last_name);
+  set(details, 'phone', primary.phone);
+  getButton(h.root, 'Add spouse').click();
+  for (const [key, value] of Object.entries(spouse)) set(group(h.root, 'Spouse'), key, value);
+  getButton(h.root, 'Add child').click();
+  const kid = {first_name: 'Alex', last_name: 'Member'};
+  for (const [key, value] of Object.entries(kid)) set(group(h.root, 'Child'), key, value);
+  const save = getButton(h.root, 'Save member information');
+  save.click();
+  await tick();
+  const draft = {primary, household, spouse, children: [kid]};
+  assert.deepEqual(h.calls[1].p_payload, draft);
+  assert.match(h.root.textContent, /save your own details separately/);
+  assert.equal(choice.parentElement.hidden, false);
+  assert.equal(choice.checked, false);
+  assert.equal(h.document.activeElement, choice);
+  save.click();
+  await tick();
+  assert.equal(h.calls.length, 2, 'retry requires explicit consent');
+  choice.click();
+  save.click();
+  await tick();
+  assert.deepEqual(h.calls[2], {p_action: 'self_save', p_org: org, p_payload: {...draft, separate_profile: true}});
+  assert.equal(h.root.querySelector('[name=separate_profile]'), null);
+  assert.match(h.root.textContent, /Member information saved/);
+});
+
+test('23505 keeps edits and lets a member clear a shared phone number and retry', async t => {
+  const h = await harness(t, {getData: ({p_action, p_payload}) => {
+    if (p_action === 'self_save' && p_payload.primary.phone) return {error: {code: '23505', message: 'internal constraint'}};
+    return {organization_id: org, email: primary.email, person: primary, can_manage: true, household};
+  }});
+  const childDraft = {first_name: 'Alex', last_name: 'Member', grade: '3'};
+  getButton(h.root, 'Add child').click();
+  for (const [key, value] of Object.entries(childDraft)) set(group(h.root, 'Child'), key, value);
+  const save = getButton(h.root, 'Save member information');
+  save.click();
+  await tick();
+  assert.match(h.root.textContent, /Leave shared phone numbers/);
+  assert.doesNotMatch(h.root.textContent, /internal constraint|church office/);
+  assert.equal(h.root.querySelector('[name=separate_profile]'), null);
+  assert.equal(group(h.root, 'Child').querySelector('[name=grade]').value, '3');
+  set(group(h.root, 'Your contact details'), 'phone', '');
+  save.click();
+  await tick();
+  const withoutPhone = {...primary};
+  delete withoutPhone.phone;
+  assert.deepEqual(h.calls[2].p_payload, {primary: withoutPhone, household, children: [childDraft]});
+  assert.match(h.root.textContent, /Member information saved/);
+});
+
+test('editing and removing a pending spouse use the current request ID on each save', async t => {
+  const updated = '00000000-0000-4000-8000-000000000006';
+  const context = {organization_id: org, email: primary.email, person: primary, can_manage: true, household};
+  let pending = {spouse, spouse_editable: true, spouse_request_id: request, manager_choice: 'primary'};
+  const h = await harness(t, {getData: ({p_action, p_payload}) => {
+    if (p_action === 'self_save') pending = p_payload.spouse
+      ? {...pending, spouse: p_payload.spouse, spouse_request_id: updated} : {};
+    return {...context, ...pending};
+  }});
+  const panel = group(h.root, 'Spouse');
+  assert.match(panel.textContent, /invitation/i);
+  const edited = {...spouse, phone: '850-555-0199'};
+  set(panel, 'phone', edited.phone);
+  getButton(h.root, 'Save member information').click();
+  await tick();
+  assert.deepEqual(h.calls[1].p_payload, {primary, household, spouse: edited, spouse_request_id: request});
+  assert.equal(group(h.root, 'Spouse').querySelector('[name=phone]').value, edited.phone);
+  const remove = getButton(h.root, 'Remove spouse entry');
+  assert.equal(remove.hidden, false);
+  remove.click();
+  getButton(h.root, 'Save member information').click();
+  await tick();
+  assert.deepEqual(h.calls[3].p_payload, {primary, household, spouse_request_id: updated});
+  assert.equal(getButton(h.root, 'Add spouse').hidden, false);
+});
+
+test('first-time invitees confirm their own name and verified email when joining', async t => {
+  const ownDetails = {first_name: 'Casey', last_name: 'Member', email: spouse.email};
+  let joined = false;
+  const h = await harness(t, {getData: ({p_action}) => {
+    if (p_action === 'self_save') joined = true;
+    return joined ? {organization_id: org, email: spouse.email, person: ownDetails, can_manage: false}
+      : {organization_id: org, email: spouse.email, needs_profile: true, has_invitation: true,
+        request_id: request, inviter: 'Primary Member'};
+  }});
+  const email = h.root.querySelector('[name=email]');
+  assert.equal(email.value, spouse.email);
+  assert.equal(email.readOnly, true);
+  assert.equal(h.root.querySelector('[name=first_name]').value, '');
+  assert.equal(h.root.querySelector('[name=last_name]').value, '');
+  const join = getButton(h.root, 'Join household');
+  h.root.querySelector('input[type=checkbox]').click();
+  join.click();
+  assert.equal(h.calls.length, 1, 'acceptance requires the recipient’s own name');
+  set(h.root, 'first_name', ownDetails.first_name);
+  set(h.root, 'last_name', ownDetails.last_name);
+  join.click();
+  await tick();
+  assert.deepEqual(h.calls[1], {
+    p_action: 'self_save', p_org: org,
+    p_payload: {request_id: request, accept_invitation: true, primary: ownDetails}
+  });
+  assert.equal(group(h.root, 'Your contact details').querySelector('[name=first_name]').value, ownDetails.first_name);
+});
+
+for (const accept of [true, false]) {
+  test('a named spouse invitation is ' + (accept ? 'accepted only after consent' : 'declined without consent'), async t => {
+    let pending = true;
+    const h = await harness(t, {getData: ({p_action}) => {
+      if (p_action === 'self_save') pending = false;
+      return pending ? {organization_id: org, has_invitation: true, request_id: request, inviter: 'Primary Member'}
+        : {organization_id: org, email: spouse.email, person: spouse, can_manage: false};
+    }});
+    assert.match(h.root.textContent, /Primary Member invited you/);
+    assert.equal(group(h.root, 'Your contact details'), undefined);
+    const consent = h.root.querySelector('input[type=checkbox]');
+    assert.equal(consent.checked, false);
+    if (accept) {
+      submit(h);
+      assert.equal(h.calls.length, 1);
+      consent.click();
+      getButton(h.root, 'Join household').click();
+    } else {
+      getButton(h.root, 'Decline invitation').click();
+    }
+    await tick();
+    assert.deepEqual(h.calls[1], {
+      p_action: 'self_save', p_org: org,
+      p_payload: {request_id: request, [accept ? 'accept_invitation' : 'decline_invitation']: true}
+    });
+    assert.ok(group(h.root, 'Your contact details'));
+  });
+}
 
 test('family manager preserves linked spouse contact and edits a child by stable identity', async t => {
   const data = {
