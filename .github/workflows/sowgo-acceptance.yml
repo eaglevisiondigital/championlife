@@ -1,0 +1,36 @@
+name: SowGo draft acceptance
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'tools/backend-tests/sowgo-acceptance.browser.mjs'
+      - '.github/workflows/sowgo-acceptance.yml'
+      - 'assets/js/sowgo-outreach.js'
+permissions:
+  contents: read
+jobs:
+  staff:
+    if: github.event.pull_request.number == 267 && github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'codex/sowgo-outreach-acceptance'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts --prefix tools/backend-tests
+      - run: node --test tools/backend-tests/sowgo-invitations.test.mjs
+      - run: node tools/backend-tests/sowgo-acceptance.browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sowgo-staff-${{ github.run_attempt }}
+          path: sowgo-evidence/*.png
+          retention-days: 30
+          if-no-files-found: warn

@@ -129,7 +129,7 @@ function brandedSections(source, personalize, parser) {
   return { styles, content: body.attrs.length ? parser.serializeOuter(body) : parser.serialize(body) };
 }
 
-function messageHtml(subject, content, styles = '') {
+export function messageHtml(subject, content, styles = '') {
   return '<!doctype html><html lang="en" dir="ltr"><head><meta charset="utf-8">' +
     '<meta name="viewport" content="width=device-width,initial-scale=1">' + styles +
     `<title>${escapeHtml(subject)}</title></head><body style="margin:0;background:#eef2f5;color:#162638;font:16px/1.5 Arial,sans-serif;">` +
