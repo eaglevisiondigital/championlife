@@ -72,6 +72,15 @@ try {
   assert.equal(resolvePreview({...ready,HEAD:'',BRANCH:base.HEAD}).enabled,true);
   await assert.rejects(buildGivingPreview({root,env:ready,output:join(root,'other')}), /output/);
   await assert.rejects(build({...ready,REVIEW_ID:'238'}), /unpinned/);
+  // CI can also build a different isolated site with this HEAD. Its host
+  // must never satisfy the giving resolver or inherit the TEST package.
+  const other = {CONTEXT:base.CONTEXT, NETLIFY:'true', GITHUB_ACTIONS:'true', HEAD:base.HEAD,
+    DEPLOY_PRIME_URL:'https://deploy-preview-218--championlifechurch.netlify.app'};
+  assert.throws(()=>resolvePreview(other),/unpinned/);
+  for (const patch of [{GITHUB_ACTIONS:''},{REVIEW_ID:'237'},{COMMIT_REF:base.COMMIT_REF},
+    {DEPLOY_PRIME_URL:origin},{DEPLOY_PRIME_URL:'https://other.invalid'}]) {
+    await assert.rejects(build({...other,...patch}),/unpinned/);
+  }
   for (const value of ['short','1x00000000000000AA','sk_fixture_no_value','sb_secret_fixture_only',
     pub.CHAMPION_PREVIEW_SUPABASE_PUBLISHABLE_KEY,'eyJ_fixture_only','xxxxxx-xxxxxx-xxxxxx-xxxxxx'])
     await assert.rejects(build({...ready,NMI_GIVING_PUBLIC_SITE_KEY:value}),/Invalid or shared/);
