@@ -326,8 +326,8 @@ body.classroom-staff #staff-main .classroom-care-tabs [aria-selected="false"]:no
     & .station-options > button[aria-pressed=true], & .station-children > section:has(.classroom-participant input:checked) {
       border-color: var(--station-teal); background: var(--station-tint); box-shadow: none;
     }
-    & .station-options > button:enabled:hover {
-      background: var(--station-tint); border-color: var(--station-teal); color: var(--station-ink);
+    & .station-options > button:enabled[aria-pressed=false]:hover {
+      background: white; border-color: #91b6bb; color: var(--station-ink);
     }
     & .station-options > button:disabled { opacity: 1; color: var(--station-muted); cursor: not-allowed; }
     & .station-options > button[aria-pressed=false] .station-pill { background: #e9eeee; color: var(--station-muted); }
@@ -433,9 +433,15 @@ body.classroom-staff #staff-main .classroom-care-tabs [aria-selected="false"]:no
   }
   .kids-report-totals dd { margin:0; font-weight:850; font-size:1.55rem }
   .kids-service-bars { display:grid; gap:.8rem; margin-block:1rem; font-weight:700 }
-  .kids-service-bars progress { width:100%; height:.9rem; accent-color:#147d89 }
-  .kids-service-bars > div:nth-of-type(3n+2) progress {accent-color:#f37d16}
-  .kids-service-bars > div:nth-of-type(3n) progress {accent-color:#27a776}
+  .kids-service-bars progress {
+    --bar-color:#147d89;
+    appearance:none; width:100%; height:.55rem; border:0; border-radius:1rem; overflow:hidden; background:#e2ecee;
+  }
+  .kids-service-bars > div:nth-of-type(3n+2) progress {--bar-color:#f37d16}
+  .kids-service-bars > div:nth-of-type(3n) progress {--bar-color:#27a776}
+  .kids-service-bars progress::-webkit-progress-bar {background:#e2ecee}
+  .kids-service-bars progress::-webkit-progress-value {background:var(--bar-color)}
+  .kids-service-bars progress::-moz-progress-bar {background:var(--bar-color)}
   #staff-main #sunday-report table {display:table; width:100%; border-collapse:collapse}
   #sunday-report :is(th,td) {font-variant-numeric:tabular-nums; padding:.75rem .25rem; border-block-end:1px solid #d5e3e4; text-align:left; overflow-wrap:anywhere}
   #sunday-report th {font-size:.85rem}

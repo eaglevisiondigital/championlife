@@ -1163,17 +1163,32 @@
     const credential = el('input', null, { type: 'password', autocomplete: 'off', spellcheck: 'false', required: true, maxlength: '128' });
     section.addEventListener('toggle', () => { if (!section.open) credential.value = ''; });
     const message = feedback();
-    form.append(field('Checkout contact', person), field('Security code or QR scan', credential));
+    const warning = el('p', '', { role: 'alert', class: 'classroom-alert full' });
+    form.append(field('Checkout contact', person), field('Security code or QR scan', credential), warning);
     const scanner = cameraControl(credential);
     if (scanner) form.append(scanner);
-    bind(form, 'Complete checkout', message, async () => {
+    const submit = bind(form, 'Complete checkout', message, async () => {
       const value = credential.value.trim();
       credential.value = '';
-      const result = await staff('checkout', atStation({ attendance_id: participant.id, pickup_person_id: person.value, credential: value }));
-      section.open = false;
-      status.textContent = `${result?.name || participant.name} checked out.`;
-      await refresh();
+      person.disabled = true;
+      try {
+        const result = await staff('checkout', atStation({ attendance_id: participant.id, pickup_person_id: person.value, credential: value }));
+        section.open = false;
+        status.textContent = `${result?.name || participant.name} checked out.`;
+        await refresh();
+      } finally {
+        person.disabled = false;
+      }
     });
+    function checkContact() {
+      const contact = people.find(entry => entry.id === person.value);
+      const denied = contact?.status === 'not_authorized';
+      submit.disabled = !contact || denied;
+      warning.hidden = !denied;
+      warning.textContent = denied ? `Do not release this child to ${contact.name}. Choose an authorized pickup contact.` : '';
+    }
+    person.addEventListener('change', checkContact);
+    checkContact();
     section.append(form);
     return section;
   }
@@ -1999,7 +2014,7 @@
       rows.append(item);
     }
     const chooseContact = el('div', null, { class: 'station-options station-contacts', role: 'group', 'aria-label': 'Checking In With' });
-    const prompt = el('strong', 'Tap which parent is checking them in', { class: 'classroom-parent-prompt' });
+    const prompt = el('strong', 'Who is checking them in?', { class: 'classroom-parent-prompt' });
     preview.append(rows);
     const toggle = button('Family Details', () => {
       preview.hidden = !preview.hidden;
@@ -2044,7 +2059,13 @@
     const allContacts = new Map([...contacts.values()].flat());
     const contact = select([], 'Choose a check-in contact', { required: true });
     const contactStatus = feedback();
-    form.append(back, el('h4', 'Choose Kids and Classrooms'), field('Check-In Contact', contact), contactStatus, grid, today, count);
+    // Keep guardians available for contact and profile updates. Adults only
+    // need a row here for eligible rooms, event registration or management.
+    const candidates = household.participants.filter(person => person.relationship !== 'adult' ||
+      person.registered || state.configuration.role === 'admin' || roomOptions(person).length);
+    const title = candidates.every(person => person.relationship === 'child') ?
+      'Choose Kids and Classrooms' : 'Choose Participants and Classrooms';
+    form.append(back, el('h4', title), field('Check-In Contact', contact), contactStatus, grid, today, count);
 
     function refreshRooms() {
       const checked = selection.filter(item => item.include.checked);
@@ -2097,7 +2118,7 @@
         'These participants have no shared authorized contact. Check them in separately.' : '';
     }
 
-    for (const participant of household.participants) {
+    for (const participant of candidates) {
       const section = el('section', null, { 'data-participant-id': participant.id });
       const row = el('div', null, { class: 'classroom-participant' });
       const include = el('input', null, { type: 'checkbox' });
@@ -2157,7 +2178,7 @@
     refreshContacts();
     refreshRooms();
     for (const [personId, name] of allContacts) {
-      if (!household.participants.some(person => person.id === personId))
+      if (!candidates.some(person => person.id === personId))
         form.append(careEditor(household.household_id, personId, name));
     }
     if (selection.length) bind(form, 'Check in selected participants', message, async () => {
