@@ -19,7 +19,6 @@ async function read(query) {
 }
 
 async function showDelivery(org, request) {
-  if (!/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(request)) throw Error();
   const row = await read(client.from('tenant_intake_submissions')
     .select('person_id,submitted_at,request_id').eq('organization_id', org.id)
     .eq('request_id', request).eq('mode', 'lead'));
@@ -48,8 +47,20 @@ async function start() {
   if (location.origin !== 'https://deploy-preview-242--championlifechurch.netlify.app' ||
       cfg?.url !== base || !cfg.publishableKey?.startsWith('sb_publishable_')) throw Error();
   client = window.supabase.createClient(base, cfg.publishableKey, { auth: { detectSessionInUrl: false } });
+  const params = new URLSearchParams(location.search);
+  const request = params.get('request');
+  if (request && !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(request)) throw Error();
+  const slug = params.get('tenant');
+  const previews = { 'remnant-nation': 'Remnant Nation', lockliel: 'LOCKLIEL' };
+  if (slug && !request && params.getAll('tenant').length === 1 && Object.hasOwn(previews, slug)) {
+    tenant.textContent = previews[slug];
+    identity.textContent = 'Public intake · Synthetic contacts only';
+    enableIntake(slug, false);
+    return;
+  }
   const { data: { user }, error } = await client.auth.getUser();
   if (error || !user?.email_confirmed_at || !user.email?.endsWith('@example.test')) {
+    if (request) login.href = '/account/champion-life/sign-in?next=' + encodeURIComponent('/tenant-intake?request=' + request);
     login.hidden = false;
     status.textContent = 'Sign in with a test staff account.';
     return;
@@ -66,8 +77,11 @@ async function start() {
   const org = await read(client.from('organizations').select('id,name,slug').in('slug', ['remnant-nation','lockliel']));
   tenant.textContent = org.name;
   identity.textContent = 'Signed in as ' + user.email;
-  const request = new URLSearchParams(location.search).get('request');
   if (request) return showDelivery(org, request);
+  enableIntake(org.slug, true);
+}
+
+function enableIntake(slug, signedIn) {
 
   status.textContent = '';
   form.hidden = false;
@@ -88,12 +102,19 @@ async function start() {
       const response = await fetch(base + '/rest/v1/rpc/submit_tenant_intake', {
         method: 'POST', redirect: 'error', credentials: 'omit',
         headers: { apikey: cfg.publishableKey, 'content-type': 'application/json' },
-        body: JSON.stringify({ p_slug: org.slug, p_mode: 'lead', p_request: id,
+        body: JSON.stringify({ p_slug: slug, p_mode: 'lead', p_request: id,
           p_first: fields.get('first').trim(), p_last: fields.get('last').trim(), p_email: email }),
       });
       const result = await response.json();
       if (!response.ok || result.accepted !== true || result.request_id !== id || result.handoff !== null) throw Error();
-      location.replace('/tenant-intake?request=' + id);
+      if (signedIn) return location.replace('/tenant-intake?request=' + id);
+      form.reset();
+      form.hidden = true;
+      title.textContent = 'Intake accepted';
+      status.textContent = 'Request ID · ' + id;
+      login.href = '/account/champion-life/sign-in?next=' + encodeURIComponent('/tenant-intake?request=' + id);
+      login.textContent = 'Sign in to verify delivery';
+      login.hidden = false;
     } catch {
       status.textContent = 'Unable to confirm submission. Check the contact details and try again.';
       button.disabled = false;

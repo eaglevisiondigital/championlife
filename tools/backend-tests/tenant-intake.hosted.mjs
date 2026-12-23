@@ -44,7 +44,8 @@ console.log('Verified preview and Auth settings', origin, url, {
 const staff = process.env.GP_INTAKE_PROOF_EMAIL;
 const password = process.env.GP_INTAKE_PROOF_PASSWORD;
 assert.equal(Boolean(staff), Boolean(password), 'Provide both synthetic staff credentials or neither');
-if (staff) assert.match(staff, /^[a-z0-9._+-]+@example\.test$/);
+if (staff) assert(/^[a-z0-9._+-]+@example\.test$/.test(staff), 'Use a synthetic staff address');
+if (process.env.GP_INTAKE_REQUIRE_SIGN_IN === 'true') assert(staff, 'Missing synthetic staff credentials');
 const browser = await chromium.launch();
 try {
   const page = await browser.newPage({ viewport: { width: 1200, height: 840 }, serviceWorkers: 'block' });
@@ -69,6 +70,24 @@ try {
   await page.locator('#password-email').waitFor();
   await page.screenshot({ path: join(dir, '01-sign-in.png'), fullPage: true });
   console.log('PASS Hosted password form with verified isolated configuration');
+  async function submitLead(contact) {
+    await page.getByText('Remnant Nation', { exact: true }).waitFor();
+    await page.getByLabel('First name').fill('Avery');
+    await page.getByLabel('Last name').fill('Preview');
+    await page.getByLabel('Email address').fill(contact);
+    const capture = { fullPage: true, mask: staff ? [page.locator('#identity')] : [] };
+    await page.screenshot({ path: join(dir, '03-submit.png'), ...capture });
+    const submitted = page.waitForResponse(r => r.url() === url + '/rest/v1/rpc/submit_tenant_intake' &&
+      r.request().method() === 'POST');
+    await page.getByRole('button', { name: 'Submit intake' }).click();
+    const response = await submitted;
+    assert.equal(response.status(), 200);
+    assert.equal(await response.request().headerValue('authorization'), null);
+    const request_id = response.request().postDataJSON().p_request;
+    assert.match(request_id, /^[0-9a-f-]{36}$/);
+    return request_id;
+  }
+
   if (staff) {
     await page.locator('#password-email').fill(staff);
     await page.locator('#sign-in-password').fill(password);
@@ -112,25 +131,14 @@ try {
     const contact = 'preview-' + crypto.randomUUID() + '@example.test';
     await page.goto(origin + '/tenant-intake');
     await page.getByText('Signed in as ' + staff, { exact: true }).waitFor();
-    await page.getByText('Remnant Nation', { exact: true }).waitFor();
-    await page.getByLabel('First name').fill('Avery');
-    await page.getByLabel('Last name').fill('Preview');
-    await page.getByLabel('Email address').fill(contact);
-    await page.screenshot({ path: join(dir, '03-submit.png'), fullPage: true });
-    const submitted = page.waitForResponse(r => r.url() === url + '/rest/v1/rpc/submit_tenant_intake' &&
-      r.request().method() === 'POST');
-    await page.getByRole('button', { name: 'Submit intake' }).click();
-    const response = await submitted;
-    assert.equal(response.status(), 200);
-    assert.equal(await response.request().headerValue('authorization'), null);
-    const request_id = response.request().postDataJSON().p_request;
+    const request_id = await submitLead(contact);
     await page.getByRole('heading', { name: 'Lead delivered' }).waitFor();
     assert.equal(new URL(page.url()).searchParams.get('request'), request_id);
     await page.reload();
     for (const value of ['Lead delivered', 'Avery Preview', contact, 'Lead', request_id]) {
       await page.getByText(value, { exact: true }).waitFor();
     }
-    await page.screenshot({ path: join(dir, '04-delivered.png'), fullPage: true });
+    await page.screenshot({ path: join(dir, '04-delivered.png'), fullPage: true, mask: [page.locator('#identity')] });
     console.log('PASS Persisted Lead read back after reload', request_id);
     await page.getByRole('button', { name: 'Sign out' }).click();
     await page.locator('#login').waitFor();
@@ -142,6 +150,21 @@ try {
       request_id, direct, organization: 'remnant-nation', mode: 'lead', tag: 'Lead', verifiedAfterReload: true,
     }, null, 2));
     checkDirect();
+  } else if (process.env.GP_INTAKE_PUBLIC_PROOF === 'true') {
+    await page.goto(origin + '/tenant-intake?tenant=remnant-nation');
+    const contact = 'preview-' + crypto.randomUUID() + '@example.test';
+    const request_id = await submitLead(contact);
+    await page.getByRole('heading', { name: 'Intake accepted' }).waitFor();
+    await page.getByText('Request ID · ' + request_id, { exact: true }).waitFor();
+    await page.screenshot({ path: join(dir, '04-accepted.png'), fullPage: true });
+    console.log('PASS Public intake accepted', request_id);
+    await writeFile(join(dir, 'submission.json'), JSON.stringify({
+      request_id, contact, organization: 'remnant-nation', mode: 'lead', signedIn: false,
+    }, null, 2));
+    await page.goto(origin + '/tenant-intake?request=' + request_id);
+    await page.locator('#login').waitFor();
+    assert.equal(await page.locator('dd').count(), 0);
+    console.log('PASS No receipt details for an anonymous visitor');
   } else {
     console.log('Binding only. No synthetic account was supplied for the signed-in proof.');
   }
