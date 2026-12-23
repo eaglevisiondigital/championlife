@@ -19,23 +19,37 @@ const tidy = path => path.replace(/(?:\/index)?\.html$|\/$/,'');
 // No payment SDK, checkout, authentication, external host or write is needed.
 async function restrict(page) {
   const session = await page.context().newCDPSession(page);
-  let denied = 0;
-  session.on('Fetch.requestPaused', async ({requestId,request}) => {
+  const blocked = [];
+  let unexpected = 0;
+  session.on('Fetch.requestPaused', async ({requestId,request,resourceType}) => {
     const url = new URL(request.url);
     const permitted = request.method==='GET' && url.origin===origin && !url.username && !url.password &&
       !url.search && (routes.some(route=>tidy(route)===tidy(url.pathname)) ||
         ['/preview-status.json','/assets/images/logo-gold.png','/assets/images/sowgo-logo-light.png'].includes(url.pathname));
-    if (!permitted && url.href!==origin+'/favicon.ico') denied++;
+    if (!permitted) {
+      // Netlify can inject a feedback toolbar into deploy previews. Keep
+      // blocking it and the favicon, even on previews that request them.
+      const decoration = request.method==='GET' && (url.href===origin+'/favicon.ico' ||
+        (resourceType==='Script' && (url.origin==='https://netlify.live' ||
+          (url.origin===origin && url.pathname.startsWith('/.netlify/')))));
+      if (!decoration) unexpected++;
+      const info = {host:url.hostname, path:url.pathname.slice(0,100),resourceType,decoration};
+      blocked.push(info);
+      console.log('Blocked before network',JSON.stringify(info));
+    }
     try {
       if (permitted) await session.send('Fetch.continueRequest',{requestId});
       else await session.send('Fetch.failRequest',{requestId,errorReason:'BlockedByClient'});
     } catch {
-      if (!page.isClosed()) denied++;
+      if (!page.isClosed()) unexpected++;
     }
   });
   await session.send('Network.setCacheDisabled',{cacheDisabled:true});
   await session.send('Fetch.enable',{patterns:[{urlPattern:'*'}]});
-  return () => assert.equal(denied,0,'Unexpected request from donor page');
+  return () => {
+    assert.equal(unexpected,0,'Unexpected request from donor page');
+    return blocked;
+  };
 }
 
 function evidence(response) {
@@ -132,7 +146,7 @@ if (process.argv[1]===fileURLToPath(import.meta.url)) {
     const page = await browser.newPage({serviceWorkers:'block'});
     const checkRequests = await restrict(page);
     const result = await verifyPartners(page,process.env.EXPECTED_SHA,'partner-evidence',240000);
-    checkRequests();
+    result.blockedBeforeNetwork = checkRequests();
     await writeFile('partner-evidence/verification.json',JSON.stringify(result,null,2)+'\n');
     console.log('PASS PR 237 partner format',result.after.commit,'4 routes, 8 screenshots');
   } finally {
