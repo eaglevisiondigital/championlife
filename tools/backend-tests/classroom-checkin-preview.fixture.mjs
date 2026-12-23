@@ -9,6 +9,7 @@ const migration = file => source(`supabase/migrations/${file}`);
 const dbOptions = { extensions: { pgcrypto } };
 const id = n => `76000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const allowedRpcs = new Set([
+  'classroom_kiosk_pair', 'classroom_kiosk',
   'team_serving_workspace', 'serve_teams_context', 'serve_teams', 'outreach_registration_workspace', 'outreach_volunteer_workspace',
   'family_hub', 'serve_member_context', 'guest_team_context', 'partner_platform_context', 'staff_workspace_context', 'shared_platform_context',
   'classroom_contact_household', 'classroom_account_notices', 'classroom_planning_center_import',
@@ -231,13 +232,17 @@ async function seedCheckIn(db) {
   `, [organization, sessions.event, otherHousehold, people.eventChild]);
 }
 
-export async function createClassroomPreviewFixture({ staffNavigation = false } = {}) {
+export async function createClassroomPreviewFixture({ staffNavigation = false, championCampus = false } = {}) {
   const db = new PGlite(dbOptions);
   try {
     await init(db);
     await db.exec(await source('supabase/bootstrap/automatic-rls.sql'));
     assert(classroomCheckinMigrationOrder.includes('20261210121000_classroom_puppet_skits.sql'), 'Teacher resource migrations are registered');
+    // For the upgrade proof, replay the forward migration over existing
+    // campus data. Keep the older multi-campus fixture for regression tests.
+    const upgrades = classroomCheckinMigrationOrder.filter(file => file.startsWith('20261223'));
     for (const file of nmiMigrationOrder) {
+      if (championCampus && upgrades.includes(file)) continue;
       try {
         await db.exec(await migration(file));
       } catch (error) {
@@ -247,6 +252,16 @@ export async function createClassroomPreviewFixture({ staffNavigation = false } 
     if (staffNavigation) await db.exec(await source('supabase/release/team-serving-access-forward-candidate.sql'));
     await seedPeople(db);
     await seedCheckIn(db);
+    if (championCampus) {
+      await db.query("update public.organizations set slug='original-synthetic-church' where slug='champion-life'");
+      await db.query("update public.organizations set slug='champion-life',name='Champion Life Church' where id=$1", [organization]);
+      await db.query(`update private.classroom_campuses set latitude=30.4399,longitude=-97.7609,
+        name='Fort Walton Beach' where id in ($1,$2)`, [campuses.main, campuses.foreign]);
+      await db.query(`update private.classroom_sessions set starts_at=now()+interval '2 hours' where id<>$1`, [sessions.service]);
+      await db.query(`update private.classroom_sessions set starts_at=now()+interval '30 minutes',
+        opens_minutes_before=120,name='Kids Service' where id=$1`, [sessions.service]);
+      for (const file of upgrades) await db.exec(await migration(file));
+    }
     const functions = (await db.query(`
       select proname, proargnames, proargtypes::regtype[] as argtypes
       from pg_proc where pronamespace = 'public'::regnamespace and prokind = 'f'

@@ -48,7 +48,7 @@ for (const cfg of [null, previewConfiguration(valid, production),previewConfigur
 const manifest = JSON.parse(await readFile(path.join(root, 'tools/site-build/public-files.json')));
 withoutServeTeamsFiles(manifest);
 const peopleRoutes = ['family-hub.html', 'member-intake.html', 'staff-member-intake.html', 'staff-serving.html'];
-const classroomRoutes = ['classroom-check-in.html', 'staff-classroom-check-in.html', 'staff-classroom-import.html'];
+const classroomRoutes = ['classroom-check-in.html', 'classroom-kiosk.html', 'staff-classroom-check-in.html', 'staff-classroom-import.html'];
 for (const file of [...peopleRoutes, ...classroomRoutes, 'serve-teams.html', 'my-serving.html']) {
   assert(manifest.includes(file), file);
   const page = new JSDOM(await readFile(path.join(root, file), 'utf8'), { url: 'https://example.test/' + file });
@@ -125,6 +125,22 @@ for (const file of await inventory(path.join(root, 'dist'))) {
     assert(!text.includes(production.url), 'Production backend reference in preview: ' + file);
     assert(!/sb_secret_|-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/.test(text), 'Privileged credential pattern in ' + file);
   }
+}
+
+// The successor is authorized only on PR 265. Keep tenant sign-in and
+// never fall back to the original walkthrough or a branch deploy.
+for (const [context, id, expected] of [
+  ['deploy-preview', 265, 'isolated-preview'], ['deploy-preview', 218, 'blocked'], ['branch-deploy', 265, 'blocked']
+]) {
+  const result = await buildSite({ root, env: {
+    CONTEXT: context, NETLIFY: 'true', HEAD: 'codex/kids-geofence-tablet-kiosk',
+    DEPLOY_PRIME_URL: `https://deploy-preview-${id}--championlifechurch.netlify.app`
+  } });
+  assert.equal(result.backend, expected);
+  const config = await readFile(path.join(root, 'dist', configPath), 'utf8');
+  assert.equal(config.includes('https://eoaewbocjejdiljemoht.supabase.co'), expected !== 'blocked');
+  assert(!config.includes(production.url));
+  assert.match(await readFile(path.join(root, 'dist/_redirects'), 'utf8'), /discipleship-login.html \/tenant-account-legacy.html 200!/);
 }
 
 const kidsPreview = await buildSite({ root, env: {

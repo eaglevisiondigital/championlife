@@ -7,6 +7,7 @@ on:
       - 'staff-classroom-*.html'
       - 'staff-finish-signup.html'
       - 'classroom-check-in.html'
+      - 'classroom-kiosk.html'
       - 'assets/js/*classroom-checkin*'
       - 'assets/js/staff-finish-signup.js'
       - 'assets/css/*classroom-checkin*'
@@ -55,12 +56,16 @@ jobs:
         env:
           CONTEXT: deploy-preview
           NETLIFY: "true"
-          DEPLOY_PRIME_URL: https://deploy-preview-218--championlifechurch.netlify.app
+          DEPLOY_PRIME_URL: https://deploy-preview-${{ github.event.pull_request.number }}--championlifechurch.netlify.app
           HEAD: ${{ github.head_ref }}
         run: |
           node tools/site-build/build.mjs
           node tools/backend-tests/classroom-staff-password.test.mjs
           node tools/backend-tests/classroom-checkin-family.test.mjs
+          node tools/backend-tests/classroom-geofence.test.mjs
+          node tools/backend-tests/classroom-kiosk.test.mjs
+          node tools/backend-tests/classroom-room-comparison.test.mjs
+          node --test tools/backend-tests/classroom-care-colors.test.mjs tools/backend-tests/classroom-family-brand.dom.mjs tools/backend-tests/classroom-room-logos.dom.mjs
           node tools/backend-tests/classroom-checkin-participant.test.mjs
           node tools/backend-tests/classroom-planning-center-import.test.mjs
           node tools/backend-tests/classroom-contact-email-worker.test.mjs
@@ -105,7 +110,14 @@ jobs:
           done
           echo 'Netlify did not provide a ready Deploy Preview for this commit.' >&2
           exit 1
+      - name: Check the public Kids preview connection and sign-in screens
+        if: github.event.pull_request.number == 265 && github.head_ref == 'codex/kids-geofence-tablet-kiosk'
+        env:
+          CLASSROOM_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          CLASSROOM_PROOF_OUTPUT: ${{ runner.temp }}/classroom-preview.json
+        run: node tools/backend-tests/classroom-preview-connection.mjs
       - name: Exercise the deployed pages with synthetic accounts and disposable SQL
+        if: always() && steps.preview.outcome == 'success'
         env:
           CLASSROOM_PREVIEW_URL: ${{ steps.preview.outputs.url }}
           CLASSROOM_PREVIEW_ALIAS: ${{ steps.preview.outputs.alias }}
@@ -119,7 +131,17 @@ jobs:
           name: classroom-checkin-proof-${{ github.event.pull_request.head.sha }}
           path: |
             ${{ runner.temp }}/classroom-*.json
-            ${{ runner.temp }}/classroom-*.pdf
+            ${{ runner.temp }}/classroom-hosted-*.pdf
+            ${{ runner.temp }}/classroom-hosted-*.png
+            ${{ runner.temp }}/classroom-preview-*.png
+      - name: Save the local browser captures separately
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: classroom-local-captures-${{ github.event.pull_request.head.sha }}
+          path: |
+            ${{ runner.temp }}/classroom-local-*.pdf
+            ${{ runner.temp }}/classroom-local-*.png
       - name: Require the local browser run to pass
         if: always() && steps.local-browser.outcome == 'failure'
         run: exit 1

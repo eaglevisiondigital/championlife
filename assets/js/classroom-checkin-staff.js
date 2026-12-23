@@ -15,7 +15,7 @@
   const requested = new URLSearchParams(location.search);
   const time = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
   const calendar = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' });
-  const calendarDay = value => value ? calendar.format(new Date(value)) : '—';
+  const calendarDay = value => value ? calendar.format(new Date(value)) : 'Date unavailable';
   const roomEligibilityFields = ['min_age', 'max_age', 'min_age_months', 'max_age_months', 'min_grade', 'max_grade'];
   const cardContents = new WeakMap();
   const state = {
@@ -26,6 +26,13 @@
   };
 
   if (!workspace || !printer) return;
+  const artwork = siteSlug === 'champion-life' && window.ClassroomCheckinTenantArtwork?.[siteSlug]?.screenLogos;
+  const loginBrand = el('div', null, { class: 'portal-brand' });
+  if (artwork) {
+    document.body.dataset.portalBrand = 'kids';
+    // The staff portal mounts the authenticated header only after checking access.
+    loginBrand.append(el('img', null, { src: artwork.crown, alt: 'Champion Kids' }));
+  }
   const standaloneSignIn = signIn.getAttribute('href') === 'staff-finish-signup.html';
   if (!standaloneSignIn) signIn.href = `discipleship-login.html?${new URLSearchParams({ next: location.pathname + location.search + location.hash })}`;
 
@@ -64,14 +71,12 @@
     return section;
   }
 
-  // Screen artwork follows the room name. Printed tags use the saved room settings.
+  // Reserve the crown for the top bar. Printed labels follow their own room settings.
   function withRoomLogo(node, name = node.textContent, slug = state.organization?.slug) {
     if (siteSlug !== 'champion-life' || slug !== siteSlug) return node;
     const room = name.trim().replace(/\s+/g, ' ');
-    const key = /^(infants?|nursery|toddlers?|early elementary|k *[-–] *2)$/i.test(room) ? 'lion'
-      : /^(upper elementary|3 *[-–] *5|level up)$/i.test(room) ? 'crown' : null;
-    if (!key) return node;
-    const src = window.ClassroomCheckinTenantArtwork?.[slug]?.screenLogos?.[key];
+    if (!/^(infants?|nursery|toddlers?|preschool|pre-?k|early elementary|k *[-–] *2|upper elementary|3 *[-–] *5|level up)$/i.test(room)) return node;
+    const src = window.ClassroomCheckinTenantArtwork?.[slug]?.screenLogos?.lion;
     if (src) {
       const logo = el('img', null, { class: 'classroom-room-logo', src, alt: '' });
       logo.addEventListener('error', () => logo.remove());
@@ -153,8 +158,14 @@
     return profileForRoom(state.organization.id, householdId, personId, name, child);
   }
 
-  function staffingText(staff = {}) {
-    return `Teacher: ${staff.teacher || 'Unassigned'} · Helper: ${staff.helper || 'Unassigned'} · Check-in: ${staff.check_in || '—'}`;
+  function staffingNames(staff = {}) {
+    const names = el('dl', null, { class: 'classroom-staffing' });
+    for (const [role, name] of [['Teacher', staff.teacher], ['Helper', staff.helper], ['Check-In', staff.check_in]]) {
+      const entry = el('div');
+      entry.append(el('dt', role), el('dd', name || (role === 'Check-In' ? 'Not recorded' : 'Unassigned')));
+      names.append(entry);
+    }
+    return names;
   }
 
   function staff(action, payload = {}) {
@@ -196,6 +207,7 @@
     state.configuration = null;
     state.station = null;
     state.session = null;
+    if (artwork) account.before(loginBrand);
     workspace.replaceChildren();
     workspaceName.textContent = 'Staff Workspace';
   }
@@ -216,6 +228,161 @@
         station: state.station?.id, session: state.session?.id
       }));
     } catch { /* Private browsing may disable storage. Check-in still works. */ }
+  }
+
+  function stationContext() {
+    const campus = state.configuration.campuses.find(item => item.id === state.station.campus_id);
+    return { time_zone: campus?.time_zone, starts_at: state.session?.starts_at };
+  }
+
+  function stationHeading(title, badge) {
+    const header = el('header', null, { class: 'station-heading' });
+    const identity = el('div');
+    const context = stationContext();
+    const service = context.starts_at && new Intl.DateTimeFormat('en-US', {
+      timeZone: context.time_zone, hour: 'numeric', minute: '2-digit'
+    }).format(new Date(context.starts_at));
+    identity.append(el('h2', title), el('small', [service, state.session?.name, state.station.name].filter(Boolean).join(' · ')));
+    header.append(identity);
+    if (badge) header.append(el('span', badge, { class: 'station-pill' }));
+    return header;
+  }
+
+  // Browsers cannot report a label printer's status. Remember only this
+  // operator's destination hint and the time they checked a real test label.
+  function printerCheck(station) {
+    const key = `${deviceKey()}:${state.organization.id}:${station.id}:printer`;
+    const { time_zone: zone } = state.configuration.campuses.find(c => c.id === station.campus_id);
+    const day = new Intl.DateTimeFormat('en-US', { timeZone: zone });
+    const clock = new Intl.DateTimeFormat('en-US', { timeZone: zone, hour: 'numeric', minute: '2-digit' });
+    const saved = remembered(key);
+    const section = el('section', null, { class: 'station-printer', 'aria-label': 'Label printer' });
+    const heading = el('div');
+    const readiness = el('strong', '', { role: 'status' });
+    const message = feedback();
+    const destination = input('text', { maxlength: 80, placeholder: 'Choose in the print dialog' });
+    destination.value = typeof saved.name === 'string' ? saved.name : '';
+    const check = el('div', null, { class: 'classroom-actions', hidden: true });
+    const actions = el('div', null, { class: 'classroom-actions' });
+    let checked = saved.checked;
+    function update() {
+      const ready = Number.isFinite(checked) && checked <= Date.now() && day.format(checked) === day.format(Date.now());
+      readiness.textContent = ready ? 'Printer Ready · Staff checked at ' + clock.format(checked) : 'Printer Not Checked';
+      readiness.dataset.ready = String(ready);
+    }
+    function store(time) {
+      checked = time;
+      update();
+      try { localStorage.setItem(key, JSON.stringify({ name: destination.value.trim(), checked })); }
+      catch { message.textContent = 'This browser could not save the printer check.'; }
+    }
+    function resetCheck() {
+      check.hidden = true;
+      message.textContent = '';
+      store(null);
+    }
+    destination.addEventListener('input', resetCheck);
+    destination.addEventListener('keydown', event => {
+      // In station settings, Enter must not also save the organization's policy.
+      if (event.key === 'Enter') event.preventDefault();
+    });
+    const test = button('Print Test Label', () => void run(test, message, async () => {
+      resetCheck();
+      const name = destination.value;
+      const sample = printer.labels({
+        created_at: new Date().toISOString(),
+        participants: [{ name: 'TEST LABEL', room_name: station.name }]
+      }, state.organization.slug, false, { time_zone: zone });
+      sample.classList.add('station-test-label');
+      sample.querySelector('.classroom-participant-label').append(
+        el('p', 'Check that all four edges are visible.', { class: 'classroom-print-notes' }));
+      await printer.print(sample);
+      if (!section.isConnected || destination.value !== name) return;
+      check.hidden = false;
+      message.textContent = 'Did one clear label come out of the right printer?';
+      confirm.focus({ preventScroll: true });
+    }));
+    const confirm = button('Yes, Label Printed', () => {
+      check.hidden = true;
+      message.textContent = 'Check the destination again if you change printers.';
+      store(Date.now());
+    });
+    const retry = button('No Label or Poor Print', () => {
+      resetCheck();
+      message.textContent = 'Check the label roll and the selected printer, then print another test.';
+    }, { class: 'classroom-secondary-action' });
+    check.append(confirm, retry);
+    actions.append(test, button('Reset Check', resetCheck, { class: 'classroom-secondary-action' }));
+    heading.append(el('h3', 'Label Printer'), readiness);
+    section.append(heading, field('Printer name on this device', destination),
+      el('small', '4 × 2.25 in · Select this printer in the browser print dialog each time.'),
+      actions, message, check);
+    update();
+    const timer = setInterval(() => {
+      if (section.isConnected) update();
+      else clearInterval(timer);
+    }, 60000);
+    state.timers.push(timer);
+    return section;
+  }
+
+  function servicePicker(start) {
+    const section = panel(null, 'station-panel station-service');
+    const campus = state.station.campus_id;
+    const brand = artwork && state.organization.slug === siteSlug;
+    const { time_zone: timeZone } = stationContext();
+    const date = new Intl.DateTimeFormat('en-US', { timeZone, weekday: 'long', month: 'long', day: 'numeric' });
+    const clock = new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', minute: '2-digit' });
+    const sessions = state.configuration.sessions.filter(item => item.campus_id === campus)
+      .sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at));
+    const roomCount = state.configuration.rooms.filter(room => room.campus_id === campus && room.active !== false).length;
+    const title = brand ? 'Champion Kids' : state.organization.name;
+    const header = stationHeading(title + ' Check-In', 'Station Open');
+    const subtitle = el('p');
+    const choices = el('div', null, { class: 'station-options', role: 'group', 'aria-label': 'Choose a service' });
+    const info = el('div', null, { class: 'classroom-actions' });
+    info.append(el('span', 'Active Classrooms · ' + roomCount, { class: 'station-pill' }),
+      el('span', 'Staff Signed In', { class: 'station-pill' }));
+    let selection;
+    function opens(service) { return Date.parse(service.starts_at) - service.opens_minutes_before * 60_000; }
+    function available(service, now) { return now >= opens(service) && now < Date.parse(service.ends_at); }
+    const launch = button('Start Check-In', () => {
+      if (selection && available(selection, Date.now())) start(selection.id);
+      else render();
+    }, { class: 'campaign-gold classroom-primary-action' });
+    function choose(service) {
+      selection = service;
+      for (const option of choices.children) {
+        const selected = option.value === service?.id;
+        option.setAttribute('aria-pressed', String(selected));
+        option.lastChild.textContent = option.disabled ? 'Not Yet Open' : selected ? '✓ Selected' : 'Tap to Select';
+      }
+      launch.disabled = !selection;
+    }
+    function render() {
+      const now = Date.now();
+      const upcoming = sessions.filter(item => Date.parse(item.ends_at) > now);
+      const options = upcoming.filter(item => available(item, now) || date.format(Date.parse(item.starts_at)) === date.format(Date.parse(upcoming[0].starts_at)));
+      subtitle.textContent = options.length ? date.format(Date.parse(options[0].starts_at)) + ' · Choose the service for check-in.' :
+        'No upcoming services are scheduled at this campus.';
+      const focused = document.activeElement?.value;
+      choices.replaceChildren();
+      for (const item of options) {
+        const open = available(item, now);
+        const option = button(null, () => choose(item), { value: item.id, disabled: !open });
+        option.append(el('small', item.name), el('strong', clock.format(Date.parse(item.starts_at))),
+          el('span', open ? 'Check-In Is Open' : 'Opens at ' + clock.format(opens(item))),
+          el('span', null, { class: 'station-pill' }));
+        choices.append(option);
+        if (focused === item.id) option.focus({ preventScroll: true });
+      }
+      const active = options.filter(item => available(item, now));
+      choose(active.includes(selection) ? selection : active[0]);
+    }
+    section.append(header, el('h3', 'Welcome to ' + title), subtitle, choices, info, printerCheck(state.station), launch);
+    render();
+    state.timers.push(setInterval(render, 30_000));
+    return section;
   }
 
   function renderShell() {
@@ -310,7 +477,14 @@
       if (administrator) manage.href = dailyLink() + '&view=manage';
       showResources();
       if (state.session) renderStation(operation);
-      else if (state.station && sessions.options.length === 1) {
+      else if (state.station?.mode === 'volunteer' && configuration.role !== 'allergy_roster') {
+        operation.append(servicePicker(id => {
+          sessions.value = id;
+          chooseSession();
+          rememberStation();
+          operation.querySelector('input[type="search"]')?.focus();
+        }));
+      } else if (state.station && sessions.options.length === 1) {
         operation.append(el('p', 'No sessions are scheduled for this station.', { class: 'classroom-muted' }));
       }
     }
@@ -392,6 +566,7 @@
         signIn.hidden = false;
         return;
       }
+      loginBrand.remove();
       accountEmail.textContent = user.email || '';
       account.hidden = false;
       const organizations = await rpc('classroom_checkin_context');
@@ -438,10 +613,49 @@
     }[participant.status] || participant.status?.replaceAll('_', ' ');
   }
 
+  function kioskPairing() {
+    const section = details('Tablet Kiosk');
+    const message = feedback();
+    const code = el('strong', null, { id: 'classroom-kiosk-code' });
+    const actions = el('div', null, { class: 'classroom-actions' });
+    let expiry;
+
+    async function pair(revoke) {
+      issue.disabled = disconnect.disabled = true;
+      code.textContent = '';
+      clearTimeout(expiry);
+      try {
+        const result = await rpc('classroom_kiosk_pair', {
+          p_organization: state.organization.id, p_station: state.station.id,
+          p_session: state.session.id, p_revoke: revoke
+        });
+        if (revoke) {
+          message.textContent = 'The tablet and any unused code for this session are disconnected.';
+          return;
+        }
+        code.textContent = result.code;
+        message.textContent = 'Enter this code once on the tablet within five minutes.';
+        expiry = setTimeout(() => {
+          code.textContent = '';
+          message.textContent = 'This code has expired.';
+        }, Math.max(0, Date.parse(result.expires_at) - Date.now()));
+      } finally {
+        issue.disabled = disconnect.disabled = false;
+      }
+    }
+
+    const issue = button('Get Station Code', () => void run(issue, message, () => pair(false)));
+    const disconnect = button('Disconnect Tablet', () => void run(disconnect, message, () => pair(true)));
+    actions.append(issue, disconnect, code, message);
+    section.append(el('p', 'Open /classroom-kiosk.html on the tablet. A new code disconnects the previous tablet for this station.'), actions);
+    return section;
+  }
+
   function renderStation(container) {
     const allergyAccess = state.configuration.role === 'allergy_roster';
     const volunteer = state.station.mode === 'volunteer';
-    const roster = panel(volunteer && !allergyAccess ? 'Attendance & security' : 'Classroom roster');
+    const roster = panel(volunteer && !allergyAccess ? 'Attendance & Security' : 'Classroom Roster');
+    roster.id = 'classroom-roster';
     if (state.station.room_id) {
       const room = state.configuration.rooms.find(item => item.id === state.station.room_id);
       if (room) withRoomLogo(roster.querySelector('h2'), room.name);
@@ -453,43 +667,64 @@
     const scope = state.scope;
     const allergies = allergyRosterPanel(title, loseAccess);
     let roomStaff = {};
-    const rosterStaff = el('p', null, { class: 'classroom-muted' });
+    const rosterStaff = el('div');
     roster.append(rosterStaff);
-    const printRoster = button('Print classroom roster', () => void run(printRoster, reportStatus, async () => {
+    const printRoster = button('Print Classroom Roster', () => void run(printRoster, reportStatus, async () => {
       const rows = await readRoster();
-      await printer.print(printer.roster(title, rows, statusName, roomStaff));
+      const staff = allergyAccess ? {} : await walkthrough('room_staff', atStation());
+      await printer.print(printer.roster(title, rows, statusName, staff, stationContext()));
     }));
     reportActions.append(printRoster);
-    roster.append(reportActions, reportStatus);
+    roster.append(reportActions, reportStatus, allergies.section);
 
     if (allergyAccess) {
-      container.append(roster, allergies.section);
+      container.append(roster);
       void allergies.refresh();
       state.timers.push(setInterval(allergies.refresh, 4000));
       return;
     }
 
-    const manual = button('Refresh roster', () => void run(manual, reportStatus, refresh));
+    const setup = details('Label Printer · ' + state.station.name);
+    setup.className = 'station-printer-daily';
+    setup.append(printerCheck(state.station));
+    container.append(kioskPairing(), setup);
+    const manual = button('Refresh Roster', () => void run(manual, reportStatus, refresh));
     reportActions.append(manual);
-    roster.append(list);
-    const work = stationWorkspace(volunteer);
+    const clock = new Intl.DateTimeFormat('en-US', {
+      timeZone: stationContext().time_zone, weekday: 'long', hour: 'numeric', minute: '2-digit'
+    });
+    const rosterTime = el('time', clock.format(new Date(state.session.starts_at)), {
+      datetime: state.session.starts_at, class: 'roster-service'
+    });
+    roster.querySelector('h2').after(rosterTime);
+    roster.append(el('h3', 'All Participants'), el('p',
+      'At pickup, choose Verify checkout. Match the family tag and confirm who is taking the child home.',
+      { class: 'classroom-muted' }), list);
+    const work = stationWorkspace(volunteer, () => roomStaff);
     if (volunteer) {
       const [search, ...arrivalPanels] = work.panels;
-      container.append(search, familyCheckout(refresh), ...arrivalPanels, roster, allergies.section);
+      container.append(search, familyCheckout(refresh), ...arrivalPanels, roster);
     }
-    else container.append(roster, allergies.section, ...work.panels);
-    const roomCount = el('p', '', { role: 'status' });
-    const board = panel('Attendance board');
-    const report = panel('Sunday at a glance');
+    else {
+      const add = button('Add Walk-In', () => {
+        const search = work.panels[0];
+        search.scrollIntoView({ block: 'start' });
+        search.querySelector('input[type=search]').focus({ preventScroll: true });
+      });
+      reportActions.append(add);
+      container.append(roster, ...work.panels);
+    }
+    const roomCount = el('div', null, { role: 'status', class: 'classroom-room-totals' });
+    const board = panel('Attendance Board');
+    const report = panel('Sunday at a Glance');
     if (!volunteer) {
-      roster.id = 'classroom-roster';
       board.id = 'attendance-board';
       report.id = 'sunday-report';
       const sections = [roster, board, report];
       const navigation = el('nav', null, { class: 'classroom-actions', 'aria-label': 'Classroom views' });
       navigation.append(...sections.map(section => el('a', section.querySelector('h2').textContent,
         { href: '#' + section.id })));
-      roster.insertBefore(roomCount, list);
+      roster.insertBefore(roomCount, rosterStaff);
       container.prepend(navigation);
       container.append(board, report);
       sections.find(section => '#' + section.id === location.hash)?.scrollIntoView();
@@ -522,17 +757,29 @@
         if (signature !== state.rosterSignature) {
           state.rosterSignature = signature;
           renderRoster(list, rows, refresh, volunteer ? work.openArrival : null);
+          work.updateArrivalNotices(rows);
         }
         if (volunteer) await work.refreshQueue();
-        else {
-          roomStaff = await walkthrough('room_staff', atStation());
-          if (scope !== state.scope) return;
-          rosterStaff.textContent = staffingText(roomStaff[state.station.room_id]);
+        if (scope !== state.scope) return;
+        const assignments = await walkthrough('room_staff', atStation());
+        if (scope !== state.scope) return;
+        if (volunteer) {
+          for (const group of list.querySelectorAll('[data-room-id]')) {
+            const room = group.dataset.roomId;
+            const staff = group.querySelector('.classroom-staffing');
+            if (!staff) group.querySelector('h3').after(staffingNames(assignments[room]));
+            else if (JSON.stringify(assignments[room]) !== JSON.stringify(roomStaff[room])) staff.replaceWith(staffingNames(assignments[room]));
+          }
+        } else {
+          if (!rosterStaff.childElementCount || JSON.stringify(assignments) !== JSON.stringify(roomStaff)) {
+            rosterStaff.replaceChildren(staffingNames(assignments[state.station.room_id]));
+          }
           const summary = await rpc('classroom_attendance_summary', {
             p_organization: state.organization.id, p_station: state.station.id, p_session: state.session.id
           });
-          if (scope === state.scope) renderAttendanceSummary(roomCount, board, report, summary, roomStaff);
+          if (scope === state.scope) renderAttendanceSummary(roomCount, board, report, summary, assignments);
         }
+        roomStaff = assignments;
       } catch (error) {
         if (scope === state.scope) {
           reportStatus.textContent = errorMessage(error);
@@ -553,25 +800,33 @@
     const signature = JSON.stringify([summary, roomStaff]);
     if (board.dataset.summary === signature) return;
     board.dataset.summary = signature;
-    roomCount.textContent = `${summary.room?.checked_in ?? 0} checked in · ${summary.room?.picked_up ?? 0} picked up · ${summary.room?.expected ?? 0} expected`;
+    roomCount.replaceChildren(summary.room ? roomOverview(summary.room) : el('p', 'Room totals unavailable.'));
     const roomRows = summary.rooms.map(room => [
-      withRoomLogo(el('span', room.name)), room.checked_in, room.picked_up, room.expected,
-      roomCapacity(room), staffingText(roomStaff[room.id])
+      roomChip(room.name), room.checked_in, room.picked_up, room.expected,
+      roomCapacity(room), staffingNames(roomStaff[room.id])
     ]);
-    board.replaceChildren(el('h2', 'Attendance board'),
-      el('p', `${summary.checked_in} kids checked in`, { role: 'status' }),
-      el('p', sundayComparison(summary.service_check_ins, summary.prior_service_check_ins, summary.prior_sunday, ' for this service time')),
-      attendanceTable(['Classroom', 'Checked in', 'Picked up', 'Expected', 'Capacity', 'Staff'], roomRows));
+    const boardHeader = el('header', null, { class: 'kids-report-header' });
+    const service = el('div');
+    const serviceTime = new Intl.DateTimeFormat('en-US', {
+      dateStyle: 'medium', timeStyle: 'short', timeZone: stationContext().time_zone
+    });
+    service.append(el('h2', 'Attendance Board'), el('span', state.session.name + ' · ' + serviceTime.format(new Date(state.session.starts_at))));
+    boardHeader.append(service, el('strong', `${summary.checked_in} ${summary.checked_in === 1 ? 'child' : 'kids'} checked in`, { role: 'status' }));
+    board.replaceChildren(boardHeader,
+      attendanceTable(['Classroom', 'Checked In', 'Picked Up', 'Expected', 'Capacity', 'Staff'], roomRows),
+      el('p', sundayComparison(summary.service_check_ins, summary.prior_service_check_ins, summary.prior_sunday, ' for this service time'),
+        {class: 'kids-comparison'}));
 
     const daily = summary.report;
     const percentage = daily.check_ins ? Math.round(100 * daily.prechecked / daily.check_ins) : 0;
     const serviceRows = daily.services.map(service => [service.name, service.check_ins]);
-    const dailyRooms = daily.rooms.map(room => [room.name, room.check_ins]);
+    const dailyRooms = daily.rooms.map(room => [room.name, room.check_ins, room.allergies ?? '', room.peak ?? '', room.capacity ?? '']);
     const exportButton = button('Export CSV', () => {
       const csv = [
-        ['Date', 'Type', 'Name', 'Check-ins'],
-        ...serviceRows.map(([name, count]) => [summary.date, 'Service', name, count]),
-        ...dailyRooms.map(([name, count]) => [summary.date, 'Classroom', name, count])
+        ['Date', 'Type', 'Name', 'Check-ins', 'Allergies', 'Peak', 'Capacity', 'Families', 'First-Time Families', 'App Pre-Check (%)'],
+        [summary.date,'Day','All Services',daily.check_ins,'','','',daily.families,daily.first_time_families ?? '',percentage],
+        ...serviceRows.map(([name, count]) => [summary.date, 'Service', name, count, '', '', '', '', '', '']),
+        ...dailyRooms.map(row => [summary.date, 'Classroom', ...row, '', '', ''])
       ].map(row => row.map(value => {
         const field = String(value);
         const safe = /^[=+@\-\t\r]/.test(field) ? "'" + field : field;
@@ -582,28 +837,66 @@
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     });
-    report.replaceChildren(el('h2', 'Sunday at a glance'), el('p', calendarDay(summary.date)),
-      el('p', `${daily.check_ins} check-ins · ${daily.families} families · ${percentage}% pre-checked in on the app`),
-      el('p', sundayComparison(daily.check_ins, daily.prior_sunday_check_ins, summary.prior_sunday)),
-      exportButton, attendanceTable(['Service', 'Check-ins'], serviceRows),
-      attendanceTable(['Classroom', 'Check-ins'], dailyRooms.map(([name, count]) => [withRoomLogo(el('span', name)), count])));
+    const header = el('header', null, { class: 'kids-report-header' });
+    const title = el('div');
+    title.append(el('h2','Sunday at a Glance'),el('span',calendarDay(summary.date)));
+    header.append(title, exportButton);
+    const totals = el('dl', null, { class: 'kids-report-totals' });
+    for (const [label, value] of [['Check-Ins', daily.check_ins], ['Families', daily.families],
+      ['First-Time Families', daily.first_time_families], ['Pre-Checked in on App', percentage + '%']]) {
+      const metric = el('div');
+      metric.append(el('dt', label), el('dd', value ?? 'Unavailable'));
+      totals.append(metric);
+    }
+    const services = el('div', null, { class: 'kids-service-bars' });
+    const max = Math.max(1, ...daily.services.map(service => service.check_ins));
+    for (const [name, count] of serviceRows) {
+      const row = el('div');
+      row.append(el('span', name), el('strong', count), el('progress', null, {max, value:count, 'aria-label':name}));
+      services.append(row);
+    }
+    const peaks = daily.rooms.filter(room => room.capacity && room.peak >= room.capacity).map(room => room.name);
+    report.replaceChildren(header, totals, el('h3', 'Check-Ins by Service'), services,
+      attendanceTable(['Classroom', 'Check-Ins', 'Allergies', 'Peak'], dailyRooms.map(([name, count, allergies, peak, capacity]) =>
+        [withRoomLogo(el('span', name)), count, allergies || '0', capacity ? peak + '/' + capacity + (peak >= capacity ? ' full' : '') : peak])),
+      el('p', sundayComparison(daily.check_ins, daily.prior_sunday_check_ins, summary.prior_sunday), {class:'kids-comparison'}),
+      el('a', 'View pickup counts by classroom · ' + state.session.name, { href: '#attendance-board' }));
+    if (peaks.length) report.append(el('p', 'Rooms that reached capacity today include ' + peaks.join(', ') + '. Review staffing before the next service.'));
   }
 
   function sundayComparison(current, previous, date, scope = '') {
+    if (!date || current == null) return 'Prior Sunday comparison unavailable.';
     date = calendarDay(date);
-    if (previous == null) return `No prior-Sunday service data${scope} (${date}).`;
+    if (previous == null) return `No matching service${scope} on Sunday, ${date}.`;
     const delta = current - previous;
-    return `Compared with Sunday ${date}${scope}: ${current} vs. ${previous} check-ins (${delta > 0 ? '+' : ''}${delta}).`;
+    return `${current} ${current === 1 ? 'check-in' : 'check-ins'}${scope} vs. ${previous} on Sunday, ${date} (${delta > 0 ? '+' : ''}${delta}).`;
   }
 
-  function roomCapacity(room) {
-    if (room.capacity == null) return 'Capacity not configured';
-    const capacity = el('div');
-    const open = room.capacity - room.checked_in;
-    const availability = open > 0 ? `${open} spots left` : open === 0 ? 'Full' : `${-open} over capacity`;
-    capacity.append(el('progress', null, { max: room.capacity, value: Math.min(room.capacity, room.checked_in),
-      'aria-label': `Occupancy for ${room.name}` }),
-      el('span', `${room.checked_in}/${room.capacity} · ${availability}`));
+  function roomOverview(room) {
+    const totals = el('div', null, { class: 'classroom-overview' });
+    const counts = [room.checked_in + ' checked in'];
+    if (room.picked_up != null) counts.push(room.picked_up + ' picked up');
+    if (room.expected != null) counts.push(room.expected + ' expected');
+    totals.append(el('strong', room.name), el('span', counts.join(' · ')), el('strong', 'Capacity'),
+      roomCapacity(room, false), el('p', sundayComparison(room.service_check_ins, room.prior_service_check_ins,
+        room.prior_sunday, ' for this service time')));
+    return totals;
+  }
+
+  function roomCapacity(room, compare = true) {
+    const capacity = el('div', null, { class: 'classroom-capacity' });
+    capacity.style.setProperty('--capacity-color', roomColor(room.name || ''));
+    if (room.capacity == null) capacity.append('Capacity not configured');
+    else {
+      const open = room.capacity - room.checked_in;
+      const availability = open > 0 ? `${open} open` : open === 0 ? 'Full' : `${-open} over capacity`;
+      capacity.append(el('progress', null, { max: room.capacity, value: Math.min(room.capacity, room.checked_in),
+        'aria-label': `Occupancy for ${room.name}` }),
+        el('span', `${room.checked_in}/${room.capacity} · ${availability}`));
+    }
+    if (room.allergies != null) capacity.append(el('small', room.allergies === 1 ? '1 allergy' : room.allergies + ' allergies',
+      {class: room.allergies ? 'kids-allergy-count' : ''}));
+    if (compare) capacity.append(el('p', sundayComparison(room.service_check_ins, room.prior_service_check_ins, room.prior_sunday)));
     return capacity;
   }
 
@@ -627,9 +920,43 @@
     return table;
   }
 
+  function careTabs(section, id, render) {
+    const tabs = el('div', null, { role: 'tablist', 'aria-label': 'Care Lists', class: 'classroom-care-tabs' });
+    const pane = el('div', null, { id, role: 'tabpanel', tabindex: '0' });
+    const keys = Object.keys(printer.careMeaning);
+    function activate(index) {
+      const selected = tabs.children[index];
+      for (const tab of tabs.children) {
+        tab.tabIndex = tab === selected ? 0 : -1;
+        tab.setAttribute('aria-selected', String(tab === selected));
+      }
+      pane.setAttribute('aria-labelledby', selected.id);
+      render(keys[index], pane);
+    }
+    keys.forEach((key, index) => {
+      const name = key[0].toUpperCase() + key.slice(1);
+      const tab = button(name, () => activate(index), {
+        role: 'tab', id: id + '-' + key, 'aria-controls': id, 'data-color': key
+      });
+      tab.append(el('span', printer.careMeaning[key]));
+      tab.addEventListener('keydown', event => {
+        const next = { ArrowRight: (index + 1) % keys.length, ArrowLeft: (index + keys.length - 1) % keys.length,
+          Home: 0, End: keys.length - 1 }[event.key];
+        if (next == null) return;
+        event.preventDefault();
+        activate(next);
+        tabs.children[next].focus();
+      });
+      tabs.append(tab);
+    });
+    section.append(tabs, pane);
+    activate(0);
+    return pane;
+  }
+
   function allergyRosterPanel(title, loseAccess) {
-    const section = panel('Allergy Roster');
-    section.setAttribute('aria-label', 'Allergy Roster');
+    const section = el('section', null, { class: 'classroom-care', 'aria-label': 'Allergy Roster' });
+    section.append(el('h3', 'Care Lists'));
     const actions = el('div', null, { class: 'classroom-actions' });
     const message = feedback();
     const list = el('div', null, { class: 'classroom-allergy-roster' });
@@ -642,24 +969,19 @@
     let signature;
 
     let color = 'red';
-    const colors = el('div', null, { class: 'classroom-actions', role: 'group', 'aria-label': 'Care lists' });
-    const tabs = new Map(Object.entries(printer.careMeaning).map(([key, meaning]) => [key,
-      button(key.toUpperCase() + ' · ' + meaning, () => { color = key; render(); })]));
-    colors.append(...tabs.values());
     const read = () => state.configuration.role === 'allergy_roster'
       ? staff('allergy_roster', atStation()) : walkthrough('roster_colors', atStation());
-    const print = button('Print selected care list', () => void run(print, message, async () => {
+    const print = button('Print Selected Care List', () => void run(print, message, async () => {
       const current = state.configuration.role === 'allergy_roster' ? await staff('classroom_roster', atStation()) : await read();
       const staffing = state.configuration.role === 'allergy_roster' ? {} : await walkthrough('room_staff', atStation());
-      await printer.print(printer.allergyRoster(title, current, color, staffing));
+      await printer.print(printer.allergyRoster(title, current, color, staffing, stationContext()));
     }));
-    actions.append(print, field('Only participants with own treats', filter, 'classroom-inline'));
-    section.append(colors, actions, message, list);
-    render();
+    actions.append(print, field('Only Participants With Own Treats', filter, 'classroom-inline'));
+    const pane = careTabs(section, 'classroom-care-list', key => { color = key; render(); });
+    pane.append(actions, message, list);
     filter.addEventListener('change', render);
 
     function render() {
-      for (const [key, tab] of tabs) tab.setAttribute('aria-pressed', String(color === key));
       const rooms = printer.groupByRoom(rows.filter(participant =>
         participant.is_child !== false && printer.careColors(participant).includes(color) && (!filter.checked || participant.own_treats)));
       const sections = rooms.map(room => {
@@ -667,19 +989,20 @@
         group.append(withRoomLogo(el('h3', room.name)));
         for (const participant of room.participants) {
           const card = el('article', null, { class: 'classroom-card', 'data-allergy-attendance-id': participant.id });
-          card.append(el('h4', participant.name), el('p', participant.allergies?.join(', ') || participant.medical_notes || printer.careMeaning[color], { class: 'classroom-alert' }));
+          const details = color === 'blue' ? participant.medical_notes : participant.allergies?.join(', ');
+          card.append(el('h4', participant.name), el('p', details || printer.careMeaning[color], { class: 'classroom-alert' }));
           if (participant.emergency_note) card.append(el('p', `Emergency note: ${participant.emergency_note}`));
           const treats = input('checkbox');
           treats.checked = pending.get(participant.id) ?? participant.own_treats;
           treats.disabled = pending.has(participant.id);
-          const control = field(participant.own_treats ? 'Own treats' : 'Mark own treats', treats, 'classroom-inline');
+          const control = field(participant.own_treats ? 'Own Treats' : 'Mark Own Treats', treats, 'classroom-inline');
           treats.setAttribute('aria-label', `Own treats from home for ${participant.name}`);
           treats.addEventListener('change', () => void run(treats, message, async () => {
             pending.set(participant.id, treats.checked);
             revision++;
             try {
               const updated = await staff('set_own_treats', atStation({ attendance_id: participant.id, own_treats: treats.checked }));
-              rows = rows.map(entry => entry.id === updated.id ? updated : entry);
+              rows = rows.map(entry => entry.id === updated.id ? { ...entry, own_treats: updated.own_treats } : entry);
               signature = JSON.stringify(rows);
               message.textContent = updated.own_treats ? `Own treats marked for ${participant.name}.` : `Own treats cleared for ${participant.name}.`;
             } finally {
@@ -693,8 +1016,8 @@
         return group;
       });
       list.replaceChildren(...sections);
-      if (!sections.length) list.append(el('p', filter.checked ? 'No checked-in participants with allergies have own treats marked.' :
-        'No checked-in participants have allergies on file.', { class: 'classroom-muted' }));
+      if (!sections.length) list.append(el('p', filter.checked ? 'No one on this list has treats from home.' :
+        'No children on this list are checked in.', { class: 'classroom-muted' }));
     }
 
     async function refresh() {
@@ -723,6 +1046,41 @@
     return { section, refresh };
   }
 
+  function rosterColumns() {
+    const titles = el('div', null, { class: 'roster-line roster-columns', 'aria-hidden': 'true' });
+    for (const title of ['Participant', 'Checked In', 'Care', 'Status']) titles.append(el('span', title));
+    return titles;
+  }
+
+  function rosterLine(person, timeZone) {
+    const row = el('div', null, { class: 'roster-line' });
+    const identity = el('div', null, { class: 'roster-identity' });
+    identity.append(initial(person.name, person.room_name), el('h4', person.name));
+    if (person.age != null) identity.append(el('small', 'Age ' + person.age));
+    const clock = new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', minute: '2-digit' });
+    const time = person.checked_in_at ? el('time', clock.format(new Date(person.checked_in_at)), {
+      datetime: person.checked_in_at, title: 'Checked In'
+    }) : el('span', person.status === 'prechecked' ? 'Pending' : 'Not Shown');
+    const care = el('div', null, { class: 'roster-markers' });
+    for (const color of printer.careColors(person)) {
+      care.append(el('span', printer.careMeaning[color], { 'data-care': color }));
+    }
+    if (!care.childElementCount) care.append(Array.isArray(person.colors) ? 'No Markers' : 'Not Shown');
+    if (person.service && person.starts_at) {
+      identity.append(el('small', person.service + ' · ' + clock.format(new Date(person.starts_at))));
+    }
+    const pickup = person.checked_out_at ? ' · ' + clock.format(new Date(person.checked_out_at)) : '';
+    const status = el('span', statusName(person) + pickup, { class: 'classroom-status-chip', 'data-state': person.status });
+    row.append(identity, time, care, status);
+    if (person.teacher_note) {
+      const note = details('Note for this service');
+      note.className = 'roster-service-note';
+      note.append(el('p', person.teacher_note));
+      row.append(note);
+    }
+    return row;
+  }
+
   function renderRoster(target, rows, refresh, openArrival) {
     if (!rows.length) {
       target.replaceChildren(el('p', 'No participants on the roster yet.', { class: 'classroom-muted' }));
@@ -735,8 +1093,9 @@
       let section = oldRooms.get(participant.room_id);
       if (!section) {
         section = el('section', null, { class: 'classroom-roster-room', 'data-room-id': participant.room_id });
-        const heading = el('h3', participant.room_name);
-        section.append(state.station.room_id ? heading : withRoomLogo(heading));
+        const heading = el('h3');
+        heading.append(roomChip(participant.room_name));
+        section.append(heading, rosterColumns());
         oldRooms.set(participant.room_id, section);
         target.append(section);
       }
@@ -758,24 +1117,27 @@
 
   function rosterParticipant(participant, refresh, openArrival) {
     const card = el('article', null, { class: 'classroom-card', 'data-attendance-id': participant.id });
-    const header = el('div', null, { class: 'classroom-row-heading' });
-    header.append(el('h4', participant.name), el('span', statusName(participant), { class: 'classroom-status-chip', 'data-state': participant.status }));
-    card.append(header, printer.safetyDetails(participant),
-      careEditor(participant.household_id, participant.participant_id, participant.name, participant.relationship === 'child'));
+    const context = stationContext();
+    card.append(rosterLine(participant, context.time_zone), printer.safetyDetails(participant, false, false));
+    const controls = el('div', null, { class: 'roster-tools' });
+    const profiles = details('Photos and Care');
+    profiles.append(careEditor(participant.household_id, participant.participant_id, participant.name, participant.relationship === 'child'));
     for (const person of participant.pickup_people || []) {
-      if (person.status === 'household_adult') card.append(careEditor(participant.household_id, person.id, person.name));
+      if (person.status === 'household_adult') profiles.append(careEditor(participant.household_id, person.id, person.name));
     }
-    const arrived = printer.formatAction(participant.checked_in_at, participant.checked_in_by_name || participant.checked_in_by);
-    const released = printer.formatAction(participant.checked_out_at, participant.checked_out_by_name || participant.checked_out_by);
-    if (arrived) card.append(el('p', `Checked in: ${arrived}`, { class: 'classroom-muted' }));
-    if (released) card.append(el('p', `Checked out: ${released}`, { class: 'classroom-muted' }));
+    controls.append(profiles);
+    const arrived = printer.formatAction(participant.checked_in_at, participant.checked_in_by_name || participant.checked_in_by, context);
+    const released = printer.formatAction(participant.checked_out_at, participant.checked_out_by_name || participant.checked_out_by, context);
+    if (arrived || released) card.append(el('p', [arrived && 'Checked in: ' + arrived, released && 'Checked out: ' + released]
+      .filter(Boolean).join(' · '), { class: 'classroom-muted' }));
     if (participant.status === 'checked_in') {
-      card.append(checkoutForm(participant, refresh));
-      if (state.station.mode === 'classroom') card.append(contactControl(participant));
+      controls.append(checkoutForm(participant, refresh));
+      if (state.station.mode === 'classroom') controls.append(contactControl(participant));
     }
     if (participant.status === 'prechecked' && openArrival) {
-      card.append(button('Open arrival desk', () => openArrival()));
+      controls.append(button('Open arrival desk', () => openArrival()));
     }
+    card.append(controls);
     return card;
   }
 
@@ -797,19 +1159,36 @@
     if (participant.relationship === 'adult' && people.some(entry => entry.id === participant.participant_id && entry.status !== 'not_authorized')) {
       person.value = participant.participant_id;
     }
-    const credential = el('input', null, { type: 'text', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', required: true, maxlength: '128' });
+    // A shared classroom screen must never display a scanned or typed pickup credential.
+    const credential = el('input', null, { type: 'password', autocomplete: 'off', spellcheck: 'false', required: true, maxlength: '128' });
+    section.addEventListener('toggle', () => { if (!section.open) credential.value = ''; });
     const message = feedback();
-    form.append(field('Checkout contact', person), field('Security code or QR scan', credential));
+    const warning = el('p', '', { role: 'alert', class: 'classroom-alert full' });
+    form.append(field('Checkout contact', person), field('Security code or QR scan', credential), warning);
     const scanner = cameraControl(credential);
     if (scanner) form.append(scanner);
-    bind(form, 'Complete checkout', message, async () => {
+    const submit = bind(form, 'Complete checkout', message, async () => {
       const value = credential.value.trim();
-      const result = await staff('checkout', atStation({ attendance_id: participant.id, pickup_person_id: person.value, credential: value }));
       credential.value = '';
-      section.open = false;
-      status.textContent = `${result?.name || participant.name} checked out.`;
-      await refresh();
+      person.disabled = true;
+      try {
+        const result = await staff('checkout', atStation({ attendance_id: participant.id, pickup_person_id: person.value, credential: value }));
+        section.open = false;
+        status.textContent = `${result?.name || participant.name} checked out.`;
+        await refresh();
+      } finally {
+        person.disabled = false;
+      }
     });
+    function checkContact() {
+      const contact = people.find(entry => entry.id === person.value);
+      const denied = contact?.status === 'not_authorized';
+      submit.disabled = !contact || denied;
+      warning.hidden = !denied;
+      warning.textContent = denied ? `Do not release this child to ${contact.name}. Choose an authorized pickup contact.` : '';
+    }
+    person.addEventListener('change', checkContact);
+    checkContact();
     section.append(form);
     return section;
   }
@@ -912,17 +1291,28 @@
   }
 
   function familyCheckout(refresh) {
-    const section = panel('Family checkout');
+    const section = panel(null, 'station-panel station-checkout');
+    section.append(stationHeading('Pickup · Scan Parent Tag', 'Checkout Mode'));
     section.setAttribute('aria-label', 'Family checkout');
     const form = el('form', null, { class: 'campaign-form' });
     const credential = input('text', { spellcheck: 'false', autocapitalize: 'off', enterkeyhint: 'go', required: true,
       maxlength: '128' });
     const message = feedback();
     const results = el('ul', null, { class: 'classroom-family-checkout-results', 'aria-label': 'Family checkout results', hidden: true });
-    const review = el('dialog', null, { 'aria-label': 'Review family pickup' });
+    const review = el('dialog', null, { 'aria-label': 'Review family pickup', class: 'classroom-pickup' });
     const scanner = cameraControl(credential, { onScan: () => form.requestSubmit(), capturedMessage: 'Receipt scanned.' });
-    form.append(field('Family security code or QR scan', credential));
+    const directions = el('div', null, { class: 'full' });
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    const code = document.createElementNS(svg.namespaceURI, 'path');
+    code.setAttribute('d', 'M2 2h7v7H2z M15 2h7v7h-7z M2 15h7v7H2z M14 14h3v3h-3z M21 13v5 M14 20v2 M18 21h4');
+    svg.append(code);
+    directions.append(svg, el('h3', scanner ? 'Point the Tablet at the Parent’s Tag' : 'Scan the Parent’s Tag'),
+      el('p', 'Scan the barcode on the security tag or type the code below.'));
+    form.append(directions);
     if (scanner) form.append(scanner);
+    form.append(field('Family security code or QR scan', credential));
     credential.addEventListener('keydown', event => {
       if (event.key !== 'Enter' || event.isComposing) return;
       event.preventDefault();
@@ -939,20 +1329,23 @@
         const preview = await walkthrough('pickup_review', atStation({ credential: value }));
         const proceed = await new Promise(resolve => {
           let selected = null;
-          review.replaceChildren(el('h3', 'Verify family pickup'));
-          const photos = el('div', null, { class: 'classroom-actions' });
+          review.replaceChildren(el('h3', 'Verify Family Pickup'));
+          const photos = el('div', null, { class: 'classroom-pickup-photos' });
           const options = [];
           for (const person of preview.people) {
-            const item = el('div');
+            const item = el('div', null, { class: !person.participant && !person.authorized ? 'classroom-blocked' : null });
             if (person.photo) item.append(el('img', null, { src: 'data:image/jpeg;base64,' + person.photo,
               alt: person.name + ' profile photo', class: 'classroom-pickup-photo' }));
-            item.append(el('p', person.name + (person.participant ? ' · Checking out' : person.authorized ? '' : ' · NOT AUTHORIZED')));
+            else item.append(el('span', 'No Photo', { class: 'classroom-pickup-photo' }));
+            item.append(el('strong', person.name));
+            if (person.participant) item.append(el('span', 'Checking Out'));
+            else if (!person.authorized) item.append(el('strong', 'Not Authorized', { class: 'classroom-alert' }));
             photos.append(item);
             if (!person.participant) options.push([person.id, person.name + (person.authorized ? '' : ' · NOT AUTHORIZED')]);
           }
           const picker = select(options, 'Choose the adult picking up');
           const warning = el('p', '', { role: 'alert', class: 'classroom-alert' });
-          const confirm = button('Confirm checkout', () => {
+          const confirm = button('Confirm Checkout', () => {
             selected = picker.value;
             review.close();
           }, { disabled: true, class: 'campaign-gold' });
@@ -961,7 +1354,10 @@
             confirm.disabled = !person?.authorized;
             warning.textContent = person && !person.authorized ? `${person.name} is NOT AUTHORIZED to check out these children.` : '';
           });
-          review.append(photos, field('Pickup contact', picker), warning, confirm, button('Cancel', () => review.close()));
+          const blocked = preview.people.filter(person => !person.participant && !person.authorized);
+          if (blocked.length) review.append(el('p', 'Do not release these children to ' +
+            blocked.map(person => person.name).join(', ') + '.', { role: 'alert', class: 'classroom-alert' }));
+          review.append(photos, field('Pickup Contact', picker), warning, confirm, button('Cancel', () => review.close()));
           review.addEventListener('close', () => resolve(selected), { once: true });
           review.showModal();
         });
@@ -985,26 +1381,29 @@
           await refresh();
         }
       } finally {
+        review.replaceChildren();
         credential.disabled = false;
         if (credential.isConnected && (document.activeElement === document.body || form.contains(document.activeElement))) {
           credential.focus();
         }
       }
     });
-    section.append(el('p', 'Verify the pickup contact’s identity and authorization before scanning the family receipt.'), form, results, review);
+    section.append(form, results, el('p', 'Verify the pickup contact’s identity and authorization before releasing any children.'), review);
     return section;
   }
 
-  function stationWorkspace(volunteer) {
-    const search = panel('Find a household');
+  function stationWorkspace(volunteer, staffing) {
+    const search = panel(null, 'station-panel station-search');
+    search.append(stationHeading('Find a Family'));
     search.setAttribute('aria-label', 'Find a household');
-    const arrival = panel('Pre-check-in arrivals');
-    const queue = panel('App labels awaiting staff review');
-    const receipts = panel('Check-in labels');
+    const arrival = panel('Pre-Check-In Arrivals', 'station-panel');
+    const queue = panel('App Labels Awaiting Staff Review', 'station-panel');
+    const receipts = panel('Check-In Labels', 'station-panel station-receipts');
     receipts.hidden = true;
     const results = el('div', null, { 'aria-label': 'Family search results' });
     const form = el('form', null, { class: volunteer ? 'classroom-household-search' : 'classroom-controls' });
-    const query = el('input', null, { type: 'search', autocomplete: 'off', maxlength: '320', required: true });
+    const query = el('input', null, { type: 'search', autocomplete: 'off', maxlength: '320', required: true, enterkeyhint: 'search',
+      placeholder: 'Type a last name, email, or phone…' });
     const searchStatus = feedback();
     const arrivalCredential = el('input', null, { type: 'text', autocomplete: 'off', spellcheck: 'false', required: true, maxlength: '128' });
     const arrivalResults = el('div', null);
@@ -1014,11 +1413,14 @@
     const claimToken = volunteer ? crypto.randomUUID() : null;
     let refresh = async () => {};
     let searchRevision = 0;
+    let searchTimer;
+    const arrivals = new Map();
     let arrivalRevision = 0;
     let lookupCredential;
     let reviewedArrival;
 
     async function loadSearch(value) {
+      clearTimeout(searchTimer);
       const revision = ++searchRevision;
       results.inert = true;
       results.setAttribute('aria-busy', 'true');
@@ -1034,9 +1436,38 @@
       }
     }
 
+    function labelCards(participants) {
+      const list = el('ul', null, { class: 'station-labels', 'aria-label': 'Participant labels' });
+      for (const person of participants) {
+        const label = el('li');
+        const child = person.is_child ?? (person.relationship === 'child');
+        label.append(el('small', child ? 'Child Label' : 'Participant Label'),
+          el('strong', person.name), roomChip(person.room_name));
+        for (const color of printer.careColors(person)) {
+          label.append(el('span', color.toUpperCase() + ' · ' + printer.careMeaning[color], { 'data-care': color }));
+        }
+        if (person.allergies?.length) label.append(el('span', person.allergies.join(', '), { class: 'classroom-alert' }));
+        list.append(label);
+      }
+      return list;
+    }
+
     async function checkIn(household, participants) {
       if (!participants.length) throw new Error('Choose at least one participant.');
       if (!household.checkin_contact_id) throw new Error('Choose an authorized check-in contact.');
+      // Search omits explicit care colors. Review the latest saved profile for
+      // each selected child, including changes made just before printing.
+      const revision = searchRevision;
+      const labels = await Promise.all(participants.map(async entry => {
+        const person = household.participants.find(person => person.id === entry.participant_id);
+        const room = state.configuration.rooms.find(room => room.id === entry.room_id);
+        const child = person.relationship === 'child';
+        const { colors } = child ? await walkthrough('profile', {
+          household_id: household.household_id, person_id: person.id
+        }) : {};
+        return { ...person, is_child: child, colors, room_name: room.name };
+      }));
+      if (revision !== searchRevision) return;
       receipts.hidden = false;
       const message = feedback();
       const edit = button('Edit', () => {
@@ -1045,24 +1476,73 @@
         card?.querySelector('form')?.scrollIntoView();
         card?.querySelector('form input')?.focus();
       });
-      const confirm = button('Check in and print', () => void run(confirm, message, async () => {
+      const confirm = button('Check In and Print', () => void run(confirm, message, async () => {
         const receipt = await staff('check_in', atStation({
           household_id: household.household_id, checkin_contact_id: household.checkin_contact_id, participants
         }));
-        showReceipt(receipt);
+        // Stamp walk-in labels with the age from the same authorized station lookup.
+        for (const participant of receipt.participants) {
+          const match = household.participants.find(person => person.id === participant.participant_id);
+          if (match?.relationship === 'child') participant.age = match.age;
+        }
+        showReceipt(receipt, message);
         await refresh();
         await print(receipt);
+        message.textContent = '';
       }), { class: 'campaign-gold classroom-primary-action' });
-      const selectedNames = participants.map(entry => household.participants.find(person => person.id === entry.participant_id)?.name);
-      receipts.replaceChildren(el('h2', 'Review labels'), el('p', selectedNames.join(', ')), edit, confirm, message);
-      confirm.focus();
+      const actions = el('div', null, { class: 'classroom-actions' });
+      actions.append(edit, confirm);
+      receipts.replaceChildren(el('h2', 'Review Labels'), labelCards(labels),
+        el('p', 'Confirm the names, rooms and care notes. Choose Edit to change a room or remove a child.'), actions, message);
+      receipts.scrollIntoView({ block: 'center' });
+      confirm.focus({ preventScroll: true });
     }
 
-    function showFamilies(households, empty) {
+    // Use only the current station's authorized roster. Search results alone
+    // don't establish that anyone has checked in or that a label is ready.
+    function showArrivalNotice(card) {
+      const records = arrivals.get(card.dataset.householdId) || [];
+      const expected = records.filter(row => row.status === 'prechecked');
+      const badge = card.querySelector('.station-match-state');
+      const notice = card.querySelector('.station-arrival-note');
+      badge.hidden = !records.length;
+      notice.hidden = !expected.length;
+      if (!records.length) return;
+      if (!expected.length) {
+        badge.textContent = 'Checked In';
+        return;
+      }
+      const times = expected.map(row => Date.parse(row.prechecked_at)).filter(Number.isFinite);
+      const time = times.length ? new Intl.DateTimeFormat('en-US', {
+        hour: 'numeric', minute: '2-digit', timeZone: stationContext().time_zone
+      }).format(Math.min(...times)) : '';
+      badge.textContent = ['Pre-Checked In', time].filter(Boolean).join(' · ');
+      notice.firstChild.textContent = expected.every(row => row.printed_at)
+        ? 'Labels have already been printed. Confirm collection at arrivals. Reprint only if a tag is missing.'
+        : 'Review the pre-check-in at arrivals before printing tags.';
+    }
+
+    function updateArrivalNotices(rows) {
+      arrivals.clear();
+      for (const row of rows) {
+        if (!row.household_id || !['prechecked', 'checked_in'].includes(row.status)) continue;
+        if (!arrivals.has(row.household_id)) arrivals.set(row.household_id, []);
+        arrivals.get(row.household_id).push({
+          status: row.status, prechecked_at: row.prechecked_at, printed_at: row.printed_at
+        });
+      }
+      for (const card of results.querySelectorAll('article[data-household-id]')) showArrivalNotice(card);
+    }
+
+    function showFamilies(households, empty, setupRooms) {
       results.replaceChildren();
       if (!households.length) results.append(el('p', empty, { class: 'classroom-muted' }));
       const options = {
-        checkIn,
+        checkIn, compact: households.length > 1, setupRooms,
+        openArrival: volunteer ? () => {
+          arrival.scrollIntoView({ block: 'center' });
+          arrivalCredential.focus({ preventScroll: true });
+        } : null,
         reprintFamily: async household => {
           const receipt = await walkthrough('reprint_family', atStation({ household_id: household.household_id }));
           if (!receipt) throw new Error('This household has no labels for the selected session.');
@@ -1073,7 +1553,11 @@
           return loadSearch(query.value.trim());
         }
       };
-      for (const household of households) results.append(familyCard(household, options));
+      for (const household of households) {
+        const card = familyCard(household, options);
+        showArrivalNotice(card);
+        results.append(card);
+      }
     }
 
     async function print(receipt, { queued = false } = {}) {
@@ -1089,10 +1573,11 @@
         if (!labels) throw new Error('Another station is handling these labels.');
         acquired = needsClaim;
         const settings = await walkthrough('settings');
-        await printer.print(printer.labels(labels, state.organization.slug, settings.print_enabled));
-        if (scope === state.scope && acquired) {
+        await printer.print(printer.labels(labels, state.organization.slug, settings.print_enabled,
+          { ...stationContext(), room_staff: staffing() }));
+        if (scope === state.scope && !receipt.printed_at) {
           state.offeredPrints.add(receipt.id);
-          for (const region of [queueList, arrivalResults]) {
+          for (const region of [queueList, arrivalResults, receipts]) {
             for (const control of region.querySelectorAll('[data-ack-print]')) {
               if (control.dataset.ackPrint === receipt.id) control.disabled = false;
             }
@@ -1111,27 +1596,47 @@
       }
     }
 
-    async function acknowledgePrint(receiptId) {
-      const updated = await staff('print_ack', atStation({ receipt_id: receiptId, claim_token: claimToken }));
+    async function acknowledgePrint(receiptId, credential) {
+      const updated = await staff('print_ack', atStation({
+        receipt_id: receiptId, claim_token: claimToken, credential, staff_confirmed: true
+      }));
       state.offeredPrints.delete(receiptId);
       if (reviewedArrival?.id === receiptId) presentArrival(updated, reviewedArrival.credential);
     }
 
-    function showReceipt(receipt) {
+    function showReceipt(receipt, message) {
       receipts.hidden = false;
-      const heading = el('h2', 'Check-in labels');
-      const message = feedback();
+      const heading = el('h2', 'Check-In Labels');
+      const stamp = receipt.created_at && new Intl.DateTimeFormat('en-US', {
+        hour: 'numeric', minute: '2-digit', timeZone: stationContext().time_zone
+      }).format(new Date(receipt.created_at));
+      const confirmed = el('span', ['✓ Checked In', stamp].filter(Boolean).join(' · '), { class: 'station-pill' });
+      const summary = [state.station.name, receipt.security_code && 'Security Code ' + receipt.security_code].filter(Boolean);
+      message.textContent = 'Opening the print dialog…';
       const actions = el('div', null, { class: 'classroom-actions' });
-      const reprint = button('Reprint tags', () => void run(reprint, message, () => print(receipt)), { class: 'classroom-secondary-action' });
+      const reprint = button('Reprint Tags', () => void run(reprint, message, () => print(receipt)), { class: 'classroom-secondary-action' });
       const done = button('Done / Next Family', () => {
-        receipts.replaceChildren();
-        receipts.hidden = true;
+        resetSearch();
         query.value = '';
-        results.replaceChildren();
         query.focus();
-      }, { class: 'campaign-gold classroom-primary-action' });
-      actions.append(reprint, done);
-      receipts.replaceChildren(heading, el('p', receipt.participants.map(participant => `${participant.name} · ${participant.room_name}`).join(', ')), actions, message);
+      }, { class: 'classroom-primary-action' });
+      done.disabled = true;
+      const mark = button('Mark labels printed', () => void run(mark, message, async () => {
+        await staff('print_ack', atStation({
+          receipt_id: receipt.id, credential: receipt.security_code, staff_confirmed: true, walk_in: true
+        }));
+        state.offeredPrints.delete(receipt.id);
+        mark.remove();
+        done.disabled = false;
+        message.textContent = 'Labels confirmed. Give the family their tags.';
+        done.focus({ preventScroll: true });
+      }), { disabled: true, 'data-ack-print': receipt.id });
+      actions.append(reprint, mark, done);
+      receipts.replaceChildren(confirmed, heading, el('p', summary.join(' · ')), labelCards(receipt.participants),
+        el('p', 'Check the labels at the printer. Confirm each room with the family and remind them to keep their security tag for pickup.'),
+        actions, message);
+      receipts.scrollIntoView({ block: 'center' });
+      reprint.focus({ preventScroll: true });
     }
 
     function presentArrival(receipt, credential) {
@@ -1150,33 +1655,28 @@
         await refresh();
       }), { disabled: !printed, class: 'campaign-gold classroom-primary-action' });
       let acknowledge;
-      if (receipt.print_mode === 'immediate' && !printed) {
+      if (!printed) {
         acknowledge = button('Mark labels printed', () => void run(acknowledge, message, async () => {
-          await acknowledgePrint(receipt.id);
+          await acknowledgePrint(receipt.id, credential);
           await refresh();
         }), { disabled: !state.offeredPrints.has(receipt.id), 'data-ack-print': receipt.id });
       }
-      const reprint = button(printed ? 'Reprint tags' : 'Print labels', () => void run(reprint, message, async () => {
+      const reprint = button(printed ? 'Reprint Tags' : 'Print Labels', () => void run(reprint, message, async () => {
         let current = await staff('arrival_lookup', atStation({ credential }));
         if (current.print_mode === 'immediate' && !current.printed_at && !state.offeredPrints.has(current.id)) {
           current = await reviewQueuedLabels(current);
         }
         await print(current);
-        if (current.print_mode === 'arrival' && !current.printed_at) {
-          const updated = await staff('print_ack', atStation({ receipt_id: current.id, credential }));
-          presentArrival(updated, credential);
-          return;
-        }
         if (acknowledge) {
           message.textContent = 'Mark the labels printed after checking the printer.';
         } else {
           confirmation.disabled = false;
           message.textContent = 'Confirm pickup after the adult has collected the labels.';
         }
-      }), { class: 'classroom-secondary-action' });
+      }), { class: printed ? 'classroom-secondary-action' : '' });
       let editor;
       if (!printed && !state.offeredPrints.has(receipt.id)) {
-        editor = details('Edit before printing');
+        editor = details('Edit Before Printing');
         const editForm = el('form', null, { class: 'campaign-form' });
         const rooms = state.configuration.rooms.filter(room => room.campus_id === state.station.campus_id && room.active !== false);
         for (const person of receipt.participants) {
@@ -1189,7 +1689,7 @@
             editForm.append(field('Room for ' + person.name, room));
           }
         }
-        bind(editForm, 'Save label changes', message, async () => {
+        bind(editForm, 'Save Label Changes', message, async () => {
           const fields = new FormData(editForm);
           const keep = fields.getAll('keep');
           if (!keep.length) throw new Error('Keep at least one participant from this receipt.');
@@ -1206,13 +1706,25 @@
       actions.append(reprint);
       if (acknowledge) actions.append(acknowledge);
       actions.append(confirmation);
-      let instructions = 'Print the labels, then confirm that the adult has collected them.';
+      let instructions = 'Check each printed label before you mark it printed. Confirm collection when the adult has the labels.';
       if (printed) instructions = 'Labels are waiting for pickup. Confirm after the adult collects them.';
       else if (receipt.print_mode === 'immediate') instructions = 'Review the app’s labels before printing. Confirm the print before pickup.';
       arrivalResults.replaceChildren(
-        el('h3', receipt.participants.map(participant => participant.name).join(', ')), el('p', instructions), actions, message
+        el('h3', receipt.participants.map(participant => participant.name).join(', ')), labelCards(receipt.participants),
+        el('p', instructions), actions, message
       );
       if (editor) arrivalResults.insertBefore(editor, actions);
+      if (receipt.print_mode === 'arrival' && !printed) {
+        // A family tablet can print but cannot acknowledge the print. The
+        // staffed desk checks the family's labels without printing another set.
+        const tablet = details('Printed on a Tablet');
+        const verified = input('checkbox');
+        verified.addEventListener('change', () => {
+          acknowledge.disabled = !verified.checked && !state.offeredPrints.has(receipt.id);
+        });
+        tablet.append(field('I checked the tablet labels against these names and rooms.', verified, 'classroom-inline'));
+        arrivalResults.insertBefore(tablet, actions);
+      }
     }
 
     function reviewQueuedLabels(receipt, selection) {
@@ -1237,7 +1749,7 @@
             queueMessage.textContent = 'Labels are waiting for pickup.';
             await refresh();
           }), { disabled: !state.offeredPrints.has(receipt.id), 'data-ack-print': receipt.id });
-          const review = button('Review labels', () => void run(review, queueMessage, async () => {
+          const review = button('Review Labels', () => void run(review, queueMessage, async () => {
             const latest = await rpc('classroom_read_queued_review', {
               p_org: state.organization.id, p_station: state.station.id, p_session: state.session.id, p_receipt: receipt.id
             });
@@ -1253,14 +1765,74 @@
 
     }
 
+    const modes = el('div', null, { class: 'station-modes', role: 'group', 'aria-label': 'Search by' });
+    // Pasted phone numbers and email addresses work on the initial search.
+    // Choosing a tab explicitly switches both the keyboard and validation.
+    let chosenMode = '';
+    function selectMode(mode) {
+      for (const item of modes.children) item.setAttribute('aria-pressed', String(item.value === mode));
+      query.inputMode = mode;
+    }
+    for (const [label, mode, hint] of [['Last Name', 'text', 'Enter a last name'], ['Email', 'email', 'Enter the full email address'],
+      ['Phone', 'tel', 'Enter at least three digits']]) {
+      const choice = button(label, () => {
+        if (query.inputMode !== mode) {
+          query.value = '';
+          resetSearch();
+        }
+        chosenMode = mode;
+        selectMode(mode);
+        query.placeholder = hint;
+        query.focus();
+        query.select();
+      }, { value: mode, 'aria-pressed': String(mode === 'text') });
+      modes.append(choice);
+    }
+    function searchProblem(value) {
+      const phone = /^[+()\d.\s-]+$/.test(value);
+      const mode = chosenMode || (value.includes('@') ? 'email' : phone ? 'tel' : 'text');
+      selectMode(mode);
+      if (mode === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) return 'Enter the full email address.';
+      if (mode === 'tel' && (!phone || value.replace(/\D/g, '').length < 3)) return 'Enter at least three phone digits.';
+      if (mode === 'text' && (value.length < 2 || phone || value.includes('@'))) return 'Enter at least two letters of a name.';
+      return '';
+    }
+    function resetSearch() {
+      clearTimeout(searchTimer);
+      searchRevision++;
+      searchStatus.textContent = '';
+      results.replaceChildren();
+      results.inert = false;
+      results.removeAttribute('aria-busy');
+      receipts.hidden = true;
+      receipts.replaceChildren();
+    }
+    query.addEventListener('input', () => {
+      resetSearch();
+      const value = query.value.trim();
+      if (searchProblem(value)) return;
+      searchTimer = setTimeout(() => {
+        if (query.isConnected) void run(null, searchStatus, () => loadSearch(value));
+      }, 400);
+    });
     form.append(field('Last name, email, or phone', query));
-    bind(form, 'Search', searchStatus, () => loadSearch(query.value.trim()));
-    const creation = volunteer ? familyCreation(household => {
-      showFamilies([household]);
+    bind(form, 'Search', searchStatus, () => {
+      const value = query.value.trim();
+      const problem = searchProblem(value);
+      if (problem) throw new Error(problem);
+      return loadSearch(value);
+    });
+    const creation = volunteer ? familyCreation((household, setupRooms) => {
+      resetSearch();
+      showFamilies([household], '', setupRooms);
       results.scrollIntoView({ block: 'nearest' });
     }) : null;
-    if (creation) form.insertBefore(creation.control, searchStatus);
-    search.append(form);
+    search.append(modes, form);
+    results.className = 'station-matches';
+    if (creation) {
+      creation.control.addEventListener('click', () => { query.value = ''; resetSearch(); });
+      search.append(creation.control);
+    }
     if (state.session.event_key) {
       const registrations = button('Show registered participants', () => void run(registrations, searchStatus, () => {
         query.value = '';
@@ -1317,7 +1889,7 @@
     queue.append(queueMessage, queueList);
     return {
       panels: volunteer ? [search, arrival, queue, receipts] : [search, receipts],
-      refreshQueue,
+      refreshQueue, updateArrivalNotices,
       openArrival() { arrivalCredential.focus(); },
       loadRegistrations() { void run(null, searchStatus, () => loadSearch('')); },
       setRefresh(value) { refresh = value; }
@@ -1344,13 +1916,14 @@
   }
 
   function roomOptions(participant) {
-    return state.configuration.rooms.filter(room => room.active !== false && room.campus_id === state.station.campus_id &&
-        (!state.station.room_id || room.id === state.station.room_id))
-      .map(room => {
-        const eligible = participant.eligible_room_ids?.includes(room.id);
-        const reason = room.assignment_only ? 'Room assignment required' : 'Ineligible for age or grade';
-        return [room.id, eligible ? room.name : `${room.name} · ${reason}`, !eligible];
-      });
+    const eligible = state.configuration.rooms.filter(room => room.active !== false &&
+      room.campus_id === state.station.campus_id && participant.eligible_room_ids?.includes(room.id));
+    // An assignment-only room is eligible only with a current household assignment.
+    // Walk-ins without an assignment keep the server's age and grade placement.
+    const assigned = eligible.filter(room => room.assignment_only);
+    return (assigned.length ? assigned : eligible)
+      .filter(room => !state.station.room_id || room.id === state.station.room_id)
+      .map(room => [room.id, room.name]);
   }
 
   function assignToRoom(household, participant, rooms, refreshFamilies) {
@@ -1380,79 +1953,197 @@
       .filter(person => person.id).map(person => [person.id, person.name]);
   }
 
-  function familyCard(household, { checkIn, refreshFamilies, reprintFamily }) {
-    const card = el('article', null, { class: 'classroom-card', 'data-household-id': household.household_id });
-    card.append(el('h3', household.household_name), el('p', [household.checkin_contact_name, household.checkin_contact_phone].filter(Boolean).join(' · ')));
-    const form = el('form', null, { class: 'classroom-section' });
+  function roomColor(name) {
+    const palette = [
+      [/nursery|infant/i, '#27a776'], [/toddler/i, '#ffb400'], [/preschool|pre[- ]?k/i, '#f37d16'],
+      [/k\s*[-–]\s*2|early elementary/i, '#205bd0'], [/3\s*[-–]\s*5|upper elementary|level up/i, '#167040']
+    ];
+    return palette.find(([pattern]) => pattern.test(name))?.[1] || '#385875';
+  }
+
+  function roomChip(name) {
+    const chip = el('span', name, { class: 'classroom-room-chip' });
+    const color = roomColor(name);
+    chip.style.setProperty('--room-chip-color', color);
+    if (['#27a776', '#ffb400', '#f37d16'].includes(color)) chip.classList.add('classroom-room-chip-dark');
+    return withRoomLogo(chip);
+  }
+
+  function initial(name, room) {
+    const icon = el('span', name?.trim()[0]?.toUpperCase(), { class: 'station-avatar', 'aria-hidden': 'true' });
+    if (room) {
+      const color = roomColor(room);
+      icon.style.setProperty('--room-chip-color', color);
+      if (['#27a776', '#ffb400', '#f37d16'].includes(color)) icon.style.color = '#17140d';
+    }
+    return icon;
+  }
+
+  function familyCard(household, { checkIn, refreshFamilies, reprintFamily, compact, setupRooms, openArrival }) {
+    const card = el('article', null, { class: 'classroom-card station-family', 'data-household-id': household.household_id });
+    const intro = el('header', null, { class: 'station-heading' });
+    const identity = el('div');
+    const badge = el('span', null, { class: 'station-pill station-match-state', hidden: true });
+    intro.append(initial(household.household_name), identity, badge);
+    const notice = el('aside', null, { class: 'station-arrival-note', hidden: true });
+    notice.append(el('p'));
+    if (openArrival) notice.append(button('Go to Arrivals', openArrival));
+    const form = el('form', null, { class: 'classroom-section', hidden: true });
     const message = feedback();
-    form.hidden = true;
+    const preview = el('div', null, { class: 'station-family-preview', hidden: compact });
+    const kids = household.participants.filter(person => person.relationship === 'child');
+    const people = kids.length ? kids : household.participants;
+    const contacts = new Map(household.participants.map(person => [person.id, checkInContacts(household, person)]));
+    const guardianNames = (household.guardians || []).filter(guardian =>
+      people.some(person => contacts.get(person.id).some(([id]) => id === guardian.id))).map(guardian => guardian.name);
+    const guardianSummary = guardianNames.length ? guardianNames.join(' & ') : household.checkin_contact_name;
+    const childSummary = kids.map(child => child.name.split(' ')[0] + (child.age == null ? '' : ' (' + child.age + ')'));
+    identity.append(el('h3', household.household_name));
+    if (childSummary.length) identity.append(el('small', childSummary.join(' · '), { class: 'station-kid-summary' }));
+    identity.append(el('small', [guardianSummary, household.checkin_contact_phone].filter(Boolean).join(' · ')));
+    const rows = el('div', null, { class: 'station-family-members' });
+    rows.append(el('h4', kids.length ? 'Children in This Family' : 'Family Members'));
+    for (const person of people) {
+      const item = el('div');
+      const rooms = roomOptions(person);
+      const room = rooms.find(([id]) => id === setupRooms?.get(person.id))?.[1] || (rooms.length === 1 ? rooms[0][1] : '');
+      const detail = [person.name, person.age != null ? 'Age ' + person.age : kids.length ? 'Child' : 'Participant', room];
+      item.append(initial(person.name, room), el('strong', detail.filter(Boolean).join(' · ')));
+      if (person.allergies?.length) item.append(el('span', person.allergies.join(', '), { class: 'classroom-alert' }));
+      else if (person.allergy_confirmed_at) item.append(el('small', 'No Known Allergies'));
+      rows.append(item);
+    }
+    const chooseContact = el('div', null, { class: 'station-options station-contacts', role: 'group', 'aria-label': 'Checking In With' });
+    const prompt = el('strong', 'Who is checking them in?', { class: 'classroom-parent-prompt' });
+    preview.append(rows);
+    const toggle = button('Family Details', () => {
+      preview.hidden = !preview.hidden;
+      card.classList.toggle('station-compact', preview.hidden);
+      toggle.textContent = preview.hidden ? 'Family Details' : 'Hide Details';
+      toggle.setAttribute('aria-expanded', String(!preview.hidden));
+    }, { 'aria-expanded': 'false', class: 'classroom-secondary-action' });
+    if (compact) {
+      card.classList.add('station-compact');
+      intro.append(toggle);
+    }
     const proceed = button('Continue', () => {
+      card.classList.remove('station-compact');
       form.hidden = false;
-      proceed.hidden = true;
-      form.querySelector('select')?.focus();
-    }, { class: 'campaign-gold classroom-primary-action' });
+      preview.hidden = true;
+      actions.hidden = true;
+      toggle.hidden = true;
+      contact.focus({ preventScroll: true });
+      card.scrollIntoView({ block: 'start' });
+    }, { class: 'classroom-primary-action' });
+    const back = button('← Back', () => {
+      form.hidden = true;
+      preview.hidden = false;
+      actions.hidden = false;
+      toggle.hidden = false;
+      toggle.textContent = 'Hide Details';
+      toggle.setAttribute('aria-expanded', 'true');
+      proceed.focus({ preventScroll: true });
+      card.scrollIntoView({ block: 'start' });
+    }, { class: 'classroom-secondary-action' });
     const reprint = button('Reprint Tags', () => void run(reprint, message, () => reprintFamily(household)),
       { class: 'classroom-secondary-action' });
-    card.append(proceed, reprint, message);
+    const actions = el('div', null, { class: 'classroom-actions' });
+    actions.append(proceed, reprint);
+    card.append(intro, prompt, chooseContact, preview, notice, actions, message);
     const today = el('section', null, { 'aria-label': 'Classrooms today' });
+    const count = el('strong', null, { role: 'status', class: 'station-selection' });
+    const grid = el('div', null, { class: 'station-children' });
     const selection = [];
     const assignmentRooms = state.configuration.role === 'admin' ? state.configuration.rooms.filter(room =>
       room.active !== false && room.assignment_only && room.campus_id === state.station.campus_id) : [];
-    const contacts = new Map(household.participants.map(participant => [participant.id, checkInContacts(household, participant)]));
     const allContacts = new Map([...contacts.values()].flat());
     const contact = select([], 'Choose a check-in contact', { required: true });
     const contactStatus = feedback();
-    form.append(el('strong', 'Tap which parent is checking them in'), field('Check-in contact', contact), contactStatus, today);
+    // Keep guardians available for contact and profile updates. Adults only
+    // need a row here for eligible rooms, event registration or management.
+    const candidates = household.participants.filter(person => person.relationship !== 'adult' ||
+      person.registered || state.configuration.role === 'admin' || roomOptions(person).length);
+    const title = candidates.every(person => person.relationship === 'child') ?
+      'Choose Kids and Classrooms' : 'Choose Participants and Classrooms';
+    form.append(back, el('h4', title), field('Check-In Contact', contact), contactStatus, grid, today, count);
 
     function refreshRooms() {
-      const ids = new Set(selection.filter(item => item.include.checked && item.room.value).map(item => item.room.value));
+      const checked = selection.filter(item => item.include.checked);
+      const ids = new Set(checked.map(item => item.room.value).filter(Boolean));
       const rooms = state.configuration.rooms.filter(room => ids.has(room.id));
-      const palette = [
-        [/nursery/i, '#27a776'], [/toddler/i, '#ffb400'], [/preschool/i, '#f37d16'],
-        [/k\s*[-–]\s*2|early elementary/i, '#205bd0'], [/3\s*[-–]\s*5|upper elementary/i, '#147d89']
-      ];
-      today.replaceChildren(el('h4', 'Classrooms today'));
-      for (const room of rooms) {
-        const chip = el('span', room.name, { class: 'classroom-room-chip' });
-        const color = palette.find(([pattern]) => pattern.test(room.name))?.[1];
-        if (color) chip.style.setProperty('--room-chip-color', color);
-        if (/toddler/i.test(room.name)) chip.classList.add('classroom-room-chip-dark');
-        today.append(withRoomLogo(chip));
+      today.hidden = !rooms.length;
+      today.replaceChildren(el('h4', 'Classrooms Today'));
+      for (const room of rooms) today.append(roomChip(room.name));
+      const kidsOnly = checked.every(item => item.participant.relationship === 'child');
+      count.textContent = checked.length + (kidsOnly ? ' kid' : ' participant') + (checked.length === 1 ? '' : 's') + ' selected';
+    }
+
+    function markContact() {
+      for (const choice of chooseContact.children) {
+        const active = choice.value === contact.value;
+        choice.setAttribute('aria-pressed', String(active));
+        choice.lastChild.textContent = active ? '✓ Selected' : 'Tap to Select';
       }
     }
+    contact.addEventListener('change', markContact);
 
     function refreshContacts() {
       const selected = selection.filter(item => item.include.checked).map(item => item.participant);
-      const allowed = [...allContacts].filter(([id]) => selected.every(participant =>
-        contacts.get(participant.id).some(([contactId]) => contactId === id)));
+      // Initially show contacts authorized for at least one child. Once participants
+      // are chosen, only contacts authorized for the entire selection remain.
+      const permits = (participant, id) => contacts.get(participant.id).some(([contactId]) => contactId === id);
+      const allowed = [...allContacts].filter(([id]) => selected.length ?
+        selected.every(person => permits(person, id)) : people.some(person => permits(person, id)));
       const previous = contact.value;
       contact.replaceChildren(el('option', 'Choose a check-in contact', { value: '' }));
       for (const [id, name] of allowed) contact.append(el('option', name, { value: id }));
       const self = selected.length === 1 && selected[0].relationship === 'adult' ? selected[0].id : null;
       contact.value = [previous, self, household.checkin_contact_id].find(id => allowed.some(([option]) => option === id)) ||
         (allowed.length === 1 ? allowed[0][0] : '');
+      chooseContact.replaceChildren();
+      for (const [id, name] of allowed) {
+        const choice = button(null, () => {
+          contact.value = id;
+          markContact();
+        }, { value: id, 'aria-label': name });
+        const guardian = household.guardians?.find(person => person.id === id);
+        choice.append(el('strong', name));
+        if (guardian?.phone) choice.append(el('small', guardian.phone));
+        choice.append(el('span', null, { class: 'station-pill' }));
+        chooseContact.append(choice);
+      }
+      prompt.hidden = chooseContact.hidden = !allowed.length;
+      markContact();
       contactStatus.textContent = selected.length > 1 && !allowed.length ?
         'These participants have no shared authorized contact. Check them in separately.' : '';
     }
 
-    for (const participant of household.participants) {
+    for (const participant of candidates) {
       const section = el('section', null, { 'data-participant-id': participant.id });
       const row = el('div', null, { class: 'classroom-participant' });
       const include = el('input', null, { type: 'checkbox' });
-      const options = roomOptions(participant);
-      const available = options.filter(option => !option[2]);
-      const room = select(options, 'Choose a room');
+      const available = roomOptions(participant);
+      const room = select(available, 'Choose a room');
+      const roomField = field(`Room for ${participant.name}`, room);
+      roomField.hidden = true;
       if (available.length === 1) room.value = available[0][0];
+      const chosenRoom = setupRooms?.get(participant.id);
+      if (chosenRoom && available.some(([id]) => id === chosenRoom)) {
+        room.value = chosenRoom;
+        roomField.hidden = false;
+        include.checked = room.required = true;
+      }
       if (!available.length) include.disabled = true;
       include.addEventListener('change', () => {
         room.required = include.checked;
+        roomField.hidden = !include.checked;
         refreshContacts();
         refreshRooms();
       });
       room.addEventListener('change', refreshRooms);
       const label = field(participant.name, include, 'classroom-inline');
-      label.prepend(include);
-      row.append(label, field(`Room for ${participant.name}`, room));
+      label.prepend(initial(participant.name, available.length === 1 ? available[0][1] : null), include);
+      row.append(label, roomField);
       section.append(row);
       const description = [participant.age == null ? '' : `Age ${participant.age}`, participant.grade == null ? '' : gradeName(participant.grade), participant.registered ? 'Registered for this event' : ''].filter(Boolean);
       if (description.length) section.append(el('p', description.join(' · '), { class: 'classroom-muted' }));
@@ -1481,20 +2172,20 @@
         section.append(register);
       }
       if (assignmentRooms.length) section.append(assignToRoom(household, participant, assignmentRooms, refreshFamilies));
-      form.append(section);
+      grid.append(section);
       selection.push({ participant, include, room });
     }
     refreshContacts();
     refreshRooms();
     for (const [personId, name] of allContacts) {
-      if (!household.participants.some(person => person.id === personId))
+      if (!candidates.some(person => person.id === personId))
         form.append(careEditor(household.household_id, personId, name));
     }
     if (selection.length) bind(form, 'Check in selected participants', message, async () => {
       const participants = selection.filter(item => item.include.checked).map(item => ({ participant_id: item.participant.id, room_id: item.room.value }));
       if (participants.some(participant => !participant.room_id)) throw new Error('Choose a room for each participant checking in.');
       await checkIn({ ...household, checkin_contact_id: contact.value }, participants);
-    });
+    }).classList.add('classroom-primary-action');
     card.append(form);
     if (state.configuration.role === 'admin') card.append(pickupEditor(household));
     return card;
@@ -1552,6 +2243,26 @@
     return section;
   }
 
+  // Room choices here are suggestions only. The saved household's eligible
+  // room IDs are authoritative, including the campus and assignment checks.
+  function setupRoomOptions(birth, grade) {
+    const { starts_at, time_zone } = stationContext();
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: time_zone, year: 'numeric', month: 'numeric', day: 'numeric'
+    }).formatToParts(new Date(starts_at));
+    const day = Object.fromEntries(parts.map(part => [part.type, Number(part.value)]));
+    const [year, month, date] = birth.split('-').map(Number);
+    const months = birth ? (day.year - year) * 12 + day.month - month - Number(day.day < date) : null;
+    const age = months == null ? null : Math.floor(months / 12);
+    const level = grade === '' ? null : Number(grade);
+    const within = (value, min, max) => (min == null || (value != null && value >= min)) &&
+      (max == null || (value != null && value <= max));
+    return state.configuration.rooms.filter(room => room.active !== false && !room.assignment_only &&
+      room.campus_id === state.station.campus_id && (!state.station.room_id || room.id === state.station.room_id) &&
+      (months == null || months >= 0) && within(age, room.min_age, room.max_age) &&
+      within(months, room.min_age_months, room.max_age_months) && within(level, room.min_grade, room.max_grade));
+  }
+
   function familyCreation(onFamily) {
     const section = el('section', null, { id: 'classroom-new-family', class: 'classroom-new-family', hidden: true,
       'aria-labelledby': 'classroom-new-family-heading' });
@@ -1561,40 +2272,108 @@
     const last = el('input', null, { maxlength: '100', required: true, autocomplete: 'off' });
     const phone = el('input', null, { type: 'tel', maxlength: '40', required: true, autocomplete: 'off' });
     const email = el('input', null, { type: 'email', maxlength: '254', autocomplete: 'off' });
-    const contactBirth = input('date');
+    const today = new Date().toISOString().slice(0, 10);
+    const contactBirth = input('date', { max: today });
     const contactGrade = input('number', { min: '-1' });
     const contactOnly = input('checkbox');
+    const parent = el('div', null, { class: 'full campaign-form' });
     const group = el('div', null, { class: 'full' });
+    const children = el('div', null, { class: 'full' });
     const subject = [];
+    let step = 1;
     const message = feedback();
-    const control = button('New Family', () => {
+    const control = button('+ Set Up a New Family', () => {
       section.hidden = false;
+      control.hidden = true;
       control.setAttribute('aria-expanded', 'true');
-      household.focus();
-    }, { class: 'campaign-gold', 'aria-expanded': 'false', 'aria-controls': section.id });
+      showStep(1);
+    }, { class: 'campaign-gold station-new', 'aria-label': 'New Family', 'aria-expanded': 'false', 'aria-controls': section.id });
     const cancel = button('Cancel', () => {
       closeForm();
       control.focus();
     });
-    const add = button('Add another participant', addParticipant);
-    form.append(field('Household name', household), field('Primary contact first name', first), field('Primary contact last name', last),
-      field('Primary contact phone', phone), field('Primary contact email', email),
+    const add = button('Add another participant', () => {
+      addParticipant();
+      subject.at(-1).firstName.focus();
+    });
+    parent.append(field('Household name', household, 'full'), field('Primary contact first name', first),
+      field('Primary contact last name', last), field('Primary contact phone', phone), field('Primary contact email', email),
       field('Primary contact date of birth', contactBirth), field('Primary contact grade', contactGrade),
-      field('Only add the primary contact', contactOnly, 'classroom-inline'), group, add);
+      field('Only add the primary contact', contactOnly, 'classroom-inline full'));
+    children.append(group, add);
+    const review = el('div', null, { class: 'full station-setup-review', tabindex: '-1' });
+    const title = el('h4', null, { class: 'full station-step', 'aria-live': 'polite' });
+    const actions = el('div', null, { class: 'full station-step-actions' });
+    const back = button('Back', () => showStep(step === 3 && !contactOnly.checked ? 2 : 1),
+      { class: 'classroom-secondary-action' });
+    const next = button('Continue', advance, { class: 'campaign-gold classroom-primary-action' });
+    form.append(title, parent, children, review, actions);
 
-    function syncParticipants() {
-      group.hidden = contactOnly.checked;
-      add.hidden = contactOnly.checked;
-      for (const participant of subject) participant.card.disabled = contactOnly.checked;
+    function reviewFamily() {
+      review.replaceChildren(el('strong', household.value.trim()),
+        el('p', [first.value.trim() + ' ' + last.value.trim(), phone.value.trim(), email.value.trim()].filter(Boolean).join(' · ')));
+      if (!contactOnly.checked) for (const person of subject) {
+        const row = el('section');
+        row.append(initial(person.firstName.value), el('strong', person.firstName.value.trim() + ' ' + person.lastName.value.trim()));
+        if (person.room.value) row.append(roomChip(person.room.selectedOptions[0].textContent));
+        const care = [person.allergy.value.trim(), person.noAllergies.checked && 'No known allergies',
+          person.medical.value.trim(), person.emergency.value.trim(), person.ownTreats.checked && 'Own treats from home'].filter(Boolean);
+        if (care.length) row.append(el('p', care.join(' · '), { class: 'classroom-alert' }));
+        review.append(row);
+      }
+      review.append(el('p', 'Confirm the names, classrooms and care notes with the guardian. You can add photos after saving.'));
     }
+
+    function showStep(number) {
+      step = number;
+      title.dataset.step = String(step);
+      title.textContent = 'Step ' + step + ' of 3 · ' + ['Parent or Guardian', 'Add Children', 'Review the Family'][step - 1];
+      parent.hidden = step !== 1;
+      children.hidden = step !== 2;
+      review.hidden = save.hidden = step !== 3;
+      next.hidden = step === 3;
+      back.hidden = step === 1;
+      next.textContent = step === 2 || contactOnly.checked ? 'Review Family' : 'Continue';
+      message.textContent = '';
+      if (step === 3) reviewFamily();
+      const focus = step === 1 ? household : step === 2 ? subject[0].firstName : review;
+      focus.focus({ preventScroll: true });
+      section.scrollIntoView({ block: 'start' });
+    }
+
+    function validate(page) {
+      for (const control of page.querySelectorAll('input, select, textarea')) {
+        if (control.required && control.type !== 'checkbox') {
+          control.setCustomValidity(control.value.trim() ? '' : 'Complete this field.');
+        }
+        if (!control.reportValidity()) return false;
+      }
+      return true;
+    }
+
+    function advance() {
+      if (!validate(step === 1 ? parent : children)) return;
+      showStep(step === 1 && !contactOnly.checked ? 2 : 3);
+    }
+
+    // Native implicit submission (Enter on a tablet keyboard) can only
+    // advance one step. The creation request is exclusive to review.
+    form.noValidate = true;
+    form.addEventListener('submit', event => {
+      if (step === 3 && !section.hidden) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (!section.hidden) advance();
+    });
 
     function closeForm() {
       form.reset();
       group.replaceChildren();
       subject.length = 0;
       addParticipant();
-      syncParticipants();
+      review.replaceChildren();
       section.hidden = true;
+      control.hidden = false;
       control.setAttribute('aria-expanded', 'false');
       message.textContent = '';
     }
@@ -1603,7 +2382,7 @@
       const card = el('fieldset', null, { class: 'campaign-form classroom-card' });
       const firstName = el('input', null, { maxlength: '100', required: true, autocomplete: 'off' });
       const lastName = el('input', null, { maxlength: '100', required: true, autocomplete: 'off' });
-      const birth = el('input', null, { type: 'date', autocomplete: 'off' });
+      const birth = el('input', null, { type: 'date', max: today, autocomplete: 'off' });
       const grade = input('number', { min: '-1' });
       const relationship = select([['child', 'Minor'], ['adult', 'Adult'], ['other', 'Other dependent']], 'Choose a relationship', { required: true });
       const allergy = el('textarea', null, { maxlength: '1200' });
@@ -1611,13 +2390,34 @@
       const medical = el('textarea', null, { maxlength: '1200' });
       const emergency = el('textarea', null, { maxlength: '1200' });
       const ownTreats = el('input', null, { type: 'checkbox' });
-      const item = { card, firstName, lastName, birth, grade, relationship, allergy, noAllergies, medical, emergency, ownTreats };
+      const room = select([], 'Choose After Saving');
+      const classroom = field('Classroom', room);
+      const placement = el('small', null, { class: 'full station-placement' });
+      function updatePlacement() {
+        const child = !relationship.value || relationship.value === 'child';
+        classroom.hidden = placement.hidden = !child;
+        const previous = room.value;
+        const options = child ? setupRoomOptions(birth.value, grade.value) : [];
+        room.replaceChildren(el('option', 'Choose After Saving', { value: '' }));
+        for (const option of options) room.append(el('option', option.name, { value: option.id }));
+        if (options.some(option => option.id === previous)) room.value = previous;
+        room.disabled = !options.length;
+        placement.textContent = options.length
+          ? 'Choose a classroom now or after saving. Confirm the room before printing.'
+          : 'Enter the date of birth and grade to see matching classrooms. You can also review placement after saving.';
+      }
+      for (const input of [birth, grade, relationship]) input.addEventListener('input', updatePlacement);
+      updatePlacement();
+      const item = { card, firstName, lastName, birth, grade, relationship, room, allergy, noAllergies, medical, emergency, ownTreats };
       card.append(el('legend', `Participant ${subject.length + 1}`), field('Participant first name', firstName), field('Participant last name', lastName),
-        field('Household relationship', relationship), field('Date of birth', birth), field('Grade', grade),
+        field('Household relationship', relationship), field('Date of birth', birth), field('Grade', grade), classroom, placement,
         el('p', 'For minors, record allergy information supplied by a parent or guardian.', { class: 'classroom-muted full' }),
         field('Allergies, one per line', allergy), field('Confirmed no known allergies', noAllergies, 'classroom-inline'), field('Medical notes', medical),
         field('Emergency note', emergency), field('Own treats from home', ownTreats, 'classroom-inline'));
       allergy.addEventListener('input', () => {
+        const entries = allergy.value.split(/\r?\n/).map(trimmed).filter(Boolean);
+        allergy.setCustomValidity(entries.length > 30 || entries.some(entry => entry.length > 100)
+          ? 'Enter up to 30 allergies, each 100 characters or fewer.' : '');
         noAllergies.disabled = Boolean(allergy.value.trim());
         if (noAllergies.disabled) noAllergies.checked = false;
       });
@@ -1632,11 +2432,13 @@
       add.disabled = subject.length >= 12;
     }
 
-    contactOnly.addEventListener('change', syncParticipants);
+    contactOnly.addEventListener('change', () => { next.textContent = contactOnly.checked ? 'Review Family' : 'Continue'; });
     addParticipant();
-    bind(form, 'Save household', message, async () => {
-      cancel.disabled = true;
+    const save = bind(form, 'Save household', message, async () => {
+      cancel.disabled = back.disabled = true;
       try {
+        const placements = contactOnly.checked ? [] : subject.filter(item => item.relationship.value === 'child' && item.room.value)
+          .map(item => ({ name: [trimmed(item.firstName.value), trimmed(item.lastName.value)].join(' '), room: item.room.value }));
         const created = await staff('create_family', atStation({
           household_name: trimmed(household.value), checkin_contact_first_name: trimmed(first.value), checkin_contact_last_name: trimmed(last.value),
           checkin_contact_phone: trimmed(phone.value), checkin_contact_email: trimmed(email.value),
@@ -1653,15 +2455,28 @@
             };
           })
         }));
+        // The server sorts the saved participants. Never apply a choice by
+        // array position or guess when siblings share a full name.
+        const choices = new Map();
+        for (const placement of placements) {
+          const matches = created.participants.filter(person => person.relationship === 'child' && person.name === placement.name);
+          if (matches.length === 1 && roomOptions(matches[0]).some(([id]) => id === placement.room)) {
+            choices.set(matches[0].id, placement.room);
+          }
+        }
         closeForm();
-        onFamily(created);
-        status.textContent = 'Household saved. Choose participants and rooms to check in.';
+        onFamily(created, choices);
+        status.textContent = placements.length && choices.size !== placements.length
+          ? 'Household saved. Review the unconfirmed classroom choices before check-in.'
+          : 'Household saved. Choose participants and rooms to check in.';
       } finally {
-        cancel.disabled = false;
+        cancel.disabled = back.disabled = false;
       }
     });
-    form.insertBefore(cancel, message);
-    section.append(el('h3', 'Create a household', { id: 'classroom-new-family-heading' }), form);
+    actions.append(back, next, save);
+    const heading = el('header', null, { class: 'station-heading' });
+    heading.append(cancel, el('h3', 'Set Up a New Family', { id: 'classroom-new-family-heading' }));
+    section.append(heading, form);
     return { control, section };
   }
 
@@ -1895,13 +2710,10 @@
   }
 
   function tagPolicySettings() {
-    const disclosure = details('Tag printing settings');
+    const disclosure = details('Tag Printing Settings');
     disclosure.classList.add('classroom-setup-section');
     const form = el('form', null, { class: 'campaign-form' });
-    const mode = select([
-      ['immediate', 'Queue app pre-check-in labels for staff review'],
-      ['arrival', 'Review and print after scanning the arrival tag']
-    ], '', { required: true, disabled: true });
+    let mode;
     const message = feedback();
     const organization = state.organization.id;
     function policy(p_mode) {
@@ -1910,23 +2722,79 @@
       return rpc('classroom_checkin_tag_policy', args, { stationScoped: false });
     }
     const printTag = input('checkbox', { disabled: true });
-    form.append(field('Tag printing policy', mode), field('Print a separate security tag', printTag, 'classroom-inline'));
-    const save = bind(form, 'Save tag printing policy', message, async () => {
-      mode.value = (await policy(mode.value)).mode;
+    form.classList.add('kids-print-settings');
+    const options = el('div', null, { class: 'kids-print-modes', role: 'group', 'aria-label': 'Tag Printing Policy' });
+    const explanation = el('p', null, {class:'kids-comparison','aria-live':'polite'});
+    for (const [choice, label] of [['arrival','Scan a QR Code on Arrival'],['immediate','Queue Labels at Check-In']]) {
+      const control = button(label, () => {
+        mode = choice;
+        updateMode();
+      }, {value:choice,disabled:true});
+      options.append(control);
+    }
+    function updateMode() {
+      for (const control of options.children) {
+        control.disabled = false;
+        control.setAttribute('aria-pressed', String(control.value === mode));
+      }
+      explanation.textContent = mode === 'arrival' ?
+        'Parents show the QR code on their phone. Scan it at the Welcome Desk and print the labels there.' :
+        'The app queues labels when a parent pre-checks in. Staff review the names and classrooms before printing.';
+    }
+    const reset = button('Reset to Defaults', () => {
+      mode = 'arrival';
+      printTag.checked = false;
+      updateMode();
+      message.textContent = 'Save the policy to apply these changes.';
+    }, {disabled:true});
+    const context = el('div', null, { class: 'station-settings-context' });
+    const station = select(state.configuration.stations.map(item => [item.id, item.name]), 'Choose a station');
+    station.value = state.station?.id || '';
+    const summary = el('div', null, { class: 'station-settings-summary' });
+    function showPrinter() {
+      const selected = state.configuration.stations.find(item => item.id === station.value);
+      summary.replaceChildren();
+      if (!selected) return;
+      const campus = state.configuration.campuses.find(item => item.id === selected.campus_id);
+      const room = state.configuration.rooms.find(item => item.id === selected.room_id);
+      const service = state.station?.id === selected.id && state.session;
+      const edit = button('Edit Station', () => {
+        const editor = workspace.querySelector('[aria-label="Saved station"]');
+        editor.closest('details').open = true;
+        editor.value = selected.id;
+        editor.dispatchEvent(new Event('change'));
+        editor.focus();
+      }, { class: 'classroom-secondary-action' });
+      summary.append(el('strong', [campus.name, room?.name || 'Volunteer Desk', service?.name].filter(Boolean).join(' · ')),
+        edit, printerCheck(selected));
+    }
+    station.addEventListener('change', showPrinter);
+    context.append(el('h2', 'Station Settings'), field('Check-In Station', station), summary);
+    showPrinter();
+    form.append(context, el('h3', 'When a Family Pre-Checks In'), options, explanation,
+      el('h3', 'Security Tags'), el('strong', 'Eight-Character Security Code'),
+      el('p', 'Families keep their digital tag. Turn on a paper receipt to print one extra tag per family.'),
+      field('Print a Separate Security Tag', printTag, 'classroom-inline'),
+      el('small', 'Printing policy and paper tags apply to all stations at ' + state.organization.name + '.'));
+    const save = bind(form, 'Save Tag Printing Policy', message, async () => {
+      mode = (await policy(mode)).mode;
+      updateMode();
       printTag.checked = (await walkthrough('settings', { print_enabled: printTag.checked })).print_enabled;
       message.textContent = 'Tag printing policy saved.';
     });
+    form.append(reset);
     save.disabled = true;
     let loading = false;
     disclosure.addEventListener('toggle', () => {
-      if (!disclosure.open || loading || !mode.disabled) return;
+      if (!disclosure.open || loading || !printTag.disabled) return;
       loading = true;
       void run(null, message, async () => {
         try {
-          mode.value = (await policy()).mode;
+          mode = (await policy()).mode;
           printTag.checked = (await walkthrough('settings')).print_enabled;
           printTag.disabled = false;
-          mode.disabled = false;
+          reset.disabled = false;
+          updateMode();
           save.disabled = false;
         } finally {
           loading = false;
@@ -2021,15 +2889,30 @@
       const payload = { ...base, ...(fixed ? { session_id: options.session.id } : { service_date: date.value }) };
       try {
         if (key === 'roster') {
-          const rows = await resourceCall('roster', payload);
-          if (request === revision) content.append(rows.length
-            ? attendanceTable(['Participant', 'Status'], rows.map(row => [row.name, statusName(row)]))
-            : el('p', 'No attendance recorded for this date.'));
-          if (rows.length && request === revision) {
-            const people = await walkthroughForRoom('teacher_profiles', payload);
-            if (request === revision) for (const person of people) {
-              content.append(profileForRoom(payload.organization_id, person.household_id, person.id, person.name, person.is_child));
-            }
+          const [rows, summary] = await Promise.all([resourceCall('roster', payload), resourceCall('roster_summary', payload)]);
+          if (request !== revision) return;
+          if (summary.services) {
+            content.append(staffingNames(summary));
+            for (const service of summary.services) content.append(roomOverview(service));
+            if (!summary.services.length) content.append(el('p', summary.capacity == null
+              ? 'Capacity not configured.' : `Capacity for this room is ${summary.capacity}.`));
+          }
+          if (rows.length) {
+            const roster = el('section', null, { class: 'teacher-roster', 'aria-label': 'Assigned classroom roster' });
+            roster.append(rosterColumns());
+            for (const row of rows) roster.append(rosterLine({ ...row, room_name: room.name }, room.time_zone));
+            content.append(roster);
+          } else content.append(el('p', 'No attendance recorded for this date.'));
+          const people = rows.length ? await walkthroughForRoom('teacher_profiles', payload) : [];
+          if (request !== revision) return;
+          careTabs(content, 'teacher-care-list', (color, pane) => {
+            const children = people.filter(person => person.is_child && person.colors?.includes(color));
+            const list = el('ul');
+            for (const child of children) list.append(el('li', child.name));
+            pane.replaceChildren(children.length ? list : el('p', 'No children on this list are checked in.'));
+          });
+          for (const person of people) {
+            content.append(profileForRoom(payload.organization_id, person.household_id, person.id, person.name, person.is_child));
           }
           return;
         }

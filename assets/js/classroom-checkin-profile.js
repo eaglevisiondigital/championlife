@@ -96,15 +96,15 @@
   }
 
   const careColors = {
-    red: 'Severe allergy',
-    yellow: 'Milder allergy · avoid when possible',
-    green: 'Snack preference',
-    blue: 'Medical condition'
+    red: 'Severe Allergy',
+    yellow: 'Prefer Not',
+    green: 'Snack Preference',
+    blue: 'Medical'
   };
 
   function careEditor(name, call, showColors = false) {
     const section = element('details');
-    section.append(element('summary', 'Photo and care · ' + name));
+    section.append(element('summary', 'Photo and Care · ' + name));
     const photo = element('img');
     photo.alt = name + ' profile photo';
     photo.width = photo.height = 80;
@@ -122,7 +122,7 @@
         controls.append(label);
         squares.set(color, check);
       }
-      const save = element('button', 'Save care colors');
+      const save = element('button', 'Save Care Colors');
       save.type = 'button';
       save.addEventListener('click', () => void perform(async () => {
         await call('colors', { colors: [...squares].filter(([, check]) => check.checked).map(([color]) => color) });
@@ -148,7 +148,7 @@
       upload.type = 'file';
       upload.accept = 'image/*';
       if (camera) upload.setAttribute('capture', 'environment');
-      const label = element('label', camera ? 'Take photo' : 'Upload photo');
+      const label = element('label', camera ? 'Take Photo' : 'Upload Photo');
       label.append(upload);
       controls.append(label);
       upload.addEventListener('change', () => void perform(async () => {

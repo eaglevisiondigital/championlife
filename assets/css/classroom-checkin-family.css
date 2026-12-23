@@ -107,17 +107,6 @@
   display: none;
 }
 
-#classroom-family-nearby {
-  border: 1px solid var(--family-gold);
-  border-radius: .45rem;
-  margin-top: .75rem;
-  padding: .8rem;
-}
-
-#classroom-family-nearby p {
-  margin-top: 0;
-}
-
 #classroom-family-receipts,
 #classroom-family-notices {
   margin-top: 1.75rem;
@@ -171,7 +160,7 @@
     width: 100%;
     padding-inline: max(clamp(1rem, 4vw, 2.5rem), (100% - 65rem) / 2);
     background: var(--kids-teal);
-    border-color: var(--kids-accent);
+    border-bottom: .24rem solid var(--kids-accent);
     color: white;
   }
   & .family-header img {
@@ -207,3 +196,171 @@
     color: white;
   }
 }
+
+#classroom-family-main h1 {
+  display: flex;
+  align-items: center;
+  gap: .65rem;
+  font-size: clamp(1.55rem, 5vw, 2.5rem);
+}
+#classroom-family-main h1 img {
+  width: clamp(3rem, 10vw, 5.5rem);
+  filter: contrast(1.12);
+  mix-blend-mode: multiply;
+}
+.kids-nearby {
+  margin-block: 1rem;
+  padding: clamp(1rem, 3vw, 1.6rem);
+  border-radius: .8rem;
+  border-left: .4rem solid #ffb400;
+  background: white;
+  color: #0a4048;
+  box-shadow: 0 .3rem 1.2rem #0a404815;
+  overflow-wrap: anywhere;
+}
+.kids-nearby p { margin-block: .5rem 1rem; }
+.kids-nearby .family-action {
+  background: #147d89;
+  color: white;
+  border-color: #147d89;
+  margin-right: .7rem;
+}
+#classroom-family-nearby:not([hidden]) + #classroom-family-location { display: none; }
+#classroom-family-location:has(#classroom-family-enable-location[hidden]) > :is(h2, p:first-of-type) { display: none; }
+#classroom-family-location:has(#classroom-family-enable-location[hidden]) {
+  padding: 0;
+  border: none;
+  box-shadow: none;
+  background: none;
+}
+#classroom-family-location-status { margin: 0; }
+.kids-nearby button, :root[data-portal-brand="kids"] .kids-nearby button {
+  color: #0a4048;
+  background: white;
+  border-color: #afced2;
+}
+
+/* Parent cards use the same room colors as the staffed station. */
+[data-portal-brand="kids"] .kids-member-card {
+  display:flex; align-items:center; gap:.75rem; padding:.8rem; margin:.4rem 0;
+  background:#f7f9f9; border:1px solid #d5e3e6; border-radius:.9rem; text-align:left;
+  overflow-wrap:anywhere;
+}
+.kids-member-card small {display:block; line-height:1.5}
+.kids-member-card small:empty {display:none}
+.kids-initial {
+  display:grid; place-items:center; flex:none; width:2.6rem; height:2.6rem;
+  color:#fff; border-radius:50%; font-weight:800;
+}
+.kids-state {margin-inline-start:auto; border-radius:.65rem; padding:.25rem .55rem; color:#08585e; background:#daf2ee}
+.kids-allergy {color:#a30b22; font-weight:700}
+#classroom-family-main .kids-selected {border:2px solid #147d89; background:#e9f6f7}
+#classroom-family-main .classroom-family-receipt {
+  display:flex; flex-direction:column; align-items:stretch; max-width:28rem; margin:1rem auto;
+  text-align:center; padding:clamp(.8rem,3vw,1.4rem); gap:.65rem;
+}
+.classroom-family-receipt p {margin:.35rem 0}
+.classroom-family-receipt h3 {font-size:1.55rem}
+.kids-credential {display:grid; justify-items:center; gap:.6rem; max-width:19rem; width:100%; margin:auto}
+.kids-credential strong {text-transform:uppercase; font-size:.82rem; letter-spacing:.1em}
+.kids-credential code {
+  font-size:clamp(1.1rem,6vw,1.85rem); letter-spacing:.18em; padding:.35em .3em .35em .5em;
+  background:#f6fafa; border:2px solid #a9c6c9; border-radius:.6rem; color:#132d39;
+}
+.kids-credential svg {max-height:4.2rem}
+.kids-credential img {width:100%; max-width:13rem}
+#classroom-family-nearby {
+  text-align:center; max-width:30rem; margin:1rem auto; border:1px solid #a4cbd0;
+  background:linear-gradient(#e6f6f8,#fff 17rem); padding:clamp(1rem,4vw,1.8rem);
+}
+#classroom-family-nearby h2 {font-size:1.8rem; font-weight:850}
+#classroom-family-nearby :is(.family-action,button) {
+  display:flex; justify-content:center; width:100%; margin-top:.7rem; min-height:3.3rem; font-weight:800;
+}
+#classroom-family-nearby .family-action, #classroom-family-main .classroom-family-checkin > button {
+  background:#f98214; color:#1a252c; border-color:#e76900; width:100%; justify-content:center;
+}
+.kids-profiles > .kids-member-card {margin-block:1.4rem .6rem}
+.kids-profiles h3 {margin-top:1.8rem}
+
+.kids-choice {display:block; cursor:pointer}
+.kids-choice input {margin-left:auto; width:1.45rem; height:1.45rem; flex:none; accent-color:#147d89}
+.kids-choice:has(input:checked) .kids-member-card {border-color:#147d89; background:#f7fcfc}
+.kids-credential[hidden] {display:none}
+.kids-receipt-status {align-self:center; margin:0; font-weight:800}
+.kids-print-summary,.kids-receipt-note {background:#f5f9f9; border:1px dashed #97b8bb; border-radius:.75rem; padding:.8rem; font-size:.9rem}
+.kids-profiles {max-width:38rem; margin:auto}
+.kids-profiles section > .kids-member-card {margin-block:1.4rem .35rem}
+.kids-profiles > a {margin-top:1rem; display:flex; justify-content:center}
+.kids-profiles h4 {margin-top:1.6rem}
+.kids-room-badge,.kids-pickup span {display:inline-block; margin:.3rem .25rem 0 0; padding:.24rem .55rem; border-radius:1rem; color:white; font-size:.8rem; font-weight:700}
+.kids-pickup {font-size:.82rem; margin-top:.65rem}
+.kids-pickup strong {display:block; color:#12444c}
+.kids-pickup span {color:#19454e; background:#e1eeee}
+
+#classroom-family-nearby h2::before {
+  content:""; display:block; width:.7rem; height:.7rem; margin:0 auto .8rem;
+  border:.47rem solid #147d89; border-radius:50% 50% 50% 0; transform:rotate(-45deg);
+}
+#classroom-family-main .kids-teacher-care {
+  margin-top:.5rem; padding:.35rem .55rem; background:#e4eeee; color:#174048;
+  border:1px solid #bfd8da; border-radius:.5rem; font-size:.86rem; min-height:2.75rem;
+}
+
+#classroom-family-nearby time {
+  display:inline-block; margin-top:.5rem; font-weight:750;
+  background:#d6f1e7; color:#154e41; border-radius:1rem; padding:.3rem .85rem;
+}
+#classroom-family-nearby fieldset {
+  max-height:38vh; overflow:auto; text-align:left; padding:0; margin:0;
+  border:0; min-width:0; overscroll-behavior:contain;
+}
+#classroom-family-nearby legend {font-weight:750; padding:0}
+#classroom-family-nearby .family-action[aria-disabled=true] {background:#e2eaeb; border-color:#ccdadc; cursor:default}
+#classroom-family-nearby .kids-choice input {width:1.45rem; margin-block:0}
+#classroom-family-nearby button {align-items:center}
+#classroom-family-nearby .kids-member-card {margin:.5rem 0}
+#classroom-family-main .kids-credential code {
+  display:flex; width:100%; gap:clamp(2px,1vw,5px); justify-content:center;
+  border:0; padding:0; background:transparent; letter-spacing:0;
+  font-size:clamp(1.1rem,6vw,1.65rem); color:#0a4048;
+}
+.kids-credential code span {
+  flex:1; min-width:0; padding:.28em 0; background:#eef8f9;
+  border:1px solid #93b7bb; border-radius:.32rem;
+}
+.kids-credential code span:nth-child(4) {margin-right:.25em}
+.kids-scan-option summary, .kids-add-child summary {cursor:pointer; font-weight:750; padding:.7rem}
+.kids-scan-option img {margin:.45rem auto}
+.kids-add-child {margin-block:1.2rem; border:1px solid #81b5bb; border-radius:.75rem}
+.kids-add-child summary {text-align:center; color:#0b606a}
+.kids-add-child .classroom-family-editor {padding:0 1rem 1rem; margin-top:0}
+.kids-child-basics {display:grid; gap:.75rem; grid-template-columns:repeat(auto-fit,minmax(min(13rem,100%),1fr))}
+.kids-child-basics input {min-width:0}
+.kids-add-child p:empty {display:none}
+#classroom-family-main .kids-add-child button[type=button] {color:#0a4048; background:white}
+
+#classroom-family-main .kids-service-note {
+  text-align: left;
+  margin-top: -.5rem;
+  background: #f3fafa;
+  border: 1px solid #bfd8da;
+  border-radius: .8rem;
+  color: #143b41;
+  overflow-wrap: anywhere;
+}
+.kids-service-note summary {
+  padding: .8rem;
+  min-height: 2.75rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+#classroom-family-main .kids-service-note summary { color: #07565d; }
+.kids-service-note .classroom-family-editor {
+  margin: 0;
+  padding: 0 .8rem .8rem;
+  gap: .65rem;
+  grid-template-columns: minmax(0, 1fr);
+}
+.kids-service-note textarea { min-width: 0; background: white; }
+.kids-service-note [role=status]:empty { display: none; }

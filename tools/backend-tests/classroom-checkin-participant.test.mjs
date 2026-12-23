@@ -68,6 +68,11 @@ async function verifyAllergyReports() {
   assert.deepEqual(new Set(allergies.map(record => record.participant_id)), new Set([people.allergyA, people.allergyC]));
   const childA = allergies.find(record => record.participant_id === people.allergyA);
   const childC = allergies.find(record => record.participant_id === people.allergyC);
+  const staffRows = await call('volunteer', 'roster', station);
+  for (const row of [childA, childC, staffRows.find(r => r.participant_id === people.allergyA)]) {
+    assert(Number.isInteger(row.age));
+    assert(!('birth_date' in row || 'security_code' in row || 'scan_token' in row));
+  }
   assert.equal(childA.room_id, rooms.elementary);
   assert.equal(childA.emergency_note, child.emergency_note);
   assert.equal(childC.room_id, rooms.preK);
@@ -190,6 +195,7 @@ async function verifyCampusBirthdayBoundary() {
   await assert.rejects(call('volunteer', 'arrival_complete', arrival), { code: '23514', message: /eligibility rules/i });
 
   await call('administrator', 'save_campus', { id: campus.id, name, time_zone: 'UTC' });
+  await call('volunteer', 'print_ack', { ...arrival, staff_confirmed: true });
   const checkedIn = await call('volunteer', 'arrival_complete', arrival);
   await call('volunteer', 'checkout', { ...location, attendance_id: checkedIn.participants[0].id,
     pickup_person_id: people.parent, credential: pending.security_code });
