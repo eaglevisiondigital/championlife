@@ -46,10 +46,11 @@ await context.addInitScript(({origin,session})=>{
 const mime={'.js':'text/javascript','.css':'text/css','.png':'image/png','.jpg':'image/jpeg','.svg':'image/svg+xml','.webp':'image/webp','.html':'text/html','.woff2':'font/woff2'};
 // Netlify may remove .html or append a slash to page links. Compare the
 // actual member content while ignoring only those href changes.
+const {parseFragment,serialize}=await import('parse5');
 function main(body){
   const content=body.toString().match(/<main\b[^>]*>[\s\S]*?<\/main>/)?.[0];
   assert.ok(content,'Member content missing');
-  return content.replace(/href="\/?([a-zA-Z0-9_-]+)(?:\.html)?\/?"/g,'href="$1"');
+  return serialize(parseFragment(content)).replace(/href="\/?([a-zA-Z0-9_-]+)(?:\.html)?\/?"/g,'href="$1"');
 }
 await context.route('**/*',async route=>{
   const req=route.request(), url=new URL(req.url()),path=url.pathname,method=req.method();
@@ -97,7 +98,16 @@ await context.route('**/*',async route=>{
       const match=sha(payload)===sha(expected);
       report.assets[path]={sha256:sha(payload),matchesCheckout:match};
       if(/\.(css|js)$/.test(file))assert.ok(match,'Asset differs from checkout');
-      if(file.endsWith('.html'))assert.equal(sha(main(payload)),sha(main(expected)),'Page main differs from checkout');
+      if(file.endsWith('.html')){
+        const served=main(payload), local=main(expected);
+        report.assets[path].mainMatches=served===local;
+        if(served!==local){
+          let i=0;
+          while(i<served.length && served[i]===local[i])i++;
+          console.error('Main mismatch',path,i,JSON.stringify([served.slice(i-18,i+85),local.slice(i-18,i+85)]));
+          report.errors.push('Page main differs from checkout '+path);
+        }
+      }
       return route.fulfill({response});
     }
     report.assets[path]={sha256:sha(expected)};
