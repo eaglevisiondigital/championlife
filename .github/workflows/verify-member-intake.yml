@@ -1,0 +1,57 @@
+name: Member intake and course preview evidence
+on:
+  push:
+    branches: [codex/verify-member-intake-20261222]
+    paths:
+      - '.github/workflows/verify-member-intake.yml'
+      - 'tools/backend-tests/member-*-proof.mjs'
+permissions:
+  contents: read
+jobs:
+  walk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CHROMIUM_PATH: /usr/bin/google-chrome
+      PREVIEW_ORIGIN: https://deploy-preview-264--championlifechurch.netlify.app
+      SOURCE_REV: da9d46a18a078ca7eddf20774f3431be972ef322
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts --prefix tools/backend-tests
+      - name: Prepare pinned Supabase client for synthetic sessions
+        run: |
+          curl -fsS --max-time 30 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0' -o "$RUNNER_TEMP/sdk.js"
+          echo "SUPABASE_SDK_PATH=$RUNNER_TEMP/sdk.js" >> "$GITHUB_ENV"
+      - name: Reproduce the original save failure and capture the original pages
+        run: |
+          unset PREVIEW_ORIGIN
+          export EVIDENCE_DIR=evidence/before
+          node tools/backend-tests/member-intake-proof.mjs
+          node tools/backend-tests/member-polish-proof.mjs
+      - name: Walk the preview with the same spouse collision
+        run: |
+          unset SOURCE_REV
+          SPOUSE_ONLY=1 EVIDENCE_DIR=evidence/spouse-only node tools/backend-tests/member-intake-proof.mjs
+      - name: Save and reload against the preview with duplicate primary contacts too
+        if: always()
+        run: |
+          unset SOURCE_REV
+          EVIDENCE_DIR=evidence/after node tools/backend-tests/member-intake-proof.mjs
+      - name: Capture the member course pages at 1440 pixels
+        if: always()
+        run: |
+          unset SOURCE_REV
+          EVIDENCE_DIR=evidence/after node tools/backend-tests/member-polish-proof.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: member-intake-and-courses
+          path: evidence/
+          retention-days: 14
+          if-no-files-found: error
