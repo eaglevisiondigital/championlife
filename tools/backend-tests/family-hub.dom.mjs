@@ -265,12 +265,13 @@ try {
 const org = { id: '76000000-0000-4000-8000-000000000001', slug: 'synthetic-church', name: 'Synthetic Church' };
 const household = { ...managerView[0], organization_id: org.id, id: 'synthetic-household' };
 const missing = { status: 404, error: {code: 'PGRST202'} };
-async function scoped(query, context, verify, hub = {data: [household]}, preview = true) {
+async function scoped(query, context, verify, hub = {data: [household]}, preview = true, profiles) {
   const {window: page} = new JSDOM(read('family-hub.html'), {
     url: 'https://preview.example/family-hub.html?' + query, runScripts: 'outside-only', pretendToBeVisual: true
   });
   const calls = [];
   let session = {user: {id: 'parent'}};
+  if (profiles) page.eval(read('assets/js/classroom-checkin-profile.js'));
   page.CHAMPION_LIFE_SUPABASE = {tenantPreview: preview, tenantAccountSlug: preview ? 'unrelated-default' : 'champion-life'};
   page.ChampionLifeAuth = {
     getSession: async () => session,
@@ -279,6 +280,7 @@ async function scoped(query, context, verify, hub = {data: [household]}, preview
       rpc: async (name, params) => {
         calls.push([name, params?.p_organization]);
         if (name === 'serve_member_context') return context;
+        if (name === 'classroom_checkin_family') return profiles(page.ChampionLifeAuth);
         if (typeof hub === 'function') return hub(() => { session = null; });
         return hub;
       }
@@ -373,6 +375,31 @@ for (const target of ['champion-life', org.id]) {
       assert.equal(get('households').textContent, '');
     });
   }, expire => { expire(); return {data: [household]}; }, false);
+}
+
+for (const outcome of ['session error', 'account changed', 'profiles offline']) {
+  await scoped('organization=' + org.id, missing, (calls, get) => {
+    check('Classroom profile lookup with ' + outcome, () => {
+      assert.deepEqual(calls.at(-1), ['classroom_checkin_family', org.id]);
+      if (outcome === 'profiles offline') {
+        assert.match(get('households').textContent, /Second grade/);
+        assert.match(get('status').textContent, /Allergy profiles are temporarily unavailable/);
+      } else {
+        assert.equal(get('households').textContent, '');
+        assert.equal(get('classroom-checkin').hidden, true);
+        assert.equal(get('destinations').hidden, true);
+        if (outcome === 'account changed') assert.equal(get('sign-in').hidden, false);
+        else assert.match(get('status').textContent, /Refresh to try again/);
+      }
+    });
+  }, {data: [household]}, false, auth => {
+    if (outcome === 'session error') {
+      auth.getSession = async () => { throw new Error('Session unavailable'); };
+      return {data: {households: []}};
+    }
+    if (outcome === 'account changed') auth.getSession = async () => ({user: {id: 'other'}});
+    throw new Error('Profile request failed');
+  });
 }
 
 console.log(`${count} Family Hub DOM checks passed`);

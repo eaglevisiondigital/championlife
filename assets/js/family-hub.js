@@ -462,15 +462,20 @@
           const allergyResponse = await auth.client.rpc('classroom_checkin_family', {
             p_action: 'profiles', p_payload: { household_ids: householdIds }, p_organization: response.data[0].organization_id
           });
-          if (request !== generation || (await auth.getSession())?.user?.id !== session.user.id) return;
-          if (request !== generation) return;
           if (allergyResponse.error || !Array.isArray(allergyResponse.data?.households)) throw new Error('Allergy profiles unavailable');
           allergyHouseholds = allergyResponse.data.households;
         } catch {
           message = 'Allergy profiles are temporarily unavailable. Refresh to try again.';
         }
+        // The profile lookup is optional. The viewer must still match even if it failed.
+        if (request !== generation) return;
+        const currentSession = await auth.getSession();
+        if (request !== generation) return;
+        if (currentSession?.user?.id !== session.user.id) {
+          signedOut();
+          return;
+        }
       }
-      if (request !== generation) return;
       render(response.data, allergyHouseholds, message);
       if (organization) organizationName.textContent = organization.name;
       // The private calendar can supply upcoming_serving without My Serving.
