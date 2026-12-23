@@ -4,13 +4,24 @@
 begin;
 set local lock_timeout = '5s';
 set local search_path = pg_catalog;
+-- Fail if an operator would see only a subset of applications.
+set local row_security = off;
 
--- Exclude concurrent application writes through the check and both DDL changes.
-lock table public.outreach_volunteer_applications in access exclusive mode;
 do $guard$
+declare
+ private_oid constant oid := 'private.outreach_volunteer_workspace(text,jsonb)'::regprocedure;
+ public_oid constant oid := 'public.outreach_volunteer_workspace(text,jsonb)'::regprocedure;
 begin
- if md5(pg_get_functiondef('private.outreach_volunteer_workspace(text,jsonb)'::regprocedure))
-      is distinct from 'a63ed6e349e5987e399126d075294d24'
+ -- Coordinate with other workspace releases and exclude concurrent application writes.
+ perform pg_advisory_xact_lock(hashtextextended('private.outreach_volunteer_workspace(text,jsonb)', 0));
+ lock table public.outreach_volunteer_applications in access exclusive mode;
+ if md5(pg_get_functiondef(public_oid)) is distinct from '87cbeab6ac1b92d50138c090e5d6336f'
+    or (select count(*) from pg_proc where oid in (private_oid,public_oid)
+        and pg_get_userbyid(proowner)='postgres'
+        and proacl::text='{postgres=X/postgres,authenticated=X/postgres}') <> 2 then
+  raise exception 'Unexpected volunteer wrapper, owner or grants. Check access before rollback.';
+ end if;
+ if md5(pg_get_functiondef(private_oid)) is distinct from 'a63ed6e349e5987e399126d075294d24'
     or (select md5(pg_get_constraintdef(oid)) from pg_constraint
         where conrelid='public.outreach_volunteer_applications'::regclass
           and conname='outreach_volunteer_applications_status_check' and contype='c' and convalidated)

@@ -1,90 +1,100 @@
-# Volunteer application decisions
+# Volunteer application decisions · rollback report and runbook
 
-This release adds the Approved application status and list decisions for authorized SowGo reviewers. The frontend in [PR #253](https://github.com/eaglevisiondigital/championlife/pull/253) can run against either version. The SQL is separate from the site build. Neither file belongs in an automatic migration sequence.
+**Draft PR [#254](https://github.com/eaglevisiondigital/championlife/pull/254) · TEST passed on 23 December 2026.** Rehearsed from draft `9acb5a5` on disposable databases with synthetic records. No hosted database was queried or changed during this rehearsal. The production capture below predates this work and does not establish the current installation state.
 
-- [Forward SQL](../../supabase/release/staff-volunteer-application-decisions.sql)
-- [Rollback SQL](../../supabase/release/staff-volunteer-application-decisions-rollback.sql)
+[Recorded TEST output](staff-volunteer-application-decisions-test.txt) · [Read-only check](../../supabase/release/staff-volunteer-application-decisions-check.sql) · [Rollback SQL](../../supabase/release/staff-volunteer-application-decisions-rollback.sql) · [Original forward SQL](../../supabase/release/staff-volunteer-application-decisions.sql)
 
-## Scope and order
+## What rolls back
 
-The target is Champion Life production, Supabase project `exdocjbmylgxssanymjk`, after migration `20261220175613_st_thomas_volunteer_applications.sql`. The SQL changes the check on `public.outreach_volunteer_applications.status` and replaces the private workspace function in place. It adds no grants, policies, scheduled work or delivery calls.
+Only the separate volunteer decision SQL from [#253](https://github.com/eaglevisiondigital/championlife/pull/253) is in scope. It follows `20261220175613_st_thomas_volunteer_applications.sql`. The release files run manually, outside the site build and automatic migration sequence.
 
-1. Keep the compatible staff and participant pages available. Older clients do not recognize `application_approved`.
-2. Before an authorized installation, rerun the [catalog query](#production-capture) in the intended project. Save the result with the change record. Compare the entire function, constraint, validation state, owner and grants against the capture below. Stop on any difference. The forward file checks only three fragments of the function.
-3. Pause application writes and avoid simultaneous schema changes. Both files run in transactions with a five-second lock timeout. Replacing the constraint requires an exclusive table lock and checks existing rows. The scan can take longer than five seconds. Run only the chosen file in a fresh session that stops on errors.
-4. After installation, check the definitions against the installed column below. Confirm an authorized campaign list advertises `application_decisions: true`. Run write tests only in a disposable database.
+- The rollback replaces `private.outreach_volunteer_workspace(text,jsonb)` in place. The application list loses its `application_decisions` flag, the `decision` action is rejected, and individual review remains available. The public wrapper, both function identities, owners and grants remain intact.
+- It restores the validated status check on **all** `public.outreach_volunteer_applications` rows. The five allowed values are `pending`, `under_review`, `waitlisted`, `not_selected` and `cancelled`. A single outstanding `application_approved` anywhere blocks the rollback.
 
-## Rollback and decision history
+## What stays in place
 
-The rollback restores the database definitions. It never changes an application, a note, an audit record, a Team decision or a seat to make the old check pass. A decline uses the pre-existing status `not_selected` and survives rollback.
+The script preserves application rows, revisions, private notes and audit history, including previous approvals in history and current declines (`not_selected`). It makes no Team, Person, household, guardian, driver, seat, trip, registration, intake, delivery, policy or permission changes. It cannot undo a review, recall a message or restore an itinerary hidden by a surviving decision.
 
-1. Pause decisions and individual reviews. Check for unresolved approvals with the read-only count below. Keep the compatible frontend active.
-2. If any remain, stop. Use application history, current revisions and the reviewer’s decision to reconcile each affected record individually through the existing review screen under separate authorization. Preserve the private note and audit history. Do not bulk reset applications to Pending. Recheck the affected itineraries and the count.
-3. With zero approvals, the rollback locks the table, checks that both installed definitions match this release, repeats the approval check under lock, restores the original function and five-value constraint, then verifies the captured definitions before committing. A missing object, unexpected definition, outstanding approval or lock failure aborts the transaction. End a failed transaction with `ROLLBACK` or disconnect before investigating.
-4. Compare the fresh catalog output to the original capture. Confirm the list flag and row actions are gone, the previous individual review workflow remains available and existing records still have their notes and history. Resume writes after verification.
+Keep the compatible staff and participant pages in place. This does not roll back the rest of #253, earlier migrations, or any site deployment. The forward file and application code are unchanged in #254.
 
-```sql
-select count(*) as outstanding_approvals
-from public.outreach_volunteer_applications
-where status = 'application_approved';
-```
+## Future rollback procedure
 
-## Disposable validation
+Use only for a separately authorized change. Confirm the intended project and connection independently. The historical Champion Life project reference is `exdocjbmylgxssanymjk`. Matching definitions alone cannot identify a project.
 
-Both tests passed with PGlite and native PostgreSQL 17.6 using synthetic accounts. Each creates and closes a disposable database. To repeat the tests from the repository root with the installed backend test dependencies, run
+1. **Pause writes.** Coordinate a pause on application submissions, reviews, list decisions and competing schema changes. Drain in-flight requests. Keep the compatible frontend available. An intake switch alone does not stop staff reviews.
+2. **Check the current state.** Run the [read-only check](../../supabase/release/staff-volunteer-application-decisions-check.sql) with visibility across all campaigns. Save its single row with the change record. Compare both function definitions, owners, grants, constraint and validation against the [reference values](#production-capture) and the installation record. Record both function OIDs for comparison on this same database.
+3. **Resolve any approvals separately.** Use the decision table below. Never change rows just to pass the check. Record affected statuses, revisions and travel visibility after review so that you can verify them after rollback. Keep notes and personal data in the authorized workspace.
+4. **Run only the [rollback file](../../supabase/release/staff-volunteer-application-decisions-rollback.sql)** once the installed state matches and the count is zero. Use a fresh session that stops on error. The file owns its transaction. It takes a workspace advisory lock and an exclusive application table lock, checks the installed definitions and access, rechecks approvals, restores both objects and verifies their definitions before commit. Lock waits time out after five seconds. The validation scan can take longer and block reads too.
+5. **Verify before resuming.** Repeat the same read-only check. Require the original pair, a validated check, zero approvals and unchanged function OIDs, wrapper, owners and grants. Refresh the authorized Minden and St Thomas lists. Confirm the flag and row-level Approve/Decline controls are gone and Review Application shows the five original choices. Compare affected records, notes, history and linked travel with their state immediately before the SQL. Use read-only checks on live data. Resume writes only after verification.
+
+| Observed state | Action |
+| --- | --- |
+| Original definitions with zero approvals and expected access | Already at baseline. Leave it alone. A second rollback is deliberately refused. |
+| Installed definitions with expected access and zero approvals | Eligible for step 4 while writes remain paused. |
+| Installed definitions with outstanding approvals | Stop. A separately authorized reviewer must decide each case using its history and current revision in **Review Application**. Preserve the private note, save the review and check the audit and dependent travel views. If a decision must remain approved or cannot be found or resolved, defer rollback. Pause all writes again and repeat step 2. |
+| Missing or mixed objects, drift, unvalidated constraint, unknown count, access error or unexpected result | Stop and investigate. Never bypass the guards, bulk reset statuses or run the forward file to force a match. |
+
+For steps 2 and 5, run this command from the repository root with `REVIEWED_SERVICE` set to the independently verified PostgreSQL connection service.
 
 ```sh
-node tools/backend-tests/st-thomas-volunteer.test.mjs
-node tools/backend-tests/outreach-team-travel.guardian.mjs
+psql -X -v ON_ERROR_STOP=1 -d "service=${REVIEWED_SERVICE:?}" -f supabase/release/staff-volunteer-application-decisions-check.sql
 ```
 
-For native PostgreSQL set `TEST_NATIVE_PG=1` and `TEST_POSTGRES_BIN` to the directory containing `initdb` and `pg_ctl`. The harness starts a new local cluster with a private Unix socket and TCP disabled.
+For step 4 only, after the checks above pass, use the same service.
 
-The St Thomas test compared the full function and constraint text with the capture, installed the candidate and immediately rolled it back. A second rehearsal exercised decisions, revision conflicts, unexpected function and constraint changes, and a blocked rollback with an outstanding approval. After an audited decision resolved that approval, rollback restored the original definitions, function identities, owners and grants. It preserved the review note and history. The old workspace then rejected the new action and accepted an ordinary review.
+```sh
+psql -X -v ON_ERROR_STOP=1 -d "service=${REVIEWED_SERVICE:?}" -f supabase/release/staff-volunteer-application-decisions-rollback.sql
+```
 
-### Linked travel results
+On an error, issue `ROLLBACK` if the transaction remains open or disconnect. Keep writes paused. Recheck in a fresh session after a timeout, disconnect or uncertain commit. If the original pair is already present, verify step 5. If the installed pair remains, resolve the cause before restarting the procedure. Investigate any other result before further changes. Previously authorized reviews persist independently of the SQL transaction.
 
-Three synthetic Minden participants shared one confirmed vehicle and leg. Each had a linked application, verified account and approved Team record. A reviewer used the volunteer workspace to decline and then approve each person separately. After every decision, the test read each participant’s own data and refreshed the participant page.
+## TEST results
 
-| Declined application | Confirmed itinerary hidden for | Still visible for | After reapproval |
-| --- | --- | --- | --- |
-| Minor passenger | Minor | Guardian and driver | All three |
-| Guardian | Guardian and minor | Driver | All three |
-| Only qualified driver | All three | Nobody in this vehicle | All three |
+The [transcript](staff-volunteer-application-decisions-test.txt) identifies the tested files and records actual catalog comparisons, refusal cases and linked travel results. Native PostgreSQL 17.6 used a new private Unix socket with TCP disabled. PGlite ran in memory. Neither target used hosted accounts or delivery services. The tests cover the relevant schema and synthetic behavior. They do not measure live lock or scan durations, verify a hosted installation, or authorize deployment.
 
-All 22 guardian and travel checks passed, including 21 participant page renders per database. For affected riders the API returned a false confirmation flag and null departure time, meeting point and destination. The leg and vehicle labels and confirmed seat state remained in the API response. The participant page hid the entire itinerary, including those labels. Reapproval restored the same trip details. The application revisions and review history changed. Team records, seat assignments and Team history stayed intact. Approval alone cannot create a Team assignment or confirm a new trip.
+Both targets passed an immediate rollback and a second rollback after audited decisions. They rejected a repeat attempt, changed functions, changed owner or grants, a missing, changed or unvalidated constraint, and an outstanding approval. A simulated failure between the two DDL changes left the installed definitions intact. A restricted reader received an unknown approval count. On native PostgreSQL, rollback timed out with SQLSTATE `55P03` while a reviewer held a lock. After restoration, direct approval writes and both approval RPC paths failed, ordinary individual review succeeded and unauthorized access remained denied.
+
+### Linked Minden travel
+
+Each engine passed 25 guardian and travel checks, including 33 participant page renders using the scoped RPC and the participant JavaScript in JSDOM. Three independently approved Team members shared one confirmed vehicle and leg. Reapproving each declined application before rollback restored the original itinerary for all three.
+
+| Declined application | Itinerary hidden for | Still visible for |
+| --- | --- | --- |
+| Minor passenger | Minor | Guardian and driver |
+| Guardian | Guardian and minor | Driver |
+| Only qualified driver | All three | Nobody in the vehicle |
+
+The reviewer then saved individual `under_review` decisions for the driver and minor. The remaining guardian approval blocked rollback. After the reviewer chose `not_selected` for the guardian, the rollback succeeded. **The itinerary stayed hidden for the guardian and minor. The driver retained access.** Application and audit rows matched their pre-rollback snapshots. Team records, seat confirmations and Team history stayed unchanged throughout.
+
+For hidden trips the participant API retained leg and vehicle labels and confirmed seat state. It returned a false itinerary confirmation flag and null departure time, meeting point and destination. The page hid the itinerary including those labels. Application approval alone cannot assign a Team member or confirm a trip.
+
+### Repeat on TEST
+
+From the repository root with Node 22 and PostgreSQL 17 binaries available, set `TEST_POSTGRES_BIN` to the directory containing `initdb`, `pg_ctl` and `postgres`. Run as an ordinary user. Each database fixture creates and closes its own target.
+
+```sh
+cd tools/backend-tests
+npm ci --ignore-scripts
+npm run test:volunteer
+npm run test:volunteer-native
+npm run test:team-travel
+npm run test:team-travel:native
+```
 
 ## Production capture
 
-Read-only PostgreSQL 17.6 catalog capture at `2026-12-21T20:06:15Z` on `exdocjbmylgxssanymjk`. No application rows were queried. This records the pre-installation state. The installed column is derived from the candidate in isolation.
+The original draft recorded PostgreSQL 17.6 catalog metadata at `2026-12-21T20:06:15Z` on `exdocjbmylgxssanymjk`. That capture read no application rows. The [current check](../../supabase/release/staff-volunteer-application-decisions-check.sql) also checks the public wrapper and counts approvals across the table without returning applicant data. The wrapper reference comes from the [campaign picker release](../../supabase/release/gp-volunteer-minden-campaign-picker.sql) and the TEST baseline. The installed values were reproduced from the unchanged forward candidate in isolation.
 
-| Catalog value | Captured | Installed |
+| Catalog value | Original / restored | Installed |
 | --- | --- | --- |
-| Function definition MD5 | `d08e144392f774e64b6d6956646b7a3b` | `a63ed6e349e5987e399126d075294d24` |
-| Constraint definition MD5 | `81327bd34a76fa3cd85363a46a816969` | `0594618112a8565ef9ab8f270eb29593` |
-| Function owner | `postgres` | Unchanged |
-| Function ACL | `{postgres=X/postgres,authenticated=X/postgres}` | Unchanged |
+| Private function MD5 | `d08e144392f774e64b6d6956646b7a3b` | `a63ed6e349e5987e399126d075294d24` |
+| Status constraint MD5 | `81327bd34a76fa3cd85363a46a816969` | `0594618112a8565ef9ab8f270eb29593` |
+| Public wrapper MD5 | `87cbeab6ac1b92d50138c090e5d6336f` | Unchanged |
+| Both function owners | `postgres` | Unchanged |
+| Both function ACLs | `{postgres=X/postgres,authenticated=X/postgres}` | Unchanged |
 | Constraint validated | `true` | `true` |
 
-These checksums compare the exact catalog text, including the final newline in the function definition. Review the full definitions if the server version or formatting changes.
-
-### Read-only catalog query
-
-```sql
-select to_char(statement_timestamp() at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"') as captured_utc,
-       current_setting('server_version') as server_version,
-       pg_get_functiondef(p.oid) as function_ddl,
-       md5(pg_get_functiondef(p.oid)) as function_md5,
-       pg_get_userbyid(p.proowner) as function_owner,
-       p.proacl::text as function_acl,
-       c.conname, pg_get_constraintdef(c.oid) as constraint_ddl,
-       md5(pg_get_constraintdef(c.oid)) as constraint_md5, c.convalidated
-from pg_catalog.pg_proc p
-cross join pg_catalog.pg_constraint c
-where p.oid = 'private.outreach_volunteer_workspace(text,jsonb)'::regprocedure
-  and c.conrelid = 'public.outreach_volunteer_applications'::regclass
-  and c.conname = 'outreach_volunteer_applications_status_check' and c.contype = 'c';
-```
+These values compare exact catalog text, including the final newline in the function definition. Stop on any mismatch, including differences in server formatting. For a separately authorized forward installation, verify the entire original state first. The forward file checks only three function fragments. Verify the installed values and the authorized list flag afterward.
 
 ### Captured constraint
 
