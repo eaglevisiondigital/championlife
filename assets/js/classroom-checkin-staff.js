@@ -725,7 +725,10 @@
     ]);
     const boardHeader = el('header', null, { class: 'kids-report-header' });
     const service = el('div');
-    service.append(el('h2', 'Attendance Board'), el('span', state.session.name + ' · ' + time.format(new Date(state.session.starts_at))));
+    const serviceTime = new Intl.DateTimeFormat('en-US', {
+      dateStyle: 'medium', timeStyle: 'short', timeZone: stationContext().time_zone
+    });
+    service.append(el('h2', 'Attendance Board'), el('span', state.session.name + ' · ' + serviceTime.format(new Date(state.session.starts_at))));
     boardHeader.append(service, el('strong', `${summary.checked_in} ${summary.checked_in === 1 ? 'child' : 'kids'} checked in`, { role: 'status' }));
     board.replaceChildren(boardHeader,
       attendanceTable(['Classroom', 'Checked In', 'Picked Up', 'Expected', 'Capacity', 'Staff'], roomRows),
@@ -2138,53 +2141,108 @@
     const last = el('input', null, { maxlength: '100', required: true, autocomplete: 'off' });
     const phone = el('input', null, { type: 'tel', maxlength: '40', required: true, autocomplete: 'off' });
     const email = el('input', null, { type: 'email', maxlength: '254', autocomplete: 'off' });
-    const contactBirth = input('date');
+    const today = new Date().toISOString().slice(0, 10);
+    const contactBirth = input('date', { max: today });
     const contactGrade = input('number', { min: '-1' });
     const contactOnly = input('checkbox');
+    const parent = el('div', null, { class: 'full campaign-form' });
     const group = el('div', null, { class: 'full' });
+    const children = el('div', null, { class: 'full' });
     const subject = [];
+    let step = 1;
     const message = feedback();
     const control = button('+ Set Up a New Family', () => {
       section.hidden = false;
+      control.hidden = true;
       control.setAttribute('aria-expanded', 'true');
-      household.focus();
+      showStep(1);
     }, { class: 'campaign-gold station-new', 'aria-label': 'New Family', 'aria-expanded': 'false', 'aria-controls': section.id });
     const cancel = button('Cancel', () => {
       closeForm();
       control.focus();
     });
-    const add = button('Add another participant', addParticipant);
-    form.append(el('h4', '1 of 3 · Parent or Guardian', { class: 'full station-step' }),
-      field('Household name', household, 'full'), field('Primary contact first name', first), field('Primary contact last name', last),
-      field('Primary contact phone', phone), field('Primary contact email', email),
+    const add = button('Add another participant', () => {
+      addParticipant();
+      subject.at(-1).firstName.focus();
+    });
+    parent.append(field('Household name', household, 'full'), field('Primary contact first name', first),
+      field('Primary contact last name', last), field('Primary contact phone', phone), field('Primary contact email', email),
       field('Primary contact date of birth', contactBirth), field('Primary contact grade', contactGrade),
-      field('Only add the primary contact', contactOnly, 'classroom-inline full'), group, add);
-    const review = el('div', null, { class: 'full station-setup-review' });
-    function reviewFamily() {
-      const kids = contactOnly.checked ? [] : subject.filter(item => item.firstName.value.trim()).map(item =>
-        [item.firstName.value.trim(), item.room.value && item.room.selectedOptions[0].textContent].filter(Boolean).join(' · '));
-      review.replaceChildren(el('h4', '3 of 3 · Review the Family', { class: 'station-step' }),
-        el('strong', [first.value.trim(), ...kids].filter(Boolean).join(' · ')),
-        el('p', 'Confirm names, allergies and medical notes with the guardian. Review classroom choices and add optional photos before check-in.'));
-    }
-    form.addEventListener('input', reviewFamily);
-    form.append(review);
-    reviewFamily();
+      field('Only add the primary contact', contactOnly, 'classroom-inline full'));
+    children.append(group, add);
+    const review = el('div', null, { class: 'full station-setup-review', tabindex: '-1' });
+    const title = el('h4', null, { class: 'full station-step', 'aria-live': 'polite' });
+    const actions = el('div', null, { class: 'full station-step-actions' });
+    const back = button('Back', () => showStep(step === 3 && !contactOnly.checked ? 2 : 1),
+      { class: 'classroom-secondary-action' });
+    const next = button('Continue', advance, { class: 'campaign-gold classroom-primary-action' });
+    form.append(title, parent, children, review, actions);
 
-    function syncParticipants() {
-      group.hidden = contactOnly.checked;
-      add.hidden = contactOnly.checked;
-      reviewFamily();
-      for (const participant of subject) participant.card.disabled = contactOnly.checked;
+    function reviewFamily() {
+      review.replaceChildren(el('strong', household.value.trim()),
+        el('p', [first.value.trim() + ' ' + last.value.trim(), phone.value.trim(), email.value.trim()].filter(Boolean).join(' · ')));
+      if (!contactOnly.checked) for (const person of subject) {
+        const row = el('section');
+        row.append(initial(person.firstName.value), el('strong', person.firstName.value.trim() + ' ' + person.lastName.value.trim()));
+        if (person.room.value) row.append(roomChip(person.room.selectedOptions[0].textContent));
+        const care = [person.allergy.value.trim(), person.noAllergies.checked && 'No known allergies',
+          person.medical.value.trim(), person.emergency.value.trim(), person.ownTreats.checked && 'Own treats from home'].filter(Boolean);
+        if (care.length) row.append(el('p', care.join(' · '), { class: 'classroom-alert' }));
+        review.append(row);
+      }
+      review.append(el('p', 'Confirm the names, classrooms and care notes with the guardian. You can add photos after saving.'));
     }
+
+    function showStep(number) {
+      step = number;
+      title.dataset.step = String(step);
+      title.textContent = 'Step ' + step + ' of 3 · ' + ['Parent or Guardian', 'Add Children', 'Review the Family'][step - 1];
+      parent.hidden = step !== 1;
+      children.hidden = step !== 2;
+      review.hidden = save.hidden = step !== 3;
+      next.hidden = step === 3;
+      back.hidden = step === 1;
+      next.textContent = step === 2 || contactOnly.checked ? 'Review Family' : 'Continue';
+      message.textContent = '';
+      if (step === 3) reviewFamily();
+      const focus = step === 1 ? household : step === 2 ? subject[0].firstName : review;
+      focus.focus({ preventScroll: true });
+      section.scrollIntoView({ block: 'start' });
+    }
+
+    function validate(page) {
+      for (const control of page.querySelectorAll('input, select, textarea')) {
+        if (control.required && control.type !== 'checkbox') {
+          control.setCustomValidity(control.value.trim() ? '' : 'Complete this field.');
+        }
+        if (!control.reportValidity()) return false;
+      }
+      return true;
+    }
+
+    function advance() {
+      if (!validate(step === 1 ? parent : children)) return;
+      showStep(step === 1 && !contactOnly.checked ? 2 : 3);
+    }
+
+    // Native implicit submission (Enter on a tablet keyboard) can only
+    // advance one step. The creation request is exclusive to review.
+    form.noValidate = true;
+    form.addEventListener('submit', event => {
+      if (step === 3 && !section.hidden) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (!section.hidden) advance();
+    });
 
     function closeForm() {
       form.reset();
       group.replaceChildren();
       subject.length = 0;
       addParticipant();
-      syncParticipants();
+      review.replaceChildren();
       section.hidden = true;
+      control.hidden = false;
       control.setAttribute('aria-expanded', 'false');
       message.textContent = '';
     }
@@ -2193,7 +2251,7 @@
       const card = el('fieldset', null, { class: 'campaign-form classroom-card' });
       const firstName = el('input', null, { maxlength: '100', required: true, autocomplete: 'off' });
       const lastName = el('input', null, { maxlength: '100', required: true, autocomplete: 'off' });
-      const birth = el('input', null, { type: 'date', autocomplete: 'off' });
+      const birth = el('input', null, { type: 'date', max: today, autocomplete: 'off' });
       const grade = input('number', { min: '-1' });
       const relationship = select([['child', 'Minor'], ['adult', 'Adult'], ['other', 'Other dependent']], 'Choose a relationship', { required: true });
       const allergy = el('textarea', null, { maxlength: '1200' });
@@ -2226,6 +2284,9 @@
         field('Allergies, one per line', allergy), field('Confirmed no known allergies', noAllergies, 'classroom-inline'), field('Medical notes', medical),
         field('Emergency note', emergency), field('Own treats from home', ownTreats, 'classroom-inline'));
       allergy.addEventListener('input', () => {
+        const entries = allergy.value.split(/\r?\n/).map(trimmed).filter(Boolean);
+        allergy.setCustomValidity(entries.length > 30 || entries.some(entry => entry.length > 100)
+          ? 'Enter up to 30 allergies, each 100 characters or fewer.' : '');
         noAllergies.disabled = Boolean(allergy.value.trim());
         if (noAllergies.disabled) noAllergies.checked = false;
       });
@@ -2233,19 +2294,17 @@
         subject.splice(subject.indexOf(item), 1);
         card.remove();
         subject.forEach((entry, index) => { entry.card.firstChild.textContent = `Participant ${index + 1}`; });
-        reviewFamily();
         add.disabled = false;
       }));
-      if (!subject.length) group.append(el('h4', '2 of 3 · Add Children or Other Participants', { class: 'station-step' }));
       group.append(card);
       subject.push(item);
       add.disabled = subject.length >= 12;
     }
 
-    contactOnly.addEventListener('change', syncParticipants);
+    contactOnly.addEventListener('change', () => { next.textContent = contactOnly.checked ? 'Review Family' : 'Continue'; });
     addParticipant();
-    bind(form, 'Save household', message, async () => {
-      cancel.disabled = true;
+    const save = bind(form, 'Save household', message, async () => {
+      cancel.disabled = back.disabled = true;
       try {
         const placements = contactOnly.checked ? [] : subject.filter(item => item.relationship.value === 'child' && item.room.value)
           .map(item => ({ name: [trimmed(item.firstName.value), trimmed(item.lastName.value)].join(' '), room: item.room.value }));
@@ -2280,9 +2339,10 @@
           ? 'Household saved. Review the unconfirmed classroom choices before check-in.'
           : 'Household saved. Choose participants and rooms to check in.';
       } finally {
-        cancel.disabled = false;
+        cancel.disabled = back.disabled = false;
       }
     });
+    actions.append(back, next, save);
     const heading = el('header', null, { class: 'station-heading' });
     heading.append(cancel, el('h3', 'Set Up a New Family', { id: 'classroom-new-family-heading' }));
     section.append(heading, form);

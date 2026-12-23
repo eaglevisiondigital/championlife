@@ -227,6 +227,12 @@
     return person.relationship === 'child' ? eligible : [];
   }
 
+  function ageAt(birthDate, day) {
+    const birth = new Date(birthDate);
+    return day.getUTCFullYear() - birth.getUTCFullYear() - Number(day.getUTCMonth() < birth.getUTCMonth() ||
+      (day.getUTCMonth() === birth.getUTCMonth() && day.getUTCDate() < birth.getUTCDate()));
+  }
+
   function nearbyChildren(sessionId, householdId) {
     const household = state?.households.find(row => row.id === householdId);
     const service = state?.sessions.find(row => row.id === sessionId);
@@ -234,7 +240,9 @@
     return household.participants.filter(person => person.relationship === 'child').flatMap(person => {
       const rooms = placements(service, household, person);
       if (!rooms.length) return [];
-      const tile = memberCard(person.first_name + ' ' + person.last_name, rooms.map(r => r.name).join(' · '), rooms[0].name);
+      const date = new Intl.DateTimeFormat('sv-SE', {timeZone:service.campus.time_zone}).format(new Date(service.starts_at));
+      const info = [person.birth_date && 'Age ' + ageAt(person.birth_date, new Date(date)), ...rooms.map(r => r.name)];
+      const tile = memberCard(person.first_name + ' ' + person.last_name, info.filter(Boolean).join(' · '), rooms[0].name);
       const choice = element('label', null, 'kids-choice');
       const include = element('input');
       include.type = 'checkbox';
@@ -386,6 +394,18 @@
     for (const child of receipt.participants) {
       const card = memberCard(child.name, child.room_name, child.room_name);
       card.append(element('small', waiting ? 'Label Ready' : statuses[child.status], 'kids-state'));
+      const family = state?.households?.find(home => home.id === receipt.household_id);
+      const person = family?.participants?.find(row => row.id === child.participant_id && row.can_edit);
+      if (person && live && person.relationship === 'child') {
+        const care = element('button', 'Care Notes for Teachers', 'kids-teacher-care');
+        care.type = 'button';
+        care.addEventListener('click', () => {
+          const editor = byId('classroom-family-profile-' + family.id + '-' + person.id);
+          if (editor) profile.openEditor(editor);
+        });
+        if (person.allergies?.length) card.children[1].append(element('small', 'Allergies · ' + person.allergies.join(', '), 'kids-allergy'));
+        card.children[1].append(care);
+      }
       panel.append(card);
     }
     if (waiting) {
@@ -456,10 +476,7 @@
           const rooms = assigned.length ? assigned : [...new Set(data.sessions.flatMap(service =>
             placements(service, household, participant).map(room => room.name)))];
           const birthday = participant.birth_date && new Date(participant.birth_date);
-          const today = new Date();
-          const age = birthday && today.getFullYear() - birthday.getUTCFullYear() -
-            Number(today.getMonth() < birthday.getUTCMonth() ||
-              (today.getMonth() === birthday.getUTCMonth() && today.getDate() < birthday.getUTCDate()));
+          const age = birthday && ageAt(birthday, new Date());
           const details = birthday && isChild ? 'Age ' + age + ' · Birthday ' +
             new Intl.DateTimeFormat(undefined, {dateStyle:'medium', timeZone:'UTC'}).format(birthday) : '';
           const card = memberCard(participant.first_name + ' ' + participant.last_name, details, rooms[0]);

@@ -110,8 +110,14 @@
     const qr = receipt.scan_token && window.ClassroomCheckinQr?.image(receipt.scan_token);
     const logos = new Map(roomLogos(tenant));
     const stamp = serviceLabel(context) || dateLabel(receipt.created_at, context, 'date');
+    // Only the staff print call receives room_staff and the full household receipt.
+    // Never pull in another record or expose sibling care notes on a child's sticker.
+    const paired = context.room_staff && receipt.security_code && receipt.household_id && receipt.participants.length === 2 &&
+      receipt.participants.every(child => child.relationship === 'child' &&
+        child.household_id === receipt.household_id && ['prechecked', 'checked_in'].includes(child.status));
     for (const [index, participant] of receipt.participants.entries()) {
-      const card = node('section', null, 'classroom-print-label classroom-participant-label');
+      const sticker = node('section', null, 'classroom-print-label');
+      const card = node('div', null, 'classroom-participant-label');
       const top = node('div', null, 'classroom-print-top');
       const source = logos.get(participant.label_logo);
       if (source) {
@@ -158,7 +164,17 @@
       if (teacher) notes.append(node('p', 'Teacher: ' + teacher));
       card.append(top, heading, handoff);
       if (notes.childElementCount) card.append(notes);
-      container.append(card);
+      sticker.append(card);
+      if (paired) {
+        const sibling = receipt.participants[1 - index];
+        const strip = node('aside', null, 'classroom-print-sibling');
+        if (notes.textContent.length > 96 || colors.length > 2) strip.classList.add('classroom-print-sibling-inline');
+        strip.setAttribute('aria-label', 'Also on this receipt');
+        const details = [sibling.age != null && 'Age ' + sibling.age, sibling.room_name, 'Code ' + receipt.security_code];
+        strip.append(node('strong', sibling.name.trim().split(/\s+/)[0]), node('span', details.filter(Boolean).join(' · ')));
+        sticker.append(strip);
+      }
+      container.append(sticker);
     }
     if (printSecurityTag) {
       // Paired tablets receive only the QR token. Never expose a second credential

@@ -998,28 +998,57 @@ async function verifyStaffAndParents() {
     receipt = (await parent('context')).receipts.find(item => item.session_id === sessions.service) ||
       await staff('volunteer', 'check_in', at(stations.desk, sessions.service, family(order([people.child, people.sibling], rooms.elementary))));
   }
-  await mark('1 family creation', 'The New Family button beside Search opened the inline form above results and focused Household name. The volunteer created a guardian and child, then verified the household and allergy confirmation timestamp.', async () => {
+  await mark('1 family creation', 'The volunteer completed guardian, classroom and family review steps, checked Back and Cancel, saved once, then verified the selected classroom and allergy confirmation.', async () => {
     const creation = await open('volunteer');
     await launch(creation, selectedStation(stations.desk, sessions.service));
     const find = creation.getByRole('region', { name: 'Find a household' });
     const newFamily = find.getByRole('button', { name: 'New Family', exact: true });
     await newFamily.click();
+    const setup = find.locator('#classroom-new-family');
+    const next = setup.getByRole('button', { name: 'Continue', exact: true });
+    const reviewFamily = setup.getByRole('button', { name: 'Review Family', exact: true });
+    const save = setup.getByRole('button', { name: 'Save household', exact: true });
     const householdName = find.getByLabel('Household name', { exact: true });
+    await householdName.fill('Cancelled household');
+    await setup.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await newFamily.click();
+    assert.equal(await householdName.inputValue(), '');
     assert(await householdName.evaluate(input => input === document.activeElement));
+    await next.click();
+    assert(await householdName.isVisible());
+    assert(await save.isHidden());
     assert(await householdName.evaluate(input => Boolean(input.compareDocumentPosition(
       document.querySelector('[aria-label="Family search results"]')) & Node.DOCUMENT_POSITION_FOLLOWING)));
     for (const [label, value] of Object.entries({
       'Household name': 'Synthetic New Household', 'Primary contact first name': 'Ellis', 'Primary contact last name': 'New',
       'Primary contact phone': '+12025550150', 'Primary contact email': 'classroom-preview-new@example.test',
+    })) await creation.getByLabel(label, { exact: true }).fill(value);
+    await capture(creation, '10-new-family-guardian', setup);
+    await next.click();
+    await reviewFamily.click();
+    assert(await save.isHidden());
+    for (const [label, value] of Object.entries({
       'Participant first name': 'Kai', 'Participant last name': 'New',
       'Date of birth': new Date(Date.now() - Math.round(8 * 365.25 * 86_400_000)).toISOString().slice(0, 10),
     })) await creation.getByLabel(label, { exact: true }).fill(value);
     await creation.getByLabel('Household relationship', { exact: true }).selectOption('child');
     await creation.getByLabel('Grade', { exact: true }).fill('3');
     await creation.getByLabel('Allergies, one per line', { exact: true }).fill('pears');
-    await capture(creation, '10-new-family', find);
-    await creation.getByRole('button', { name: 'Save household', exact: true }).click();
+    const classroom = setup.getByLabel('Classroom', { exact: true });
+    await classroom.selectOption(rooms.elementary);
+    await capture(creation, '10-new-family', setup);
+    await reviewFamily.click();
+    await setup.getByRole('button', { name: 'Back', exact: true }).click();
+    assert.equal(await classroom.inputValue(), rooms.elementary);
+    await reviewFamily.click();
+    assert.match(await setup.innerText(), /Kai New/);
+    assert.match(await setup.innerText(), /pears/);
+    await capture(creation, '10-new-family-review', setup);
+    await save.click();
     await creation.getByText('Household saved. Choose participants and rooms to check in.').waitFor();
+    await continueHousehold(creation.locator('article[data-household-id]').filter({ hasText: 'Kai New' }));
+    assert(await creation.getByRole('checkbox', { name: 'Kai New', exact: true }).isChecked());
+    assert.equal(await creation.getByLabel('Room for Kai New', { exact: true }).inputValue(), rooms.elementary);
     await creation.getByLabel(stationSearchLabel).fill('classroom-preview-new@example.test');
     await creation.getByRole('button', { name: 'Search', exact: true }).click();
     await continueHousehold(creation.locator('article[data-household-id]').filter({ hasText: 'Kai New' }));

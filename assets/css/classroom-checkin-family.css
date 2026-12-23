@@ -297,3 +297,12 @@
 .kids-pickup {font-size:.82rem; margin-top:.65rem}
 .kids-pickup strong {display:block; color:#12444c}
 .kids-pickup span {color:#19454e; background:#e1eeee}
+
+#classroom-family-nearby h2::before {
+  content:""; display:block; width:.7rem; height:.7rem; margin:0 auto .8rem;
+  border:.47rem solid #147d89; border-radius:50% 50% 50% 0; transform:rotate(-45deg);
+}
+#classroom-family-main .kids-teacher-care {
+  margin-top:.5rem; padding:.35rem .55rem; background:#e4eeee; color:#174048;
+  border:1px solid #bfd8da; border-radius:.5rem; font-size:.86rem; min-height:2.75rem;
+}

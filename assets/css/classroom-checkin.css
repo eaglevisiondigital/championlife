@@ -562,3 +562,45 @@ body.classroom-staff #staff-main .classroom-care-tabs [aria-selected="false"]:no
     & .station-contacts > button > small { color: var(--station-muted); }
   }
 }
+
+@media print {
+  .classroom-print-label:has(.classroom-print-sibling) {
+    & .classroom-print-top { min-height: .23in; padding-bottom: .01in; }
+    & .classroom-print-top span { padding-block: 2pt; }
+    & .classroom-print-room-logo { height: .2in; }
+    & .classroom-print-label-heading { min-height: .58in; padding: .01in 0; }
+    & .classroom-print-room { padding-block: 2pt; }
+    & .classroom-print-notes { padding-top: .01in; font-size: 7.5pt; }
+  }
+  .classroom-print-sibling {
+    border-top: 1px dashed #99b1b5; margin-top: .02in; padding-top: .025in;
+    color: #475f69; font: 700 7.5pt/1.1 Arial, sans-serif;
+  }
+  .classroom-print-sibling strong { display: block; color: #243c41; font-size: 10pt; }
+}
+
+@media screen {
+  body.classroom-staff #staff-main #classroom-new-family {
+    scroll-margin-block: 1rem;
+    & .station-step { display: flex; align-items: center; justify-content: space-between; gap: .6rem; }
+    & .station-step::before { display: none; }
+    & .station-step::after {
+      content: ''; width: 1.7rem; height: .38rem; flex: none; margin-inline-end: 4rem;
+      background: #fa8519; border-radius: 1rem; box-shadow: 2rem 0 #d5e3e4, 4rem 0 #d5e3e4;
+    }
+    & .station-step[data-step="2"]::after { box-shadow: 2rem 0 #fa8519, 4rem 0 #d5e3e4; }
+    & .station-step[data-step="3"]::after { box-shadow: 2rem 0 #fa8519, 4rem 0 #fa8519; }
+    & .station-step-actions { display: flex; gap: .75rem; }
+    & .station-step-actions > button:last-child, & .station-step-actions > .classroom-primary-action { flex: 1; min-height: 3.6rem; }
+    & .station-step-actions > .classroom-secondary-action { min-width: 6rem; }
+    & .station-setup-review > section {
+      display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; margin-block: .7rem;
+      padding: .8rem; border-radius: .8rem; border: 1px solid var(--station-line); background: white;
+    }
+    & .station-setup-review > section p { flex-basis: 100%; white-space: pre-line; }
+  }
+}
+@media print {
+  .classroom-print-sibling-inline { display: flex; align-items: baseline; gap: .08in; margin-top: 0; padding-top: .01in; }
+  .classroom-print-sibling-inline strong { font-size: 9pt; }
+}
