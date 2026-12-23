@@ -411,8 +411,25 @@
         !currencies.every(code => info.currencies.includes(code)) || info.currency !== 'USD' ||
         !Array.isArray(info.funds) || !info.funds.length || !info.funds.every(row => uuid(row.id) && row.label) ||
         new Set(info.funds.map(row => row.id)).size !== info.funds.length ||
-        !['monthly', 'once'].includes(initialFrequency) ||
-        (query.has('fund') && !info.funds.some(row => row.id === query.get('fund')))) return fallback();
+        !['monthly', 'once'].includes(initialFrequency)) return fallback();
+
+    // The server owns eligibility. An older or mismatched form must never turn a
+    // historical designation into a different gift by silently selecting a default.
+    if (!Array.isArray(config.funds) || config.funds.length !== 8 ||
+        !config.funds.every(row => uuid(row.id) && row.label) ||
+        new Set(config.funds.map(row => row.id)).size !== 8) return fallback();
+    const matches = info.funds.length === config.funds.length &&
+      info.funds.every(({id, label, purpose}, i) => id === config.funds[i].id &&
+        label === config.funds[i].label && purpose === 'charitable_contribution');
+    // During the TEST cutover, allow browsing the approved list only for
+    // the known previous layout. Never create a session using client data.
+    const previous = [47,41,42,43,44,45,46];
+    const previewOnly = info.funds.length === previous.length &&
+      previous.every((n, i) => info.funds[i].id === organization.slice(0,-2) + n);
+    if (!matches && !previewOnly)
+      return fallback('The TEST fund list is unavailable. No payment was submitted.');
+    if (query.has('fund') && !config.funds.some(row => row.id === query.get('fund')))
+      return fallback('This TEST designation is unavailable. Choose a current giving link below.');
 
     root.classList.add('giving-panel');
     root.replaceChildren(
@@ -427,7 +444,7 @@
     frequency.value = initialFrequency;
     const currency = field(form, 'Currency', 'select', 'donor-currency');
     for (const code of currencies) currency.append(element('option', code, {value: code}));
-    const designations = designationFields(form, info.funds, frequency, currency);
+    const designations = designationFields(form, matches ? info.funds : config.funds, frequency, currency);
     frequency.onchange = currency.onchange = designations.update;
     const selectors = [...form.children];
     const submit = element('button', 'Continue to secure payment', {type: 'submit', disabled: '', class: 'giving-gold'});
@@ -439,13 +456,14 @@
       submit.disabled = true;
       designations.add.hidden = true;
       for (const row of designations.rows) row.amount.disabled = true;
-      alert.textContent = 'TEST payment verification is unavailable. No payment was submitted. Refresh the page to check availability.';
+      alert.textContent = !matches
+        ? 'Preview only. These eight funds are awaiting TEST checkout setup.' +
+          (info.confirmation_ready === true ? '' : ' Payment verification is unavailable.') + ' No payment was submitted.'
+        : 'TEST payment verification is unavailable. No payment was submitted. Refresh the page to check availability.';
       form.replaceChildren(...selectors, alert, submit);
     }
-    // Older previews omit the flag. An explicit hold must stop before asking
-    // for any donor details or starting Turnstile.
-    if (info.confirmation_ready !== undefined && info.confirmation_ready !== true)
-      return verificationUnavailable();
+    // Require positive verification before collecting donor details or starting Turnstile.
+    if (!matches || info.confirmation_ready !== true) return verificationUnavailable();
     const name = field(form, 'Name', 'input', 'donor-name', {name: 'name', maxlength: '120'});
     const email = field(form, 'Receipt email', 'input', 'donor-email', {name: 'email', type: 'email', maxlength: '254'});
     const challengeBox = element('div', null, {class: 'giving-full'});

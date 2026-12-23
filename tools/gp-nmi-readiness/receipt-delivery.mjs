@@ -14,7 +14,7 @@ export function envelope(item, scope) {
   check(fresh(item.order_id) && fresh(item.receipt_id) && item.order_id!==item.receipt_id &&
     scope.order_id===item.order_id && scope.receipt_id===item.receipt_id &&
     item.idempotency_key==='gp-test-1376550-'+item.receipt_id && item.amount_minor===500 &&
-    item.currency==='USD' && item.fund==='Where Most Needed');
+    item.currency==='USD' && item.fund===(fixture?'Where Most Needed':'General Offering'));
   check(typeof item.transaction_id==='string' && item.transaction_id===scope.transaction_id &&
     !protectedIds.has(item.transaction_id.toLowerCase()));
   if (fixture) {

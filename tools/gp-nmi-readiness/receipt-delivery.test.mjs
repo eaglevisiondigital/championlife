@@ -17,10 +17,13 @@ for(const patch of [{order_id:'142b386e-c88e-4e16-b0b5-cc6da822824a'},
   {transaction_id:'960c7207-aea4-4036-990f-de78fcd47573'}, {recipient:'other@example.invalid'},
   {merchant:'other'}, {idempotency_key:'other'}, {currency:'CAD'}, {amount_minor:501}, {fund:'Other'},
   {transaction_id:'fake'}, {channel:'other'}]) assert.throws(()=>envelope({...item,...patch},{...scope,...patch}));
-const normal={...item,channel:'supervised',transaction_id:'4132997051',recipient:'fixture@example.invalid'};
+const normal={...item,fund:'General Offering',channel:'supervised',transaction_id:'4132997051',recipient:'fixture@example.invalid'};
 assert.throws(()=>envelope(normal,{...scope,...normal}));
+assert.throws(()=>envelope({...normal,fund:'Where Most Needed'},{...scope,...normal,partner_verified:true}));
 const receipt=envelope(normal,{...scope,...normal,partner_verified:true});
 assert.deepEqual(receipt.to,[normal.recipient]);
+assert.match(receipt.html,/General Offering/);
+assert.doesNotMatch(receipt.html,/Where Most Needed/);
 assert.equal(receipt.subject,'[TEST] Champion Life Church — Giving receipt');
 assert.ok(receipt.html.includes(normal.receipt_id) && receipt.html.includes(normal.order_id));
 assert.equal(receipt.attachments[0].content,payload.attachments[0].content);

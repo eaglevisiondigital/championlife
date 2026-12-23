@@ -39,7 +39,8 @@ export function resolvePreview(env) {
       siteKey===publishableKey || /^[A-Za-z0-9]{6}(-[A-Za-z0-9]{6}){3}$/.test(siteKey) ||
       [env.GUEST_FLOW_PUBLIC_SITE_KEY,env.FORMS_PUBLIC_SITE_KEY,env.OUTREACH_PUBLIC_SITE_KEY].includes(siteKey))
     throw Error('Invalid or shared GP Giving public configuration.');
-  return {enabled:true,project,origin,siteKey,publishableKey};
+  return {enabled:true,project,origin,siteKey,publishableKey,
+    funds:target.funds.map(({id,label})=>({id,label}))};
 }
 function landing(enabled, sha) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -81,7 +82,7 @@ export async function buildGivingPreview({root,env,output}) {
     if(await realpath(page)!==resolve(page))throw Error('Unexpected preview symlink.');
     files['nmi-giving.html']=await readFile(page,'utf8');
     // Generate sandbox pages, never copy the production pages or embed their payment links.
-    Object.assign(files,partnerPages(donor));
+    Object.assign(files,partnerPages(donor,target.funds));
     // Publish only the staff UI. All data is fetched with a signed-in staff session.
     const reportDir=fileURLToPath(new URL('./reports',import.meta.url));
     for(const file of ['index.html','reports.js','reports.css','source.js','sign-in.html']){

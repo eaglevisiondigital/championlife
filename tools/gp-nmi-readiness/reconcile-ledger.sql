@@ -13,16 +13,29 @@ with bounds as (
     and a.merchant_reference='1376550' and g.nonsecret_account_reference=a.merchant_reference
     and not a.enabled and a.last_verified_at is not null and b.start_at < b.end_at
 ), bindings as (
-  -- The seven fund IDs keep their own frozen destinations, even when two
-  -- destinations share the same processor. Bind both route ID and proof.
-  select ('7fd20a07-1839-40fb-a852-3a99dd2cbb'||fund)::uuid as fund_id,
+  -- Five historical funds and the eight ruled identities. The receipt label
+  -- Children's belongs to the Kids record. Its frozen internal label is Kids.
+  select fund::uuid as fund_id, code, accounting_code, name,
     '7fd20a07-1839-40fb-a852-3a99dd2cbb'||dest as destination,
     ('7fd20a07-1839-40fb-a852-3a99dd2cbb'||route)::uuid as route_id,
     case when route=21 then 'ccprocessora' else 'ccprocessorb' end as processor_id,
     case when route=21 then 'DT-20261217-NMI-1376550-8548094'
          else 'DT-20261217-NMI-1376550-8548095' end as proof_reference
-  from (values (41,31,21),(42,32,21),(43,33,21),(44,34,24),(45,31,21),(46,31,21),(47,31,21))
-    as routes(fund,dest,route)
+  from (values
+    ('7fd20a07-1839-40fb-a852-3a99dd2cbb41','online','','Online',31,21),
+    ('7fd20a07-1839-40fb-a852-3a99dd2cbb44','sowgo-outreach','','SowGo Outreach',34,24),
+    ('7fd20a07-1839-40fb-a852-3a99dd2cbb45','online-b','','Online B',31,21),
+    ('7fd20a07-1839-40fb-a852-3a99dd2cbb46','online-c','','Online C',31,21),
+    ('7fd20a07-1839-40fb-a852-3a99dd2cbb47','8a7f8c3e-01b5-455d-87f6-fc6c0d1d8e0a','','Where Most Needed',31,21),
+    ('7777a1a0-d6b9-4d6c-91c4-7d50c2b2e432','general-offering','1211','General Offering',31,21),
+    ('e8578693-9190-45b3-bb37-8ab354393313','tithe','1212','Tithe',31,21),
+    ('a4de7e43-5ec3-4841-ba3d-0954fbb39f0f','outreach-monthly-partner','21132','Outreach Monthly Partner',34,24),
+    ('c93bd4fe-a42c-4d37-bfa5-e98e3c32e9b1','outreach-one-time-offering','21131','Outreach One Time Offering',34,24),
+    ('7b80c46d-59a8-4b7e-a014-cd2152a92257','guest-minister','1217','Guest Minister',31,21),
+    ('7fd20a07-1839-40fb-a852-3a99dd2cbb43','kids','1214','Kids',33,21),
+    ('7fd20a07-1839-40fb-a852-3a99dd2cbb42','youth','1215','Youth',32,21),
+    ('da98dae1-f618-482c-935d-b963410dd935','st-thomas-mission-trip','4144','St Thomas Mission Trip',31,21)
+  ) as routes(fund,code,accounting_code,name,dest,route)
 ), sessions as (
   select s.id, c.form_id, s.currency, s.status, s.intended_minor::text,
     -- A void never posts a gift or calls giving_post_session. Only a single
@@ -43,11 +56,13 @@ with bounds as (
     ln.id as line_id, ln.fund_id, r.processor_id, p.proof_reference,
     (l.route_snapshot->>'gateway_id'=t.gateway_id::text and l.route_snapshot->>'environment'='sandbox'
       and l.route_snapshot->>'provider'='nmi' and l.route_snapshot->>'fund_id'=ln.fund_id::text
-      and (ln.fund_id<>'7fd20a07-1839-40fb-a852-3a99dd2cbb47' or (
-        l.route_snapshot->>'fund_label'='Where Most Needed' and exists (
-          select from public.giving_funds f where f.organization_id=t.organization_id
-            and f.id=ln.fund_id and f.destination_id::text=b.destination
-            and f.code='8a7f8c3e-01b5-455d-87f6-fc6c0d1d8e0a')))
+      and l.route_snapshot->>'fund_label'=b.name and exists (
+        select from public.giving_funds f where f.organization_id=t.organization_id
+          and f.id=ln.fund_id and f.destination_id::text=b.destination and f.code=b.code and f.name=b.name
+          and (f.accounting_code=b.accounting_code or (
+            -- Historical TEST rehearsals predate all eight assignments.
+            b.code in ('kids','youth') and f.accounting_code='' and not exists (
+              select from public.giving_funds a where a.organization_id=t.organization_id and a.accounting_code<>''))))
       and l.route_snapshot->>'destination_id'=b.destination and l.route_snapshot->>'external_processor_id'=b.processor_id
       and l.route_snapshot->>'processor_revision'=gr.revision::text
       and l.route_snapshot->>'nmi_route_proof'=private.nmi_giving_route_fingerprint(t.organization_id,r.route_id)

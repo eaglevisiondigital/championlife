@@ -1,6 +1,8 @@
 // Fixed endpoints, no credentials. Only request form availability, CORS and an empty unsigned webhook.
 import {execFileSync} from 'node:child_process';
 import {pin,organization,form,gateway} from './edge/runtime.mjs';
+import {readFileSync} from 'node:fs';
+const {funds}=JSON.parse(readFileSync(new URL('./target.json',import.meta.url),'utf8'));
 const mode=process.argv[2];
 const base=pin.project+'/functions/v1/nmi-giving';
 const origin=pin.origins[0];
@@ -32,10 +34,9 @@ try {
       requireCheck(result.form_id===form && result.recurring_allowed===false && result.monthly_allowed===true &&
         result.currency==='USD' && Array.isArray(result.currencies) && result.currencies.length===2 &&
         ['USD','CAD'].every(code=>result.currencies.includes(code)) &&
-        result.funds?.length===7 && result.funds[0].id===organization.slice(0,-2)+'47' &&
-        result.funds[0].label==='Where Most Needed' && result.funds[0].purpose==='charitable_contribution' &&
-        ['Online','Youth','Kids','SowGo Outreach','Online B','Online C'].every((label,i)=>
-          result.funds.some(f=>f.id===organization.slice(0,-2)+(41+i) && f.label===label && f.purpose==='charitable_contribution')),
+        Array.isArray(result.funds) && result.funds.length===8 && funds.length===8 &&
+        funds.every(({id,label},i)=>result.funds[i]?.id===id && result.funds[i]?.label===label &&
+          result.funds[i]?.purpose==='charitable_contribution'),
         'Wrong TEST inventory');
       requireCheck(result.confirmation_ready===true,
         'TEST form is open but sandbox Query verification is unavailable. Do not submit.');

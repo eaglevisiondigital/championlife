@@ -19,6 +19,26 @@ const funds = new Map([...labels, 'online-b', 'online-c'].map((code, i) => [
 funds.set(prefix + '47', {
   code: '8a7f8c3e-01b5-455d-87f6-fc6c0d1d8e0a', name: 'Where Most Needed', designation: 'online',
 });
+// The accounting assignments are independent of checkout and the ledger export.
+// Retain the old kids/youth report keys and IDs. General Offering is a separate
+// record, never an alias for either Where Most Needed or the Online route.
+for (const [id, accounting_code, code, label, designation] of [
+  ['7777a1a0-d6b9-4d6c-91c4-7d50c2b2e432','1211','general-offering','General Offering','online'],
+  ['e8578693-9190-45b3-bb37-8ab354393313','1212','tithe','Tithe','online'],
+  ['a4de7e43-5ec3-4841-ba3d-0954fbb39f0f','21132','outreach-monthly-partner','Outreach Monthly Partner','sowgo-outreach'],
+  ['c93bd4fe-a42c-4d37-bfa5-e98e3c32e9b1','21131','outreach-one-time-offering','Outreach One Time Offering','sowgo-outreach'],
+  ['7b80c46d-59a8-4b7e-a014-cd2152a92257','1217','guest-minister','Guest Minister','online'],
+  [prefix+'43','1214','kids',"Children's",'kids'],
+  [prefix+'42','1215','youth','Youth','youth'],
+  ['da98dae1-f618-482c-935d-b963410dd935','4144','st-thomas-mission-trip','St Thomas Mission Trip','online'],
+]) {
+  funds.set(id, {code, accounting_code, label, name: funds.get(id)?.name ?? label, designation});
+}
+const fundIds = new Map();
+for (const [id, fund] of funds) {
+  fundIds.set(fund.code, id);
+  if (fund.accounting_code) fundIds.set(fund.accounting_code, id);
+}
 const maxLines = 6;
 function requireValue(ok, reason) {
   if (!ok) throw new Error(reason);
@@ -87,10 +107,10 @@ export function makePlan(routes, start, end, mode = 'nmi_test', matrix) {
       const seen = new Set();
       return order.lines.map(row => {
         fields(row, 'fund amount_minor result refund_minor', 'Expected line');
-        const fund = [...funds].find(([, f]) => f.code === row.fund);
-        requireValue(fund && !seen.has(row.fund), 'Unknown or duplicate fund in checkout');
-        seen.add(row.fund);
-        const [fund_id, {designation}] = fund;
+        const fund_id = fundIds.get(row.fund);
+        requireValue(fund_id && !seen.has(fund_id), 'Unknown or duplicate fund in checkout');
+        seen.add(fund_id);
+        const {designation} = funds.get(fund_id);
         const amount = money(row.amount_minor);
         const refund = row.refund_minor === '0' ? 0n : money(row.refund_minor);
         requireValue(['sale','decline','void'].includes(row.result) && refund <= amount &&
@@ -351,7 +371,9 @@ export function reconcile(plan, gateway, ledger, matrix) {
     const designations = labels.map(name => ({
       ...group(name, x => funds.get(x.fund_id)?.designation === name), processor_id: pinned[name].processor_id,
     }));
-    const byFund = [...funds].map(([id, {name}]) => group(name, x => x.fund_id === id));
+    const byFund = [...funds].map(([id, {name, label, accounting_code}]) => ({
+      ...group(name, x => x.fund_id === id), fund_id:id, label:label ?? name, accounting_code:accounting_code ?? null,
+    }));
     return { totals: summarize(currency, 'all', events, rows, operations), processors, designations, funds: byFund };
   }
   const used = currencies.filter(c => gateway.events.some(e => e.currency === c) || legs.some(l => l.currency === c));

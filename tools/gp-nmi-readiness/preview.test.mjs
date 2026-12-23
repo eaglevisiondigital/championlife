@@ -16,8 +16,9 @@ const project = 'https://rypmibgtfdynbxcrdtvc.supabase.co';
 const organization = '7fd20a07-1839-40fb-a852-3a99dd2cbb10';
 const form = '7fd20a07-1839-40fb-a852-3a99dd2cbb11';
 const checkout = '/nmi-giving.html?organization=' + organization + '&form=' + form;
-const online = '7fd20a07-1839-40fb-a852-3a99dd2cbb41';
-const outreach = '7fd20a07-1839-40fb-a852-3a99dd2cbb44';
+const general = '7777a1a0-d6b9-4d6c-91c4-7d50c2b2e432';
+const outreach = {monthly:'a4de7e43-5ec3-4841-ba3d-0954fbb39f0f', once:'c93bd4fe-a42c-4d37-bfa5-e98e3c32e9b1'};
+const funds = JSON.parse(await readFile(new URL('./target.json',import.meta.url))).funds.map(({id,label})=>({id,label}));
 const partnerPaths = ['/give.html','/outreach-giving.html','/outreach-partner.html','/outreach-give/'];
 const pageFile = path => path.slice(1) + (path.endsWith('/')?'index.html':'');
 const partnerLogo = 'assets/images/sowgo-logo-light.png';
@@ -111,7 +112,7 @@ try {
     assert.deepEqual(await config('supabase-config.js','CHAMPION_LIFE_SUPABASE'),
       enabled?{url:project,publishableKey:pub.CHAMPION_PREVIEW_SUPABASE_PUBLISHABLE_KEY}:null);
     assert.deepEqual(await config('nmi-giving-config.js','CHAMPION_NMI_GIVING'),
-      {enabled,origin,project,...(enabled?{siteKey:site.NMI_GIVING_PUBLIC_SITE_KEY}:{})});
+      {enabled,origin,project,...(enabled?{siteKey:site.NMI_GIVING_PUBLIC_SITE_KEY,funds}:{})});
     const headers = await read('_headers');
     assert.match(headers,/X-Robots-Tag: noindex, nofollow/);
     assert.match(headers,/Cache-Control: no-store/);
@@ -179,8 +180,7 @@ async function offlineBrowser(enabled,files,headers) {
         return route.fulfill({headers:{'access-control-allow-origin':origin},json:{
           available:true, sandbox:true, label:'Synthetic giving', form_id:form, currency:'USD',
           currencies:['USD','CAD'], monthly_allowed:true, recurring_allowed:false,
-          funds:[{id:online,label:'Online'}, {id:'7fd20a07-1839-40fb-a852-3a99dd2cbb42',label:'Youth'},
-            {id:outreach,label:'SowGo Outreach'}]
+          funds, confirmation_ready:true
         }});
       }
       if (!formHeld && url.href==='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit')
@@ -196,6 +196,8 @@ async function offlineBrowser(enabled,files,headers) {
       assert.equal(await page.getByRole('navigation',{name:'Partner pages'}).getByRole('link').count(),2);
       await page.getByRole('link',{name:'Check test availability'}).click();
       assert.equal(page.url(),origin+checkout);
+      assert.equal(await page.locator('#donor-fund').inputValue(),general);
+      assert.deepEqual(await page.locator('#donor-fund option').allTextContents(),funds.map(f=>f.label));
       assert.equal(await page.locator('#donor-frequency').inputValue(),'monthly');
       await page.locator('#donor-frequency').selectOption('once');
       await page.getByRole('button',{name:'Add another designation'}).click();
@@ -232,8 +234,8 @@ async function verifyPartnerPages(page,actions) {
   await page.setViewportSize({width:360,height:800});
   for (const path of partnerPaths) {
     const isChurch = path==='/give.html';
-    const fund = isChurch ? online : outreach;
     for (const [index,frequency] of ['monthly','once'].entries()) {
+      const fund = isChurch ? general : outreach[frequency];
       actions.length=0;
       await page.goto(origin+path);
       assert.equal(await page.locator('h1').innerText(),isChurch?'Give to Champion Life':'Partner with SowGo');
@@ -257,6 +259,8 @@ async function verifyPartnerPages(page,actions) {
       assert.equal(page.url(),origin+checkout+'&frequency='+frequency+'&fund='+fund);
       assert.equal(await page.locator('#donor-frequency').inputValue(),frequency);
       assert.equal(await page.locator('#donor-fund').inputValue(),fund);
+      assert.equal(await page.locator('#donor-fund option:checked').textContent(),
+        isChurch ? 'General Offering' : frequency==='monthly' ? 'Outreach Monthly Partner' : 'Outreach One Time Offering');
       assert.deepEqual(actions,[{action:'form',organization_id:organization,form_id:form}]);
     }
   }

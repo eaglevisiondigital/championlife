@@ -1,9 +1,9 @@
-// These pages exist only in the dedicated TEST build. The two funds come from
-// shared-test.sql. Keep the host's identity separate from the selected fund.
+// Preview only. Each link picks an approved accounting fund by frequency.
+// Where Most Needed is a historical record and has no mapping to 1211.
 const church = {
   name: 'Champion Life',
   logo: 'logo-gold.png',
-  fund: '7fd20a07-1839-40fb-a852-3a99dd2cbb41',
+  codes: {monthly:'1211', once:'1211'},
   heading: 'Give to Champion Life',
   description: 'Support the ministries of Champion Life Church. Choose how often to give, then enter your own amount.',
   other: '/outreach-partner.html',
@@ -12,16 +12,18 @@ const church = {
 const outreach = {
   name: 'SowGo Outreach',
   logo: 'sowgo-logo-light.png',
-  fund: '7fd20a07-1839-40fb-a852-3a99dd2cbb44',
+  codes: {monthly:'21132', once:'21131'},
   heading: 'Partner with SowGo',
   description: 'Support SowGo Outreach. Choose how often to give, then enter your own amount.',
   other: '/give.html',
   otherName: 'Champion Life'
 };
 
-function page(partner, checkout) {
+function page(partner, checkout, funds) {
   const link = (frequency, label) => {
-    const path = checkout + '&frequency=' + frequency + '&fund=' + partner.fund;
+    const fund = funds.find(row => row.code === partner.codes[frequency]);
+    if (!fund) throw Error('Missing TEST partner fund');
+    const path = checkout + '&frequency=' + frequency + '&fund=' + fund.id;
     return `<a href="${path.replaceAll('&', '&amp;')}" aria-describedby="details">${label}<span aria-hidden="true">→</span></a>`;
   };
   return `<!doctype html>
@@ -75,10 +77,10 @@ function page(partner, checkout) {
 `;
 }
 
-export function partnerPages(checkout) {
-  const sowgo = page(outreach, checkout);
+export function partnerPages(checkout, funds) {
+  const sowgo = page(outreach, checkout, funds);
   return {
-    'give.html': page(church, checkout),
+    'give.html': page(church, checkout, funds),
     'outreach-giving.html': sowgo,
     'outreach-partner.html': sowgo,
     'outreach-give/index.html': sowgo
