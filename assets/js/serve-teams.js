@@ -10,11 +10,11 @@
   const tenantPicker = document.getElementById('serve-tenant-picker');
   const myServing = document.getElementById('serve-my-serving');
   const signIn = document.getElementById('serve-sign-in');
-  const signOut = document.getElementById('serve-sign-out');
   const dialog = document.getElementById('serve-roster-dialog');
   const printContent = document.getElementById('serve-print-content');
   const url = new URL(location.href);
   const labels = { confirmed: 'Confirmed', pending: 'Pending', declined: 'Declined' };
+  const noAccess = 'The schedule is unavailable for this account. Ask your team leader to check your access.';
   const weekDays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   const dayMs = 86_400_000;
   const dateLong = new Intl.DateTimeFormat(undefined, { dateStyle: 'full', timeZone: 'UTC' });
@@ -42,7 +42,6 @@
   let requestVersion = 0;
   let sessionVersion = 0;
   let changingOrganization = true;
-  let signingOut = false;
 
   function el(tag, text, attributes = {}) {
     const node = document.createElement(tag);
@@ -191,7 +190,26 @@
     } catch (error) {
       if (version !== requestVersion) return;
       if (error.code === '42501') clearWorkspace();
-      updateStatus(error.code === '42501' ? 'The schedule is unavailable for this account.' : 'Could not load the schedule. Refresh the page to try again.', true);
+      updateStatus(error.code === '42501' ? noAccess : 'Could not load the schedule. Refresh the page to try again.', true);
+    }
+  }
+
+  function saveError(action, code) {
+    switch (code) {
+      case '42501':
+        return 'You cannot make this change. Ask your team leader to check your access.';
+      case '23505':
+        return action === 'save_service_type'
+          ? 'A service type with this name already exists. Choose a different name.'
+          : 'This entry already exists. Check the schedule before adding it again.';
+      case '23514':
+        if (action === 'set_leader') return 'Add another team leader before removing the last one.';
+        if (action === 'assign') return 'Check that the position is open and the volunteer qualifies for it.';
+        return 'We could not save this change. Check the details and try again.';
+      case '22023':
+        return 'Check the information you entered and try again.';
+      default:
+        return 'Could not save this change. Try again.';
     }
   }
 
@@ -217,8 +235,7 @@
         await load(message);
       } catch (error) {
         if (organization?.id !== organizationAtSubmit || currentUser !== userAtSubmit || !form.isConnected) return;
-        const expected = ['22023', '23505', '23514', '42501'].includes(error.code);
-        updateStatus(expected && error.message ? error.message : 'Could not save this change. Try again.', true);
+        updateStatus(saveError(action, error.code), true);
       } finally {
         submit.disabled = false;
       }
@@ -733,9 +750,8 @@
     clearWorkspace();
     currentUser = null;
     organization = undefined;
-    organizationName.textContent = '';
+    organizationName.textContent = 'Staff Workspace';
     heading.textContent = 'Serve Teams';
-    signOut.hidden = true;
     signIn.href = `discipleship-login.html?${new URLSearchParams({ next: location.pathname + location.search })}`;
     signIn.hidden = false;
     updateStatus('Sign in to view your serve teams.');
@@ -777,47 +793,51 @@
       if (version !== sessionVersion) return;
       if (!user) return signedOut();
       currentUser = user.id;
-      signOut.hidden = false;
       signIn.hidden = true;
-      const result = await auth.client.rpc('serve_teams_context');
-      if (version !== sessionVersion) return;
-      if (result.error) throw result.error;
       const requested = url.searchParams.get('org') || url.searchParams.get('organization');
+      // Champion Life runs scoped team schedules. Older bookmarks may target
+      // the full calendar, whose discovery RPC isn't installed on that stack.
+      const scoped = url.searchParams.get('schedule') === 'team';
+      const result = scoped ? null : await auth.client.rpc('serve_teams_context');
+      if (version !== sessionVersion) return;
+      if (scoped || result.error?.code === 'PGRST202') {
+        clearWorkspace();
+        updateStatus('Loading team schedules…');
+        let org = requested?.toLowerCase();
+        if (org && !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(org)) {
+          const context = await auth.client.rpc('staff_workspace_context');
+          if (version !== sessionVersion) return;
+          if (context.error) throw context.error;
+          org = context.data.organizations.find(item => item.slug === requested)?.id;
+          if (!org) return updateStatus('Serve Teams is unavailable for this organization. Open Serve Teams from Staff Home.');
+        }
+        await window.StaffTeamServing.open(org, () => version === sessionVersion);
+        if (version === sessionVersion) updateStatus();
+        return;
+      }
+      if (result.error) throw result.error;
       const selected = requested ? result.data.find(item => item.id === requested || item.slug === requested) : result.data[0];
       if (!selected) {
         clearWorkspace();
-        updateStatus('There is no Serve Teams workspace for this account and organization.');
+        updateStatus(noAccess);
         return;
       }
       await chooseOrganization(selected, result.data, true);
-    } catch {
+    } catch (error) {
       if (version !== sessionVersion) return;
       clearWorkspace();
-      updateStatus('Could not open Serve Teams. Refresh the page to try again.', true);
+      if (error.code === '42501') return updateStatus(noAccess);
+      updateStatus('Team schedules are temporarily unavailable.', true);
+      workspace.append(button('Try again', () => {
+        clearWorkspace();
+        updateStatus('Checking your account…');
+        void boot();
+      }));
     }
   }
 
-  signOut.addEventListener('click', async () => {
-    if (signingOut) return;
-    signingOut = true;
-    signOut.disabled = true;
-    sessionVersion++;
-    clearWorkspace();
-    updateStatus('Signing out…');
-    try {
-      const result = await auth.client.auth.signOut({ scope: 'local' });
-      if (result.error || await auth.getSession()) throw new Error('Sign-out could not be confirmed');
-      signedOut();
-    } catch {
-      updateStatus('Sign-out could not be confirmed. Try signing out again.', true);
-    } finally {
-      signOut.disabled = false;
-      signingOut = false;
-    }
-  });
-
   auth?.client.auth.onAuthStateChange((_event, session) => {
-    if (signingOut || currentUser === undefined || (session?.user?.id || null) === currentUser) return;
+    if (currentUser === undefined || (session?.user?.id || null) === currentUser) return;
     sessionVersion++;
     signedOut();
     if (session?.user) setTimeout(() => void boot(), 0);
@@ -825,6 +845,5 @@
   document.getElementById('serve-print').addEventListener('click', () => window.print());
   dialog.addEventListener('close', () => printContent.replaceChildren());
   window.addEventListener('pagehide', clearWorkspace);
-  window.addEventListener('pageshow', event => { if (event.persisted) void boot(); });
   void boot();
 })();

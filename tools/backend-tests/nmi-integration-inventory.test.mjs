@@ -1,7 +1,14 @@
 // Disposable read overlays exercise fail-closed guards without changing source files.
 import assert from 'node:assert/strict';
-import {diskInventory,verifyIntegrationInventory,compositionPins,outreachPageHashes,outreachSQLHashes,outreachCoordinatorCandidateBlobs,serviceNotesCandidateBlobs,basicsWorksheetCandidateBlobs,sowgoAdvanceCandidateBlobs,peopleRound1Base,peopleRound1CandidateBlobs,selectIntegrationMigrationOrder,tenantPreviewBase,tenantPreviewCandidateBlobs,partnerPlatformBase,partnerPlatformCandidateBlobs,guestFlowBase,guestFlowCandidateBlobs,guestIntakeBase,guestIntakeCandidateBlobs,tenantLoginPhaseABase,tenantLoginCandidateBlobs,connectionCardBase,connectionCardCandidateBlobs,serveTeamsBase,serveTeamsCandidateBlobs} from './nmi-integration-inventory.mjs';
-import {nmiOrder,nmiMigrationOrder as migrationOrder,currentMainOrder,peopleRound1Order,tenantMigrationOrder,partnerPlatformMigrationOrder,guestFlowMigrationOrder,guestIntakeMigrationOrder,classroomCheckinMigrationOrder,serveTeamsMigrationOrder} from './migration-order.mjs';
+import {
+ diskInventory,verifyIntegrationInventory,compositionPins,outreachPageHashes,outreachSQLHashes,outreachCoordinatorCandidateBlobs,serviceNotesCandidateBlobs,basicsWorksheetCandidateBlobs,sowgoAdvanceCandidateBlobs,
+ householdRegistrationBase,householdRegistrationBlobs,registrationStaffMerge,
+ memberCourseBase,memberCourseBlobs,mindenBase,mindenCandidateBlobs,staffPortalBase,staffPortalCandidateBlobs,
+ peopleRound1Base,peopleRound1CandidateBlobs,selectIntegrationMigrationOrder,tenantPreviewBase,tenantPreviewCandidateBlobs,partnerPlatformBase,partnerPlatformCandidateBlobs,
+ guestFlowBase,guestFlowCandidateBlobs,guestIntakeBase,guestIntakeCandidateBlobs,tenantLoginPhaseABase,tenantLoginCandidateBlobs,
+ connectionCardBase,connectionCardCandidateBlobs,serveTeamsBase,serveTeamsCandidateBlobs,guestAccessBase,guestAccessCandidateBlobs
+} from './nmi-integration-inventory.mjs';
+import {nmiOrder,nmiMigrationOrder as migrationOrder,currentMainOrder,campaignMigrationOrder,peopleRound1Order,tenantMigrationOrder,partnerPlatformMigrationOrder,guestFlowMigrationOrder,guestIntakeMigrationOrder,classroomCheckinMigrationOrder,serveTeamsMigrationOrder} from './migration-order.mjs';
 const root=new URL('../../',import.meta.url),source=diskInventory(root);
 const base={...source,nmiOrder,migrationOrder,currentMainOrder,peopleRound1Order,tenantMigrationOrder,partnerPlatformMigrationOrder,guestFlowMigrationOrder,guestIntakeMigrationOrder,classroomCheckinMigrationOrder,serveTeamsMigrationOrder};
 export const integrationInventory=verifyIntegrationInventory(base);
@@ -25,13 +32,63 @@ for(const path of ['staff-people.html','supabase/migrations/'+Object.keys(outrea
 reject({},/Exact physical SQL inventory/,{files:()=>[...source.files(),'20990101000000_unreviewed.sql']});
 reject({},/Exact selected migration order/,{migrationOrder:[...migrationOrder].reverse()});
 reject({'about.html':'changed protected page'},/Protected production file: about.html/);
+for(const file of campaignMigrationOrder)reject({},/Exact physical SQL inventory/,{files:()=>source.files().filter(x=>x!==file)});
+// Mutate each file at the revision checked by its guard.
+const changeSnapshot=(ref,path)=>({
+ readRevision:(revision,name)=>revision===ref&&name===path?Buffer.from('changed snapshot'):source.readRevision(revision,name)
+});
+const staffPortal=currentMainOrder.length&&integrationInventory.mode==='nmi';
+const rejectCandidate=(path,parent,expected)=>{
+ if(path===registrationStaffMerge.path)reject({},expected,changeSnapshot(parent,path));
+ else reject({[path]:'changed candidate file'},expected);
+};
+const rejectBeforeStaffPortal=(path,expected)=>{
+ if(Object.hasOwn(memberCourseBlobs,path))return reject({},expected,changeSnapshot(memberCourseBase,path));
+ if(staffPortal&&Object.hasOwn(staffPortalCandidateBlobs,path))reject({},expected,changeSnapshot(staffPortalBase,path));
+ else reject({[path]:'changed candidate file'},expected);
+};
+const rejectBeforeHouseholdRegistration=(path,expected)=>{
+ if(staffPortal&&Object.hasOwn(householdRegistrationBlobs,path))reject({},expected,changeSnapshot(householdRegistrationBase,path));
+ else rejectBeforeStaffPortal(path,expected);
+};
+const rejectBeforeMinden=(path,expected)=>{
+ if(Object.hasOwn(mindenCandidateBlobs,path))reject({},expected,changeSnapshot(mindenBase,path));
+ else rejectBeforeHouseholdRegistration(path,expected);
+};
+if(staffPortal){
+ reject({[registrationStaffMerge.path]:'changed merged editor'},/Merged registration staff file/);
+ rejectBeforeStaffPortal(registrationStaffMerge.path,/Registration staff before staff portal/);
+ for(const path of Object.keys(staffPortalCandidateBlobs)){
+  rejectCandidate(path,registrationStaffMerge.staffPortal,new RegExp('Staff portal candidate file: '+path));
+  if(!Object.hasOwn(serveTeamsCandidateBlobs,path)&&!Object.hasOwn(sowgoAdvanceCandidateBlobs,path)){
+   rejectBeforeStaffPortal(path,new RegExp('Protected production file: '+path));
+  }
+ }
+ for(const path of Object.keys(householdRegistrationBlobs)){
+  rejectCandidate(path,registrationStaffMerge.householdRegistration,new RegExp('Household registration file: '+path));
+  if(!Object.hasOwn(sowgoAdvanceCandidateBlobs,path)){
+   rejectBeforeHouseholdRegistration(path,new RegExp('Protected production file: '+path));
+  }
+ }
+ console.log('PASS staff portal and household registration files, both staff editor parents and the merged editor');
+}
 if(currentMainOrder.length){
+ for(const path of Object.keys(memberCourseBlobs)){
+  reject({[path]:'changed course page'},new RegExp('Member course page: '+path));
+  if(path.startsWith('dream-track'))reject({},new RegExp('Protected production file: '+path),changeSnapshot(memberCourseBase,path));
+ }
+ for(const path of Object.keys(mindenCandidateBlobs)){
+  if(integrationInventory.mode==='nmi+outreach'&&Object.hasOwn(sowgoAdvanceCandidateBlobs,path))continue;
+  rejectBeforeHouseholdRegistration(path,new RegExp('Minden candidate file: '+path));
+ }
+ reject({},/Protected production file: discipleship-login.html/,changeSnapshot(mindenBase,'discipleship-login.html'));
  for(const path of Object.keys(outreachCoordinatorCandidateBlobs)){
-  const label=Object.hasOwn(serveTeamsCandidateBlobs,path)?'Serve Teams candidate file: '
+  const label=Object.hasOwn(guestAccessCandidateBlobs,path)?'Guest access candidate file: '
+   :Object.hasOwn(serveTeamsCandidateBlobs,path)?'Serve Teams candidate file: '
    :Object.hasOwn(tenantPreviewCandidateBlobs,path)?'Tenant preview candidate file: ':'Outreach coordinator candidate file: ';
-  reject({[path]:'changed candidate file'},new RegExp(label+path));
+  rejectBeforeStaffPortal(path,new RegExp(label+path));
   reject({},new RegExp('Protected production file: '+path),{
-   readRevision:(revision,name)=>revision!==peopleRound1Base&&revision!==tenantPreviewBase&&revision!==serveTeamsBase&&name===path?Buffer.from('changed historical file'):source.readRevision(revision,name)
+   readRevision:(revision,name)=>revision!==peopleRound1Base&&revision!==tenantPreviewBase&&revision!==serveTeamsBase&&revision!==guestAccessBase&&revision!==staffPortalBase&&name===path?Buffer.from('changed historical file'):source.readRevision(revision,name)
   });
  }
  console.log('PASS historical Outreach pins and both reviewed coordinator candidate pins');
@@ -54,26 +111,25 @@ if(currentMainOrder.length){
     readRevision:(revision,name)=>revision===partnerPlatformBase&&name===path?Buffer.from('changed worksheet snapshot'):source.readRevision(revision,name)
    });
   }else{
-   reject({[path]:'changed candidate file'},new RegExp('Basics worksheet candidate file: '+path));
+   rejectBeforeStaffPortal(path,new RegExp('Basics worksheet candidate file: '+path));
   }
   reject({},new RegExp('Protected production file: '+path),{
-   readRevision:(revision,name)=>revision!==partnerPlatformBase&&name===path?Buffer.from('changed historical file'):source.readRevision(revision,name)
+   readRevision:(revision,name)=>revision!==partnerPlatformBase&&revision!==memberCourseBase&&name===path?Buffer.from('changed historical file'):source.readRevision(revision,name)
   });
  }
  console.log('PASS historical Basics pins and exact worksheet candidate pins');
  if(integrationInventory.mode==='nmi'){
+  const currentMain=JSON.parse(source.read('tools/backend-tests/fixtures/nmi-current-main-protected.json'));
   for(const path of Object.keys(sowgoAdvanceCandidateBlobs)){
-   reject({[path]:'changed SowGo candidate file'},new RegExp('SowGo Advance candidate file: '+path));
-   reject({},new RegExp('Protected production file: '+path),{
-    readRevision:(revision,name)=>name===path?Buffer.from('changed historical file'):source.readRevision(revision,name)
-   });
+   rejectBeforeMinden(path,new RegExp('SowGo Advance candidate file: '+path));
+   reject({},new RegExp('Protected production file: '+path),changeSnapshot(currentMain.mainCommit,path));
   }
-  console.log('PASS historical Outreach registration pins and exact SowGo Advance candidate pins');
+  console.log('PASS historical Outreach, SowGo Advance, Minden and household registration files');
  }
 }
 for(const path of Object.keys(peopleRound1CandidateBlobs)){
  const coordinator=Object.hasOwn(outreachCoordinatorCandidateBlobs,path);
- if(!coordinator)reject({[path]:'changed Round 1 file'},/Round 1 candidate file/);
+ if(!coordinator)rejectBeforeMinden(path,/Round 1 candidate file/);
  reject({},coordinator?/Outreach coordinator candidate file/:/Protected production file/,{
   readRevision:(revision,name)=>revision===peopleRound1Base&&name===path?Buffer.from('changed Round 1 base'):source.readRevision(revision,name)
  });
@@ -91,7 +147,7 @@ for(const file of partnerPlatformMigrationOrder)reject({},/Exact physical SQL in
 for(const file of guestFlowMigrationOrder)reject({},/Exact physical SQL inventory/,{files:()=>source.files().filter(x=>x!==file)});
 for(const path of Object.keys(tenantLoginCandidateBlobs)){
  if(!Object.hasOwn(connectionCardCandidateBlobs,path))
-  reject({[path]:'changed account routing'},new RegExp('Tenant login candidate file: '+path));
+  rejectBeforeMinden(path,new RegExp('Tenant login candidate file: '+path));
  const label=Object.hasOwn(guestIntakeCandidateBlobs,path)?'Guest intake candidate file: ':'Protected production file: ';
  reject({},new RegExp(label+path),{
   readRevision:(revision,name)=>revision===tenantLoginPhaseABase&&name===path?Buffer.from('changed Phase A file'):source.readRevision(revision,name)
@@ -114,18 +170,28 @@ for(const path of Object.keys(connectionCardCandidateBlobs)){
 for(const file of guestIntakeMigrationOrder)reject({},/Exact physical SQL inventory/,{files:()=>source.files().filter(x=>x!==file)});
 for(const file of [...classroomCheckinMigrationOrder,...serveTeamsMigrationOrder])reject({},/Exact physical SQL inventory/,{files:()=>source.files().filter(x=>x!==file)});
 for(const path of Object.keys(serveTeamsCandidateBlobs)){
- reject({[path]:'changed Serve Teams candidate'},new RegExp('Serve Teams candidate file: '+path));
+ const serveLabel=new RegExp('Serve Teams candidate file: '+path);
+ if(Object.hasOwn(guestAccessCandidateBlobs,path)){
+  rejectBeforeStaffPortal(path,new RegExp('Guest access candidate file: '+path));
+  reject({},serveLabel,{
+   readRevision:(revision,name)=>revision===guestAccessBase&&name===path?Buffer.from('changed pre-Guest Team Access file'):source.readRevision(revision,name)
+  });
+ }else rejectBeforeStaffPortal(path,serveLabel);
  const previousLabel=Object.hasOwn(guestFlowCandidateBlobs,path)?'Guest flow candidate file: ':'Tenant preview candidate file: ';
  reject({},new RegExp(previousLabel+path),{
   readRevision:(revision,name)=>revision===serveTeamsBase&&name===path?Buffer.from('changed pre-Serve Teams file'):source.readRevision(revision,name)
  });
 }
 for(const path of Object.keys(guestFlowCandidateBlobs)){
- const label=path==='food.html'?/Published guest links after #233/:new RegExp('Guest flow candidate file: '+path);
- if(path==='food.html')reject({},/Guest links before #233/,{
-  readRevision:(revision,name)=>revision==='fdcf6a78d77af565a7a844f8ae2ada846f556bb5'&&name===path?Buffer.from('changed pre-#233 file'):source.readRevision(revision,name)
- });
- if(Object.hasOwn(guestIntakeCandidateBlobs,path)){
+ const label=new RegExp('Guest flow candidate file: '+path);
+ if(path==='food.html'&&guestIntakeMigrationOrder.includes('20261213183406_guest_card_delivery.sql')){
+  reject({[path]:'changed food alert form'},/Dec 26 food alert form/);
+  reject({},/Dec 26 food pickup schedule/,changeSnapshot('d65d81ca7b743e042bc9a20f082888ac336329a9',path));
+  reject({},/Published guest links after #233/,changeSnapshot('50dbecfe4bc9fee288876adf218cb4bc33d94b12',path));
+  reject({},/Guest links before #233/,{
+   readRevision:(revision,name)=>revision==='fdcf6a78d77af565a7a844f8ae2ada846f556bb5'&&name===path?Buffer.from('changed prior guest links'):source.readRevision(revision,name)
+  });
+ }else if(Object.hasOwn(guestIntakeCandidateBlobs,path)){
   reject({},label,{
    readRevision:(revision,name)=>revision===guestIntakeBase&&name===path?Buffer.from('changed pre-guest intake file'):source.readRevision(revision,name)
   });

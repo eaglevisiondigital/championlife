@@ -95,6 +95,10 @@ function rpc(name, { args, user: current }) {
     organizations: tagged ? [org] : [], grants: tagged ? [{ organization_id: org.id, permission: 'people.read' }] : [],
   } };
   if (name === 'guest_team_context') return { data: tagged ? [org] : [] };
+  if (name === 'classroom_checkin_context') {
+    assert.equal(args, undefined);
+    return { data: [] };
+  }
   if (name === 'guest_flow_claim_dream_track') return { data: current === invited.id };
   assert(tagged, `Unscoped browser attempted ${name}`);
   assert.equal(args.p_org, org.id);
@@ -247,7 +251,11 @@ try {
   const staffContext = await browserContext(browser, origin, user, { width: 1440, height: 1000 });
   const staffPage = await staffContext.newPage();
   await open(staffPage, origin, '/staff-people.html');
-  await staffPage.getByRole('navigation', { name: 'Staff Workspace' }).getByRole('link', { name: 'Guest Team' }).click();
+  const navigation = staffPage.getByRole('navigation', { name: 'Staff Workspace' });
+  const guestLink = navigation.getByRole('link', { name: 'Guest Team' });
+  await guestLink.waitFor();
+  assert.equal(await navigation.getByRole('link', { name: 'Classroom Check-In' }).count(), 0);
+  await guestLink.click();
   await staffPage.waitForURL('**/staff-guests.html');
   for (const group of ['First-Time Guests', 'Second-Time Guests', 'Decision Cards', 'Prayer Requests']) {
     await staffPage.getByRole('heading', { name: group, exact: true }).waitFor();

@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>St Thomas Mission Outreach | Champion Life Church</title>
+  <meta name="description" content="Sign up for the St Thomas Mission Outreach, February 25 to March 1, 2027. A $200 non-refundable deposit is required to hold your spot.">
+  <meta name="theme-color" content="#103d43">
+  <style>
+    *{box-sizing:border-box}
+    [hidden]{display:none!important}
+    body{margin:0;background:#f5f3ec;color:#143338;font:16px/1.45 system-ui,sans-serif}
+    main{display:grid;grid-template-columns:40% 1fr;max-width:1060px;margin:clamp(24px,6vh,90px) auto;background:white;border-radius:20px;overflow:hidden;box-shadow:0 18px 60px #14333817}
+    header{position:relative;background:linear-gradient(#0c353c,#14686e);color:white;padding:42px 36px 230px;isolation:isolate}
+    header img{display:block;width:188px;max-width:90%}
+    h1{font:normal clamp(43px,5.7vw,68px)/1.02 Georgia,serif;letter-spacing:-.045em;margin:62px 0 24px}
+    h1 span{display:block;color:#ffd886}
+    header p{font-weight:600;margin:0;font-size:18px}
+    header small{font-size:16px;color:#c5e6df}
+    svg{position:absolute;bottom:0;left:0;width:100%;height:auto;z-index:-1}
+    .content{padding:36px 42px;align-self:center;min-width:0}
+    h2{font-size:28px;letter-spacing:-.04em;margin:0 0 3px}
+    p{margin:0}
+    .hint{font-size:14px;color:#516465;margin-bottom:20px}
+    form{display:grid;gap:17px}
+    label,legend{font-weight:650;font-size:15px}
+    .pair{display:grid;grid-template-columns:1fr 1.25fr;gap:14px}
+    input{accent-color:#06695f;font:inherit;font-size:16px}
+    input:not([type=radio],[type=checkbox]){display:block;margin-top:5px;width:100%;min-width:0;min-height:46px;font-weight:400;border:1px solid #9eafaf;border-radius:8px;padding:9px 12px;color:#143338}
+    fieldset,legend{margin:0;padding:0;min-width:0;border:0}
+    .choices{display:flex;gap:10px;margin-top:6px}
+    .choices label,.ack{display:flex;align-items:flex-start;gap:10px;cursor:pointer;font-weight:500}
+    .choices label{flex:auto;padding:12px;border:1px solid #9eafaf;border-radius:8px;align-items:center}
+    .choices label:has(:checked){background:#e9f6f2;border-color:#06695f;box-shadow:inset 0 0 0 1px #06695f}
+    input:is([type=radio],[type=checkbox]){flex:none;width:19px;height:19px;margin:1px 0}
+    .deposit{font-size:15px;background:#fff6e2;padding:14px 16px;border-radius:9px}
+    .deposit p+p{margin-top:5px}
+    button,#confirmation a{display:block;text-align:center;font:inherit;font-weight:700;cursor:pointer;border:0;border-radius:9px;color:white;background:#09645c;padding:14px 12px;text-decoration:none}
+    button:hover,#confirmation a:hover{background:#064d47}
+    button:disabled{opacity:.7;cursor:wait}
+    :focus-visible{outline:3px solid #1684b1;outline-offset:3px}
+    #error{color:#9d2222}
+    #confirmation p{margin:16px 0}
+    @media(max-width:1110px){main{margin:24px}.choices{flex-direction:column}.content{padding:28px}.pair{grid-template-columns:1fr}}
+    @media(max-width:760px){
+      main{display:block;border-radius:0;margin:0}
+      header{padding:22px 20px 24px;overflow:hidden}
+      header img{width:150px}
+      h1{font-size:clamp(30px,7vw,44px);margin:21px 0 12px}
+      header p,header small{font-size:14px}
+      header svg{width:46%;left:auto;right:-8%;opacity:.75;mask-image:linear-gradient(90deg,transparent,#000 60%)}
+      .content{padding:22px 20px 38px}
+      h2{font-size:24px}
+      .hint{margin-bottom:15px}
+      form{gap:14px}
+    }
+  </style>
+  <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script defer src="/assets/js/supabase-config.js"></script>
+  <script defer src="/assets/js/champion-life-auth.js"></script>
+</head>
+<body>
+<main>
+  <header>
+    <a href="/"><img src="/assets/images/logo-white.webp" alt="Champion Life Church"></a>
+    <h1><span>St Thomas</span> Mission Outreach</h1>
+    <p>February 25 to March 1, 2027</p>
+    <small>Thursday to Monday</small>
+    <svg viewBox="0 0 420 230" aria-hidden="true">
+      <circle fill="#ffd588" cx="285" cy="91" r="51"/>
+      <path fill="#4f9a95" d="M0 122 62 89 100 103 130 90 215 123 298 113 372 74 420 78V230H0Z"/>
+      <path fill="#104e53" d="M0 80Q54 65 108 116L183 130 286 122Q385 78 420 94V230H0Z"/>
+      <path fill="#29a6a4" d="M0 136H420V230H0Z"/>
+      <path fill="#ffd588" d="M217 136H349L260 142 321 146 237 152 301 156 269 165 268 159 209 153 289 146Z"/>
+      <path fill="#fff4db" d="M144 169H193L185 175H152ZM166 118V165H142ZM170 132 190 165H170Z"/>
+      <path fill="#0b7177" d="M0 168 143 182 94 192 236 188 356 168 420 160V230H0Z"/>
+      <path fill="#0c353c" d="M0 154Q48 150 116 223L230 230H0ZM284 230Q361 188 420 180V230Z"/>
+      <path stroke="#f9edcd" stroke-width="2" fill="none" d="M108 49q9-2 15 6 2-10 13-13m24-8q8-1 12 5 2-8 10-10"/>
+    </svg>
+  </header>
+  <section class="content">
+    <div id="entry">
+      <h2>Sign up for the outreach</h2>
+      <p class="hint">All fields are required.</p>
+      <form id="signup" method="post" data-campaign="st-thomas-2027">
+        <label>Full name
+          <input name="full_name" autocomplete="name" maxlength="160" pattern=".*\S.*" required>
+        </label>
+        <div class="pair">
+          <label>Phone number
+            <input name="phone" type="tel" autocomplete="tel" maxlength="40" required>
+          </label>
+          <label>Email address
+            <input name="email" type="email" autocomplete="email" maxlength="254" pattern=".+@.+\..+" required>
+          </label>
+        </div>
+        <fieldset>
+          <legend>Signup type</legend>
+          <div class="choices">
+            <label><input type="radio" name="signup_type" value="Champion Life Church Member" required>Champion Life Church Member</label>
+            <label><input type="radio" name="signup_type" value="Outreach Partner" required>Outreach Partner</label>
+          </div>
+        </fieldset>
+        <div class="deposit">
+          <p><strong>A $200 deposit is required to hold your spot.</strong> The deposit is non-refundable.</p>
+          <p>After you submit, we’ll save your signup and take you to the giving portal to pay the $200 deposit.</p>
+        </div>
+        <label class="ack"><input type="checkbox" name="deposit_acknowledged" required>I understand a $200 non-refundable deposit is required to hold my spot, and that the deposit is non-refundable.</label>
+        <p id="error" role="alert" hidden></p>
+        <button type="submit" disabled>Sign up and continue to the giving portal →</button>
+        <noscript>Please turn on JavaScript to sign up.</noscript>
+      </form>
+    </div>
+    <div id="confirmation" tabindex="-1" role="status" hidden>
+      <h2>Thank you! We received your signup.</h2>
+      <p>Your $200 non-refundable deposit is due to hold your spot. We’ll take you to the giving portal now.</p>
+      <a href="https://championlifefwb.com/giving-portal">Continue to the giving portal →</a>
+    </div>
+  </section>
+</main>
+<script>
+  const form = document.querySelector('#signup');
+  const button = form.querySelector('button');
+  const error = document.querySelector('#error');
+  const confirmation = document.querySelector('#confirmation');
+  const fullName = form.elements.full_name;
+  fullName.addEventListener('input', () => fullName.setCustomValidity(''));
+  const phone = form.elements.phone;
+  phone.addEventListener('input', () => phone.setCustomValidity(''));
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (button.disabled) return;
+    const number = phone.value.trim();
+    if (!/^[+()0-9 .-]+$/.test(number) || !/^\d{7,15}$/.test(number.replace(/\D/g, ''))) {
+      phone.setCustomValidity('Enter a phone number with 7 to 15 digits.');
+    }
+    if (!form.reportValidity()) return;
+    const fields = new FormData(form);
+    const [first, ...rest] = fields.get('full_name').trim().split(/\s+/);
+    if (!rest.length || first.length > 100 || rest.join(' ').length > 100) {
+      fullName.setCustomValidity('Enter your first and last name, up to 100 characters each.');
+      fullName.reportValidity();
+      return;
+    }
+    const caption = button.textContent;
+    button.disabled = true;
+    button.textContent = 'Saving your signup...';
+    error.hidden = true;
+    try {
+      const result = await window.ChampionLifeAuth.client.from('outreach_registrations').insert({
+        source: form.dataset.campaign,
+        first_name: first,
+        last_name: rest.join(' '),
+        phone: number,
+        email: fields.get('email').trim().toLowerCase(),
+        signup_type: fields.get('signup_type'),
+        deposit_acknowledged: fields.has('deposit_acknowledged'),
+        consent: false
+      });
+      if (result.error) throw result.error;
+      if (!result.status || result.status >= 300) throw Error('Save failed');
+    } catch (failure) {
+      error.textContent = failure?.code === '23505'
+        ? 'A signup with this name and email already exists. Contact the church to update it.'
+        : 'We couldn’t confirm your signup. Please check your connection and try again.';
+      error.hidden = false;
+      button.textContent = caption;
+      button.disabled = false;
+      return;
+    }
+    document.querySelector('#entry').hidden = true;
+    confirmation.hidden = false;
+    confirmation.focus();
+    setTimeout(() => location.assign(confirmation.querySelector('a').href), 3000);
+  });
+  document.addEventListener('DOMContentLoaded', () => {
+    button.disabled = false;
+  });
+</script>
+</body>
+</html>

@@ -21,7 +21,7 @@
     "enabled": false,
     "opens_at": null,
     "closes_at": null,
-    "address_required": true,
+    "address_required": false,
     "structured_address": true,
     "emergency_phone_required": true,
     "waiver_required": true,

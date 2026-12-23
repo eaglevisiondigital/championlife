@@ -33,7 +33,7 @@ const otp = '624179';
 const redirectCodes = new Set([301, 302, 303, 307, 308]);
 const contentTypes = {
   '.css': 'text/css', '.html': 'text/html', '.js': 'application/javascript', '.mjs': 'application/javascript',
-  '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.webp': 'image/webp',
+  '.json': 'application/json', '.jpg': 'image/jpeg', '.png': 'image/png', '.svg': 'image/svg+xml', '.webp': 'image/webp',
 };
 const artifact = process.env.CLASSROOM_PROOF_OUTPUT;
 const geofenceBoundary = 0.5 * 180 / (Math.PI * 3958.7613);
@@ -50,9 +50,24 @@ const labelConfiguration = {
   'synthetic-classroom-preview': { labelLogos: logoAssets },
 };
 
+// Ordinary previews use the tenant sign-in routes. Only dedicated Kids
+// previews publish a standalone password page and discipleship login.
+const redirects = await readFile(resolve(dist, '_redirects'), 'utf8');
+const tenantLogin = redirects.includes('/discipleship-login.html /tenant-account-legacy.html 200!');
+const localSignInRoutes = new Map();
+if (tenantLogin) {
+  for (const path of ['/discipleship-login.html', '/account/champion-life/sign-in', '/staff-finish-signup.html']) {
+    const line = redirects.split('\n').find(rule => rule.startsWith(path + ' '));
+    const [, destination, status] = line.trim().split(/\s+/);
+    assert.match(status, /^200!?$/);
+    localSignInRoutes.set(path, destination);
+  }
+}
+
 const server = createServer(async (request, response) => {
   const target = new URL(request.url, 'http://127.0.0.1');
-  const relative = target.pathname.endsWith('/') ? `${target.pathname}index.html` : target.pathname;
+  const relative = localSignInRoutes.get(target.pathname) ??
+    (target.pathname.endsWith('/') ? `${target.pathname}index.html` : target.pathname);
   const path = resolve(dist, '.' + relative);
   if (!['GET', 'HEAD'].includes(request.method) || !path.startsWith(resolve(dist) + sep)) {
     response.writeHead(404).end();
@@ -82,6 +97,12 @@ function browserSdk(user, project, initialSession) {
   const auth = {
     initialize: async () => ({ error: null }),
     getSession: async () => ({ data: { session }, error: null }),
+    async setSession({ access_token, refresh_token }) {
+      if (session?.access_token !== access_token || session?.refresh_token !== refresh_token) {
+        return { error: { message: 'Unknown fixture session' } };
+      }
+      return { data: { session }, error: null };
+    },
     getUser: async () => ({ data: { user: session?.user ?? null }, error: null }),
     onAuthStateChange(callback) {
       listeners.add(callback);
@@ -177,14 +198,27 @@ async function verifyHostedAssets(origin) {
     'assets/js/classroom-checkin-profile.js', 'assets/js/family-hub.js',
     'assets/js/classroom-checkin-import.js', 'assets/js/classroom-checkin-print.js', 'assets/js/classroom-checkin-qr.js',
     roomConfigurationPath, 'assets/js/vendor/qrcode-generator.js',
-    'assets/js/staff-finish-signup.js',
+    ...(tenantLogin ? ['assets/js/tenant-account-sign-in.js', 'assets/js/tenant-account-legacy.js', 'assets/js/tenant-account-password.js',
+      'assets/js/tenant-account-routing.js'] : ['assets/js/staff-finish-signup.js']),
+    'assets/js/staff-sections.js', 'assets/css/staff-sections.css',
     ...Object.values(logoAssets).map(path => path.slice(1)),
+    ...Object.values(championArtwork.screenLogos).map(path => path.slice(1)),
   ]) {
     const url = new URL('/' + filename, origin);
     const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(12000) });
     assert.equal(response.status, 200, `Immutable preview serves ${filename}`);
     assertServedAsset(Buffer.from(await response.arrayBuffer()), await readFile(resolve(dist, filename)), filename,
       `Preview asset ${filename} from ${origin} matches this candidate`, origin);
+  }
+  if (tenantLogin) {
+    for (const [path, destination] of localSignInRoutes) {
+      const response = await fetch(new URL(path, origin), { redirect: 'error', signal: AbortSignal.timeout(12000) });
+      assert.equal(response.status, 200, `Preview serves ${path}`);
+      const file = destination.slice(1);
+      assertServedAsset(Buffer.from(await response.arrayBuffer()), await readFile(resolve(dist, file)), file,
+        `Preview route ${path} serves ${destination}`, origin);
+    }
+    return;
   }
   const path = '/staff-finish-signup.html';
   const response = await fetch(new URL(path, origin), { redirect: 'error', signal: AbortSignal.timeout(12000) });
@@ -240,7 +274,8 @@ async function open(profile, { signIn, geolocation, simulatedCamera = false } = 
     HTMLMediaElement.prototype.play = async () => {};
   });
   const user = users[profile] ?? null;
-  const session = user && { user, access_token: 'synthetic-' + randomUUID() };
+  // seedPeople inserts a confirmed email for each disposable account.
+  const session = user && { user: { ...user, email_confirmed_at: new Date().toISOString() }, access_token: 'synthetic-' + randomUUID(), refresh_token: randomUUID() };
   let requestedOtp = false;
   let verified = Boolean(user && !signIn);
   const headers = { 'Access-Control-Allow-Origin': origin };
@@ -258,7 +293,8 @@ async function open(profile, { signIn, geolocation, simulatedCamera = false } = 
     }
     if (target.origin === origin && target.pathname === '/' + roomConfigurationPath) {
       return route.fulfill({ contentType: 'application/javascript',
-        body: `window.ClassroomCheckinTenantArtwork = ${JSON.stringify(labelConfiguration)};` });
+        body: `window.ClassroomCheckinTenantArtwork = ${JSON.stringify(labelConfiguration)};
+          window.ClassroomCheckinTenantTimeZones = { 'synthetic-classroom-preview': 'America/Chicago' };` });
     }
     if (target.origin === syntheticBackend) {
       if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: {
@@ -323,10 +359,12 @@ async function open(profile, { signIn, geolocation, simulatedCamera = false } = 
   if (signIn) {
     const url = new URL(signIn, origin);
     await page.goto(new URL('/discipleship-login.html?' + new URLSearchParams({ next: url.pathname + url.search }), origin).href);
-    await page.getByLabel('Email Address').fill(user.email);
-    await page.getByRole('button', { name: 'Send My Sign-In Code' }).click();
-    await page.getByLabel('Sign-In Code').fill(otp);
-    await page.getByRole('button', { name: 'Sign In', exact: true }).click();
+    if (tenantLogin) await page.waitForURL(u => u.pathname === '/account/champion-life/sign-in');
+    if (tenantLogin) await page.locator('#open-email-sign-in').click();
+    await page.getByRole('textbox', { name: /^Email address$/i }).fill(user.email);
+    await page.getByRole('button', { name: tenantLogin ? 'Email me a sign-in code' : 'Send My Sign-In Code', exact: true }).click();
+    await page.getByRole('textbox', { name: /^Sign-in code$/i }).fill(otp);
+    await page.getByRole('button', { name: /^Sign in$/i }).click();
     await page.waitForURL(url.href);
     assert(verified);
   }
@@ -438,7 +476,11 @@ async function regressions() {
   const booklet = await page.getByRole('link', { name: /open the sermon notes directly/i }).getAttribute('href');
   const archive = await page.getByRole('link', { name: /Open Light Be — Part Three/i }).getAttribute('href');
   await launch(page, booklet);
-  // The current December 13 notes are a single document. Exercise page turns on the archived reader.
+  await page.getByRole('heading', { name: 'Be It Unto Me', level: 1, exact: true }).waitFor();
+  await page.getByRole('heading', { name: /Say It Tonight/i }).waitFor();
+  await launch(page, '/sermon-notes.html');
+  const december13 = await page.getByRole('link', { name: 'Open When Jesus Showed Up' }).getAttribute('href');
+  await launch(page, december13);
   await page.getByRole('heading', { name: /When Jesus Showed Up/i, level: 1 }).waitFor();
   await page.getByRole('heading', { name: /Join the Joy/i }).waitFor();
   await launch(page, archive);
@@ -452,10 +494,119 @@ async function regressions() {
   await page.getByRole('heading', { name: 'Outreach Registration', exact: true }).waitFor();
 }
 
+async function verifyDailyClassroom() {
+  await mark('Daily check-in', 'Saved station and session survived a reload. A bookmark took precedence. Only an administrator could switch to Manage and update the stored campus time zone.', async () => {
+    assert.equal(catalog.window.ClassroomCheckinTenantTimeZones['champion-life'], 'America/Chicago');
+    const page = await open('administrator');
+    await launch(page, staffPage);
+    const station = page.getByLabel('Station', { exact: true });
+    const session = page.getByLabel('Session', { exact: true });
+    assert.equal(await station.inputValue(), '');
+    assert(await session.isDisabled());
+    assert.equal(await page.locator('.classroom-setup-section').count(), 0);
+    await station.selectOption(stations.classroom);
+    await session.selectOption(sessions.service);
+    await page.reload();
+    assert.equal(await station.inputValue(), stations.classroom);
+    assert.equal(await session.inputValue(), sessions.service);
+    await station.selectOption(stations.second);
+    assert.equal(await session.inputValue(), '', 'Switching campuses clears an incompatible session');
+    await page.reload();
+    assert.equal(await station.inputValue(), stations.second);
+    assert.equal(await session.inputValue(), '');
+    await launch(page, selectedStation(stations.desk, sessions.arrival));
+    assert.equal(await station.inputValue(), stations.desk);
+    assert.equal(await session.inputValue(), sessions.arrival);
+    await page.getByRole('link', { name: 'Manage', exact: true }).click();
+    await page.getByRole('heading', { name: 'Manage Classroom Check-In' }).waitFor();
+    assert.equal(await station.count(), 0);
+    assert.equal(await page.getByLabel('Live roster').count(), 0);
+    const row = page.locator('.classroom-time-zones .classroom-actions').filter({ hasText: 'Synthetic Second Campus' });
+    await row.getByText('UTC', { exact: true }).waitFor();
+    const saved = async () => (await staff('administrator', 'bootstrap', {})).campuses.find(c => c.id === campuses.second);
+    const before = await saved();
+    await row.getByRole('button', { name: 'Set America/Chicago for Synthetic Second Campus' }).click();
+    await page.getByText('Synthetic Second Campus time zone saved.', { exact: true }).waitFor();
+    const after = await saved();
+    assert.equal(after.time_zone, 'America/Chicago');
+    for (const key of ['id', 'latitude', 'longitude', 'name', 'radius_miles']) assert.equal(after[key], before[key]);
+    assert(await row.getByRole('button').isDisabled());
+    await page.getByRole('link', { name: 'Back to daily check-in' }).click();
+    assert.equal(await session.inputValue(), sessions.arrival);
+    await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+    if (tenantLogin) await page.waitForURL(new URL('/account/champion-life/sign-in', origin).href);
+    else await page.locator('#classroom-sign-in[href="staff-finish-signup.html"]').waitFor();
+    await page.close();
+  });
+
+  await mark('Daily teacher resources', 'A volunteer could see only their assigned classroom materials, and a direct Manage URL did not expose setup.', async () => {
+    const assignment = action => dbFixture.rpc('administrator', 'classroom_teacher_resources', {
+      p_action: action, p_payload: { organization_id: organization, room_id: rooms.elementary, person_id: people.volunteer, role: 'teacher' },
+    });
+    await assignment('assign');
+    try {
+      const page = await open('volunteer');
+      await launch(page, path(staffPage, { organization, view: 'manage' }));
+      await page.getByText('Teacher resources · Elementary', { exact: true }).click();
+      assert.equal(await page.locator('.classroom-teacher').count(), 1);
+      await page.getByRole('button', { name: 'Lessons', exact: true }).waitFor();
+      await page.getByText('No notes for this service.', { exact: true }).waitFor();
+      assert.equal(await page.getByRole('link', { name: 'Manage', exact: true }).count(), 0);
+      assert.equal(await page.locator('.classroom-setup-section').count(), 0);
+      await page.close();
+    } finally {
+      await assignment('unassign');
+    }
+  });
+}
+
+async function checkClassroomWidths(page, check) {
+  const original = page.viewportSize();
+  try {
+    for (const width of [320, 390, 1440]) {
+      await page.setViewportSize({ width, height: original.height });
+      await check(width);
+    }
+  } finally {
+    await page.setViewportSize(original);
+  }
+}
+
 async function verifyStaffAndParents() {
   const desk = await open('volunteer', { signIn: selectedStation(stations.desk, sessions.service) });
   const room = await open('volunteer');
   await launch(room, selectedStation(stations.classroom, sessions.service));
+  await mark('Attendance board layout', 'Each room showed all six headings on phones. Desktop kept its column headers.', async () => {
+    const table = room.locator('#attendance-board table');
+    await table.locator('tbody tr').first().waitFor();
+    await checkClassroomWidths(room, async width => {
+      const headers = await table.getByRole('columnheader').allTextContents();
+      assert.deepEqual(headers, ['Classroom', 'Checked in', 'Picked up', 'Expected', 'Capacity', 'Staff']);
+      const layout = await table.evaluate(node => {
+        const cells = [...node.tBodies[0].rows[0].cells];
+        const labels = cells.map(cell => getComputedStyle(cell, '::before'));
+        const context = document.createElement('canvas').getContext('2d');
+        return {
+          overflow: node.scrollWidth - node.clientWidth,
+          labelsFit: labels.every((label, index) => {
+            const heading = node.tHead.rows[0].cells[index].textContent;
+            context.font = label.font;
+            return label.content.startsWith(JSON.stringify(heading)) &&
+              context.measureText(heading).width <= parseFloat(label.width);
+          }),
+          labelsHidden: labels.every(label => label.content === 'none'),
+          headerPosition: getComputedStyle(node.tHead).position,
+        };
+      });
+      assert.equal(layout.overflow, 0, 'Attendance board fits at ' + width);
+      if (width === 1440) {
+        assert.equal(layout.headerPosition, 'static');
+        assert(layout.labelsHidden);
+      } else {
+        assert(layout.labelsFit, 'All six labels fit on one line at ' + width);
+      }
+    });
+  });
   const earlyDesk = await open('volunteer');
   await launch(earlyDesk, selectedStation(stations.desk, sessions.immediate));
   const parentRoute = path(parentPage, { organization });
@@ -684,11 +835,18 @@ async function verifyStaffAndParents() {
     assert.deepEqual(await dbFixture.rpc('administrator', 'classroom_checkin_tag_policy', args), { mode: 'arrival' });
     await assert.rejects(() => dbFixture.rpc('volunteer', 'classroom_checkin_tag_policy', { ...args, p_mode: 'immediate' }), { code: '42501' });
     await assert.rejects(() => dbFixture.rpc('administrator', 'classroom_checkin_tag_policy', { ...args, p_mode: 'parent_choice' }), { code: '22023' });
+    await tagAdmin.getByRole('link', { name: 'Manage', exact: true }).click();
     await tagAdmin.getByText('Tag printing settings', { exact: true }).click();
     const policy = tagAdmin.getByLabel('Tag printing policy', { exact: true });
     assert.deepEqual(await policy.locator('option').evaluateAll(options => options.map(option => option.value)), ['immediate', 'arrival']);
     await policy.selectOption('immediate');
-    await tagAdmin.getByLabel('Print a separate security tag', { exact: true }).check();
+    const securityTag = tagAdmin.getByLabel('Print a separate security tag', { exact: true });
+    await checkClassroomWidths(tagAdmin, async width => {
+      const overflow = await securityTag.evaluate(box =>
+        [box.closest('label'), box.form].map(node => node.scrollWidth - node.clientWidth));
+      assert.deepEqual(overflow, [0, 0], 'Security tag and form fit at ' + width);
+    });
+    await securityTag.check();
     await tagAdmin.getByRole('button', { name: 'Save tag printing policy', exact: true }).click();
     await tagAdmin.getByText('Tag printing policy saved.', { exact: true }).waitFor();
     assert.deepEqual(await dbFixture.rpc('administrator', 'classroom_checkin_tag_policy', args), { mode: 'immediate' });
@@ -955,6 +1113,7 @@ async function verifyRoomAssignments() {
     await (await parentOption()).waitFor({ state: 'attached' });
     assert.deepEqual((await staff('administrator', 'list_room_assignments', { room_id: rooms.support }))
       .map(item => [item.participant_id, item.household_id]), [[people.assigned, household]]);
+    await admin.getByRole('link', { name: 'Manage', exact: true }).click();
     const section = admin.locator('details').filter({ has: admin.getByText('Room assignments', { exact: true }) });
     await section.getByText('Room assignments', { exact: true }).click();
     await section.getByLabel('Assignment-only room', { exact: true }).selectOption(rooms.support);
@@ -1124,12 +1283,12 @@ async function verifyImport() {
     });
     await review.click();
     await report.getByText('Source records 3. Ready 1. Excluded 2.').waitFor();
-    await report.getByText(/invalid_birth_date.*Records 2\./).waitFor();
-    await report.getByText(/empty_row.*Records 3\./).waitFor();
+    await report.getByText(/Invalid date of birth.*Records 2\./).waitFor();
+    await report.getByText(/Empty record.*Records 3\./).waitFor();
     await enabled.getByRole('button', { name: 'Confirm import', exact: true }).click();
     await report.getByText('Source records 3. Confirmed 1. Excluded 2.').waitFor();
-    await report.getByText(/invalid_birth_date.*Records 2\./).waitFor();
-    await report.getByText(/empty_row.*Records 3\./).waitFor();
+    await report.getByText(/Invalid date of birth.*Records 2\./).waitFor();
+    await report.getByText(/Empty record.*Records 3\./).waitFor();
     assert(signIns.includes('migration'));
   });
 }
@@ -1139,9 +1298,12 @@ async function verifyTenantClassrooms() {
     const campus = campuses.main;
     const page = await open('administrator');
     await launch(page, path(staffPage, { organization }));
+    await page.getByRole('link', { name: 'Manage', exact: true }).click();
     const campusSettings = page.locator('details').filter({ has: page.getByText('Campus settings', { exact: true }) });
     await campusSettings.getByText('Campus settings', { exact: true }).click();
+    assert.equal(await campusSettings.getByLabel('Time zone', { exact: true }).inputValue(), 'America/Chicago');
     await campusSettings.getByLabel('Saved campus', { exact: true }).selectOption(campus);
+    assert.equal(await campusSettings.getByLabel('Time zone', { exact: true }).inputValue(), 'UTC');
     await campusSettings.getByLabel('Time zone', { exact: true }).fill('America/Chicago');
     await campusSettings.getByRole('button', { name: 'Save campus', exact: true }).click();
     await page.getByText('Campus saved.', { exact: true }).waitFor();
@@ -1411,32 +1573,46 @@ async function verifyAllergyRound() {
     assert.equal(await viewer.getByRole('region', { name: 'Allergy Roster', exact: true }).count(), 0);
     const visitor = await open();
     await launch(visitor, deskRoute);
-    await visitor.getByText('Sign in with an account that has Classroom Check-In access.', { exact: true }).waitFor();
+    if (tenantLogin) {
+      await visitor.waitForURL(url => url.pathname === '/account/champion-life/sign-in' &&
+        url.searchParams.get('next') === deskRoute);
+    } else await visitor.getByText('Sign in with an account that has Classroom Check-In access.', { exact: true }).waitFor();
     assert.equal(await visitor.getByRole('region', { name: 'Allergy Roster', exact: true }).count(), 0);
     const rosterRequest = { p_organization: organization, p_action: 'allergy_roster', p_payload: at(stations.desk, session.id) };
     await assert.rejects(() => dbFixture.rpc('parent', 'classroom_checkin_staff', rosterRequest), { code: '42501' });
     await assert.rejects(() => dbFixture.rpc(null, 'classroom_checkin_staff', rosterRequest, 'anon'), { code: '42501' });
   });
 
-  await mark('Allergy 5', 'B had no profile allergy row before or after pre-check, printing, label pickup and matched-code checkout. Watch, sermon notes and Connection Card source files matched the base byte for byte. Served assets matched too, allowing Netlify’s equivalent HTML link and attribute formatting.', async () => {
+  await mark('Allergy 5', 'B had no profile allergy row before or after pre-check, printing, label pickup and matched-code checkout. Watch, sermon notes and Connection Card files matched the base or the exact reviewed December 16 booklet changes. Served assets matched too, allowing Netlify’s equivalent HTML link and attribute formatting.', async () => {
     await noProfile();
     await roster(squad, nameB).locator('[data-state=checked_in]').waitFor();
     await settleCheckout(squad, session.id, nameB, people.parent, receipt.security_code);
     await noProfile();
     const files = [
       'watch.html', 'worship/watch.mjs', 'worship/public-bridge.mjs', 'sermon-notes.html',
-      'booklets/when-jesus-showed-up/index.html', 'booklets/light-be-part-three/index.html',
+      'booklets/be-it-unto-me/index.html', 'booklets/when-jesus-showed-up/index.html', 'booklets/light-be-part-three/index.html',
       'connection-card.html', 'guest-visit-connection-card.html',
       'assets/js/connection-card.js', 'assets/css/connection-card.css',
     ];
+    // Restrict this release to the reviewed bytes, including the original HTML line endings.
+    const bookletHashes = {
+      'booklets/be-it-unto-me/index.html': '36ef5ca08c09d51ec297a0cd570720204d17d85dd362d0a4deff5579b3e2d755',
+      'worship/public-bridge.mjs': '4df821ec832d2d5244c40bc3a2a2445e6939c62a76390509c3c683d797889f6c',
+      'sermon-notes.html': 'df2fea0f0c2adeb2da3aa1ed9b2cebedca8fa569b960d6d6883d49ed52c8016b',
+    };
     for (const file of files) {
-      const baseline = execFileSync('git', ['show', `${base}:${file}`], {
-        cwd: fileURLToPath(new URL('../../', import.meta.url)), maxBuffer: 20 * 1024 * 1024,
-      });
-      assert((await readFile(resolve(dist, file))).equals(baseline), `${file} source matches the base commit byte for byte`);
+      const baseline = await readFile(resolve(dist, file));
+      if (bookletHashes[file]) {
+        assert.equal(createHash('sha256').update(baseline).digest('hex'), bookletHashes[file], `${file} reviewed December 16 source`);
+      } else {
+        const original = execFileSync('git', ['show', `${base}:${file}`], {
+          cwd: fileURLToPath(new URL('../../', import.meta.url)), maxBuffer: 20 * 1024 * 1024,
+        });
+        assert(baseline.equals(original), `${file} source matches the base commit byte for byte`);
+      }
       const response = await fetch(new URL('/' + file, origin), { signal: AbortSignal.timeout(12000) });
       assert.equal(response.status, 200, `Preview serves ${file}`);
-      assertServedAsset(Buffer.from(await response.arrayBuffer()), baseline, file, `${file} matches the base commit`, origin);
+      assertServedAsset(Buffer.from(await response.arrayBuffer()), baseline, file, `${file} matches the reviewed source`, origin);
     }
   });
 
@@ -1496,8 +1672,9 @@ try {
   if (hosted) await verifyHostedAssets(new URL(hosted).origin);
   if (alias) await verifyHostedAssets(origin);
   await mark('25 disposable migration replay', 'Reproduced the old branch’s missing automatic RLS prerequisite, then verified the canonical bootstrap clears the first historical migration error.', verifyPreviewMigrationPrerequisite);
-  dbFixture = await createClassroomPreviewFixture();
+  dbFixture = await createClassroomPreviewFixture({ staffNavigation: true });
   browser = await chromium.launch(process.env.TEST_CHROMIUM_BIN ? { executablePath: process.env.TEST_CHROMIUM_BIN } : {});
+  await verifyDailyClassroom();
   await verifyStaffAndParents();
   await verifyRoomAssignments();
   await verifyApprovedClassroomArtwork();

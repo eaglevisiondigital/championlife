@@ -77,6 +77,9 @@ function compose(...command) {
       TENANT_EMAIL_MAILPIT_PORT: String(inboxPort),
       TENANT_EMAIL_SITE_ORIGIN: previewSite,
       TENANT_EMAIL_JWT_SECRET: jwtSecret,
+      // Leave enough time for the SDK's early refresh window, then test an
+      // actual expired access token by closing and relaunching Chromium.
+      TENANT_EMAIL_JWT_EXP: process.env.TENANT_AUTH_BROWSER_PROOF === '1' ? '120' : '3600',
       TENANT_EMAIL_FIXTURE_DIR: fixtureDir,
       ...Object.fromEntries(flows.map(({ action }) => [
         `TENANT_EMAIL_${action.toUpperCase()}_SUBJECT`, release.authSettings[`mailer_subjects_${action}`]
@@ -232,7 +235,7 @@ try {
   console.log('PASS GoTrue used the isolated SMTP inbox for all ten messages');
   if (process.env.TENANT_AUTH_BROWSER_PROOF === '1') {
     const { runTenantAccountBrowserPreview } = await import('./tenant-account-browser.preview.mjs');
-    await runTenantAccountBrowserPreview({ repo, previewSite, auth, inbox, admin });
+    await runTenantAccountBrowserPreview({ repo, previewSite, auth, inbox, admin, fixtureDir });
   }
 } finally {
   try {

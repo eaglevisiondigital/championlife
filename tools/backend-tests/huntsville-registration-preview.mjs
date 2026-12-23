@@ -10,6 +10,7 @@ const root=fileURLToPath(new URL('../../',import.meta.url)),files=new Set(JSON.p
 const db=new PGlite(),q=(s,p=[])=>db.query(s,p),user=randomUUID();
 await db.exec(readFileSync(new URL('fixtures/supabase-test-bootstrap.sql',import.meta.url),'utf8'));await db.exec(readFileSync(join(root,'supabase/bootstrap/automatic-rls.sql'),'utf8'));
 for(const f of migrationOrder)await db.exec(readFileSync(join(root,'supabase/migrations',f),'utf8'));
+await db.exec(readFileSync(new URL('../../supabase/release/outreach_optional_address_emergency_contact.sql',import.meta.url),'utf8'));
 const {id:campaign,organization_id:org}=(await q("select id,organization_id from outreach_campaigns where code='huntsville_al_2026'")).rows[0];
 await q('insert into auth.users(id,email,email_confirmed_at) values($1,$2,now())',[user,'synthetic@example.test']);
 await q("insert into organization_staff_directory(organization_id,user_id,display_name)values($1,$2,'SYNTHETIC LOCAL operator')",[org,user]);
@@ -17,7 +18,7 @@ await q("insert into outreach_campaign_admins(organization_id,user_id,capability
 await q("update outreach_campaigns set status='approved' where id=$1",[campaign]);
 await q("select set_config('request.jwt.claim.sub',$1,false)",[user]);await db.exec('set role authenticated');
 const registration=(action,p={})=>q('select outreach_registration_workspace($1,$2,$3) v',[action,campaign,p]).then(r=>r.rows[0].v);
-await registration('configure',{...definition.registration,revision:1,enabled:true});await registration('waiver_publish',{...definition.waiver,effective_at:'2026-01-01T00:00:00Z'});
+await registration('configure',{...definition.registration,revision:2,enabled:true});await registration('waiver_publish',{...definition.waiver,effective_at:'2026-01-01T00:00:00Z'});
 const shim=`
 const localRpc=async(name,p={})=>{const r=await fetch('/__rpc',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,p})});return r.json()};
 window.ChampionLifeAuth={getUser:async()=>({id:'${user}'}),getSession:async()=>({user:{id:'${user}'}}),client:{auth:{onAuthStateChange:()=>{}},rpc:localRpc}};

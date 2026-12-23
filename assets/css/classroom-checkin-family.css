@@ -153,3 +153,57 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* The same profile controls also appear in Family Hub. Theme only the Kids page. */
+:root[data-portal-brand="kids"] {
+  --kids-teal: #147d89;
+  --kids-accent: #ffb400;
+  --kids-ink: color-mix(in srgb, var(--kids-teal) 48%, black);
+  --family-border: color-mix(in srgb, var(--kids-teal) 40%, white);
+  --family-muted: var(--kids-ink);
+  --family-gold: #205bd0;
+  color-scheme: light;
+  color: var(--kids-ink);
+  background: color-mix(in srgb, var(--kids-teal) 6%, white);
+  accent-color: var(--kids-teal);
+
+  & .family-header {
+    width: 100%;
+    padding-inline: max(clamp(1rem, 4vw, 2.5rem), (100% - 65rem) / 2);
+    background: var(--kids-teal);
+    border-color: var(--kids-accent);
+    color: white;
+  }
+  & .family-header img {
+    width: 2.75rem;
+    height: 2.75rem;
+    object-fit: cover;
+    object-position: 50% 41%;
+    border-radius: .45rem;
+  }
+  & .family-header a { margin-right: auto; color: white; }
+  & .family-header :focus-visible { outline-color: var(--kids-accent); }
+  & .skip-link:focus { background: white; }
+  & summary { color: var(--family-gold); }
+  & :is(.family-household, .family-member) { background: white; }
+  & .family-household { box-shadow: inset 0 3px var(--kids-teal); }
+  & #classroom-family-main :is(select, input, textarea) {
+    background-color: white;
+    border-color: var(--kids-teal);
+  }
+  & :is(button, .family-action), & ::file-selector-button {
+    background: var(--kids-teal);
+    border-color: var(--kids-teal);
+    color: white;
+  }
+  & .family-header button {
+    background: white;
+    border-color: white;
+    color: var(--kids-ink);
+  }
+  & :is(button:enabled, .family-action):hover, & ::file-selector-button:hover {
+    background: var(--kids-ink);
+    border-color: var(--kids-accent);
+    color: white;
+  }
+}

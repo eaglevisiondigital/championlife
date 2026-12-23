@@ -177,6 +177,7 @@
     if (source === 'st_lucia_2026') {
       try { await claimStLuciaRegistration(); } catch (_e) {}
     }
+    if (source === 'minden_la_2026') { try { await client.rpc('claim_minden_registration'); } catch (_e) {} }
     const { data, error } = await client
       .from('outreach_registrations')
       .select('id,source,decision,prayer_request,created_at')

@@ -24,7 +24,12 @@
  function leave(){
   if(leaving)return;
   leaving=true;revision++;clearWorkspace();email.textContent='';account.hidden=true;
-  clearReturnHint();location.replace(login);
+  clearReturnHint();
+  // A deliberate logout starts a fresh sign-in. An expired session keeps its bookmark.
+  if(window.StaffSections&&!window.CHAMPION_LIFE_SUPABASE?.tenantPreview){
+   const next=signingOut?'':'?'+new URLSearchParams({next:location.pathname+location.search+location.hash});
+   location.replace('/account/champion-life/sign-in'+next);
+  }else location.replace(login);
  }
  function display(user){
   currentId=user?.id||null;

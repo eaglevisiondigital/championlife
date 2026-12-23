@@ -37,6 +37,16 @@
   let signingOut = false;
   let pageHidden = document.visibilityState === 'hidden';
 
+  // This page has its own header outside the staff and member shells.
+  const site = window.CHAMPION_LIFE_SUPABASE;
+  if (site && !site.tenantPreview && (site.tenantAccountSlug || 'champion-life') === 'champion-life') {
+    document.documentElement.dataset.portalBrand = 'kids';
+    const logo = element('img');
+    logo.src = '/brand-assets/champion-life/kids/champion-kids-logo-crown-color.jpg';
+    logo.alt = 'Champion Kids';
+    familyHubLink.before(logo);
+  }
+
   function element(tag, text, className) {
     const node = document.createElement(tag);
     if (text != null) node.textContent = String(text);

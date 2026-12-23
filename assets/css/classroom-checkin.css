@@ -21,6 +21,17 @@
 .classroom-staff .classroom-participant { display: grid; grid-template-columns: minmax(0, 1fr) minmax(9rem, 1fr); gap: .65rem; align-items: center; margin-top: .6rem; }
 .classroom-staff .classroom-roster-layout { display: grid; gap: 1rem; }
 .classroom-staff .classroom-roster-room { margin-top: 1rem; }
+.classroom-staff .classroom-room-logo {
+  display: inline-block;
+  width: 2.75rem;
+  height: 2.5rem;
+  margin-inline-end: .55rem;
+  padding: .16rem;
+  object-fit: contain;
+  vertical-align: middle;
+  background: white;
+  border-radius: .4rem;
+}
 .classroom-staff .classroom-allergy-roster .classroom-card .classroom-inline { margin-top: .5rem; }
 .classroom-staff .classroom-row-heading { display: flex; justify-content: space-between; flex-wrap: wrap; align-items: baseline; gap: .5rem; }
 .classroom-staff .classroom-status-chip { display: inline-block; margin: 0; padding: .2rem .6rem; border: 1px solid #728494; border-radius: 1rem; color: #dae7f0; font-size: .78rem; font-weight: 700; }
@@ -28,12 +39,14 @@
 .classroom-staff .classroom-status-chip[data-state=checked_in] { color: #bde6c8; border-color: #689579; }
 .classroom-staff .classroom-status-chip[data-state=no_show] { color: #e5b7b7; border-color: #ab7070; }
 .classroom-staff .classroom-alert { color: #ffc0c0; font-weight: 700; }
-.classroom-staff .classroom-setup-section { padding: .5rem 0; border-top: 1px solid var(--staff-line); }
+.classroom-staff .classroom-setup-section { margin: 0; padding: .25rem 0; border-top: 1px solid var(--staff-line); }
 .classroom-staff .classroom-scan video { display: block; width: min(100%, 26rem); margin-top: .8rem; border-radius: .6rem; }
 .classroom-print-surface { display: none; }
 .classroom-print-dot { display: inline-block; vertical-align: middle; margin-inline-end: .14in; color: #b00020; font-weight: 900; line-height: 1; }
 
 @media (max-width: 480px) {
+  .classroom-staff .classroom-setup-section .campaign-form { grid-template-columns: minmax(0, 1fr); }
+  .classroom-staff .classroom-setup-section select { text-overflow: ellipsis; }
   .classroom-staff .classroom-household-search { grid-template-columns: 1fr 1fr; }
   .classroom-staff .classroom-household-search > label { grid-column: 1/-1; }
   .classroom-staff .classroom-participant { grid-template-columns: 1fr; }
@@ -41,6 +54,7 @@
 }
 
 @media print {
+  .classroom-staff .classroom-room-logo { display: none; }
   body.classroom-printing > :not(.classroom-print-surface) { display: none !important; }
   body.classroom-printing .classroom-print-surface { display: block; color: black; background: white; font: 10pt/1.25 Arial, sans-serif; }
   body.classroom-printing .classroom-print-surface * { box-sizing: border-box; }
@@ -86,3 +100,59 @@
 .classroom-room-chip { display: inline-block; margin: .2rem; padding: .25rem .5rem; border-left: .3rem solid var(--room-chip-color, #b48948); }
 .classroom-room-chip { border: 0; background: var(--room-chip-color, #385875); color: #fff; border-radius: .55rem; font-weight: 700; }
 .classroom-room-chip-dark { color: #17140d; }
+
+.classroom-staff .classroom-daily { border-top: 3px solid var(--staff-gold); }
+.classroom-staff .classroom-daily .classroom-controls { display: flex; flex-wrap: wrap; }
+.classroom-daily .classroom-controls label { flex: 1 1 15rem; min-width: 0; }
+.classroom-daily .classroom-muted { margin: .8rem 0 0; font-size: .9rem; }
+.classroom-staff .classroom-teacher { margin: 0; }
+.classroom-staff .classroom-teacher summary,
+.classroom-staff #classroom-workspace a:not(.campaign-button) { color: var(--staff-gold); }
+.classroom-staff .classroom-time-zones { margin-bottom: 1rem; }
+.classroom-time-zones .classroom-actions { background: var(--staff-raised); padding: .75rem 1rem; border-radius: 8px; }
+.classroom-time-zones span { margin-right: auto; }
+.classroom-staff .classroom-resources { display: flex; align-items: center; gap: .5rem 1rem; flex-wrap: wrap; }
+.classroom-resources .classroom-teacher[open] { flex-basis: 100%; }
+.classroom-staff nav.classroom-actions { margin: 0; gap: .5rem 1.25rem; }
+.classroom-staff #classroom-workspace a:not(.campaign-button):hover { text-decoration: underline; }
+.classroom-staff .classroom-daily select { text-overflow: ellipsis; }
+.classroom-staff .classroom-setup-section[open] { padding-bottom: 1rem; }
+.classroom-staff .classroom-panel > table { display: block; overflow-x: auto; }
+
+/* Keep the native column headers for screen readers. On phones, repeat them by room. */
+@media screen and (max-width: 700px) {
+  #attendance-board thead tr { display: grid; }
+  #attendance-board thead:has(+ tbody > tr) {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+  #attendance-board tbody { display: block; }
+  #attendance-board tbody tr {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .65rem .25rem;
+    padding-block: .85rem;
+    border-top: 1px solid var(--staff-line);
+  }
+  #attendance-board td { flex: 1 0 max-content; padding: 0; text-align: center; }
+  #attendance-board td::before {
+    content: attr(data-label);
+    content: attr(data-label) / "";
+    display: block;
+    font-weight: 700;
+    font-size: .85rem;
+    overflow-wrap: normal;
+  }
+  /* Classroom, capacity and staff span the three attendance counts. */
+  #attendance-board td:is(:first-child, :nth-last-child(-n+2)) {
+    flex-basis: 100%;
+    min-width: 0;
+    display: grid;
+    grid-template-columns: minmax(5.2rem, max-content) minmax(0, 1fr);
+    gap: .5rem;
+    text-align: left;
+  }
+  #attendance-board td:first-child { align-items: center; font-weight: 700; }
+  #attendance-board td:last-child { text-wrap: balance; }
+  #attendance-board progress { display: block; width: 100%; }
+}

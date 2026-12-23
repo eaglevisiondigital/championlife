@@ -6,7 +6,7 @@
   const validPath = path === routes?.finishPath() || path === routes?.finishPath('sowgo');
   const sowgo = Boolean(validPath && routes.isSowGo());
   const linkTypes = new Set(['signup', 'invite', 'recovery', 'magiclink', 'email']);
-  const passwordTypes = new Set(['invite', 'recovery']);
+  const { verifiedUser, passwordStep } = window.ChampionLifeTenantPassword;
   const implicitFields = new Set(['access_token', 'refresh_token', 'type', 'expires_in', 'expires_at', 'token_type', 'sb']);
   const badLink = 'This account link is invalid, expired, or already used. Open your latest email or return to sign-in.';
 
@@ -22,18 +22,23 @@
     }
     if (!validPath || query.getAll('next').length > 1) return { next, mode: 'invalid' };
     query.delete('next');
+    if (query.has('setup') && (query.getAll('setup').length !== 1 || query.get('setup') !== '1')) {
+      return { next, mode: 'invalid' };
+    }
+    const setup = query.has('setup');
+    query.delete('setup');
 
     const type = query.get('type');
     const token = query.get('token_hash');
     if (!fragment.size && query.size === 2 && linkTypes.has(type) && /^[A-Za-z0-9_-]{32,256}$/.test(token || '')) {
-      return { next, mode: 'otp', type, token };
+      return { next, setup, mode: 'otp', type, token };
     }
 
     const code = query.get('code');
     const flowId = query.get('sb_flow_id');
     if (!fragment.size && /^[A-Za-z0-9_-]{16,256}$/.test(code || '') &&
         query.size === (flowId ? 2 : 1) && (!flowId || /^[a-f0-9]{32}$/.test(flowId))) {
-      return { next, mode: 'code', code, flowId };
+      return { next, setup, mode: 'code', code, flowId };
     }
 
     if (!query.size && (!fragment.has('sb') || fragment.get('sb') === '') &&
@@ -44,7 +49,7 @@
       const bearer = !fragment.has('token_type') || fragment.get('token_type') === 'bearer';
       if (linkTypes.has(kind) && bearer && access?.length <= 8192 && /^[\w-]+\.[\w-]+\.[\w-]+$/.test(access) &&
           /^[A-Za-z0-9._~-]{6,512}$/.test(refresh || '')) {
-        return { next, mode: 'implicit', type: kind, access, refresh };
+        return { next, setup, mode: 'implicit', type: kind, access, refresh };
       }
     }
     return { next, mode: query.size || fragment.size ? 'invalid' : 'empty' };
@@ -68,14 +73,6 @@
       recent(claims.iat) && Number.isInteger(claims.exp) && claims.exp > now &&
       Array.isArray(claims.amr) && claims.amr.some(method => method?.method === 'otp' && recent(method.timestamp));
     return verified ? claims : null;
-  }
-
-  async function verifiedUser(auth, session) {
-    if (!session?.access_token || !session.refresh_token || !session.user?.id) return null;
-    const { data, error } = await auth.getUser(session.access_token);
-    const user = data?.user;
-    return !error && user?.id === session.user.id && user.email && user.email_confirmed_at &&
-      user.is_anonymous !== true ? user : null;
   }
 
   function pkceStorage(storageKey, backend, flowId) {
@@ -107,16 +104,10 @@
 
   function start() {
     const status = document.getElementById('finish-status');
-    const account = document.getElementById('finish-account');
-    const form = document.getElementById('finish-password-form');
-    const password = document.getElementById('finish-password');
-    const confirm = document.getElementById('finish-confirm-password');
-    const submit = form.querySelector('button[type=submit]');
     const retry = document.getElementById('finish-retry');
     const sharedAuth = window.ChampionLifeAuth?.client?.auth;
     const configuration = window.CHAMPION_LIFE_SUPABASE;
     const backend = configuration?.url?.replace(/\/$/, '');
-    let pending = null;
     let active = true;
     // The captured callback is no longer reachable after verification starts.
     const link = callback;
@@ -164,15 +155,7 @@
       return window.supabase.createClient(backend, configuration.publishableKey, { auth }).auth;
     }
 
-    async function retainSession(session, userId) {
-      if (!active) return;
-      const { data, error } = await sharedAuth.setSession({
-        access_token: session.access_token, refresh_token: session.refresh_token,
-      });
-      const retained = error ? null : await verifiedUser(sharedAuth, data?.session);
-      if (retained?.id !== userId) throw new Error('Callback account no longer matches');
-      if (active) location.replace(routes.sanitizeNext(requestedNext));
-    }
+    const passwordFlow = passwordStep({ sharedAuth, next: requestedNext, show });
 
     async function validateLink(link) {
       const auth = callbackClient(link);
@@ -205,69 +188,15 @@
         if (!user || (link.type === 'invite' && !user.invited_at)) throw new Error('Callback identity not verified');
         if (!active) return;
         const type = link.mode === 'code' ? result.data.redirectType : link.type;
-        if (!passwordTypes.has(type)) {
-          await retainSession(session, user.id);
-          return;
-        }
-        pending = { auth, userId: user.id };
-        account.textContent = user.email;
-        account.hidden = false;
-        show(type === 'recovery' ? 'Choose a new password for your account.' : 'Choose a password to finish setting up your account.');
-        form.hidden = false;
-        password.focus();
+        const required = link.setup || type === 'signup' || type === 'invite' || type === 'recovery';
+        if (required) passwordFlow.open(auth, user, type);
+        else await passwordFlow.retain(session, user.id);
       } catch {
         show(badLink, true);
       }
     }
 
-    form.addEventListener('submit', async event => {
-      event.preventDefault();
-      if (!active || !pending || form.hidden || submit.disabled) return;
-      if (!password.value || password.value !== confirm.value) {
-        show('Enter the same new password in both fields.');
-        confirm.focus();
-        return;
-      }
-      submit.disabled = true;
-      show('Saving your password…');
-      const { auth, userId } = pending;
-      let saved = false;
-      try {
-        const current = await auth.getSession();
-        const user = current.error ? null : await verifiedUser(auth, current.data?.session);
-        if (!active || user?.id !== userId) throw new Error('Callback session ended');
-        const result = await auth.updateUser({ password: password.value });
-        if (result.error?.code === 'weak_password') {
-          show('Choose a longer, stronger password and try again.');
-          return;
-        }
-        if (result.error || result.data?.user?.id !== userId) throw new Error('Password could not be verified');
-        saved = true;
-        pending = null;
-        form.hidden = true;
-        const updated = await auth.getSession();
-        if (updated.error || updated.data?.session?.user?.id !== userId) throw new Error('Updated session ended');
-        await retainSession(updated.data.session, userId);
-      } catch {
-        show(saved ? 'Your password was saved. Return to sign-in to continue.' :
-          'Your password could not be saved. Check the password or open a new account link.', true);
-      } finally {
-        form.reset();
-        submit.disabled = false;
-      }
-    });
-
-    window.addEventListener('pagehide', () => {
-      active = false;
-      pending = null;
-      form.reset();
-      form.hidden = true;
-      account.textContent = '';
-      account.hidden = true;
-    });
-    window.addEventListener('pageshow', event => {
-      if (event.persisted) location.reload();
-    });
+    window.addEventListener('pagehide', () => { active = false; });
 
     if (link.mode === 'empty') show('Open the link from your account email, or return to sign-in.', true);
     else if (link.mode === 'invalid') show(badLink, true);

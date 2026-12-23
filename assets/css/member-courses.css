@@ -1,0 +1,127 @@
+/* Member course pages share the existing site colors, fonts and button shapes. */
+main .eyebrow {
+  text-transform: none;
+}
+
+.page-hero h1,
+.dash-course-head h2,
+.dream-hero p {
+  text-wrap: balance;
+}
+
+main .btn,
+.dash-resource a {
+  min-height: 48px;
+  padding: 10px 16px;
+  font-family: inherit;
+  font-size: .9375rem;
+  line-height: 1.3;
+  text-align: center;
+  align-items: center;
+  justify-content: center;
+}
+
+.dash-side .btn {
+  padding-inline: 12px;
+}
+
+.dash-resource a,
+.dream-card .btn {
+  width: min(100%, 11rem);
+}
+
+/* Keep lesson names and their actions in the same columns on both lists. */
+.grip-course-list {
+  margin-top: 24px;
+  gap: 12px;
+}
+
+.grip-course-list .course-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 16px;
+}
+
+.grip-course-list small {
+  display: inline-block;
+  margin-top: 4px;
+}
+
+.grip-course-list .course-row > span:last-child {
+  min-width: 5rem;
+  text-align: center;
+}
+
+/* Each row shares title, progress and action tracks, even with wrapped titles. */
+.dream-cards {
+  gap: 12px;
+}
+
+.dream-card {
+  display: grid;
+  grid-row: span 3;
+  grid-template-rows: subgrid;
+  gap: 12px;
+  padding: 16px;
+}
+
+.dream-card h3,
+.dream-card p {
+  margin: 0;
+}
+
+#dream-dashboard .dream-state,
+#dream-app > .dream-state {
+  margin-bottom: 16px;
+}
+
+.dream-cards + .btn {
+  margin-top: 16px;
+}
+
+.dream-code,
+.grip-video-tools {
+  gap: 12px;
+}
+
+.grip-video-panel > p.grip-video-meta {
+  padding-top: 0;
+}
+
+.dream-scriptures {
+  margin: 0;
+  padding-block: 24px 0;
+}
+
+.grip-notes-block label {
+  display: block;
+  margin-bottom: 8px;
+}
+
+.grip-submit-zone {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.grip-submit-zone > .btn {
+  flex: 1 1 11rem;
+}
+
+.grip-submit-zone > div:empty {
+  display: none;
+}
+
+.grip-submit-zone > .dream-message {
+  flex-basis: 100%;
+  padding: 0;
+  margin: 0;
+}
+
+@media (max-width: 650px) {
+  .page-hero .actions .btn {
+    width: 100%;
+  }
+}

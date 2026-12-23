@@ -64,7 +64,7 @@ test('campaign email is staff scoped, snapshots eligible recipients and records 
     }
     await query(`insert into public.organization_staff_permissions (organization_id, user_id, permission)
       values ($1, $2, 'communications.send'), ($1, $2, 'people.read'), ($1, $2, 'people.create'),
-        ($1, $3, 'communications.send')`, [sowgo, staff, viewer]);
+        ($1, $3, 'communications.send'), ($4, $5, 'communications.send')`, [sowgo, staff, viewer, outside, other]);
     await asRole(null, staff);
     const person = await value(`insert into public.organization_people (organization_id, user_id, first_name, last_name)
       values ($1, $2, 'Jordan', 'Fixture') returning id as value`, [sowgo, member]);
@@ -102,8 +102,25 @@ test('campaign email is staff scoped, snapshots eligible recipients and records 
       values ($1, $2, gen_random_uuid(), 'Jordan', 'Fixture', 40, 'self', $3)`, [campaign, linkedEvent, linked]);
 
     assert.equal(await value('select count(*)::int as value from private.outreach_campaign_email_batches'), 0);
+    const message = { subject: 'Your free book and discipleship videos are waiting', body: 'Hi [FIRST NAME],\n\nFixture.' };
+    const prepare = (mode, approved, copy = message) => workspace(Object.hasOwn(copy, 'html') ? 'prepare_html' : 'prepare', campaign, {
+      ...copy, mode, expected_recipient_count: approved.eligible, expected_snapshot: approved.snapshot
+    });
+
+    // Leave a text-only batch pending across the upgrade to check deduplication and delivery.
+    await asRole('authenticated', staff);
+    const beforeUpgrade = await workspace('audience', campaign, { mode: 'live' });
+    await assert.rejects(prepare('live', beforeUpgrade, { ...message, html: '<p>Hi</p>' }), { code: '22023' });
+    const originalBatch = await prepare('live', beforeUpgrade);
+    await asRole(null);
+    await load('../../supabase/release/outreach-campaign-email-html-forward.sql');
+
+    const staffEmail = 'user-0@example.test';
+    const canTest = email => value('select public.outreach_campaign_email_test_allowed($1) as value', [email]);
     await asRole('anon');
+    await assert.rejects(canTest(staffEmail), { code: '42501' });
     await assert.rejects(workspace('campaigns', null), { code: '42501' });
+    await assert.rejects(claim(originalBatch.batch_id, 'live'), { code: '42501' });
     await asRole('authenticated', viewer);
     assert.deepEqual(await workspace('campaigns', null), []);
     await assert.rejects(workspace('audience', campaign, { mode: 'live' }), { code: '42501' });
@@ -112,35 +129,52 @@ test('campaign email is staff scoped, snapshots eligible recipients and records 
     await assert.rejects(workspace('audience', outsideCampaign, { mode: 'live' }), { code: '42501' });
 
     await asRole('authenticated', staff);
+    await assert.rejects(canTest(staffEmail), { code: '42501' });
     assert.deepEqual((await workspace('campaigns', null)).map(({ id }) => id), [campaign, otherCampaign]);
     await assert.rejects(claim(randomUUID(), 'live'), { code: '42501' });
     await assert.rejects(query('select * from private.outreach_campaign_email_deliveries'), { code: '42501' });
+    await assert.rejects(query('select html from private.outreach_campaign_email_batches'), { code: '42501' });
     const audience = await workspace('audience', campaign, { mode: 'live' });
+    assert.deepEqual(audience, beforeUpgrade);
     assert.deepEqual(audience, { linked: 12, eligible: 3, excluded: 6, duplicates: 3, snapshot: audience.snapshot });
     assert.match(audience.snapshot, /^[a-f0-9]{64}$/);
     const preview = await workspace('audience', campaign, { mode: 'preview' });
     assert.equal(preview.eligible, 1);
     assert.equal(preview.recipients, undefined);
 
-    const message = { subject: 'Your free book and discipleship videos are waiting', body: 'Hi [FIRST NAME],\n\nFixture.' };
-    const prepare = (mode, approved) => workspace('prepare', campaign, {
-      ...message, mode, expected_recipient_count: approved.eligible, expected_snapshot: approved.snapshot
-    });
     await assert.rejects(prepare('live', { ...audience, snapshot: undefined }), { code: '22023' });
-    await assert.rejects(workspace('prepare', campaign, {
-      ...message, body: 'x'.repeat(8001), mode: 'live', expected_recipient_count: audience.eligible,
-      expected_snapshot: audience.snapshot
-    }), { code: '22023' });
-    await assert.rejects(prepare('live', { ...audience, eligible: 46 }), { code: '40001' });
-    await assert.rejects(prepare('live', { ...audience, snapshot: 'f'.repeat(64) }), { code: '40001' });
-    await assert.rejects(prepare('live', { ...audience, snapshot: undefined }), { code: '22023' });
+    await assert.rejects(prepare('live', audience, { ...message, body: 'x'.repeat(8001) }), { code: '22023' });
+    const branded = {
+      ...message,
+      html: '<h1 style="background:#963a20">Christmas</h1>\r\n\t<p>Hi [FIRST NAME]</p>\r\n' +
+        '<a href="https://church.invalid/" style="display:inline-block;padding:12px">Visit</a>'
+    };
+    for (const html of [null, 1, {}, [], '', ' \t\r\n', 'x\u000b', 'x\u007f', 'x'.repeat(90001)]) {
+      await assert.rejects(prepare('live', audience, { ...message, html }), { code: '22023' });
+    }
+    await assert.rejects(prepare('live', audience, { ...branded, body: '' }), { code: '22023' });
+    await assert.rejects(prepare('live', { ...audience, eligible: 46 }, branded), { code: '40001' });
+    await assert.rejects(prepare('live', { ...audience, snapshot: 'f'.repeat(64) }, branded), { code: '40001' });
     const { batch_id: liveBatch } = await prepare('live', audience);
+    assert.equal(liveBatch, originalBatch.batch_id);
     const { batch_id: previewBatch } = await prepare('preview', preview);
     assert.notEqual(liveBatch, previewBatch);
     assert.deepEqual(await prepare('live', audience), { batch_id: liveBatch });
     await assert.rejects(workspace('batch', otherCampaign, { mode: 'live', batch_id: liveBatch }), { code: '42501' });
 
+    const { batch_id: htmlBatch } = await prepare('preview', preview, branded);
+    assert.notEqual(htmlBatch, previewBatch);
+    assert.deepEqual(await prepare('preview', preview, branded), { batch_id: htmlBatch });
+    const revised = { ...branded, html: branded.html.replace('Visit', 'Join us').padEnd(90000) };
+    const { batch_id: revisedBatch } = await prepare('preview', preview, revised);
+    assert.notEqual(revisedBatch, htmlBatch);
+    assert.notEqual(revisedBatch, previewBatch);
+
     await asRole('service_role');
+    assert.equal(await canTest(staffEmail), true);
+    for (const address of [null, staffEmail.toUpperCase(), 'user-2@example.test', 'user-3@example.test']) {
+      assert.equal(await canTest(address), false);
+    }
     await assert.rejects(workspace('campaigns', null), { code: '42501' });
     await assert.rejects(claim(liveBatch, 'preview'), { code: '42501' });
     const proof = await claim(previewBatch, 'preview');
@@ -148,13 +182,32 @@ test('campaign email is staff scoped, snapshots eligible recipients and records 
     assert.equal(proof.first_name, null);
     assert.equal(proof.subject, message.subject);
     assert.equal(proof.body, message.body);
+    assert.equal(Object.hasOwn(proof, 'html'), false);
     await result(proof, 'sent', 'preview-provider-id');
     assert.deepEqual(await claim(previewBatch, 'preview'), { state: 'empty' });
+
+    const htmlProof = await claim(htmlBatch, 'preview');
+    assert.equal(htmlProof.html, branded.html);
+    assert.equal(htmlProof.body, message.body);
+    assert.equal(htmlProof.email, proof.email);
+    await result(htmlProof, 'pending', null, 'provider_rate_limit');
+    await asRole(null);
+    await query('update private.outreach_campaign_email_deliveries set available_at = now() where id = $1',
+      [htmlProof.delivery_id]);
+    await asRole('service_role');
+    const htmlRetry = await claim(htmlBatch, 'preview');
+    assert.notEqual(htmlRetry.lease, htmlProof.lease);
+    assert.deepEqual(htmlRetry, { ...htmlProof, lease: htmlRetry.lease });
+    await result(htmlRetry, 'sent', 'html-provider-id');
+    assert.deepEqual(await claim(htmlBatch, 'preview'), { state: 'empty' });
+    assert.equal((await claim(revisedBatch, 'preview')).html, revised.html);
 
     const deliveries = new Map();
     for (let index = 0; index < audience.eligible; index++) {
       const job = await claim(liveBatch, 'live');
       assert.equal(job.state, 'claimed');
+      assert.equal(job.body, message.body);
+      assert.equal(Object.hasOwn(job, 'html'), false);
       assert.match(job.key, new RegExp(job.delivery_id + '$'));
       deliveries.set(job.email, job);
     }
@@ -200,6 +253,24 @@ test('campaign email is staff scoped, snapshots eligible recipients and records 
     ]);
     const cancelledHistory = await workspace('history', campaign, { mode: 'preview', batch_id: liveBatch });
     assert.deepEqual(cancelledHistory, { batches: [] });
+
+    // Each change independently removes eligibility for an isolated test send.
+    await asRole(null);
+    for (const change of [
+      'update auth.users set email_confirmed_at = null where id = $1',
+      'update public.organization_staff_directory set active = false where user_id = $1',
+      "update public.organization_staff_directory set effective_at = now() + interval '1 day' where user_id = $1",
+      "update public.organization_staff_directory set effective_at = now() - interval '1 day', expires_at = now() where user_id = $1",
+      "update public.organization_staff_permissions set revoked_at = now() where user_id = $1 and permission = 'communications.send'",
+      "update public.organization_staff_permissions set effective_at = now() + interval '1 day' where user_id = $1",
+      "update public.organization_staff_permissions set effective_at = now() - interval '1 day', expires_at = now() where user_id = $1"
+    ]) {
+      await db.exec('begin');
+      await query(change, [staff]);
+      await db.exec('set local role service_role');
+      assert.equal(await canTest(staffEmail), false, change);
+      await db.exec('rollback');
+    }
   } finally {
     await db.close();
   }
