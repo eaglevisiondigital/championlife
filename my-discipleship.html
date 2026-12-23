@@ -12,32 +12,34 @@
 .dash-main{background:#f4f2ed;color:#111;padding:58px 0 90px}
 .dash-grid{display:grid;grid-template-columns:320px minmax(0,1fr);gap:24px;align-items:start}
 .dash-side,.dash-course{background:#fff;border:1px solid #ddd6c8;border-radius:24px;box-shadow:0 18px 48px rgba(0,0,0,.08)}
-.dash-side{padding:26px;position:sticky;top:104px}.dash-avatar{width:60px;height:60px;border-radius:50%;display:grid;place-items:center;background:#111;color:#e2be5a;font-size:1.35rem;font-weight:900;margin-bottom:14px}
+.dash-side{padding:24px;overflow-wrap:anywhere;position:sticky;top:104px}.dash-avatar{width:60px;height:60px;border-radius:50%;display:grid;place-items:center;background:#111;color:#e2be5a;font-size:1.35rem;font-weight:900;margin-bottom:14px}
 .dash-side h2{font-size:1.45rem;margin:0 0 5px}.dash-side p{color:#666;line-height:1.55;margin:0}
-.dash-side .btn{width:100%;justify-content:center;margin-top:18px;cursor:pointer}.dash-signout{background:transparent!important;color:#444!important;border:1px solid #bbb!important}
-.dash-course-head{padding:28px;border-bottom:1px solid #ece7dd}.dash-course-head h2{font-size:clamp(2.1rem,4vw,3.5rem);margin:6px 0 8px}
+.dash-side .btn{width:100%;justify-content:center;margin-top:12px;cursor:pointer}.dash-signout{background:transparent!important;color:#444!important;border:1px solid #bbb!important}
+.dash-course-head{padding:24px;border-bottom:1px solid #ece7dd}.dash-course-head h2{font-size:clamp(2.1rem,4vw,3.5rem);margin:6px 0 8px}
 .dash-course-head p{color:#666;line-height:1.6;margin:0}
-.dash-progress-meta{display:flex;justify-content:space-between;gap:10px;margin-top:20px;font-size:.82rem;font-weight:850;color:#555}.dash-progress{height:10px;background:#e9e4da;border-radius:999px;overflow:hidden;margin-top:7px}.dash-progress span{display:block;height:100%;width:0;background:#c9a74b}
-.dash-lessons{padding:18px;display:grid;gap:10px}.dash-lesson{display:grid;grid-template-columns:46px 1fr auto;gap:14px;align-items:center;padding:16px;border:1px solid #e3ded4;border-radius:16px;background:#fcfbf8;color:#111}.dash-lesson:hover{transform:translateY(-1px);border-color:#c9a74b}
-.dash-num{width:46px;height:46px;border-radius:50%;display:grid;place-items:center;background:#111;color:#e2be5a;font-weight:900}.dash-lesson strong{display:block}.dash-lesson small{display:block;color:#777;margin-top:3px}.dash-status{font-size:.73rem;font-weight:900;letter-spacing:.06em;text-transform:uppercase;padding:7px 9px;border-radius:999px;white-space:nowrap;background:#efede7;color:#666}.dash-status.complete{background:#e9f6e5;color:#2b6827}.dash-status.progress{background:#fff3cf;color:#795d10}.dash-loading{padding:34px;text-align:center;color:#666}
-.dash-outreach{display:none;margin-bottom:24px;background:linear-gradient(135deg,#071418,#0a4657);color:#fff;border-radius:24px;padding:26px;box-shadow:0 18px 48px rgba(0,0,0,.12)}
+.dash-progress-meta{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;margin-top:20px;font-size:.82rem;font-weight:850;color:#555}.dash-progress{height:10px;background:#e9e4da;border-radius:999px;overflow:hidden;margin-top:7px}.dash-progress span{display:block;height:100%;width:0;background:#c9a74b}
+.dash-lessons{padding:24px;display:grid;gap:12px}.dash-lesson{display:grid;grid-template-columns:46px 1fr auto;gap:14px;align-items:center;padding:16px;border:1px solid #e3ded4;border-radius:16px;background:#fcfbf8;color:#111}.dash-lesson:hover{transform:translateY(-1px);border-color:#c9a74b}
+.dash-num{width:46px;height:46px;border-radius:50%;display:grid;place-items:center;background:#111;color:#e2be5a;font-weight:900}.dash-lesson strong{display:block}.dash-lesson small{display:block;color:#777;margin-top:3px}.dash-status{display:grid;place-items:center;min-width:7rem;min-height:32px;font-size:.75rem;font-weight:900;letter-spacing:.06em;padding:4px 12px;border-radius:999px;white-space:nowrap;background:#efede7;color:#666}.dash-status.complete{background:#e9f6e5;color:#2b6827}.dash-status.progress{background:#fff3cf;color:#795d10}.dash-loading{padding:34px;text-align:center;color:#666}
+.dash-courses{display:grid;gap:24px;min-width:0}
+.dash-outreach{display:none;background:linear-gradient(135deg,#071418,#0a4657);color:#fff;border-radius:24px;padding:26px;box-shadow:0 18px 48px rgba(0,0,0,.12)}
 .dash-outreach.show{display:block}
 .dash-outreach .eyebrow{color:#7bded2}
 .dash-outreach h2{font-size:clamp(2rem,4vw,3.3rem);margin:6px 0 10px}
 .dash-outreach>p{color:#c2d7dc;line-height:1.6;margin:0 0 18px}
 .dash-resource-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
-.dash-resource{padding:16px;border-radius:16px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1)}
-.dash-resource strong{display:block;margin-bottom:5px}.dash-resource small{display:block;color:#bed0d5;line-height:1.45;min-height:3.2em}
+.dash-resource{display:flex;flex-direction:column;align-items:flex-start;padding:16px;border-radius:16px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1)}
+.dash-resource strong{display:block;margin-bottom:5px}.dash-resource small{display:block;color:#bed0d5;line-height:1.45;flex:1}
 .dash-resource a,.dash-resource span{display:inline-flex;margin-top:12px;padding:8px 10px;border-radius:999px;background:#d3ad4f;color:#111;font-size:.74rem;font-weight:900}
 .dash-resource span{background:rgba(255,255,255,.1);color:#cbd7da}
 
 @media(max-width:900px){.dash-grid{grid-template-columns:1fr}.dash-side{position:relative;top:auto}.dash-resource-grid{grid-template-columns:1fr}.dash-lesson{grid-template-columns:42px 1fr}.dash-status{grid-column:2;justify-self:start}.dash-num{width:42px;height:42px}}
-@media(max-width:650px){.dash-main{padding-top:38px}.dash-course-head{padding:22px}.dash-lessons{padding:12px}.dash-lesson{padding:14px}}
+@media(max-width:650px){.dash-main{padding-top:38px}.dash-course-head,.dash-lessons{padding:16px}.dash-lesson{padding:14px}}
 </style>
 <link rel="stylesheet" href="assets/css/dream-track.css">
+<link rel="stylesheet" href="assets/css/member-courses.css">
 </head>
 <body>
-<header class="site-header"><div class="container nav"><a class="brand" href="index.html"><img src="assets/images/logo-gold.png" alt="Champion Life Church"></a><button class="menu-btn" aria-label="Open menu">☰</button><nav class="nav-links"><a href="index.html">Home</a><a href="about.html">About</a><a href="watch.html">Watch</a><a href="ministries.html">Ministries</a><a href="outreach.html">Outreach</a><a href="events.html">Events</a><a href="next-steps.html">Next Steps</a><a href="give.html">Give</a></nav></div></header>
+<header class="site-header"><div class="container nav"><a class="brand" href="index.html"><img src="assets/images/logo-gold.png" alt="Champion Life Church"></a><button class="menu-btn" aria-label="Open Menu">☰</button><nav class="nav-links"><a href="index.html">Home</a><a href="about.html">About</a><a href="watch.html">Watch</a><a href="ministries.html">Ministries</a><a href="outreach.html">Outreach</a><a href="events.html">Events</a><a href="next-steps.html">Next Steps</a><a href="give.html">Give</a></nav></div></header>
 <main>
 <section class="page-hero dash-hero"><div class="container"><span class="eyebrow">Champion Life Discipleship</span><h1>My Discipleship</h1><p class="lead">See where you left off, continue your lessons and keep building a strong foundation.</p></div></section>
 <section class="dash-main"><div class="container">
@@ -52,13 +54,13 @@
     <button class="btn dash-signout" id="signOutBtn" type="button">Sign Out</button>
   </aside>
 
-  <div>
+  <div class="dash-courses">
     <section class="dash-outreach" id="stLuciaResources">
       <span class="eyebrow">St. Lucia Outreach</span>
       <h2>Your Next-Step Resources</h2>
       <p>Your St. Lucia registration is connected to this Champion Life account. These resources are here whenever you come back.</p>
       <div class="dash-resource-grid">
-        <div class="dash-resource"><strong>Getting a Grip on the Basics</strong><small>Continue your discipleship course and keep your progress synced across devices.</small><a href="getting-a-grip-1.html">Open Course</a></div>
+        <div class="dash-resource"><strong>Getting A Grip On The Basics</strong><small>Continue your discipleship course and keep your progress synced across devices.</small><a href="getting-a-grip-1.html">Open Course</a></div>
         <div class="dash-resource"><strong>King Kind Digital Book</strong><small>Enjoy Pastor Roddy’s free 83-page book. Your sign-in must match your Bessemer or Huntsville outreach registration email.</small><a href="king-kind-reader.html">Read Book</a></div>
         <div class="dash-resource"><strong>Morning Prayer</strong><small>Join Champion Life for 6 AM Prayer and continue building your faith.</small><a href="prayer.html">Join Prayer</a></div>
       </div>
@@ -68,9 +70,9 @@
   <section class="dash-course">
     <div class="dash-course-head">
       <span class="eyebrow">Current Course</span>
-      <h2>Getting a Grip on the Basics</h2>
+      <h2>Getting A Grip On The Basics</h2>
       <p>Your first four lessons have interactive worksheets and cloud-saved progress. More lessons can be upgraded into the same experience as their new worksheets are prepared.</p>
-      <div class="dash-progress-meta"><span>Overall course progress</span><span id="dashProgressText">0 of 13 complete</span></div>
+      <div class="dash-progress-meta"><span>Overall Course Progress</span><span id="dashProgressText">0 Of 13 Complete</span></div>
       <div class="dash-progress"><span id="dashProgressBar"></span></div>
     </div>
     <div class="dash-loading" id="dashLoading">Loading your course progress...</div>
@@ -92,19 +94,19 @@
   if(!session){location.href='/discipleship-login.html?next=%2Fmy-discipleship.html';return}
 
   const lessons=[
-    'How to Become a Christian',
-    'How to Be Sure You Are a Christian',
-    'How to Develop Your Relationship with God',
-    'How to Talk to God',
-    'How to Hear from God',
-    'How to Obey God',
-    "How to Experience God's Love and Forgiveness",
-    'How to Be Filled with the Holy Spirit',
-    'How to Be Sure You Are Filled with the Spirit',
-    'How to Grow and Develop Your Faith',
-    'How to Experience the Abundant Life',
-    'How to Be an Overcomer',
-    'How to Serve God'
+    'How To Become A Christian',
+    'How To Be Sure You Are A Christian',
+    'How To Develop Your Relationship With God',
+    'How To Talk To God',
+    'How To Hear From God',
+    'How To Obey God',
+    "How To Experience God's Love And Forgiveness",
+    'How To Be Filled With The Holy Spirit',
+    'How To Be Sure You Are Filled With The Spirit',
+    'How To Grow And Develop Your Faith',
+    'How To Experience The Abundant Life',
+    'How To Be An Overcomer',
+    'How To Serve God'
   ];
 
   try{
@@ -121,7 +123,7 @@ try{await auth.getOutreachRegistration('minden_la_2026');}catch(_e){}
 
     const progressMap=new Map((data.progress||[]).map(p=>[Number(p.lesson_number),p]));
     const completed=[...progressMap.values()].filter(p=>p.status==='completed').length;
-    document.getElementById('dashProgressText').textContent=completed+' of 13 complete';
+    document.getElementById('dashProgressText').textContent=completed+' Of 13 Complete';
     document.getElementById('dashProgressBar').style.width=((completed/13)*100)+'%';
 
     const html=lessons.map((title,i)=>{
@@ -130,7 +132,7 @@ try{await auth.getOutreachRegistration('minden_la_2026');}catch(_e){}
       const label=status==='completed'?'Complete':status==='in_progress'?'In Progress':'Not Started';
       const cls=status==='completed'?'complete':status==='in_progress'?'progress':'';
       const href='getting-a-grip-'+n+'.html';
-      const extra=n<=4?'Interactive worksheet + cloud save':(n<=10?'Video + workbook':'Course page');
+      const extra=n<=4?'Interactive Worksheet + Cloud Save':(n<=10?'Video + Workbook':'Course Page');
       return '<a class="dash-lesson" href="'+href+'"><span class="dash-num">'+String(n).padStart(2,'0')+'</span><span><strong>'+title+'</strong><small>'+extra+'</small></span><span class="dash-status '+cls+'">'+label+'</span></a>';
     }).join('');
     document.getElementById('dashLessons').innerHTML=html;

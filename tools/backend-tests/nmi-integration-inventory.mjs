@@ -117,6 +117,21 @@ const december6ServiceNotesBlob='6d867a6d6c4fbb999e3efc7b806830e6529a5a84';
 const december9ServiceNotesBlob='befe0d4acb2629e38248e4d97e097d8c61655bd4';
 const december13ServiceNotesBlob='0eda6b270ee68293c859fa4479f67d65400e602b';
 const december16ServiceNotesBlob='3490186c845300ae12c34659e6445ce5d8748d7f';
+// Check the member course presentation separately from the original enrollment and worksheet pages.
+export const memberCourseBase='da9d46a18a078ca7eddf20774f3431be972ef322';
+export const memberCourseBlobs=Object.freeze({
+ 'my-discipleship.html':'9bcfccda237368e95978096b02686bf73cf53c62',
+ 'getting-a-grip.html':'80dcb3d92a9f36d124abee88fefb42e46acbca61',
+ 'dream-track.html':'2ec90997d6110fb0216a0b2b94a5049dcf56bd06',
+ 'dream-track-access.html':'c2eb686dd9d0b3b16cc7a527b92c011b7716f4fb',
+ 'dream-track-1.html':'32f09cc35ee01b1697697613cb8a8df5ebed9c1d',
+ 'dream-track-2.html':'b04683558cd6e435f69695bb8071a62e9c91e532',
+ 'dream-track-3.html':'7ceaf4cb63e2f92afc258a0cd11b4e529688843b',
+ 'dream-track-4.html':'0c382a7df3dea0ba5d41b6b4a987fe27fab3849b',
+ 'dream-track-5.html':'9e779e3344d7613ecb135d154c00a7c6d755687a',
+ 'dream-track-6.html':'11155a49769e51672e5f5940616d34189a597532',
+ 'dream-track-7.html':'fcab2d9ad6a1a38fdb7c1ce4379b2d8a39ed4136'
+});
 const dreamTrackEntryBlobs=Object.freeze({
  'dream-track.html':'0cb8b76c936b0e6644211c006b0c5827126deaaf',
  'dream-track-access.html':'113133abe2a808ba45f6daa8bc1098175d74f0e7',
@@ -231,9 +246,14 @@ export function verifyIntegrationInventory({read,readRevision,files,nmiOrder,mig
  assert.deepEqual(files().sort(),expected,'Exact physical SQL inventory');
  // Combined compositions keep their own frozen Outreach pages and registration files.
  const staffPortal=currentMain&&!combined;
+ if(currentMain)for(const [name,hash] of Object.entries(memberCourseBlobs)){
+  assert(Object.hasOwn(protectedFiles.files,name),'Member course page must retain a historical pin: '+name);
+  assert.equal(blob(read(name)),hash,'Member course page: '+name);
+ }
+ const beforeCourses=name=>currentMain&&Object.hasOwn(memberCourseBlobs,name)?readRevision(memberCourseBase,name):read(name);
  const beforeStaffPortal=name=>staffPortal&&Object.hasOwn(staffPortalCandidateBlobs,name)
   ? readRevision(staffPortalBase,name)
-  : read(name);
+  : beforeCourses(name);
  const beforeHouseholdRegistration=name=>currentMain&&!combined&&Object.hasOwn(householdRegistrationBlobs,name)
   ? readRevision(householdRegistrationBase,name)
   : beforeStaffPortal(name);

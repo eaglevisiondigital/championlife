@@ -17,12 +17,12 @@ w.fetch=async(url,options)=>{const body=JSON.parse(options.body);calls.push({url
 w.YT={Player:class{constructor(id,opts){this.opts=opts;this.position=13;setTimeout(()=>opts.events.onReady(),0)}getCurrentTime(){return this.position}getPlayerState(){return 2}seekTo(x){seek=x}playVideo(){}destroy(){}}};
 for(const f of['dream-track-common.js','dream-track.js'])w.eval(read('assets/js/'+f));await wait();
 check(w.document.querySelectorAll('.grip-question').length===20,'20 questions render in shared Grip layout');check(w.document.querySelector('.grip-video-panel')&&w.document.querySelector('.grip-form-card'),'left video and right worksheet');check(w.document.getElementById('dream-notes').value==='Saved note','cloud notes restored');
-const input=w.document.getElementById('dream-q-1');input.value='Champion';input.dispatchEvent(new w.Event('input',{bubbles:true}));[...w.document.querySelectorAll('button')].find(b=>b.textContent==='Save now').click();await wait();check(calls.some(x=>x.body.p_action==='save'&&x.body.p_data.answers['1']==='Champion'),'answer autosave RPC uses signed-in account');w.dispatchEvent(new w.Event('resize'));check(input.value==='Champion','viewport change retains draft');
-w.document.querySelector('[data-submit]').click();await wait();check(input.disabled&&w.document.getElementById('dream-q-2').disabled===false,'mastered answers locked, only misses editable');check(w.document.querySelector('.dream-feedback').textContent.includes('Mastered'),'mastery feedback');check(w.document.body.textContent.includes('Not quite. Review'),'incorrect response has remediation');[...w.document.querySelectorAll('button')].find(b=>b.textContent==='Review this section').click();check(seek===bank[1].review_start,'review button seeks approved timestamp');check(w.document.querySelector('a[href="dream-track-2.html"]'),'next lesson renders when server unlocks');
-const retryInput=w.document.getElementById('dream-q-2');retryInput.value='Retained retry draft';retryInput.dispatchEvent(new w.Event('input',{bubbles:true}));failSave=true;[...w.document.querySelectorAll('button')].find(b=>b.textContent==='Save now').click();await wait();
+const input=w.document.getElementById('dream-q-1');input.value='Champion';input.dispatchEvent(new w.Event('input',{bubbles:true}));[...w.document.querySelectorAll('button')].find(b=>b.textContent==='Save Now').click();await wait();check(calls.some(x=>x.body.p_action==='save'&&x.body.p_data.answers['1']==='Champion'),'answer autosave RPC uses signed-in account');w.dispatchEvent(new w.Event('resize'));check(input.value==='Champion','viewport change retains draft');
+w.document.querySelector('[data-submit]').click();await wait();check(input.disabled&&w.document.getElementById('dream-q-2').disabled===false,'mastered answers locked, only misses editable');check(w.document.querySelector('.dream-feedback').textContent.includes('Mastered'),'mastery feedback');check(w.document.body.textContent.includes('Not quite. Review'),'incorrect response has remediation');[...w.document.querySelectorAll('button')].find(b=>b.textContent==='Review This Section').click();check(seek===bank[1].review_start,'review button seeks approved timestamp');check(w.document.querySelector('a[href="dream-track-2.html"]'),'next lesson renders when server unlocks');
+const retryInput=w.document.getElementById('dream-q-2');retryInput.value='Retained retry draft';retryInput.dispatchEvent(new w.Event('input',{bubbles:true}));failSave=true;[...w.document.querySelectorAll('button')].find(b=>b.textContent==='Save Now').click();await wait();
 check(retryInput.value==='Retained retry draft'&&w.document.body.textContent.includes('Synthetic temporary save failure'),'failed save preserves draft and reports failure');
-failSave=false;[...w.document.querySelectorAll('button')].find(b=>b.textContent==='Save now').click();await wait();check(state.questions[1].answer==='Retained retry draft'&&w.document.body.textContent.includes('Saved to your account.'),'explicit unchanged retry saves the retained draft');
-holdSave=true;[...w.document.querySelectorAll('button')].find(b=>b.textContent==='Save now').click();await wait();check(typeof resolveSave==='function','late-save response is pending during account departure');
+failSave=false;[...w.document.querySelectorAll('button')].find(b=>b.textContent==='Save Now').click();await wait();check(state.questions[1].answer==='Retained retry draft'&&w.document.body.textContent.includes('Saved to your account.'),'explicit unchanged retry saves the retained draft');
+holdSave=true;[...w.document.querySelectorAll('button')].find(b=>b.textContent==='Save Now').click();await wait();check(typeof resolveSave==='function','late-save response is pending during account departure');
 user=null;callback('SIGNED_OUT',null);await wait();check(!w.document.getElementById('dream-q-1')&&!w.document.body.textContent.includes('Saved note'),'sign-out clears answers and notes');resolveSave();await wait();check(!w.document.getElementById('dream-q-2')&&!w.document.body.textContent.includes('Retained retry draft'),'late save response cannot restore departed-account data');check(calls.every(c=>c.authorization==='Bearer A'),'requests pin verified session token');w.close();
 // Keep the newer production callback/sanitizer contract; do not restore September's older login.
 const login=read('discipleship-login.html'),fn=login.slice(login.indexOf('  function sanitizeNext(value)'),login.indexOf('  const params ='));
@@ -32,7 +32,47 @@ check(true,'all seven course return paths accepted by unchanged production sanit
 for(const s of ['https://evil.example/dream-track.html','//evil.example/dream-track.html','/%2f%2fevil.example','/%5cevil.example'])assert.equal(ctx.sanitizeNext(s),'/my-discipleship.html');
 check(true,'production callback sanitizer still rejects external and encoded redirect escapes');
 check(login.includes('[6,8].includes(token.length)'),'6/8-digit OTP retained');
-check(read('my-discipleship.html').includes('dream-dashboard')&&read('my-discipleship.html').includes('Getting a Grip'),'dashboard includes both courses');check(read('assets/css/dream-track.css').includes('minmax(0,1fr)')&&read('assets/css/grip-course.css').includes('position:sticky'),'responsive and sticky rules');check(read('assets/js/staff-dream-track.js').includes('Mark final meeting completed')&&read('assets/js/staff-dream-track.js').includes('Send Dream Track invite'),'staff invitation and final meeting controls');
+check(read('my-discipleship.html').includes('dream-dashboard')&&read('my-discipleship.html').includes('Getting A Grip'),'dashboard includes both courses');check(read('assets/css/dream-track.css').includes('minmax(0,1fr)')&&read('assets/css/grip-course.css').includes('position:sticky'),'responsive and sticky rules');check(read('assets/js/staff-dream-track.js').includes('Mark final meeting completed')&&read('assets/js/staff-dream-track.js').includes('Send Dream Track invite'),'staff invitation and final meeting controls');
+
+// The member dashboard and Course Overview must agree on the 13 lesson links and titles.
+{
+ const dashboard = new JSDOM(read('my-discipleship.html'), {runScripts: 'outside-only'}).window;
+ const overview = new JSDOM(read('getting-a-grip.html')).window;
+ dashboard.ChampionLifeAuth = {
+  getSession: async () => ({user: {id: 'member'}}),
+  getDashboard: async () => ({
+   user: {email: 'member@example.invalid'}, profile: {first_name: 'Jo', last_name: 'de Silva'},
+   progress: [{lesson_number: 1, status: 'completed'}, {lesson_number: 2, status: 'in_progress'}],
+  }),
+ };
+ const doc = dashboard.document;
+ await dashboard.eval(doc.querySelector('script:not([src])').textContent);
+ const rows = [...doc.querySelectorAll('.dash-lesson')];
+ const catalog = [...overview.document.querySelectorAll('.grip-course-list .course-row')];
+ check(rows.length === 13 && catalog.length === 13 && rows.every((row, i) =>
+  row.getAttribute('href') === catalog[i].getAttribute('href') &&
+  catalog[i].querySelector('strong').textContent === 'Lesson ' + (i + 1) + ': ' + row.querySelector('strong').textContent),
+  'all 13 dashboard titles and links match Course Overview');
+ check(overview.document.querySelector('h1').textContent === 'Getting A Grip On The Basics' &&
+  rows[6].querySelector('strong').textContent === "How To Experience God's Love And Forgiveness" &&
+  doc.querySelector('#dashProgressText').textContent === '1 Of 13 Complete',
+  'title case includes short words and preserves apostrophes');
+ check(doc.querySelector('#dashName').textContent === 'Jo de Silva' &&
+  doc.querySelector('.dash-hero .lead').textContent.startsWith('See where you left off,'),
+  'member names and sentences keep their original case');
+ dashboard.eval(read('assets/js/dream-track-common.js'));
+ const root = doc.getElementById('dream-dashboard');
+ const course = snapshot();
+ course.lessons[0].status = 'completed';
+ course.lessons[1].unlocked = true;
+ dashboard.DreamTrack.courses(root, course);
+ check(root.querySelector('.dream-state').textContent === 'In Progress' &&
+  [...root.querySelectorAll('.dream-card a')].map(link => link.textContent).join('|') === 'Review Lesson|Continue Lesson' &&
+  root.querySelectorAll('.dream-card').length === 7,
+  'Dream Track only offers actions for unlocked lessons');
+ dashboard.close();
+ overview.close();
+}
 
 for (const [page, script] of [
  ['dream-track.html', 'dream-track.js'],
@@ -64,15 +104,15 @@ for (const [page, script] of [
  };
  for (const source of ['dream-track-common.js', script]) view.eval(read('assets/js/' + source));
  await wait();
- check(view.document.querySelector('[data-dream-track-badge]')?.textContent.includes('Awarded by ministry leadership'),
+ check(view.document.querySelector('[data-dream-track-badge]')?.textContent.includes('Awarded By Ministry Leadership'),
   page + ' shows the leadership badge separately from enrollment');
- check(view.document.body.textContent.includes('Access code or invitation required'),
+ check(view.document.body.textContent.includes('Access Code Or Invitation Required'),
   page + ' preserves existing course status');
  signedIn = {id: 'other-user'};
  onAuthChange('SIGNED_IN', {user: signedIn});
  await wait();
  check(!view.document.querySelector('[data-dream-track-badge]'), page + ' clears recognition on account change');
- check(view.document.body.textContent.includes('Access code or invitation required'),
+ check(view.document.body.textContent.includes('Access Code Or Invitation Required'),
   page + ' remains usable before the recognition RPC is available');
  pauseRecognition = true;
  signedIn = {id: 'recognition-recipient'};

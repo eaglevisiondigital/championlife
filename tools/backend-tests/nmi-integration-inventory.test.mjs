@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
  diskInventory,verifyIntegrationInventory,compositionPins,outreachPageHashes,outreachSQLHashes,outreachCoordinatorCandidateBlobs,serviceNotesCandidateBlobs,basicsWorksheetCandidateBlobs,sowgoAdvanceCandidateBlobs,
  householdRegistrationBase,householdRegistrationBlobs,registrationStaffMerge,
- mindenBase,mindenCandidateBlobs,staffPortalBase,staffPortalCandidateBlobs,
+ memberCourseBase,memberCourseBlobs,mindenBase,mindenCandidateBlobs,staffPortalBase,staffPortalCandidateBlobs,
  peopleRound1Base,peopleRound1CandidateBlobs,selectIntegrationMigrationOrder,tenantPreviewBase,tenantPreviewCandidateBlobs,partnerPlatformBase,partnerPlatformCandidateBlobs,
  guestFlowBase,guestFlowCandidateBlobs,guestIntakeBase,guestIntakeCandidateBlobs,tenantLoginPhaseABase,tenantLoginCandidateBlobs,
  connectionCardBase,connectionCardCandidateBlobs,serveTeamsBase,serveTeamsCandidateBlobs,guestAccessBase,guestAccessCandidateBlobs
@@ -43,6 +43,7 @@ const rejectCandidate=(path,parent,expected)=>{
  else reject({[path]:'changed candidate file'},expected);
 };
 const rejectBeforeStaffPortal=(path,expected)=>{
+ if(Object.hasOwn(memberCourseBlobs,path))return reject({},expected,changeSnapshot(memberCourseBase,path));
  if(staffPortal&&Object.hasOwn(staffPortalCandidateBlobs,path))reject({},expected,changeSnapshot(staffPortalBase,path));
  else reject({[path]:'changed candidate file'},expected);
 };
@@ -72,6 +73,10 @@ if(staffPortal){
  console.log('PASS staff portal and household registration files, both staff editor parents and the merged editor');
 }
 if(currentMainOrder.length){
+ for(const path of Object.keys(memberCourseBlobs)){
+  reject({[path]:'changed course page'},new RegExp('Member course page: '+path));
+  if(path.startsWith('dream-track'))reject({},new RegExp('Protected production file: '+path),changeSnapshot(memberCourseBase,path));
+ }
  for(const path of Object.keys(mindenCandidateBlobs)){
   if(integrationInventory.mode==='nmi+outreach'&&Object.hasOwn(sowgoAdvanceCandidateBlobs,path))continue;
   rejectBeforeHouseholdRegistration(path,new RegExp('Minden candidate file: '+path));
@@ -106,10 +111,10 @@ if(currentMainOrder.length){
     readRevision:(revision,name)=>revision===partnerPlatformBase&&name===path?Buffer.from('changed worksheet snapshot'):source.readRevision(revision,name)
    });
   }else{
-   reject({[path]:'changed candidate file'},new RegExp('Basics worksheet candidate file: '+path));
+   rejectBeforeStaffPortal(path,new RegExp('Basics worksheet candidate file: '+path));
   }
   reject({},new RegExp('Protected production file: '+path),{
-   readRevision:(revision,name)=>revision!==partnerPlatformBase&&name===path?Buffer.from('changed historical file'):source.readRevision(revision,name)
+   readRevision:(revision,name)=>revision!==partnerPlatformBase&&revision!==memberCourseBase&&name===path?Buffer.from('changed historical file'):source.readRevision(revision,name)
   });
  }
  console.log('PASS historical Basics pins and exact worksheet candidate pins');
