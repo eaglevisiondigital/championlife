@@ -29,7 +29,7 @@ async function verifyHead(){
 await verifyHead();
 for(const name of ['reports.js','source.js']){
   const local=await readFile(new URL('reports/'+name,import.meta.url));
-  const live=await (await get('/giving-reports/'+name)).arrayBuffer();
+  const live=Buffer.from(await (await get('/giving-reports/'+name)).arrayBuffer());
   assert.equal(digest(live),digest(local));
   console.log('PASS published staff asset',name,digest(local));
 }
