@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Serve Teams · Staff Portal</title>
+  <link rel="stylesheet" href="assets/css/outreach-campaigns.css">
+  <link rel="stylesheet" href="assets/css/staff-portal.css">
+  <link rel="stylesheet" href="assets/css/serve-teams.css">
+ <link rel="stylesheet" href="/assets/css/staff-sections.css">
+</head>
+<body class="staff-portal">
+  <a class="staff-skip" href="#staff-main">Skip to schedule</a>
+  <div class="campaign-shell">
+    <aside class="campaign-sidebar" aria-label="Staff Navigation">
+      <a class="campaign-brand" href="staff-people.html"><img src="assets/images/logo-gold.png" alt="Champion Life"></a>
+      <nav aria-label="Staff Workspace"><a href="serve-teams.html" aria-current="page">Serve Teams</a></nav>
+    </aside>
+    <div class="staff-body">
+      <header class="staff-topbar">
+        <span><span id="serve-organization">Staff Workspace</span><span class="staff-topbar-divider" aria-hidden="true">/</span> Staff Portal</span>
+        <div id="staff-session" class="staff-session" hidden>
+          <span class="staff-session-identity"><span>Signed In As</span><span id="staff-session-email"></span></span>
+          <button id="staff-logout" type="button">Log Out</button>
+        </div>
+      </header>
+      <p id="staff-session-message" class="staff-session-message" role="status"></p>
+      <main id="staff-main" class="staff-main serve-main" tabindex="-1">
+        <header class="staff-page-heading serve-title">
+          <h1 id="serve-title">Serve Teams</h1>
+          <div class="serve-controls">
+            <div id="serve-tenant-picker"></div>
+            <a id="serve-my-serving" class="campaign-button" href="my-serving.html" hidden>My Serving</a>
+            <a id="serve-sign-in" class="campaign-button campaign-gold" href="discipleship-login.html" hidden>Sign in</a>
+          </div>
+        </header>
+        <p id="serve-status" class="serve-status" role="status">Checking your account…</p>
+        <nav id="serve-sections" class="serve-sections" aria-label="Serve Teams workspace" hidden></nav>
+        <div id="serve-workspace"></div>
+        <dialog id="serve-roster-dialog" class="serve-dialog" aria-labelledby="serve-roster-title">
+          <div class="serve-dialog-actions">
+            <button type="button" id="serve-print" class="serve-primary">Print roster</button>
+            <form method="dialog"><button type="submit">Close</button></form>
+          </div>
+          <div id="serve-print-content"></div>
+        </dialog>
+      </main>
+    </div>
+  </div>
+  <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script defer src="assets/js/supabase-config.js"></script>
+  <script defer src="assets/js/champion-life-auth.js"></script>
+  <script defer src="assets/js/staff-session.js"></script>
+  <script defer src="assets/js/outreach-staff-common.js"></script>
+  <script defer src="assets/js/staff-team-serving.js"></script>
+  <script defer src="assets/js/serve-teams.js"></script>
+ <script defer src="/assets/js/staff-sections.js"></script>
+ <script defer src="/assets/js/staff-portal.js"></script>
+</body>
+</html>

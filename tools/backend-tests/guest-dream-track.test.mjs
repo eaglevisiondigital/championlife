@@ -23,7 +23,6 @@ const issue = (org, event, email, person) =>
 
 try {
   await db.exec(read('tools/backend-tests/fixtures/supabase-test-bootstrap.sql'));
-  await db.exec('alter table auth.users add column deleted_at timestamptz, add column banned_until timestamptz');
   await db.exec(read('supabase/bootstrap/automatic-rls.sql'));
   for (const file of nmiMigrationOrder) {
     await db.exec(read(`supabase/migrations/${file}`));

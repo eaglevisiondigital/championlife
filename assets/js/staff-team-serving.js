@@ -1,17 +1,21 @@
 (() => {
   'use strict';
 
-  const root = document.getElementById('team-serving-workspace');
+  const root = document.getElementById('team-serving-workspace') || document.getElementById('serve-workspace');
   const auth = window.ChampionLifeAuth;
   const el = window.OutreachUI?.el;
   if (!root || !el) return;
 
   const pageSize = 100;
+  const noAccess = 'Your account has no team schedule access. Ask your team leader to check your access.';
   const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
   const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const orgParam = new URLSearchParams(location.search).get('org') || '';
+  const params = new URLSearchParams(location.search);
+  const orgParam = params.get('org') || '';
   const preferredOrg = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(orgParam) ? orgParam.toLowerCase() : null;
-  const servingPath = '/staff-team-serving.html' + (preferredOrg ? '?org=' + preferredOrg : '');
+  const youthSchedule = root.id === 'team-serving-workspace' && params.get('team') === 'youth';
+  const servingPath = '/staff-team-serving.html' + (preferredOrg ? '?org=' + preferredOrg : '') +
+    (youthSchedule && preferredOrg ? '&team=youth' : '');
   const signInPath = '/account/champion-life/sign-in?' + new URLSearchParams({ next: servingPath });
   const localDateTime = date => new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
   const button = label => el('button', label, { type: 'button', class: 'campaign-button' });
@@ -25,14 +29,14 @@
   let startup = 0;
 
   function showState(message, signIn = false) {
-    root.replaceChildren(el('p', message, { role: 'status' }));
+    root.replaceChildren(el('p', message, { role: 'status', class: 'staff-empty' }));
     if (signIn) root.append(el('a', 'Sign in', { href: signInPath, class: 'campaign-button' }));
   }
 
   function accessDenied(error) {
     if (error?.code !== '42501' && error?.status !== 401 && error?.status !== 403) return false;
     startup++;
-    showState('Your account has no team schedule access.');
+    showState(noAccess);
     return true;
   }
 
@@ -84,7 +88,7 @@
           offset += result.items.length;
           status.textContent = roster.options.length > 1 ? '' : 'No volunteers match this search.';
         } catch (error) {
-          if (isCurrent() && !accessDenied(error)) status.textContent = 'The team roster could not be loaded.';
+          if (isCurrent() && !accessDenied(error)) status.textContent = 'We could not load the roster. Select Find volunteers to try again.';
         } finally {
           find.disabled = false;
           more.disabled = false;
@@ -129,9 +133,9 @@
         }
         status.textContent = {
           '23514': 'Acknowledge the background-check warning to continue.',
-          '23505': 'This volunteer already has that assignment.',
+          '23505': 'This volunteer already has that assignment. Check the role and time.',
           '40001': 'The assignment changed. Reload the schedule and try again.'
-        }[error.code] || 'The assignment could not be saved.';
+        }[error.code] || 'We could not save the assignment. Check the schedule before trying again.';
       } finally {
         submit.disabled = false;
       }
@@ -140,10 +144,14 @@
   }
 
   function renderWorkspace(teams, isSignedIn) {
-    const controls = el('div', null, { class: 'campaign-panel' });
+    const controls = el('div', null, { class: 'campaign-panel team-serving-controls' });
     const view = el('div');
     const teamSelect = el('select', null, { id: 'team-serving-team' });
-    teams.forEach((team, index) => teamSelect.append(el('option', team.team_name + ' · ' + team.organization_name, { value: index })));
+    const organization = document.getElementById('serve-organization');
+    const singleOrg = organization && teams.every(team => team.organization_id === teams[0].organization_id);
+    if (singleOrg) organization.textContent = teams[0].organization_name;
+    teams.forEach((team, index) => teamSelect.append(el('option',
+      singleOrg ? team.team_name : team.team_name + ' · ' + team.organization_name, { value: index })));
     teamSelect.selectedIndex = Math.max(0, teams.findIndex(team => team.organization_id === preferredOrg));
     const from = el('input', null, { type: 'date', id: 'team-serving-from' });
     from.value = localDateTime(new Date()).slice(0, 10);
@@ -184,7 +192,7 @@
                 if (isCurrent()) load(result.items.length === 1 ? Math.max(0, offset - pageSize) : offset, 'Assignment removed.');
               } catch (error) {
                 if (isCurrent() && !accessDenied(error)) status.textContent = error.code === '40001'
-                  ? 'The assignment changed. Reload the schedule and try again.' : 'The assignment could not be removed.';
+                  ? 'The assignment changed. Reload the schedule and try again.' : 'We could not remove the assignment. Reload the schedule and try again.';
               } finally {
                 remove.disabled = false;
               }
@@ -215,7 +223,13 @@
           view.append(add);
         }
       } catch (error) {
-        if (isCurrent() && !accessDenied(error)) status.textContent = 'The team schedule could not be loaded.';
+        if (!isCurrent() || accessDenied(error)) return;
+        status.textContent = 'We could not load the schedule for ' + team.team_name + '.';
+        const retry = button('Try again');
+        retry.addEventListener('click', () => {
+          if (isCurrent()) load(offset, message);
+        });
+        view.append(retry);
       }
     }
 
@@ -224,21 +238,41 @@
     load();
   }
 
+  async function loadTeams(isSignedIn, org) {
+    const { teams } = await request('context');
+    if (!isSignedIn()) return;
+    // A Youth bookmark may only narrow the current grants. Never fall back
+    // to another organization or team when the requested schedule is gone.
+    const allowed = teams.filter(team => (!org || team.organization_id === org) &&
+      (!youthSchedule || (preferredOrg && team.organization_id === preferredOrg && team.team_key === 'youth')));
+    if (!allowed.length) return showState(noAccess);
+    renderWorkspace(allowed, isSignedIn);
+  }
+
+  // Serve Teams manages its own session lifecycle. Reuse this exact scheduler,
+  // including the server-issued team list and per-team edit controls.
+  if (root.id === 'serve-workspace') {
+    window.StaffTeamServing = {
+      open(org, currentSession) {
+        const current = ++startup;
+        return loadTeams(() => startup === current && root.isConnected && currentSession(), org);
+      }
+    };
+    return;
+  }
+
   async function boot() {
     const current = ++startup;
     const isSignedIn = () => startup === current && root.isConnected;
-    if (!auth?.client) return showState('Team schedules are currently unavailable.');
+    if (!auth?.client) return showState('Team schedules are unavailable. Refresh the page to try again.');
     try {
       const user = await auth.getUser();
       if (!isSignedIn()) return;
       userId = user?.id || null;
       if (!userId) return showState('Sign in to view your team schedules.', true);
-      const { teams } = await request('context');
-      if (!isSignedIn()) return;
-      if (!teams.length) return showState('Your account has no team schedule access.');
-      renderWorkspace(teams, isSignedIn);
+      await loadTeams(isSignedIn);
     } catch (error) {
-      if (isSignedIn() && !accessDenied(error)) showState('Team schedules are currently unavailable.');
+      if (isSignedIn() && !accessDenied(error)) showState('Team schedules are unavailable. Refresh the page to try again.');
     }
   }
 

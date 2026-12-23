@@ -4,11 +4,20 @@
  let generation=0,user,org,grants=[],coordinatorContext=null,content,status,page=0;
  const tenantPreview=window.CHAMPION_LIFE_SUPABASE?.tenantPreview===true;
  const financialLink=document.getElementById('financial-outreach-link'),dreamLink=document.getElementById('dream-track-staff-link'),volunteerLink=document.getElementById('volunteer-staff-link');
+ const serveTeamsLink=document.getElementById('serve-teams-staff-link');
  const settingsLink=document.getElementById('tenant-settings-link');
  const registrationLink=document.getElementById('people-outreach-link');
  const brand=document.getElementById('people-workspace-brand');
  const legacyOrganization=organization=>['champion-life','sowgo'].includes(organization?.slug);
- const updateNavigation=()=>{if(financialLink)financialLink.hidden=tenantPreview||!(can('outreach.view')&&can('finance.read'));if(dreamLink)dreamLink.hidden=tenantPreview||!can('courses.manage');if(volunteerLink)volunteerLink.hidden=tenantPreview||!(can('staff.manage')||(can('outreach.view')&&can('outreach.manage')&&coordinatorContext?.organization_id===org&&coordinatorContext.can_volunteer_review===true))};
+ const updateNavigation=()=>{
+  if(financialLink)financialLink.hidden=tenantPreview||!(can('outreach.view')&&can('finance.read'));
+  if(dreamLink)dreamLink.hidden=tenantPreview||!can('courses.manage');
+  if(volunteerLink)volunteerLink.hidden=tenantPreview||!(can('staff.manage')||(can('outreach.view')&&can('outreach.manage')&&coordinatorContext?.organization_id===org&&coordinatorContext.can_volunteer_review===true));
+  if(serveTeamsLink){
+   serveTeamsLink.hidden=!can('staff.manage');
+   serveTeamsLink.href=serveTeamsLink.hidden?'serve-teams.html':`serve-teams.html?${new URLSearchParams({org})}`;
+  }
+ };
  const can=k=>grants.some(g=>g.organization_id===org&&g.permission===k&&!g.department_ids);
  const login=()=>el('a','Sign In to Your Workspace',{href:'discipleship-login.html?next=%2Fstaff-people.html'});
  function renderOrganization(organization,configuration=null){
@@ -52,6 +61,35 @@
  const canIntake=()=>!tenantPreview&&['people.read','households.read','households.manage'].every(can)
   && (can('people.create')||can('people.update'));
  const canReviewApplications=()=>!tenantPreview&&can('dream_team.application.read')&&can('dream_team.application.manage');
+ const canReviewGuestAccess=organization=>!tenantPreview&&organization?.id===org&&
+  organization.slug==='champion-life'&&['staff.manage','people.read','tags.read','tags.manage','portal.manage'].every(can);
+ // Managers can assign access without being allowed to read guest or prayer data.
+ // Only the roster decides who is eligible. People never writes a tag.
+ async function showGuestAccess(organization,personId=null){
+  if(!canReviewGuestAccess(organization))return;
+  const current=generation;
+  const panel=el('article',null,{hidden:'', 'aria-label':'Guest Team Access'});
+  content.append(panel);
+  try{
+   const rows=await request(()=>auth.client.rpc('guest_team_access_roster'),true);
+   if(current!==generation||!panel.isConnected||!canReviewGuestAccess(organization))return;
+   if(!Array.isArray(rows)||!rows.length||!rows.every(row=>row?.organization_id===org&&
+    row.person_id&&row.tag_id&&row.tag_id===rows[0].tag_id&&typeof row.active==='boolean'))return;
+   if(new Set(rows.map(row=>row.person_id)).size!==rows.length)return;
+   if(personId!==null){
+    const matches=rows.filter(row=>row.person_id===personId);
+    if(matches.length!==1)return;
+    panel.append(el('h3','Guest Team Access'),el('p',matches[0].active?'Assigned':'Not assigned'));
+   }else{
+    panel.append(el('h2','Guest Team Access'),el('p','Review who can see guest details and prayer requests.'));
+   }
+   panel.append(el('a','Manage Guest Team Access',{
+    href:'staff-guests.html?'+new URLSearchParams({org})+'#guest-team-access',class:'campaign-button'
+   }));
+   panel.hidden=false;
+  }catch{ /* A failed roster read must leave ordinary People work available. */ }
+  finally{if(panel.hidden)panel.remove()}
+ }
  const personLink=(path,label,id)=>{
   const params=new URLSearchParams({org});
   if(id)params.set('person',id);
@@ -63,6 +101,7 @@
   const ctx=await request(()=>auth.client.rpc('staff_workspace_context',{}));if(currentGeneration!==generation||currentOrganization!==org)return;
   grants=ctx.grants;coordinatorContext=null;updateNavigation();if(!can('people.read')){fail(403);throw Error()}
   const organization=ctx.organizations.find(o=>o.id===org);
+  if(!canReviewGuestAccess(organization))content?.querySelector('article[aria-label="Guest Team Access"]')?.remove();
   renderOrganization(organization);
   if(brand&&organization&&!legacyOrganization(organization)){
    try{
@@ -76,14 +115,38 @@
    try{const access=await request(()=>auth.client.rpc('outreach_coordinator_access',{p_org:currentOrg,p_action:'context',p_payload:{}}));if(g===generation&&org===currentOrg)coordinatorContext=access}catch{}
    updateNavigation();
   }
+  return organization;
  }
  async function list(search=''){
-  const g=++generation;content.replaceChildren();status.textContent='Loading…';await refreshPermissions();if(g!==generation)return;
+  const g=++generation;content.replaceChildren();status.textContent='Loading…';const organization=await refreshPermissions();if(g!==generation)return;
   const rows=await people('list',{search,page});if(g!==generation)return;status.textContent=rows.length?'':'No matching contacts.\nTry a different name or check the selected organization.';status.className=rows.length?'staff-status':'staff-status staff-empty';
   const filter=el('div',null,{class:'staff-search'}),label=el('label','Search Contacts'),input=el('input',null,{type:'search',maxlength:'100',placeholder:'Search by Name, Email or Phone'});input.value=search;label.append(input);filter.append(label,button('Search',()=>{page=0;return list(input.value)}));content.append(filter);
   if(canIntake())content.append(personLink('staff-member-intake.html','Member Intake'));
   if(canReviewApplications())content.append(button('Review Unlinked Dream Team Applications',pendingApplications));
-  for(const p of rows.slice(0,25)){const card=el('article',null,{class:'staff-person-card'});card.append(el('h2',p.first_name+' '+p.last_name),el('p',(p.email||'')+' · '+(p.phone||'')),el('p',(p.relationships||[]).join(', ')),button('Review Person & Follow-Up',()=>detail(p.id)));content.append(card)}
+  void showGuestAccess(organization);
+  const visible=rows.slice(0,25);
+  const review=p=>button('Review Person & Follow-Up',()=>detail(p.id));
+  if(visible.length&&window.StaffContactRows){
+   // Only read visible contacts' latest task statuses, under the same session and RLS as detail.
+   const loadTasks=can('followup.read')?async()=>{
+    const tasks=await request(async()=>{
+     const result=await auth.client.from('followup_tasks').select('person_id,status',{count:'exact'})
+      .eq('organization_id',org).in('person_id',visible.map(p=>p.id)).order('created_at',{ascending:false});
+     // A truncated page cannot establish that someone has no follow-up.
+     if(result.count>result.data?.length)throw Error('Incomplete task list');
+     return result;
+    },true);
+    if(g!==generation)return;
+    await refreshPermissions();
+    if(g===generation&&can('followup.read'))return tasks;
+   }:null;
+   content.append(window.StaffContactRows.people(visible,review,loadTasks));
+  }else for(const p of visible){
+   // Keep contact review available if the optional presentation script did not load.
+   const card=el('article',null,{class:'staff-person-card'});
+   card.append(el('h2',p.first_name+' '+p.last_name),el('p',[p.email,p.phone].filter(Boolean).join(' · ')),review(p));
+   content.append(card);
+  }
   if(page>0)content.append(button('Previous',()=>{page--;return list(search)}));if(rows.length>25)content.append(button('Next',()=>{page++;return list(search)}));
  }
  async function pendingApplications(){
@@ -154,13 +217,60 @@
    }
   }catch{if(g===generation)section.append(el('p','Dream Team applications are unavailable.'))}
  }
+ async function personServing(g,id){
+  try{
+   const data=await request(()=>auth.client.rpc('serve_member',{p_org:org,p_person:id}),true);
+   if(g!==generation||!Array.isArray(data?.teams))return;
+   const section=el('section',null,{class:'staff-person-card'});
+   section.append(el('h3',data.label));
+   if(!data.teams.length)section.append(el('p','No team assignments.'));
+   for(const team of data.teams){
+    const card=el('div');
+    card.append(el('h4',team.name),el('p',team.positions.map(position=>position.name).join(', ')));
+    if(team.requirement_note){
+     card.append(el('p',`${team.requirement_met?'Requirement met':'Requirement to complete'} · ${team.requirement_note}`));
+     if(data.can_set_requirement){
+      card.append(button(team.requirement_met?'Mark requirement as unmet':'Mark requirement as met',async()=>{
+       try{
+        await request(()=>auth.client.rpc('serve_teams',{
+         p_org:org,p_action:'set_requirement',p_payload:{team_id:team.id,person_id:id,requirement_met:!team.requirement_met}
+        }),true);
+        if(g===generation)await detail(id);
+       }catch{if(g===generation)status.textContent='Unable to update the serving requirement. Refresh and try again.';}
+      }));
+     }
+    }
+    section.append(card);
+   }
+   section.append(el('h4','Upcoming assignments'));
+   if(!data.assignments.length)section.append(el('p','No upcoming assignments.'));
+   for(const assignment of data.assignments){
+    const starts=new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'short',timeZone:assignment.time_zone})
+     .format(new Date(assignment.starts_at));
+    const state=assignment.state==='confirmed'?'Confirmed':'Pending';
+    section.append(el('p',`${assignment.team_name} · ${assignment.position_name} · ${assignment.service_name} · ${starts} · ${state}`));
+   }
+   section.append(el('h4','Blockout dates'));
+   if(!data.blockouts.length)section.append(el('p','No blockout dates.'));
+   const day=new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeZone:'UTC'});
+   for(const blockout of data.blockouts){
+    const start=day.format(new Date(`${blockout.start_date}T00:00:00Z`));
+    const end=day.format(new Date(`${blockout.end_date}T00:00:00Z`));
+    section.append(el('p',start===end?start:`${start} to ${end}`));
+   }
+   content.append(section);
+  }catch{ /* Existing Person details remain available if Serve Teams access is absent. */ }
+ }
  async function detail(id){
-  const g=++generation;content.replaceChildren();status.textContent='Loading…';await refreshPermissions();if(g!==generation)return;
+  const g=++generation;content.replaceChildren();status.textContent='Loading…';const organization=await refreshPermissions();if(g!==generation)return;
   const data=await people('detail',{person_id:id});if(g!==generation)return;status.textContent='';const p=data.person;
   content.append(button('Back to People',()=>list()),el('h2',p.first_name+' '+p.last_name),el('p',p.email||''),el('p',p.phone||''),el('h3','Organization Relationships'));
   for(const r of data.relationships||[])content.append(el('p',r.relationship+(r.active?'':' (inactive)')));
   if(!tenantPreview)content.append(personLink('staff-serving.html','Serving Schedule',id));
   if(canIntake()&&can('people.update'))content.append(personLink('staff-member-intake.html','Refresh Member Information',id));
+  if(p.id===id)void showGuestAccess(organization,id);
+  await personServing(g,id);
+  if(g!==generation)return;
   if(!tenantPreview&&can('dream_team.application.read'))await personApplications(g,id);
   if(g!==generation)return;
   if(!can('followup.read'))return;

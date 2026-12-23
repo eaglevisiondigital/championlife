@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Staff Home · Champion Life</title>
+  <link rel="stylesheet" href="assets/css/outreach-campaigns.css">
+  <link rel="stylesheet" href="assets/css/staff-portal.css">
+ <link rel="stylesheet" href="/assets/css/staff-sections.css">
+</head>
+<body class="staff-portal">
+  <a class="staff-skip" href="#staff-main">Skip to workspace</a>
+  <div class="campaign-shell">
+    <div class="staff-body">
+      <header class="staff-topbar">
+        <span>Champion Life <span class="staff-topbar-divider" aria-hidden="true">/</span> Staff Portal</span>
+        <div id="staff-session" class="staff-session" hidden>
+          <span id="staff-session-email"></span>
+          <button id="staff-logout" type="button">Log Out</button>
+        </div>
+      </header>
+      <p id="staff-session-message" class="staff-session-message" role="status"></p>
+      <main id="staff-main" class="staff-main staff-home" tabindex="-1">
+        <header class="staff-page-heading">
+          <h1>Staff Home</h1>
+          <p id="staff-home-status" role="status">Checking your access…</p>
+        </header>
+        <div id="staff-tiles"></div>
+        <form id="staff-preference" hidden>
+          <label for="staff-start">Start in</label>
+          <select id="staff-start"></select>
+          <button type="submit" class="campaign-gold">Save</button>
+          <p id="staff-save-status" role="status">Choose where you land after signing in on any device.</p>
+        </form>
+        <noscript>Enable JavaScript to check your staff access.</noscript>
+      </main>
+    </div>
+  </div>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="assets/js/supabase-config.js"></script>
+  <script src="assets/js/champion-life-auth.js"></script>
+  <script src="assets/js/staff-session.js"></script>
+ <script defer src="/assets/js/staff-sections.js"></script>
+ <script defer src="/assets/js/staff-portal.js"></script>
+</body>
+</html>

@@ -6,7 +6,7 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID as uid } from "node:crypto";
-import { nmiMigrationOrder as migrationOrder } from "./migration-order.mjs";
+import { replayPsqlMigrations } from "./psql-migrations.mjs";
 import {
   f,
   formsFixtureSQL,
@@ -150,13 +150,7 @@ try {
     autoRls = autoRls.replaceAll("'postgres'", lit(localOwner));
   }
   sql(autoRls);
-  for (const file of migrationOrder)
-    sql(
-      readFileSync(
-        new URL("../../supabase/migrations/" + file, import.meta.url),
-        "utf8",
-      ),
-    );
+  replayPsqlMigrations(sql);
   sql(formsFixtureSQL);
   sql(`insert into organization_staff_permissions(organization_id,user_id,permission)values('${f.org}','${f.reader}','forms.publish');
 create table public.forms_test_barrier(run uuid,worker int,pid int,primary key(run,worker));create policy local_barrier on forms_test_barrier for all to authenticated,service_role using(true)with check(true);grant select,insert on forms_test_barrier to authenticated,service_role;

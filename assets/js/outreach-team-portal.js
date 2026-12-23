@@ -10,7 +10,7 @@
  let generation=0,currentUser=null,locked=false,signingOut=false,hiddenPage=false;
  const el=(tag,text,attrs={})=>{const n=document.createElement(tag);if(text!=null)n.textContent=String(text);for(const[k,v]of Object.entries(attrs))n.setAttribute(k,String(v));return n;};
  const decision={applied:'Team Selection Pending',under_review:'Under Review',approved:'Approved to Serve',waitlisted:'Waitlisted',declined:'Not Selected',cancelled:'Cancelled'};
- const application={pending:'Received',under_review:'Under Review',waitlisted:'Waitlisted',not_selected:'Not Selected',cancelled:'Cancelled'};
+ const application={pending:'Received',under_review:'Under Review',application_approved:'Application Approved',waitlisted:'Waitlisted',not_selected:'Not Selected',cancelled:'Cancelled'};
  const blocked=s=>['cancelled','not_selected','waitlisted'].includes(s);
  const validDate=v=>typeof v==='string'&&v.length<=80&&Number.isFinite(Date.parse(v));
  const date=v=>new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'short'}).format(new Date(v))+' ('+Intl.DateTimeFormat().resolvedOptions().timeZone+')';

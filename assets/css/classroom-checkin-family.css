@@ -1,0 +1,209 @@
+#classroom-family-main {
+  max-width: 56rem;
+}
+
+#classroom-family-organization-label {
+  display: grid;
+  width: fit-content;
+  gap: .35rem;
+}
+
+#classroom-family-main select,
+.classroom-family-editor input:not([type=checkbox]),
+.classroom-family-editor textarea {
+  min-height: 2.75rem;
+  width: 100%;
+  border: 1px solid var(--family-border);
+  border-radius: .35rem;
+  background: #101214;
+  color: inherit;
+  padding: .52rem .65rem;
+  font: inherit;
+}
+
+.classroom-family-checkin,
+.classroom-family-editor,
+.classroom-family-participant-list {
+  display: grid;
+  gap: .9rem;
+}
+
+.classroom-family-checkin {
+  margin-block: 1rem;
+}
+
+.classroom-family-participant-list {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+}
+
+.classroom-family-checkin label,
+.classroom-family-editor label {
+  display: grid;
+  gap: .3rem;
+}
+
+.classroom-family-editor .classroom-family-checkbox {
+  display: flex;
+  align-items: baseline;
+  gap: .45rem;
+}
+
+.classroom-family-editor textarea {
+  resize: vertical;
+}
+
+.classroom-family-checkin button,
+.classroom-family-editor button {
+  justify-self: start;
+}
+
+.classroom-family-profile {
+  border-top: 1px solid var(--family-border);
+  margin-top: .75rem;
+  padding-top: .65rem;
+}
+
+.classroom-family-profile summary {
+  color: var(--family-gold);
+  cursor: pointer;
+}
+
+.classroom-family-editor {
+  margin-top: .75rem;
+}
+
+.classroom-family-allergy-fields {
+  display: grid;
+  min-width: 0;
+  gap: .65rem;
+  margin: 0;
+  padding: .75rem;
+  border: 1px solid var(--family-border);
+  border-radius: .45rem;
+}
+
+.classroom-family-allergy-fields legend {
+  padding-inline: .25rem;
+  font-weight: 650;
+}
+
+.classroom-family-allergy-fields p,
+.classroom-family-allergy-review p {
+  margin: .1rem 0;
+}
+
+.classroom-family-allergy-review {
+  display: grid;
+  gap: .45rem;
+}
+
+.classroom-family-allergy-actions {
+  display: flex;
+  gap: .5rem;
+  flex-wrap: wrap;
+}
+
+.classroom-family-allergy-review [role=status]:empty {
+  display: none;
+}
+
+#classroom-family-nearby {
+  border: 1px solid var(--family-gold);
+  border-radius: .45rem;
+  margin-top: .75rem;
+  padding: .8rem;
+}
+
+#classroom-family-nearby p {
+  margin-top: 0;
+}
+
+#classroom-family-receipts,
+#classroom-family-notices {
+  margin-top: 1.75rem;
+}
+
+.classroom-family-receipt {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: .75rem 1.25rem;
+  margin-top: .75rem;
+}
+
+.classroom-family-receipt img {
+  display: block;
+  max-width: min(100%, 9rem);
+  height: auto;
+}
+
+.classroom-family-receipt code {
+  display: inline-block;
+  color: var(--family-gold);
+  font: 700 1.35rem ui-monospace, monospace;
+  letter-spacing: .08em;
+}
+
+#classroom-family-location-status:empty {
+  display: none;
+}
+
+@media (max-width: 34rem) {
+  .classroom-family-receipt {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* The same profile controls also appear in Family Hub. Theme only the Kids page. */
+:root[data-portal-brand="kids"] {
+  --kids-teal: #147d89;
+  --kids-accent: #ffb400;
+  --kids-ink: color-mix(in srgb, var(--kids-teal) 48%, black);
+  --family-border: color-mix(in srgb, var(--kids-teal) 40%, white);
+  --family-muted: var(--kids-ink);
+  --family-gold: #205bd0;
+  color-scheme: light;
+  color: var(--kids-ink);
+  background: color-mix(in srgb, var(--kids-teal) 6%, white);
+  accent-color: var(--kids-teal);
+
+  & .family-header {
+    width: 100%;
+    padding-inline: max(clamp(1rem, 4vw, 2.5rem), (100% - 65rem) / 2);
+    background: var(--kids-teal);
+    border-color: var(--kids-accent);
+    color: white;
+  }
+  & .family-header img {
+    width: 2.75rem;
+    height: 2.75rem;
+    object-fit: cover;
+    object-position: 50% 41%;
+    border-radius: .45rem;
+  }
+  & .family-header a { margin-right: auto; color: white; }
+  & .family-header :focus-visible { outline-color: var(--kids-accent); }
+  & .skip-link:focus { background: white; }
+  & summary { color: var(--family-gold); }
+  & :is(.family-household, .family-member) { background: white; }
+  & .family-household { box-shadow: inset 0 3px var(--kids-teal); }
+  & #classroom-family-main :is(select, input, textarea) {
+    background-color: white;
+    border-color: var(--kids-teal);
+  }
+  & :is(button, .family-action), & ::file-selector-button {
+    background: var(--kids-teal);
+    border-color: var(--kids-teal);
+    color: white;
+  }
+  & .family-header button {
+    background: white;
+    border-color: white;
+    color: var(--kids-ink);
+  }
+  & :is(button:enabled, .family-action):hover, & ::file-selector-button:hover {
+    background: var(--kids-ink);
+    border-color: var(--kids-accent);
+    color: white;
+  }
+}

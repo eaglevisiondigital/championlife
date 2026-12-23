@@ -13,6 +13,7 @@
   const form = byId('draft');
   const subject = byId('subject');
   const body = byId('body');
+  const html = byId('html');
   const preview = byId('preview');
   const previewFrame = byId('preview-frame');
   const renderButton = byId('render');
@@ -76,6 +77,7 @@
     testRecipient = null;
     subject.value = '';
     body.value = '';
+    html.value = '';
     picker.replaceChildren(el('option', 'Choose a campaign', { value: '' }));
     historyPanel.replaceChildren();
     byId('audience').textContent = '';
@@ -249,6 +251,7 @@
     refreshButton.disabled = value;
     subject.disabled = value;
     body.disabled = value;
+    html.disabled = value;
     reviewButton.disabled = value || !draft || !audience?.eligible;
     for (const button of historyPanel.querySelectorAll('[data-resume]')) button.disabled = value;
   }
@@ -316,10 +319,21 @@
     const version = generation;
     const revision = draftRevision;
     const values = { campaign_id: picker.value, subject: subject.value, body: body.value };
+    // A textarea maxlength would silently truncate a large pasted document.
+    if (html.value.length > 90000) {
+      showError('Shorten the HTML body to 90,000 characters or fewer before previewing.');
+      html.focus();
+      return;
+    }
+    if (html.value.trim()) values.html = html.value;
     renderButton.disabled = true;
     try {
       const result = await request('render', values, version);
       if (!active(version) || revision !== draftRevision) return;
+      if (values.html && result.format !== 'html') {
+        throw new Error('The server could not preview the HTML body. Sending is disabled until the HTML preview is available.');
+      }
+      if (typeof result.html !== 'string' || !result.html.trim()) throw new Error('The server returned an empty email preview.');
       draft = values;
       byId('preview-subject').textContent = values.subject;
       previewFrame.srcdoc = result.html;

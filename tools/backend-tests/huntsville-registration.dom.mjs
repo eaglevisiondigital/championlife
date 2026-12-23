@@ -11,8 +11,21 @@ function set(t,label,value){const i=input(t,label);if(i.type==='checkbox')i.chec
 const t=base(),root=t.d.getElementById('outreach-registration-staff'),sent=[];let release;
 const editor=t.w.OutreachRegistrationForm.mount(root,config,p=>{sent.push(p);return new Promise((_,reject)=>release=()=>reject(Error('Synthetic network interruption')))});
 for(const [label,v]of Object.entries({'Primary Adult First Name':'Morgan','Primary Adult Last Name':'Synthetic','Email':'synthetic@example.test','Mobile Phone':'+15555550100','Street Address':'100 Synthetic Street','City':'Madison','State / Province':'AL','Postal / ZIP Code':'35758','Emergency Telephone Number':'+15555550101','Typed Legal Name':'Morgan Synthetic','Signer Relationship':'parent','Media Release Initials':'MS'}))set(t,label,v);
-ok(!input(t,'Address Line 2 (Optional)').required&&input(t,'Emergency Telephone Number').required,'source address optional line and emergency required');
+for(const key of ['Street Address','Address Line 2 (Optional)','City','State / Province','Postal / ZIP Code'])assert.equal(input(t,key).required,false);
+ok(input(t,'Emergency Telephone Number').required,'home address optional and emergency phone required');
 editor.addMember('child');for(const [i,r]of editor.rows.entries()){r.first.value=i?'Alex':'Morgan';r.last.value='Synthetic';r.age.value=i?'17':'18';r.age.dispatchEvent(new t.w.Event('input'));r.relationship.value=i?'child':'self';r.guardian.value=i?'Parent':'';r.cover.checked=true;}
+const reuse='Use my information from above',contactName='Emergency Contact Name',relationship='Emergency Contact Relationship',tel='Emergency Telephone Number';
+const values=()=>[contactName,tel,relationship].map(k=>input(t,k).value);
+set(t,reuse,true);
+assert.deepEqual(values(),['Morgan Synthetic','+15555550100','Parent']);
+const edit=(field,value)=>{field.value=value;field.dispatchEvent(new t.w.Event('input',{bubbles:true}));};
+edit(input(t,contactName),'Manual entry');
+edit(editor.rows[1].guardian,'Legal guardian');
+assert.deepEqual(values(),['Manual entry','+15555550100','Legal guardian']);
+set(t,reuse,false);
+assert.deepEqual(values(),['Manual entry','+15555550101','']);
+edit(input(t,contactName),'');
+edit(editor.rows[1].guardian,'Parent');
 ok(t.d.querySelector('.registration-counts').textContent==='1 adults · 1 kids · 2 total attending','live age-boundary counts exclude duplicate head');
 editor.rows[1].attending.checked=false;editor.rows[1].attending.dispatchEvent(new t.w.Event('change'));ok(t.d.querySelector('.registration-counts').textContent.includes('0 kids · 1 total'),'non-attending child excluded from live totals');editor.rows[1].attending.checked=true;
 for(const label of ['I have read and acknowledge this waiver.','I am an adult with authority to sign for each selected attendee.'])set(t,label,true);

@@ -53,7 +53,11 @@
 
   function errorMessage(error) {
     if (error?.code === '42501' || error?.status === 403) return 'Your account does not have access to this request.';
+    if (!staff && error?.code === 'PM001') return 'We couldn’t match your sign-in to a single available profile. You can save your own details separately. Other profiles will stay as they are.';
+    if (!staff && error?.code === '40001') return 'This information changed. Reload the page to review the latest details before you save again.';
+    if (!staff && error?.code === '23505') return 'Check each email and phone number. Leave shared phone numbers and children’s shared email addresses blank, then save again.';
     if (error?.code === '40001' || error?.code === '23505') return 'A record changed or matches more than one entry. Review it with the church office before trying again.';
+    if (!staff && ['23514', '22023', '22P02'].includes(error?.code)) return 'Check the names, dates and phone numbers. Use a different email for each spouse, then save again.';
     if (error?.code === '23514' || error?.code === '22023' || error?.code === '22P02') return 'Check the information you entered. Contact the church office if the issue continues.';
     return 'Member intake is temporarily unavailable. Please try again.';
   }
@@ -179,6 +183,7 @@
 
     const spouse = panel('Spouse');
     const spouseData = context.spouse || {};
+    const pendingRequest = !staff && context.spouse_request_id;
     const spouseReadOnly = !staff && Boolean(context.spouse) && context.spouse_editable === false;
     const spouseFields = contact(spouseData, {adult: true, readOnly: spouseReadOnly});
     const addSpouse = button('Add spouse');
@@ -190,16 +195,19 @@
       spouseFields,
       spouseActions
     );
+    if (pendingRequest) {
+      spouse.insertBefore(node('p', 'These details are saved here. If your spouse has no other household, they can sign in and accept the invitation in Update Member Information. You each keep your own account.', 'intake-help'), spouseFields);
+    }
     const maritalSelect = marital.querySelector('select');
     const managerSelect = manager.querySelector('select');
     let addingSpouse = Boolean(context.spouse);
     function updateSpouse() {
-      const married = maritalSelect.value === 'married' || Boolean(context.spouse);
+      const married = maritalSelect.value === 'married' || Boolean(context.spouse && !pendingRequest);
       spouse.hidden = !married;
       spouseFields.hidden = !addingSpouse;
       for (const field of spouseFields.querySelectorAll('input')) field.disabled = spouseReadOnly || !married || !addingSpouse;
       addSpouse.hidden = addingSpouse || spouseReadOnly;
-      removeSpouse.hidden = !addingSpouse || Boolean(context.spouse) || spouseReadOnly;
+      removeSpouse.hidden = !addingSpouse || Boolean(context.spouse && !pendingRequest) || spouseReadOnly;
       anniversary.hidden = !married;
       anniversary.querySelector('input').disabled = !married;
       const hasSpouse = married && addingSpouse;
@@ -245,6 +253,7 @@
       const {manager_choice: managerChoice, ...householdData} = householdValues;
       if (anniversary.hidden) delete householdData.anniversary;
       const result = {household: householdData};
+      if (pendingRequest) result.spouse_request_id = pendingRequest;
       if (managerChoice !== undefined && managerChoice !== originalManager) result.manager_choice = managerChoice;
       if (!spouse.hidden && addingSpouse && !spouseReadOnly) result.spouse = values(spouseFields);
       if (children.children.length) {
@@ -274,6 +283,14 @@
         showBlocked(error);
       } else {
         notice(message, errorMessage(error));
+        if (!staff && error?.code === 'PM001') {
+          const separate = form.querySelector('[name=separate_profile]');
+          if (separate) {
+            separate.parentElement.hidden = false;
+            separate.required = true;
+            separate.focus();
+          }
+        }
       }
     } finally {
       for (const control of submitButtons) control.disabled = false;
@@ -283,7 +300,10 @@
   function renderInvitation(target, context) {
     const form = node('form', '', 'intake-form intake-panel');
     const title = node('h2', 'Join your household');
-    const prompt = node('p', 'This verified email was listed for a household. Accept to connect your own account.');
+    const prompt = node('p', context.request_id
+      ? `${context.inviter} invited you to join their household as a spouse. Accept only if you recognize this person.`
+      : 'This verified email was listed for a household. Accept to connect your own account.');
+    const request = context.request_id ? {request_id: context.request_id} : {};
     const consent = node('label', '', 'intake-consent');
     const checkbox = document.createElement('input');
     checkbox.type = 'checkbox';
@@ -294,16 +314,24 @@
     const actions = node('div', '', 'intake-actions');
     actions.append(accept, decline);
     const message = status();
-    form.append(title, prompt, consent, actions, message);
+    form.append(title, prompt);
+    let profile;
+    if (context.needs_profile) {
+      profile = contact({email: context.email}, {adult: true, own: true});
+      form.append(node('p', 'Enter your name to create your own profile when you join.'), profile);
+    }
+    form.append(consent, actions, message);
     const submitButtons = [accept, decline];
     form.addEventListener('submit', event => {
       event.preventDefault();
       if (!checkbox.checked) return;
-      submit(form, submitButtons, message, context.organization_id || null, {accept_invitation: true},
+      const response = {...request, accept_invitation: true};
+      if (profile) response.primary = values(profile);
+      submit(form, submitButtons, message, context.organization_id || null, response,
         () => loadSelf('You joined the household. You can now update your details.'));
     });
     decline.addEventListener('click', () => {
-      submit(form, submitButtons, message, context.organization_id || null, {decline_invitation: true},
+      submit(form, submitButtons, message, context.organization_id || null, {...request, decline_invitation: true},
         () => loadSelf('You declined the invitation. You can still update your own details.'));
     });
     target.replaceChildren(form);
@@ -321,10 +349,20 @@
     if (!staff && (context.has_household || context.household)) actions.append(save, link('Open Family Hub', '/family-hub.html'));
     else actions.append(save);
     const message = status(messageText);
+    const separate = document.createElement('input');
+    if (!staff && !context.person) {
+      separate.type = 'checkbox';
+      separate.name = 'separate_profile';
+      const choice = node('label', '', 'intake-consent');
+      choice.hidden = true;
+      choice.append(separate, node('span', 'Save my information in a separate profile for my account.'));
+      form.append(choice);
+    }
     form.append(actions, message);
     form.addEventListener('submit', event => {
       event.preventDefault();
       const payload = {primary: values(primary), ...collectHousehold()};
+      if (separate.checked) payload.separate_profile = true;
       if (staff && personId) payload.person_id = personId;
       submit(form, [save], message, organization, payload, async () => {
         if (staff) message.textContent = 'Member information saved.';

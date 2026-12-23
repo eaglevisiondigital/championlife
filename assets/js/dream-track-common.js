@@ -9,20 +9,21 @@
   const data=await res.json();if(!res.ok||data?.error){const error=Error(data?.error||data?.message||'Could not save. Please try again.');error.status=res.status;throw error;}return data;
  }
  const time=v=>{v=Math.floor(v);return Math.floor(v/60)+':'+String(v%60).padStart(2,'0');};
- function courses(root,state){root.replaceChildren(el('p',state.status,{class:'dream-state'}));const grid=el('div',null,{class:'dream-cards'});root.append(grid);
-  for(const l of state.lessons){const c=el('article',null,{class:'dream-card'});c.append(el('h3',`${l.number}. ${l.title}`),el('p',l.status==='completed'?`Passed · ${l.mastered*5}%`:l.unlocked?`${l.mastered*5}% mastered · ${Math.floor(l.watched_percent)}% watched`:'Locked'));
-   if(l.unlocked)c.append(el('a',l.status==='completed'?'Review lesson':'Continue lesson',{href:`dream-track-${l.number}.html`,class:'btn gold'}));grid.append(c);
+ const statusLabel = status => status?.toLowerCase().replace(/\b[a-z]/g, letter => letter.toUpperCase());
+ function courses(root,state){root.replaceChildren(el('p',statusLabel(state.status),{class:'dream-state'}));const grid=el('div',null,{class:'dream-cards'});root.append(grid);
+  for(const l of state.lessons){const c=el('article',null,{class:'dream-card'});c.append(el('h3',`${l.number}. ${l.title}`),el('p',l.status==='completed'?`Passed · ${l.mastered*5}%`:l.unlocked?`${l.mastered*5}% Mastered · ${Math.floor(l.watched_percent)}% Watched`:'Locked'));
+   if(l.unlocked)c.append(el('a',l.status==='completed'?'Review Lesson':'Continue Lesson',{href:`dream-track-${l.number}.html`,class:'btn gold'}));grid.append(c);
   }
  }
  async function showBadge(root, userId, isCurrent) {
   const awarded = await rpc('own_dream_track_badge', {}, userId).catch(() => false);
   if (awarded === true && isCurrent() && !root.querySelector('[data-dream-track-badge]')) {
-   root.prepend(el('p', 'Dream Track badge · Awarded by ministry leadership', {
+   root.prepend(el('p', 'Dream Track Badge · Awarded By Ministry Leadership', {
     class: 'dream-state',
     role: 'status',
     'data-dream-track-badge': '',
    }));
   }
  }
- window.DreamTrack={el,button,rpc,time,courses,showBadge};
+ window.DreamTrack={el,button,rpc,time,courses,showBadge,statusLabel};
 })();

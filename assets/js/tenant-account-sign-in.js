@@ -17,6 +17,7 @@
   const requested = new URLSearchParams(location.search).getAll('next');
   const next = routes.sanitizeNext(requested.length === 1 ? requested[0] : null);
   let codeEmail = '';
+  let setup = false;
   let busy = false;
 
   if (brand === 'sowgo') {
@@ -48,9 +49,10 @@
     return null;
   }
 
-  function emailDestination() {
+  function emailDestination(setPassword = false) {
     const callback = new URL(routes.finishPath(brand), location.origin);
     callback.searchParams.set('next', routes.sanitizeNext(next));
+    if (setPassword) callback.searchParams.set('setup', '1');
     return callback.href;
   }
 
@@ -62,7 +64,8 @@
         (email && user.email?.toLowerCase() !== email)) {
       throw new Error('The session identity could not be verified');
     }
-    location.replace(routes.sanitizeNext(next));
+    const destination = window.StaffSections ? await window.StaffSections.landing(user, next) : next;
+    location.replace(routes.sanitizeNext(destination));
   }
 
   async function submit(form, progress, failure, action) {
@@ -88,6 +91,20 @@
     return;
   }
 
+  const retry = document.getElementById('finish-retry');
+  const returnPath = new URL(routes.signInPath, location.origin);
+  if (brand === 'sowgo') returnPath.searchParams.set('brand', 'sowgo');
+  if (next !== routes.homePath) returnPath.searchParams.set('next', next);
+  retry.href = returnPath.href;
+  const { verifiedUser, passwordStep } = window.ChampionLifeTenantPassword;
+  const passwordFlow = passwordStep({
+    sharedAuth: api, next,
+    show(text, error) {
+      retry.hidden = !error;
+      showMessage(text, error ? 'error' : 'info');
+    }
+  });
+
   emailForm.addEventListener('submit', event => {
     event.preventDefault();
     if (busy) return;
@@ -96,13 +113,16 @@
     submit(emailForm, 'Sending your sign-in email…', 'We could not send the sign-in email. Please try again.', async () => {
       const { error } = await api.signInWithOtp({
         email,
-        options: { shouldCreateUser: true, emailRedirectTo: emailDestination() }
+        options: { shouldCreateUser: setup, emailRedirectTo: emailDestination(setup) }
       });
-      if (error) throw error;
+      // An unknown address on the alternate path must not create an account
+      // or reveal whether that email is registered.
+      if (error && (setup || error.code !== 'otp_disabled')) throw error;
       codeEmail = email;
       codeForm.reset();
       showForm(codeForm, codeInput);
-      showMessage('Check your email for your code or sign-in link.');
+      showMessage(setup ? 'Check your email for a code and a link to set your password.' :
+        'If you have an account, check your email for your sign-in code and link.');
     });
   });
 
@@ -116,9 +136,22 @@
       return;
     }
     submit(codeForm, 'Signing you in…', 'That code could not be verified. Check the code or request a new email.', async () => {
-      const { data, error } = await api.verifyOtp({ email: codeEmail, token, type: 'email' });
-      if (error) throw error;
-      await goNext(data?.session, codeEmail);
+      const cfg = window.CHAMPION_LIFE_SUPABASE;
+      const isolated = window.supabase.createClient(cfg.url, cfg.publishableKey, {
+        auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false,
+          storageKey: 'champion-life-tenant-code' }
+      }).auth;
+      const { data, error } = await isolated.verifyOtp({ email: codeEmail, token, type: 'email' });
+      const user = error ? null : await verifiedUser(isolated, data?.session);
+      if (user?.email?.toLowerCase() !== codeEmail) throw new Error('Account mismatch');
+      if (!setup) {
+        await passwordFlow.retain(data.session, user.id);
+        return;
+      }
+      codeForm.reset();
+      codeEmail = '';
+      showForm(null);
+      passwordFlow.open(isolated, user, 'setup');
     });
   });
 
@@ -144,6 +177,7 @@
     submit(passwordForm, 'Signing you in…', 'We could not sign in with that email and password. Try an email code or reset your password.', async () => {
       const { data, error } = await api.signInWithPassword({ email, password });
       if (error) throw error;
+      passwordInput.value = '';
       await goNext(data?.session, email);
     });
   });
@@ -159,17 +193,21 @@
     });
   });
 
-  for (const button of document.querySelectorAll('[data-back-to-email]')) {
-    button.addEventListener('click', () => {
-      if (busy) return;
-      if (!passwordForm.hidden) emailInput.value = passwordEmail.value;
-      passwordForm.reset();
-      codeForm.reset();
-      codeEmail = '';
-      showMessage('');
-      showForm(emailForm, emailInput);
-    });
+  function chooseEmail(setPassword) {
+    if (busy) return;
+    setup = setPassword;
+    if (!passwordForm.hidden) emailInput.value = passwordEmail.value;
+    passwordForm.reset();
+    codeForm.reset();
+    codeEmail = '';
+    showMessage(setup ? 'New here or signing in without a password? Verify your email to set your password.' :
+      'Use the email address on your account. For a new account, choose Set your password on the sign-in page.');
+    showForm(emailForm, emailInput);
   }
+
+  document.getElementById('open-email-sign-in').addEventListener('click', () => chooseEmail(false));
+  document.getElementById('open-password-setup').addEventListener('click', () => chooseEmail(true));
+  document.querySelector('[data-back-to-email]').addEventListener('click', () => chooseEmail(setup));
 
   async function restoreSession() {
     showMessage('Checking your sign-in…');
@@ -183,7 +221,7 @@
     } catch (_) {
       showMessage('We could not restore your sign-in. Please sign in again.', 'error');
     }
-    showForm(emailForm);
+    showForm(passwordForm);
   }
 
   restoreSession();

@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFile, readdir, mkdtemp, mkdir, writeFile, rm, symlink } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { JSDOM } from 'jsdom';
+import { withoutServeTeamsFiles } from './people-round-1-public-files.mjs';
 import { buildSite, previewConfiguration, previewScript } from '../site-build/build.mjs';
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const configPath = 'assets/js/supabase-config.js';
@@ -44,8 +46,10 @@ for (const cfg of [null, previewConfiguration(valid, production),previewConfigur
 
 // Existing production files remain byte-identical. New shell receives only the reviewed route inventory.
 const manifest = JSON.parse(await readFile(path.join(root, 'tools/site-build/public-files.json')));
+withoutServeTeamsFiles(manifest);
 const peopleRoutes = ['family-hub.html', 'member-intake.html', 'staff-member-intake.html', 'staff-serving.html'];
-for (const file of peopleRoutes) {
+const classroomRoutes = ['classroom-check-in.html', 'staff-classroom-check-in.html', 'staff-classroom-import.html'];
+for (const file of [...peopleRoutes, ...classroomRoutes, 'serve-teams.html', 'my-serving.html']) {
   assert(manifest.includes(file), file);
   const page = new JSDOM(await readFile(path.join(root, file), 'utf8'), { url: 'https://example.test/' + file });
   assert.match(page.window.document.querySelector('meta[name="robots"]')?.content ?? '', /noindex/);
@@ -58,6 +62,15 @@ for (const file of peopleRoutes) {
 const discipleship = new JSDOM(await readFile(path.join(root, 'my-discipleship.html'), 'utf8'));
 for (const file of peopleRoutes.slice(0, 2)) assert(discipleship.window.document.querySelector(`a[href="${file}"]`));
 discipleship.window.close();
+
+const roomConfiguration = { window: {} };
+vm.runInNewContext(await readFile(path.join(root, 'assets/js/classroom-checkin-room-configuration.js'), 'utf8'), roomConfiguration);
+for (const tenantArtwork of Object.values(roomConfiguration.window.ClassroomCheckinTenantArtwork)) {
+  assert.equal(Object.hasOwn(tenantArtwork, 'rooms'), false, 'Room configuration belongs to the tenant database');
+  for (const image of [...Object.values(tenantArtwork.labelLogos), ...Object.values(tenantArtwork.screenLogos ?? {})]) {
+    assert(manifest.includes(image.slice(1)), `Unpublished classroom logo ${image}`);
+  }
+}
 // Released main pages must survive the development branch's explicit publish allowlist.
 const retiredChristmasDinnerFiles = ['christmas-dinner-2026.html', 'assets/css/christmas-dinner-2026.css', 'assets/js/christmas-dinner-2026.js'];
 for (const file of retiredChristmasDinnerFiles) assert(!manifest.includes(file), `Retired registration file stays unpublished: ${file}`);
@@ -91,6 +104,15 @@ async function inventory(dir, prefix = '') {
 assert.deepEqual(await inventory(path.join(root, 'dist')), [...manifest].sort());
 await buildSite({ root, env: { CONTEXT: 'deploy-preview' } });
 assert.deepEqual(await inventory(path.join(root, 'dist')), [...manifest, '_headers', 'robots.txt'].sort());
+// Check the original color artwork in the published build, separate from thermal labels.
+const { screenLogos } = roomConfiguration.window.ClassroomCheckinTenantArtwork['champion-life'];
+for (const [key, checksum] of Object.entries({
+  crown: '7c86029e241adef5f6ee8684205bbd7cd92c1ad44e37d8980369cce177348a03',
+  lion: 'efa157bbe3daa81cc498d060ef27497c8ae9e7f17b1f23dd0b2b174fcc5853b7',
+})) {
+  const bytes = await readFile(path.join(root, 'dist', screenLogos[key]));
+  assert.equal(createHash('sha256').update(bytes).digest('hex'), checksum, screenLogos[key]);
+}
 const blocked = await readFile(path.join(root, 'dist', configPath), 'utf8');
 assert(!blocked.includes(production.url));
 assert(!blocked.includes(production.publishableKey));
@@ -104,6 +126,38 @@ for (const file of await inventory(path.join(root, 'dist'))) {
     assert(!/sb_secret_|-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/.test(text), 'Privileged credential pattern in ' + file);
   }
 }
+
+const kidsPreview = await buildSite({ root, env: {
+  CONTEXT: 'deploy-preview', NETLIFY: 'true', HEAD: 'codex/gp-kids-checkin-full-build-20261206',
+  DEPLOY_PRIME_URL: 'https://deploy-preview-218--championlifechurch.netlify.app'
+} });
+assert.equal(kidsPreview.backend, 'isolated-preview');
+assert.match(await readFile(path.join(root, 'dist', configPath), 'utf8'), /https:\/\/eoaewbocjejdiljemoht\.supabase\.co/);
+assert.deepEqual(await inventory(path.join(root, 'dist')), [
+  ...manifest, '_headers', 'robots.txt', 'discipleship-login.html', 'staff-finish-signup.html', 'assets/js/staff-finish-signup.js',
+].sort());
+const checkInPreview = await readFile(path.join(root, 'dist/staff-classroom-check-in.html'), 'utf8');
+assert.match(checkInPreview, /id="classroom-sign-in"[^>]+href="staff-finish-signup\.html"/);
+assert.match(await readFile(path.join(root, 'dist/discipleship-login.html'), 'utf8'), /Sign in to Kids Check-In/);
+const kidsRedirects = await readFile(path.join(root, 'dist/_redirects'), 'utf8');
+assert.doesNotMatch(kidsRedirects, /^\/(?:discipleship-login|staff-finish-signup)(?:\.html|\/)?\s+\/tenant-account-legacy\.html/m);
+assert.match(kidsRedirects, /^\/staff-finish-signup \/staff-finish-signup\.html 200$/m);
+assert.match(kidsRedirects, /^\/staff-finish-signup\/ \/staff-finish-signup\.html 200$/m);
+const passwordHeaders = await readFile(path.join(root, 'dist/_headers'), 'utf8');
+assert.match(passwordHeaders, /\/staff-finish-signup\.html\n  Cache-Control: no-store\n  Referrer-Policy: no-referrer\n/);
+assert.match(passwordHeaders, /\/staff-finish-signup\n  Cache-Control: no-store\n  Referrer-Policy: no-referrer\n/);
+
+// The combined walkthrough uses intercepted requests and disposable local SQL.
+// Even a copied preview URL must not bind it to the #218 account project.
+const combined = await buildSite({ root, env: {
+  CONTEXT: 'deploy-preview', NETLIFY: 'true', HEAD: 'codex/gp-family-hub-combined-20261215',
+  DEPLOY_PRIME_URL: 'https://deploy-preview-218--championlifechurch.netlify.app',
+} });
+assert.equal(combined.backend, 'blocked');
+assert.equal(await readFile(path.join(root, 'dist', configPath), 'utf8'), blocked);
+assert.equal(await readFile(path.join(root, 'dist/_redirects'), 'utf8'), kidsRedirects);
+assert.equal(await readFile(path.join(root, 'dist/_headers'), 'utf8'), passwordHeaders);
+assert.equal(await readFile(path.join(root, 'dist/staff-classroom-check-in.html'), 'utf8'), checkInPreview);
 
 // Hostile/unlisted files stay out, invalid manifests and symlinks cannot escape the root.
 const fixture = await mkdtemp(path.join(os.tmpdir(), 'champion-site-build-'));

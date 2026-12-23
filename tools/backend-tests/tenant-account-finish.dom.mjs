@@ -93,6 +93,7 @@ async function open(suffix, options = {}) {
   const context = createContext({ window, document, location, history, URL, URLSearchParams, atob, localStorage: storage,
     crypto: { randomUUID } });
   runInContext(routing, context);
+  runInContext(source('assets/js/tenant-account-password.js'), context);
   runInContext(finish, context);
   await setImmediate();
   const element = id => document.getElementById(id);
@@ -167,9 +168,22 @@ async function open(suffix, options = {}) {
   assert.deepEqual(magic.events.at(-1), ['navigate', '/my-discipleship.html']);
 
   const signup = await open(`/finish?type=signup&token_hash=${tokenHash}`);
-  assert.equal(signup.element('finish-password-form').hidden, true);
-  assert.deepEqual(signup.events.map(event => event[0]), ['verify', 'retain', 'navigate']);
+  assert.equal(signup.element('finish-password-form').hidden, false);
+  await setImmediate();
+  assert.deepEqual(signup.events.map(event => event[0]), ['verify']);
+  await signup.submit('Password for a new member');
+  assert.deepEqual(signup.events.map(event => event[0]), ['verify', 'password', 'retain', 'navigate']);
   assert.deepEqual(signup.events.at(-1), ['navigate', `${base}/home`]);
+
+  const setup = await open(`/finish?setup=1&type=magiclink&token_hash=${tokenHash}`);
+  assert.equal(setup.element('finish-password-form').hidden, false);
+  await setup.submit('Password for an existing account');
+  assert.deepEqual(setup.events.map(event => event[0]), ['verify', 'password', 'retain', 'navigate']);
+  for (const suffix of ['/finish?setup=1', '/finish?setup=0', `/finish?setup=1&setup=1&type=magiclink&token_hash=${tokenHash}`]) {
+    const invalid = await open(suffix);
+    assert.deepEqual(invalid.events, []);
+    assert.equal(invalid.element('finish-password-form').hidden, true);
+  }
 
   const flowId = 'a'.repeat(32);
   const code = randomUUID();

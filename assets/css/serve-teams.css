@@ -1,0 +1,97 @@
+/* The schedule uses the staff shell and its tokens, including on first sign-in. */
+.serve-main :is(h1,h2,h3,h4,p) { margin-block: 0; }
+.serve-main label { display: grid; gap: .3rem; min-width: 0; }
+.serve-main button, .serve-main select { max-width: 100%; }
+.serve-main input, .serve-main select, .serve-main textarea { width: 100%; min-width: 0; }
+.serve-main textarea { resize: vertical; }
+.serve-main input[type="checkbox"] { margin: 0; width: 1.1rem; min-height: 1.1rem; accent-color: var(--staff-gold); }
+.serve-main .serve-check { display: flex; align-items: center; gap: .55rem; font-weight: 500; }
+.serve-main button.serve-primary { background: var(--staff-gold); border-color: var(--staff-gold); color: #16130d; }
+.serve-main button.serve-primary:hover { background: #f1d296; }
+.serve-main .serve-title { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; margin-bottom: 1.5rem; }
+.serve-main .serve-status { margin-block: .8rem; color: var(--staff-muted); line-height: 1.45; }
+.serve-status:empty { display: none; }
+.serve-status[data-error] { color: #ffbaba; }
+.serve-sections { display: flex; gap: .4rem; margin-block: 1.6rem 1.2rem; flex-wrap: wrap; }
+.serve-sections button[aria-current], .serve-toggle button[aria-pressed="true"] { color: #f3d9a2; background: #282319; border-color: #a58449; }
+.team-serving-controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: 1rem; }
+.serve-main .team-serving-controls label { display: grid; margin: 0; }
+.serve-main .campaign-panel > h2 { margin-bottom: 1rem; }
+.serve-main .campaign-step { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; padding-block: 1rem; }
+.serve-main .campaign-step h3 { flex: 1 1 13rem; }
+.serve-main .campaign-step time { color: var(--staff-muted); margin-right: .6rem; }
+.serve-main .campaign-step > button { margin: 0; padding-inline: .75rem; }
+.serve-main .campaign-step > p { flex-basis: 100%; order: 1; color: #f3d9a2; }
+.serve-main .campaign-step form { flex-basis: 100%; order: 2; }
+.serve-main .campaign-step .staff-status { color: var(--staff-muted); }
+.serve-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+.serve-panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: .9rem; padding: clamp(.85rem, 2.4vw, 1.35rem); background: var(--staff-panel); border: 1px solid var(--staff-line); border-radius: .9rem; }
+.serve-toolbar { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: .8rem; }
+.serve-toolbar h2 { padding-block: .48rem; }
+.serve-actions, .serve-toggle { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; }
+.serve-controls { min-width: 0; display: flex; flex-wrap: wrap; align-items: end; gap: .8rem; }
+.serve-controls label { min-width: min(11rem, 100%); }
+.serve-calendar-scroll { overflow-x: auto; }
+.serve-calendar-scroll:focus-visible { outline-offset: -3px; }
+.serve-calendar { display: grid; grid-template-columns: repeat(7, minmax(6.55rem, 1fr)); gap: 1px; background: var(--staff-line); border: 1px solid var(--staff-line); min-width: 46.5rem; }
+.serve-weekday { padding: .58rem; text-align: center; background: var(--staff-raised); color: var(--staff-muted); font-size: .8rem; font-weight: 680; }
+.serve-day { display: flex; flex-direction: column; gap: .42rem; min-height: 4.55rem; padding: .38rem; background: var(--staff-panel); }
+.serve-day[data-outside] { background: var(--staff-bg); }
+.serve-day[data-outside] > time { color: #969da6; }
+.serve-day > time { align-self: start; padding-inline: .25rem; color: var(--staff-muted); font-size: .82rem; font-weight: 700; }
+.serve-day > time[aria-current="date"] { color: var(--staff-gold); background: var(--staff-raised); border-radius: .28rem; }
+.serve-day button { display: grid; min-width: 0; overflow-wrap: anywhere; justify-content: start; gap: .12rem; padding: .4rem; text-align: start; line-height: 1.25; font-weight: 520; }
+.serve-day button[aria-pressed="true"] { color: var(--staff-gold); border-color: var(--staff-gold); background: #282319; }
+.serve-day button strong { font-size: .83rem; }
+.serve-day button span { font-size: .72rem; overflow-wrap: anywhere; }
+.serve-muted { color: var(--staff-muted); }
+.serve-team-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 21rem), 1fr)); gap: .75rem; }
+.serve-team-card { display: grid; align-content: start; gap: .65rem; padding: .9rem; border: 1px solid var(--staff-line); border-radius: .65rem; }
+.serve-team-card > header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; }
+.serve-requirement { color: var(--staff-muted); font-size: .88rem; overflow-wrap: anywhere; }
+.serve-position { display: grid; gap: .45rem; padding-block-start: .6rem; border-top: 1px solid var(--staff-line); }
+.serve-position h4, .serve-roster-item { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .3rem .6rem; }
+.serve-count { color: var(--staff-muted); font-size: .8rem; font-weight: 500; }
+.serve-roster-list { list-style: none; display: grid; gap: .35rem; padding: 0; margin: 0; }
+.serve-roster-item { padding: .3rem .42rem; background: var(--staff-raised); border-radius: .38rem; overflow-wrap: anywhere; }
+.serve-badge { padding: .14rem .4rem; border-radius: .35rem; font-size: .74rem; font-weight: 670; white-space: nowrap; }
+.serve-badge[data-state="confirmed"] { color: #205036; background: #e2f4e9; }
+.serve-badge[data-state="pending"] { color: #654900; background: #fff0c0; }
+.serve-badge[data-state="declined"] { color: #702338; background: #f9e5ec; }
+.serve-form { display: grid; gap: .7rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); align-items: end; }
+.serve-form .serve-full { grid-column: 1 / -1; }
+.serve-form button { justify-self: start; }
+.serve-warning { color: #714400; background: #fff4d8; border: 1px solid #eecb84; border-radius: .55rem; padding: .7rem; }
+.serve-warning ul, .serve-needs ul { margin: .35rem 0 0; padding-inline-start: 1.2rem; }
+.serve-inline-form { display: grid; gap: .62rem; align-content: start; }
+.serve-inline-form select { min-width: 0; }
+.serve-inline-form button { justify-self: start; }
+.serve-setup-layout { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 25rem), 1fr)); gap: .95rem; align-items: start; }
+.serve-setup-layout details { border: 1px solid var(--staff-line); border-radius: .6rem; padding: .6rem .75rem; }
+.serve-main summary { color: var(--staff-gold); cursor: pointer; font-weight: 680; }
+.serve-main details[open] > form { margin-top: .7rem; }
+.serve-needs { display: grid; gap: .65rem; padding-block: .6rem; border-top: 1px solid var(--staff-line); }
+.serve-dialog { background: var(--staff-panel); width: min(50rem, calc(100vw - 2rem)); padding: 1.1rem; border: 1px solid var(--staff-line); border-radius: .75rem; color: var(--campaign-ink); }
+.serve-dialog::backdrop { background: #0009; }
+.serve-dialog-actions { display: flex; flex-wrap: wrap; justify-content: end; gap: .5rem; margin-bottom: .8rem; }
+.serve-print-roster { display: grid; gap: .9rem; }
+.serve-print-roster .serve-position { break-inside: avoid; }
+
+@media (max-width: 39rem) {
+  .serve-main .serve-title { align-items: start; }
+  .serve-toolbar { align-items: start; flex-direction: column; }
+  .serve-main .campaign-step time { flex-basis: 100%; }
+  .serve-main .campaign-step > button { flex: 1; }
+  .serve-main .campaign-step > p { order: 0; }
+  .serve-calendar { grid-template-columns: repeat(7, minmax(6rem, 1fr)); min-width: 43rem; }
+}
+
+@media print {
+  .serve-main:has(.serve-dialog[open]) > :not(.serve-dialog) { display: none; }
+  .staff-portal .campaign-shell { display: block; }
+  .serve-main { padding: 0; }
+  .serve-dialog, .serve-dialog h4, .serve-count, .serve-roster-item { background: white; color: black; }
+  .serve-dialog { position: static; width: auto; max-width: none; max-height: none; padding: 0; margin: 0; border: 0; overflow: visible; }
+  .serve-dialog::backdrop, .serve-dialog-actions { display: none; }
+  .serve-badge { border: 1px solid currentColor; }
+}

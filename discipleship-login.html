@@ -96,10 +96,11 @@
 
   function showMessage(type,text){msg.className='auth-message show '+type;msg.textContent=text}
   function clearMessage(){msg.className='auth-message';msg.textContent=''}
-  function goNext(){
+  async function goNext(){
     if(redirected) return;
     redirected=true;
     try { sessionStorage.removeItem('championlife-auth-next'); } catch (_) {}
+        try { await window.ChampionLifeAuth.getOutreachRegistration('minden_la_2026'); } catch (_e) {}
     location.href = sanitizeNext(next);
   }
 
