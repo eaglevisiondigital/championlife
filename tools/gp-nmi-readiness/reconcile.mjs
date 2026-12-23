@@ -33,11 +33,11 @@ funds.set(prefix + '47', {
 for (const [id, accounting_code, code, label, designation] of [
   ['7777a1a0-d6b9-4d6c-91c4-7d50c2b2e432','1211','general-offering','General Offering','online'],
   ['e8578693-9190-45b3-bb37-8ab354393313','1212','tithe','Tithe','online'],
-  ['a4de7e43-5ec3-4841-ba3d-0954fbb39f0f','21132','outreach-monthly-partner','Outreach Monthly Partner','sowgo-outreach'],
-  ['c93bd4fe-a42c-4d37-bfa5-e98e3c32e9b1','21131','outreach-one-time-offering','Outreach One-Time','sowgo-outreach'],
+  ['a4de7e43-5ec3-4841-ba3d-0954fbb39f0f','21132','outreach-monthly-partner','SowGo Outreach Monthly Partner','sowgo-outreach'],
+  ['c93bd4fe-a42c-4d37-bfa5-e98e3c32e9b1','21131','outreach-one-time-offering','SowGo Outreach One Time','sowgo-outreach'],
   ['7b80c46d-59a8-4b7e-a014-cd2152a92257','1217','guest-minister','Guest Minister','online'],
-  [prefix+'43','1214','kids',"Children's",'kids'],
-  [prefix+'42','1215','youth','Youth','youth'],
+  [prefix+'43','1214','kids','Champion Kids','kids'],
+  [prefix+'42','1215','youth','Champion Youth','youth'],
   ['da98dae1-f618-482c-935d-b963410dd935','4144','st-thomas-mission-trip','St Thomas Missions Payments','sowgo-outreach'],
   ['e792febc-942f-4aca-8c03-6b83e5cb34b3',null,'greece-lebanon-trip','Support for Greece/Lebanon Trip','sowgo-outreach'],
 ]) {

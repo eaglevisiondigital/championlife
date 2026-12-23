@@ -13,12 +13,12 @@ const checkout = target.origin + '/nmi-giving.html?organization=' + target.organ
 const assets = new Set(['/nmi-giving.html', '/assets/css/giving.css', '/assets/css/payments.css',
   '/assets/js/giving-utils.js', '/assets/js/champion-life-auth.js', '/assets/js/nmi-giving-client.js']);
 const funds = target.funds;
-const outer = ['General Offering','Tithe','Outreach','Guest Minister',"Children's",'Youth'];
+const outer = ['General Offering','Tithe','Outreach','Guest Minister','Champion Kids','Champion Youth'];
 const radioLabels = ['Monthly Partner','One-Time','Support for St Thomas','Support for Greece/Lebanon Trip'];
 const frequencies = ['Monthly','One-time','Weekly','Every 2 weeks'];
 assert.deepEqual(target.funds.map(row=>row.code),['1211','1212','21132','21131','1217','1214','1215','4144','']);
-assert.deepEqual(funds.map(row=>row.label),['General Offering','Tithe','Outreach Monthly Partner',
-  'Outreach One-Time','Guest Minister',"Children's",'Youth','St Thomas Missions Payments','Support for Greece/Lebanon Trip']);
+assert.deepEqual(funds.map(row=>row.label),['General Offering','Tithe','SowGo Outreach Monthly Partner',
+  'SowGo Outreach One Time','Guest Minister','Champion Kids','Champion Youth','St Thomas Missions Payments','Support for Greece/Lebanon Trip']);
 const eligible = funds.map(({id,label})=>({id,label,purpose:'charitable_contribution'}));
 const form = {available:true, sandbox:true, form_id:target.form, label:'Offline fixture', monthly_allowed:true,
   line_frequencies:['once','weekly','biweekly','monthly'], currency:'USD', currencies:['USD', 'CAD'], recurring_allowed:false, confirmation_ready:true, funds:eligible};
@@ -213,6 +213,17 @@ try {
     await page.getByText(/This TEST designation is unavailable/).waitFor();
   }
   console.log('PASS old seven-link server displays the approved nine for review only. Neither Query state can unlock payment on it.');
+  const priorNames={'21132':'Outreach Monthly Partner','21131':'Outreach One-Time','1214':"Children's",'1215':'Youth'};
+  const priorFunds=eligible.map((row,i)=>({...row,label:priorNames[funds[i].code] ?? row.label}));
+  for (const n of [8,9]) {
+    await start({form:{funds:priorFunds.slice(0,n)}},'&fund='+funds[2].id);
+    assert.equal(await page.locator('#donor-outreach :checked + span').textContent(),'Monthly Partner');
+    assert.equal(await page.locator('.summary li div').evaluate(el=>el.firstChild.textContent),'SowGo Outreach Monthly Partner');
+    assert.deepEqual(await page.locator('#donor-fund option').allTextContents(),outer);
+    assert(await button('Continue to secure payment').isDisabled());
+    assert.equal(scenario.sdkLoads+scenario.challenges,0);
+    assert.deepEqual(scenario.requests.map(r=>r.action),['form']);
+  }
   for (const stale of [funds,[{...eligible[0],purpose:'unknown'},...eligible.slice(1)],eligible.slice(1),eligible.toReversed(),[...eligible,{id:legacy[4],label:'Where Most Needed'}],
     [{...eligible[0],label:'Where Most Needed'},...eligible.slice(1)],[{...eligible[0],id:legacy[4]},...eligible.slice(1)]]) {
     await start({form:{funds:stale}});
@@ -319,7 +330,10 @@ try {
   await page.getByText('Select a designation and frequency for every gift.').waitFor();
   assert.deepEqual(scenario.requests.map(r=>r.action),['form']);
 
-  await start();
+  // Simulate historical receipt captions linked to the correct immutable leg.
+  await start({saleResult:value=>({...value,receipt:{...value.receipt,
+    funds:value.receipt.funds.map((row,i)=>({...row,leg_id:value.legs.find(leg=>leg.fund_id===row.fund_id).id,
+      fund:priorNames[funds[i].code] ?? row.fund}))}})});
   await page.locator('#donor-currency').selectOption('CAD');
   await page.locator('#donor-name').fill('Offline fixture');
   await page.locator('#donor-email').fill('offline@example.invalid');
@@ -344,6 +358,8 @@ try {
     expected.push({fund_id:fund.id,amount_minor:String((i+1)*100),frequency:choices[i]});
   }
   assert(await button('Add another designation').isDisabled());
+  assert.deepEqual(await page.locator('.summary li div').evaluateAll(names=>names.map(el=>el.firstChild.textContent)),
+    funds.map(f=>f.label));
   await twice(button('Continue to secure payment'));
   await button('Complete test fields').click();
   const confirmMixed=button('Confirm test gifts');
@@ -355,6 +371,8 @@ try {
   await page.locator('#nmi-save').check();
   await twice(confirmMixed);
   await page.getByText('Received CAD 45.00').waitFor();
+  assert.deepEqual(await page.locator('#nmi-giving-app li').allTextContents(),
+    funds.map((f,i)=>f.label+' — CAD '+(i+1)+'.00'));
   assert.deepEqual(scenario.requests.map(r=>r.action),['form','create','execute']);
   assert.equal(scenario.requests[1].frequency,'mixed');
   assert.deepEqual(scenario.requests[1].lines,expected);
@@ -474,7 +492,7 @@ try {
       await page.getByText('Refunded '+currency+(multiple?' 2.03':' 12.03'),{exact:true}).waitFor();
       await page.getByText('Remaining gift '+currency+(multiple?' 11.99':' 0.00')).waitFor();
       await page.getByText('General Offering — '+currency+(multiple?' 10.00':' 0.00'),{exact:true}).waitFor();
-      if (multiple) await page.getByText('Outreach One-Time — '+currency+' 1.99').waitFor();
+      if (multiple) await page.getByText('SowGo Outreach One Time — '+currency+' 1.99').waitFor();
       assert.equal(scenario.requests.filter(p=>p.action==='execute').length,1);
       if (monthly) {
         await page.getByText('General Offering — '+currency+' 12.03 monthly').waitFor();

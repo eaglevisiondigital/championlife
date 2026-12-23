@@ -221,7 +221,9 @@
       }
       const list = element('ul');
       for (const row of receipt.funds) {
-        list.append(element('li', row.fund + ' — ' + money(row.amount_minor, receipt.currency)));
+        const linked = row.leg_id ? value.legs.find(leg => leg.id === row.leg_id)?.fund_id : row.fund_id;
+        const name = fundLabels.get(linked) ?? row.fund;
+        list.append(element('li', name + ' — ' + money(row.amount_minor, receipt.currency)));
       }
       root.append(element('h2', (revised ? 'Remaining gift ' : 'Received ') + money(receipt.total_minor, receipt.currency)), list);
     }
@@ -523,7 +525,13 @@
     // Accept known prior layouts only for editing a local preview. Neither
     // the local list nor the previous API can authorize a checkout.
     const previous = [47,41,42,43,44,45,46];
-    const previewOnly = (info.funds.length === 8 && identical) ||
+    const previousTitles = new Map([
+      ['1214',"Children's"], ['1215','Youth'], ['21132','Outreach Monthly Partner'], ['21131','Outreach One-Time'],
+    ]);
+    const previousStatements = [8,9].includes(info.funds.length) && info.funds.every(({id,label,purpose},i) =>
+      id === funds[i].id && purpose === 'charitable_contribution' &&
+      label === (previousTitles.get(funds[i].code) ?? funds[i].label));
+    const previewOnly = previousStatements || (info.funds.length === 8 && identical) ||
       (info.funds.length === previous.length &&
         previous.every((n,i) => info.funds[i].id === organization.slice(0,-2) + n));
     if (!matches && !previewOnly)

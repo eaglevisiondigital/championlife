@@ -55,7 +55,7 @@ footer{margin-top:2rem;border-top:1px solid #bbcec8;padding-top:1rem;font-size:.
 ${enabled?'<p>For supervised testing only. Use synthetic donor details and approved NMI test cards.</p><a href="'+donor.replace('&','&amp;')+'">Check test availability</a>':'<p>Owner setup is pending. Payment entry is disabled. No donation can be made on this page.</p>'}
 ${enabled?'<nav aria-label="Partner pages"><a href="/give.html">Champion Life giving</a><a href="/outreach-partner.html">SowGo Outreach giving</a></nav>':''}
 <footer>Acceptance preview 237 &nbsp;·&nbsp; Build ${sha.slice(0,12)}
-${enabled?'<p><a href="/staff-giving-reports.html">Staff giving reports</a> <a href="/staff-giving-sign-in.html">Staff sign-in</a></p>':''}</footer></main></body></html>`;
+${enabled?'<p><a href="/staff-giving-reports.html">Staff giving reports</a> <a href="/staff-giving-sign-in.html">Staff sign-in</a> <a href="/staff-test-routing.html">Four-processor rehearsal</a></p>':''}</footer></main></body></html>`;
 }
 export async function buildGivingPreview({root,env,output}) {
   const {publishableKey,...config}=resolvePreview(env);
@@ -93,6 +93,17 @@ export async function buildGivingPreview({root,env,output}) {
   <img src="/assets/images/logo-gold.png" alt="Champion Life Church" width="2049" height="400">
   <span>SANDBOX · TEST 1376550</span>
 </div></header>`);
+    // A read-only rehearsal separate from donations and enrollment. Never
+    // copy the private processor inventory or any NMI key into this preview.
+    const titles=config.funds.filter(f=>f.code).map(f=>[f.code,f.label]);
+    if(titles.length!==8)throw Error('Unexpected TEST routing plan.');
+    for(const [type,dest] of [['html','staff-test-routing.html'],['css','assets/css/four-processor.css'],
+      ['js','assets/js/four-processor.js']]){
+      const path=fileURLToPath(new URL('./four-processor/preview.'+type,import.meta.url));
+      if(await realpath(path)!==path)throw Error('Unexpected rehearsal symlink.');
+      const source=await readFile(path,'utf8');
+      files[dest]=type==='js'?source.replace('/* APPROVED_TITLES */',JSON.stringify(titles)):source;
+    }
     // Generate sandbox pages, never copy the production pages or embed their payment links.
     Object.assign(files,partnerPages(donor,target.funds));
     // Publish only the staff UI. All data is fetched with a signed-in staff session.

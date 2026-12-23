@@ -34,10 +34,13 @@
         text(row.status) && (row.next_date === null || day(row.next_date)));
   };
 
-  // Older TEST report snapshots contain the former display names. Resolve
-  // these two exact code/name pairs without altering or reassigning the ledger.
+  // An older TEST snapshot may carry a prior statement title. Resolve only
+  // exact code/name pairs, leaving historical unlinked data unchanged.
   function fundTitle(code, name) {
-    if (code === '21131' && name === 'Outreach One Time Offering') return 'Outreach One-Time';
+    if (code === '1214' && ["Children's",'Kids'].includes(name)) return 'Champion Kids';
+    if (code === '1215' && name === 'Youth') return 'Champion Youth';
+    if (code === '21132' && name === 'Outreach Monthly Partner') return 'SowGo Outreach Monthly Partner';
+    if (code === '21131' && ['Outreach One Time Offering','Outreach One-Time'].includes(name)) return 'SowGo Outreach One Time';
     if (code === '4144' && name === 'St Thomas Mission Trip') return 'St Thomas Missions Payments';
     return name;
   }
@@ -123,13 +126,13 @@
       const cadence = new Map([['monthly','Monthly'],['weekly','Weekly'],['biweekly','Every 2 weeks']]);
       return table('Recurring donors', 'Amounts are per scheduled gift. Only verified payments count toward net giving.',
         [{title:'Donor ID',style:'id'},'Fund','Frequency',status,'Next date','Currency',number('Amount')],
-        data.recurring.map(r => [r.donor_id,r.fund,cadence.get(r.frequency) ?? 'Unverified',r.status,r.next_date,r.currency,BigInt(r.amount_minor)]),
+        data.recurring.map(r => [r.donor_id,fundTitle(r.fund_code,r.fund),cadence.get(r.frequency) ?? 'Unverified',r.status,r.next_date,r.currency,BigInt(r.amount_minor)]),
         'No recurring gifts are scheduled.');
     }
     return table('Failed payments and reviews',
       'These amounts are excluded from net giving. Verify the gateway result before taking any action.',
       ['Day',status,'Operation','Fund','Designation','Currency',number('Amount'),order],
-      [...data.queue].sort(newest).map(r => [r.day,r.status,r.operation,r.fund,designationTitle(r.designation),
+      [...data.queue].sort(newest).map(r => [r.day,r.status,r.operation,fundTitle(r.fund_code,r.fund),designationTitle(r.designation),
         r.currency,BigInt(r.amount_minor),r.session_id]), 'No payments need review.');
   }
 

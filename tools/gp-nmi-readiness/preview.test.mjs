@@ -96,12 +96,13 @@ try {
     const files = (await readdir(output,{recursive:true,withFileTypes:true}))
       .filter(entry=>entry.isFile()).map(entry=>join(entry.parentPath,entry.name).slice(output.length+1));
     const reports=['staff-giving-reports.html','giving-reports/index.html','giving-reports/reports.css',
-      'giving-reports/reports.js','giving-reports/source.js','staff-giving-sign-in.html'];
+      'giving-reports/reports.js','giving-reports/source.js','staff-giving-sign-in.html',
+      'staff-test-routing.html','assets/js/four-processor.js','assets/css/four-processor.css'];
     assert.deepEqual(files.sort(),[...expected,...(enabled?['assets/css/donor.css',partnerLogo,...partnerPaths.map(pageFile),...reports]:[])].sort());
     if(enabled){
       assert.equal(await read(reports[0]),await read(reports[1]));
       assert.match(await read(reports[0]),/src="\/giving-reports\/source.js"/);
-      for(const path of reports)assert.doesNotMatch(await read(path),/142b386e|960c7207|sb_secret_|service_role/i);
+      for(const path of reports)assert.doesNotMatch(await read(path),/142b386e|960c7207|sb_secret_|service_role|GP_GIVING_1370202_|\b[0-9]{13}\b/i);
     }
     assert.equal(result.files,files.length);
     assert.equal(await read('assets/js/nmi-public-giving.js'),await readFile(new URL('./donor.js',import.meta.url),'utf8'));
@@ -175,6 +176,15 @@ async function offlineBrowser(enabled,files,headers) {
           headers:{'Content-Security-Policy':csp}});
       }
       if (url.href==='https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2') return js(new URL(request.frame().url()).pathname.startsWith('/staff-giving-') ? financeSdkFixture : '');
+      if (url.href===project+'/functions/v1/gp-test-four-routes' && enabled && request.method()==='GET'){
+        const routes={1211:'Online',1212:'Online',1217:'Online',1214:'Kids',1215:'Youth',21132:'SowGo',21131:'SowGo',4144:'SowGo'};
+        const plans=[['1211','21132','1214','1215'],Object.keys(routes)].map(codes=>({
+          order:crypto.randomUUID(),legs:codes.map(code=>({code,destination:routes[code],currency:'USD',amount_minor:'100'}))
+        }));
+        return route.fulfill({headers:{'access-control-allow-origin':origin},json:{
+          simulated:true,payable:false,submissions:0,tokenizations:0,stage:'keys_required',plans
+        }});
+      }
       if (url.href===project+'/functions/v1/nmi-giving' && enabled && request.method()==='POST') {
         actions.push(request.postDataJSON());
         if(request.headers().apikey !== pub.CHAMPION_PREVIEW_SUPABASE_PUBLISHABLE_KEY) errors.push('apikey mismatch');
@@ -200,7 +210,7 @@ async function offlineBrowser(enabled,files,headers) {
       await page.getByRole('link',{name:'Check test availability'}).click();
       assert.equal(page.url(),origin+checkout);
       assert.equal(await page.locator('#donor-fund').inputValue(),general);
-      assert.deepEqual(await page.locator('#donor-fund option').allTextContents(),['General Offering','Tithe','Outreach','Guest Minister',"Children's",'Youth']);
+      assert.deepEqual(await page.locator('#donor-fund option').allTextContents(),['General Offering','Tithe','Outreach','Guest Minister','Champion Kids','Champion Youth']);
       assert.equal(await page.locator('#donor-frequency :checked').inputValue(),'monthly');
       await page.locator('#donor-frequency [value=once]').check();
       await page.getByRole('button',{name:'Add another designation'}).click();
@@ -221,6 +231,17 @@ async function offlineBrowser(enabled,files,headers) {
       await page.goto(origin+'/staff-giving-reports.html');
       await page.getByText(/Sign in through the TEST staff workspace/).waitFor();
       assert.equal(await page.locator('#report').isVisible(),false);
+      await page.goto(origin+'/');
+      await page.getByRole('link',{name:'Four-processor rehearsal'}).click();
+      await page.getByText(/Waiting for the merchant keys/).waitFor();
+      assert.equal(await page.locator('li').count(),4);
+      assert.equal(await page.locator('input,form,iframe').count(),0);
+      await page.getByRole('button',{name:'All eight funds'}).click();
+      assert.equal(await page.locator('li').count(),8);
+      for(const {label,code} of funds.filter(r=>r.code))
+        assert.equal(await page.locator('li').filter({hasText:label+'Fund '+code}).count(),1);
+      await page.goto(origin+'/staff-giving-reports.html');
+      await page.getByText(/Sign in through the TEST staff workspace/).waitFor();
       await verifyFinance(page,alternate);
       assert.deepEqual(actions,[{action:'form',organization_id:organization,form_id:form}]);
     } else {
@@ -268,6 +289,8 @@ async function verifyPartnerPages(page,actions) {
         assert.equal(await page.locator('#donor-fund').inputValue(),'outreach');
         assert.equal(await page.locator('#donor-outreach :checked').inputValue(),fund);
         assert.equal(await page.locator('#donor-outreach :checked + span').textContent(),frequency==='monthly'?'Monthly Partner':'One-Time');
+        assert.equal(await page.locator('.summary li div').evaluate(el=>el.firstChild.textContent),
+          frequency==='monthly' ? 'SowGo Outreach Monthly Partner' : 'SowGo Outreach One Time');
       }
       assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
       assert.deepEqual(actions,[{action:'form',organization_id:organization,form_id:form}]);

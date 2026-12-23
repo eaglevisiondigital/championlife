@@ -338,6 +338,9 @@ async function checkGeneralFund(routes) {
         'guest-minister','kids','youth','st-thomas-mission-trip','greece-lebanon-trip'][i]})),
   ];
   assert.equal(expected.length,10);
+  assert.deepEqual(funds.map(f=>f.label),['General Offering','Tithe','SowGo Outreach Monthly Partner',
+    'SowGo Outreach One Time','Guest Minister','Champion Kids','Champion Youth','St Thomas Missions Payments',
+    'Support for Greece/Lebanon Trip']);
   const matrix=['USD','CAD'].flatMap(currency=>expected.map((f,i)=>({
     currency,lines:[line(currency==='USD' && f.code ? f.code : f.slug,String(500+i))],
   })));
@@ -357,7 +360,8 @@ async function checkGeneralFund(routes) {
     const processor_id=fund.dest===34 ? 'ccprocessorb' : 'ccprocessora';
     const proof_reference='DT-20261217-NMI-1376550-'+(fund.dest===34 ? '8548095' : '8548094');
     assert.deepEqual(bindings.find(b=>b.fund_id===fund_id), {
-      fund_id,code:fund.slug,accounting_code:fund.code ?? '',name:fund.code==='1214'?'Kids':fund.label,
+      fund_id,code:fund.slug,accounting_code:fund.code ?? '',name:fund.label,
+      purpose:({31:'online',32:'youth',33:'kids',34:'sowgo-outreach'})[fund.dest],
       destination:fixtureId(fund.dest),route_id:fixtureId(fund.dest===34 ? 24 : 21),processor_id,proof_reference,
     });
     gateway.events.push({kind:'settled_sale',event_id:transaction_id,transaction_id,order_id,processor_id,
@@ -407,15 +411,15 @@ async function checkGeneralFund(routes) {
   const wrongRoute=structuredClone(gateway);
   wrongRoute.events[0].processor_id='ccprocessorb';
   assert.equal(reconcile(plan,wrongRoute,ledger,matrix).status,'HOLD');
-  // Even identical gateway and ledger amounts under A cannot establish a valid 4144 gift.
-  for (const currency of ['USD','CAD']) {
+  // Even identical gateway and ledger amounts under A cannot establish a valid Outreach trip gift.
+  for (const currency of ['USD','CAD']) for (const fund of [expected[8],expected[9]]) {
     const churchOnly=structuredClone({gateway,ledger});
-    const stThomas=churchOnly.ledger.legs.find(l=>l.currency===currency && l.fund_id===expected[8].id);
-    Object.assign(stThomas,routes.online);
-    churchOnly.gateway.events.find(e=>e.transaction_id===stThomas.provider_reference).processor_id='ccprocessora';
+    const outreachTrip=churchOnly.ledger.legs.find(l=>l.currency===currency && l.fund_id===fund.id);
+    Object.assign(outreachTrip,routes.online);
+    churchOnly.gateway.events.find(e=>e.transaction_id===outreachTrip.provider_reference).processor_id='ccprocessora';
     assert.equal(reconcile(plan,churchOnly.gateway,churchOnly.ledger,matrix).status,'HOLD');
   }
-  console.log('PASS 1214 Champion Kids and 1215 Champion Youth kept separate on TEST A. USD/CAD 4144 requires SowGo TEST B. Swaps and church misroutes held.');
+  console.log('PASS 1214 Champion Kids and 1215 Champion Youth kept separate on TEST A. USD/CAD 4144 and Greece/Lebanon require SowGo TEST B. Swaps and church misroutes held.');
   const lines=expected.map(f=>line(f.slug,'500'));
   const checkout = lines => makePlan(routes,start_at,end_at,mode,[{currency:'USD',lines}]);
   assert.equal(checkout(lines.slice(1)).checkouts[0].length,9);

@@ -13,9 +13,11 @@ with bounds as (
     and a.merchant_reference='1376550' and g.nonsecret_account_reference=a.merchant_reference
     and not a.enabled and a.last_verified_at is not null and b.start_at < b.end_at
 ), bindings as (
-  -- Five historical funds and nine donor identities, including the unassigned trip. The receipt label
-  -- Children's belongs to the Kids record. Its frozen internal label is Kids.
+  -- Five historical funds and nine donor identities, including the unassigned trip.
+  -- The eight assigned records must retain their exact current statement titles.
   select fund::uuid as fund_id, code, accounting_code, name,
+    case dest when 31 then 'online' when 32 then 'youth'
+      when 33 then 'kids' when 34 then 'sowgo-outreach' end as purpose,
     '7fd20a07-1839-40fb-a852-3a99dd2cbb'||dest as destination,
     ('7fd20a07-1839-40fb-a852-3a99dd2cbb'||route)::uuid as route_id,
     case when route=21 then 'ccprocessora' else 'ccprocessorb' end as processor_id,
@@ -29,11 +31,11 @@ with bounds as (
     ('7fd20a07-1839-40fb-a852-3a99dd2cbb47','8a7f8c3e-01b5-455d-87f6-fc6c0d1d8e0a','','Where Most Needed',31,21),
     ('7777a1a0-d6b9-4d6c-91c4-7d50c2b2e432','general-offering','1211','General Offering',31,21),
     ('e8578693-9190-45b3-bb37-8ab354393313','tithe','1212','Tithe',31,21),
-    ('a4de7e43-5ec3-4841-ba3d-0954fbb39f0f','outreach-monthly-partner','21132','Outreach Monthly Partner',34,24),
-    ('c93bd4fe-a42c-4d37-bfa5-e98e3c32e9b1','outreach-one-time-offering','21131','Outreach One-Time',34,24),
+    ('a4de7e43-5ec3-4841-ba3d-0954fbb39f0f','outreach-monthly-partner','21132','SowGo Outreach Monthly Partner',34,24),
+    ('c93bd4fe-a42c-4d37-bfa5-e98e3c32e9b1','outreach-one-time-offering','21131','SowGo Outreach One Time',34,24),
     ('7b80c46d-59a8-4b7e-a014-cd2152a92257','guest-minister','1217','Guest Minister',31,21),
-    ('7fd20a07-1839-40fb-a852-3a99dd2cbb43','kids','1214','Kids',33,21),
-    ('7fd20a07-1839-40fb-a852-3a99dd2cbb42','youth','1215','Youth',32,21),
+    ('7fd20a07-1839-40fb-a852-3a99dd2cbb43','kids','1214','Champion Kids',33,21),
+    ('7fd20a07-1839-40fb-a852-3a99dd2cbb42','youth','1215','Champion Youth',32,21),
     ('da98dae1-f618-482c-935d-b963410dd935','st-thomas-mission-trip','4144','St Thomas Missions Payments',34,24),
     ('e792febc-942f-4aca-8c03-6b83e5cb34b3','greece-lebanon-trip','','Support for Greece/Lebanon Trip',34,24)
   ) as routes(fund,code,accounting_code,name,dest,route)
@@ -57,12 +59,13 @@ with bounds as (
     ln.id as line_id, ln.fund_id, r.processor_id, p.proof_reference,
     (l.route_snapshot->>'gateway_id'=t.gateway_id::text and l.route_snapshot->>'environment'='sandbox'
       and l.route_snapshot->>'provider'='nmi' and l.route_snapshot->>'fund_id'=ln.fund_id::text
-      and l.route_snapshot->>'fund_label'=b.name and exists (
+      and exists (
         select from public.giving_funds f where f.organization_id=t.organization_id
-          and f.id=ln.fund_id and f.destination_id::text=b.destination and f.code=b.code and f.name=b.name
-          and (f.accounting_code=b.accounting_code or (
-            -- Historical TEST rehearsals predate all eight assignments.
-            b.code in ('kids','youth') and f.accounting_code='' and not exists (
+          and f.id=ln.fund_id and f.destination_id::text=b.destination and f.code=b.code
+          and l.route_snapshot->>'fund_label'=f.name
+          and ((f.accounting_code=b.accounting_code and f.name=b.name) or (
+            -- Only the original unassigned rehearsal may use its historical Kids and Youth labels.
+            (b.code,f.name) in (('kids','Kids'),('youth','Youth')) and f.accounting_code='' and not exists (
               select from public.giving_funds a where a.organization_id=t.organization_id and a.accounting_code<>''))))
       and l.route_snapshot->>'destination_id'=b.destination and l.route_snapshot->>'external_processor_id'=b.processor_id
       and l.route_snapshot->>'processor_revision'=gr.revision::text
@@ -74,10 +77,7 @@ with bounds as (
       and p.merchant_reference=t.merchant_reference and p.proof_reference=b.proof_reference
       and r.proof_reference=b.proof_reference and r.route_id=b.route_id and r.processor_id=b.processor_id
       -- A shared TEST processor cannot prove the destination by itself.
-      and d.purpose=case b.code when 'kids' then 'kids' when 'youth' then 'youth'
-        when 'sowgo-outreach' then 'sowgo-outreach' when 'outreach-monthly-partner' then 'sowgo-outreach'
-        when 'outreach-one-time-offering' then 'sowgo-outreach' when 'st-thomas-mission-trip' then 'sowgo-outreach'
-        else 'online' end
+      and d.purpose=b.purpose
       and d.processor_route_id=r.route_id and not d.active
       and gr.environment='sandbox' and gr.external_processor_id=r.processor_id
       -- Routes retain their USD default. The frozen leg selects presentment currency.
