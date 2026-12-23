@@ -96,7 +96,11 @@ async function inspect(page,path,width,output) {
     assert.equal(label,i===0?'Give monthly':'Make a one-time gift');
     assert.equal(await link.getAttribute('aria-describedby'),'details');
     const destination = await link.evaluate(a=>a.href);
-    assert.equal(destination,origin+checkout+'&frequency='+frequency+'&fund='+(church?general:sowgo[i]));
+    // Netlify rewrites the local .html href on deploy. Keep scope, frequency,
+    // fund, origin and every other URL component exact in both forms.
+    const expected = origin+checkout+'&frequency='+frequency+'&fund='+(church?general:sowgo[i]);
+    assert([expected,expected.replace('/nmi-giving.html?', '/nmi-giving?')].includes(destination),
+      'Wrong checkout, frequency or designation on '+path);
     choices.push({label,frequency,code:church?'1211':['21132','21131'][i],destination});
   }
   const screenshot = tidy(path).slice(1)+'-'+width+'.png';
