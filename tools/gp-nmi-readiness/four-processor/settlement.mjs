@@ -1,8 +1,8 @@
 // TEST 1370202 only. No credentials or network. Compare a complete, redacted
 // single-checkout interval. This tool can never approve a checkout or switch.
 import {createHash} from 'node:crypto';
-import {constants,openSync,closeSync,fstatSync,readFileSync} from 'node:fs';
-import {join} from 'node:path';
+import {constants,openSync,closeSync,fstatSync,readFileSync,realpathSync} from 'node:fs';
+import {join,sep} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {merchant,plan,reconcile} from './plan.mjs';
 
@@ -17,7 +17,8 @@ const sha=x=>createHash('sha256').update(x).digest('hex');
 const simulated=x=>/^(?:fixture|synthetic|mock|sample)(?:[-_]|$)/i.test(x);
 const fields=(x,keys)=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).length===keys.length&&
   keys.every(k=>Object.hasOwn(x,k));
-const iso=x=>typeof x==='string' && Number.isFinite(Date.parse(x)) && new Date(x).toISOString()===x;
+const iso=x=>typeof x==='string' && /^[0-9]{4}-/.test(x) &&
+  Number.isFinite(Date.parse(x)) && new Date(x).toISOString()===x;
 const unique=rows=>new Set(rows).size===rows.length;
 class Hold extends Error {}
 function need(ok,where){if(!ok)throw new Hold(where)}
@@ -43,7 +44,7 @@ export const columns='merchant_id,test_mode,processor_id,transaction_id,order_id
 
 // The partner report does not know the platform order or fund code. Join by
 // the gateway order ID and transaction ID. Never infer order from row position.
-function parsePartner(raw,review) {
+function parsePartner(raw,review,claimedAt) {
   const rows=bytes(raw).replace(/\r\n/g,'\n').replace(/\n$/,'').split('\n');
   need(rows.shift()===columns && rows.length>=4 && rows.length<=8,'partner header or row count');
   const counts=new Map();
@@ -53,7 +54,7 @@ function parsePartner(raw,review) {
     need(id===merchant && mode==='TEST' && action==='sale' && status==='settled' &&
       currency==='USD' && /^(?:[1-9][0-9]{0,3})\.[0-9]{2}$/.test(amount) &&
       providerId(batch) && providerId(transaction) && uuid(reference) &&
-      iso(at) && at>=review.start && at<review.end,'partner transaction');
+      iso(at) && Date.parse(at)>=Date.parse(claimedAt) && Date.parse(at)<Date.parse(review.end),'partner transaction');
     counts.set(processor,(counts.get(processor)||0)+1);
     return {reference,transaction,processor,currency,amount_minor:amount.replace('.',''),batch};
   });
@@ -70,16 +71,23 @@ const result=(status,extra={})=>({status,merchant,authorized:false,payable:false
 
 // Production of the evidence is independent. Only hashes, counts and redacted
 // records enter here. The caller must retain and review the original sources.
-export async function compare(map,review,files,{fixture=false}={}) {
+export async function compare(map,review,files,{fixture=false,claim}={}) {
   try {
     need(fields(review,['mode','merchant','testMode','order','complete','start','end','processorRows','digests']) &&
       review.mode===(fixture?'synthetic_fixture':'independent_test') && scoped(review,review.order) && uuid(review.order) &&
       review.complete===true && iso(review.start) && iso(review.end) &&
-      review.start<review.end && Date.parse(review.end)<=Date.now(),'closed review interval');
+      Date.parse(review.start)<Date.parse(review.end) && Date.parse(review.end)<=Date.now(),'closed review interval');
+    // Read this export separately from the six evidence files. Match the
+    // order frozen before tokenization and the original database joins.
+    need(fields(claim,['merchant','mode','order','claimedAt','orderSha256','legs']) &&
+      claim.merchant===merchant && claim.mode===review.mode && claim.order===review.order &&
+      iso(claim.claimedAt) && Date.parse(review.start)<=Date.parse(claim.claimedAt) &&
+      Date.parse(claim.claimedAt)<Date.parse(review.end),'checkout claim or time');
     need(fields(review.digests,names) && fields(files,names) &&
       names.every(k=>files[k] instanceof Uint8Array && sha(files[k])===review.digests[k]),'file fingerprints');
     const [order,browser,sales,queries,ledger]=names.slice(0,5).map(k=>record(files[k]));
-    const records=parsePartner(files['partner.csv'],review);
+    const records=parsePartner(files['partner.csv'],review,claim.claimedAt);
+    need(claim.orderSha256===sha(JSON.stringify(order)),'order differs from pre-tokenization claim');
     need(fields(order,['merchant','mode','order','legs']) && order.merchant===merchant &&
       order.mode==='test_only' && order.order===review.order && Array.isArray(order.legs) &&
       order.legs.length===records.length,'frozen order');
@@ -107,6 +115,9 @@ export async function compare(map,review,files,{fixture=false}={}) {
     const book=keyed(ledger,[...scope,...shared,'code','posting','status'],'ledger coverage');
     const statement=keyed(records,[...shared,'batch'],'partner coverage');
     need(ledger.every(x=>uuid(x.posting))&&unique(ledger.map(x=>x.posting)),'duplicate posting');
+    const saved=keyed(claim.legs,['reference','transaction','posting'],'claim coverage');
+    need(unique([order.order,...legs.map(x=>x.reference),...ledger.map(x=>x.posting)]) &&
+      ledger.every(x=>!ledger.some(y=>y.transaction.toLowerCase()===x.posting)),'overlapping record IDs');
     const first=log.get(legs[0].reference)?.transaction;
     const matched=[];
     for(const [i,leg] of legs.entries()) {
@@ -116,6 +127,8 @@ export async function compare(map,review,files,{fixture=false}={}) {
         (i===0?s.method==='token'&&s.initial===null:s.method==='vault'&&s.initial===first),'token or Vault chain');
       need(q.merchant===merchant&&q.testMode===true&&q.status==='settled'&&same(q,s,shared),'settled Query');
       need(scoped(p,leg.order)&&p.code===leg.code&&p.status==='posted'&&same(p,s,shared),'fund posting');
+      const prior=saved.get(leg.reference);
+      need(prior && same(prior,p,['reference','transaction','posting']),'original transaction and posting');
       need(same(a,s,shared),'independent transaction');
       // MID is established by the approved route map. It is not a field in
       // the partner action file and cannot independently prove bank funding.
@@ -131,10 +144,12 @@ export async function compare(map,review,files,{fixture=false}={}) {
 if(process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url){
   let r=result('HOLD',{check:'missing or invalid evidence'});
   try{
-    const [mapPath,folder]=process.argv.slice(2);
-    need(process.argv.length===4,'arguments');
+    const [mapPath,folder,claimPath]=process.argv.slice(2);
+    need(process.argv.length===5,'separate database claim required');
+    need(!realpathSync(claimPath).startsWith(realpathSync(folder)+sep),'claim inside evidence directory');
+    const claim=record(local(claimPath));
     r=await compare(JSON.parse(bytes(local(mapPath))),record(local(join(folder,'review.json'))),
-      Object.fromEntries(names.map(name=>[name,local(join(folder,name))])));
+      Object.fromEntries(names.map(name=>[name,local(join(folder,name))])),{claim});
   }catch{}
   console.log(JSON.stringify(r));
   process.exitCode=r.status==='HOLD'?2:0;

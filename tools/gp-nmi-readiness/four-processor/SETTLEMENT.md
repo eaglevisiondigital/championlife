@@ -9,9 +9,26 @@ Use Node 22 or later in `tools/gp-nmi-readiness/four-processor`. Supply the prev
 ```sh
 node verify.mjs "$PRIVATE_MAP"
 node settlement.test.mjs "$PRIVATE_MAP"
+TEST_POSTGRES_BIN="$(pg_config --bindir)" node claims.test.mjs "$PRIVATE_MAP"
 ```
 
 The local fixture engine records an empty, exclusively created file for the order before the first simulated token request. Retain the same private scratch directory across all restarts of a rehearsal. The tests dispose of their own synthetic store at the end. Changing computers or replacing this store loses replay protection. A real checkout requires transactionally enforced database claims before dispatch and a recovery path for unknown results.
+
+The PostgreSQL test runs on a disposable local cluster with TCP disabled. It checks competing clients, committed order and leg reservations, interrupted work and conflicting settlement IDs. It uses synthetic routes in CI. The optional private map adds a local comparison against the approved planner. No credential, token, Vault ID, actual payment, delivery or Supabase operation is involved. Never install the fixture SQL on a hosted database.
+
+## Collect the database claim independently
+
+Before tokenization, the server must reserve the checkout and order exactly once and record the SHA-256 of the UTF-8 compact `JSON.stringify` of the validated plan, preserving key order. Save the reservation timestamp in UTC milliseconds. Require one database claim per leg before dispatch. An unknown result holds all subsequent work until independent recovery and review. A fresh order ID cannot renew an already claimed checkout.
+
+After settlement, export the original database claim through a separate read. Save it **outside** the evidence directory. Keep the original database observation with the reviewer. The export has exactly these fields.
+
+| Field | Required value |
+|---|---|
+| `merchant`, `mode`, `order` | Strings `1370202`, `independent_test` and the original order UUID |
+| `claimedAt`, `orderSha256` | Time of reservation and original lowercase digest stored before tokenization |
+| `legs` | One object per original leg with `reference`, `transaction` and `posting` from the independently observed reservation, settlement and ledger joins |
+
+A newly calculated digest from the evidence folder cannot substitute for that stored observation. A separate file alone cannot establish provenance. If the database does not have a durable, independently verifiable claim, keep the result on HOLD. The fixture cannot supply this proof.
 
 ## Reconcile one future supervised order
 
@@ -30,10 +47,10 @@ Collect the six redacted sources below independently. Field names describe a nor
 merchant_id,test_mode,processor_id,transaction_id,order_id,action_type,status,currency,amount,posted_at,batch_id
 ```
 
-Record the separately reviewed `review.json` with mode `independent_test`, merchant `1370202`, testMode true, order, complete true, UTC start inclusive and end exclusive, processorRows keyed by the four actual processor IDs and digests keyed by the six filenames. Use SHA-256 of each exact byte sequence. Retain independent source evidence so that a reviewer can check provenance. Use strings for amounts and identifiers, numbers for counts and booleans for flags. Save compact JSON or two-space indentation without duplicate keys.
+Record the separately reviewed `review.json` with mode `independent_test`, merchant `1370202`, testMode true, order, complete true, four-digit UTC years, start inclusive and end exclusive, including the claim and all subsequent settlement times, processorRows keyed by the four actual processor IDs and digests keyed by the six filenames. Use SHA-256 of each exact byte sequence. Retain independent source evidence so that a reviewer can check provenance. Use strings for amounts and identifiers, numbers for counts and booleans for flags. Save compact JSON or two-space indentation without duplicate keys.
 
 ```sh
-node settlement.mjs "$PRIVATE_MAP" "$PRIVATE_CASE"
+node settlement.mjs "$PRIVATE_MAP" "$PRIVATE_CASE" "$PRIVATE_DATABASE_CLAIM"
 ```
 
 Exit 2 means HOLD. Resolve discrepancies by independent read-back. Never dispatch another sale to repair a missing record. Exit 0 means the normalized records agree offline. It cannot establish merchant permission, bank-level settlement, signed webhook delivery, source authenticity or authorization to make a payment. A reviewer must separately check the original records and the current TEST permissions. The gate for charges and the production switch remain in force.

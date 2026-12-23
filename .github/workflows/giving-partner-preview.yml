@@ -48,3 +48,5 @@ jobs:
           path: routing-evidence/
           if-no-files-found: error
           retention-days: 14
+      - name: Test duplicate checkout and settlement claims on disposable PostgreSQL
+        run: TEST_POSTGRES_BIN="$(pg_config --bindir)" node tools/gp-nmi-readiness/four-processor/claims.test.mjs
