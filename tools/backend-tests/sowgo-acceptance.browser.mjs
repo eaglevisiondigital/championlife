@@ -22,9 +22,11 @@ const service = date.toISOString().slice(0, 10) + 'T10:00';
 
 await mkdir('sowgo-evidence', { recursive: true });
 const script = await readFile('assets/js/sowgo-outreach.js','utf8');
+const styles = await readFile('assets/css/sowgo-outreach.css','utf8');
 for (let i = 0; i < 36; i++) {
   const response = await fetch(origin + '/assets/js/sowgo-outreach.js', {redirect:'error'});
-  if (response.ok && await response.text() === script) break;
+  const css = await fetch(origin + '/assets/css/sowgo-outreach.css',{redirect:'error'});
+  if (response.ok && await response.text() === script && css.ok && await css.text() === styles) break;
   if (i === 35) throw Error('The draft preview does not match the checkout.');
   await pause(5000);
 }
