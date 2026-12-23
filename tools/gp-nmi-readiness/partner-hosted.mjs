@@ -17,15 +17,20 @@ const tidy = path => path.replace(/(?:\/index)?\.html$|\/$/,'');
 
 // Chrome pauses every request here, including each hop in a pretty-URL redirect.
 // No payment SDK, checkout, authentication, external host or write is needed.
-async function restrict(page) {
+export async function restrict(page,{routing=false}={}) {
   const session = await page.context().newCDPSession(page);
   const blocked = [];
   let unexpected = 0;
   session.on('Fetch.requestPaused', async ({requestId,request,resourceType}) => {
     const url = new URL(request.url);
-    const permitted = request.method==='GET' && url.origin===origin && !url.username && !url.password &&
-      !url.search && (routes.some(route=>tidy(route)===tidy(url.pathname)) ||
-        ['/preview-status.json','/assets/images/logo-gold.png','/assets/images/sowgo-logo-light.png'].includes(url.pathname));
+    const local = url.origin===origin && (url.pathname==='/preview-status.json' ||
+      url.pathname==='/assets/images/logo-gold.png' || (routing
+        ? ['/staff-test-routing','/assets/css/four-processor.css','/assets/js/four-processor.js'].includes(url.pathname)
+        : routes.some(route=>tidy(route)===tidy(url.pathname)) || url.pathname==='/assets/images/sowgo-logo-light.png'));
+    // Only the separate routing page may read the non-payable TEST plan.
+    const sample = routing && url.href===project+'/functions/v1/gp-test-four-routes';
+    const permitted = request.method==='GET' && !url.username && !url.password &&
+      !url.search && (local || sample);
     if (!permitted) {
       // Netlify can inject a feedback toolbar into deploy previews. Keep
       // blocking it and the favicon, even on previews that request them.
@@ -57,7 +62,7 @@ function evidence(response) {
     netlifyRequestId:response.headers()['x-nf-request-id']??null};
 }
 
-async function revision(page,sha,waitMs) {
+export async function revision(page,sha,waitMs) {
   const deadline = Date.now()+waitMs;
   do {
     const response = await page.goto(origin+'/preview-status.json');

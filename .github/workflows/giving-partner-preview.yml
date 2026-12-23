@@ -35,3 +35,16 @@ jobs:
           path: partner-evidence/
           if-no-files-found: error
           retention-days: 14
+      - name: Check the held four-processor rehearsal on the same build
+        env:
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha }}
+          CHROME_EXECUTABLE: /usr/bin/google-chrome
+        run: node tools/gp-nmi-readiness/four-processor/routing-hosted.mjs
+      - name: Save the public TEST routing views separately
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: held-route-display-${{ github.event.pull_request.head.sha }}
+          path: routing-evidence/
+          if-no-files-found: error
+          retention-days: 14

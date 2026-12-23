@@ -1,20 +1,45 @@
-// Only the local simulator imports this module. The hosted stage cannot call
-// it. A future transport must additionally use durable claims, signed events
-// and reconciled Query results before any checkout can be called complete.
+// Local fixtures only. The hosted stage cannot call this module. A deployed
+// transport must use transactional database claims and signed event evidence.
+import {createHash} from 'node:crypto';
+import {lstat,open,realpath} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {dirname,join} from 'node:path';
 import {merchant,plan,reconcile} from './plan.mjs';
 function requireProof(test){if(!test)throw Error('Hold for independent review')}
 
-// The order and fund are local joins. Never replace a conflicting gateway echo.
-function agreesWithLeg(record,leg){
-  return ['order','code','mid'].every(key=>!Object.hasOwn(record,key)||record[key]===leg[key]);
+// The caller supplies the same private scratch directory on every restart.
+// Never recreate a missing store or release a claim after an uncertain result.
+// A claim contains no payment data. Its only identifier is a synthetic order hash.
+async function claimOrder(directory,order){
+  requireProof(typeof directory==='string' && directory.length>0);
+  try{
+    const dir=await realpath(directory);
+    const stat=await lstat(directory);
+    requireProof(stat.isDirectory() && stat.uid===process.getuid() && !(stat.mode&0o077) &&
+      dirname(dir)===await realpath(tmpdir()));
+    const id=createHash('sha256').update(merchant+':'+order).digest('hex');
+    const file=await open(join(dir,id+'.claim'),'wx',0o600);
+    try{await file.sync()} finally{await file.close()}
+    const parent=await open(dir,'r');
+    try{await parent.sync()} finally{await parent.close()}
+  }catch{requireProof(false)}
 }
 
-export function simulator(map) {
-  const claimed=new Set();
+// Only normalized fixture responses are accepted. The per-leg reference is
+// the gateway order ID. The shared checkout order and code are local joins.
+function agreesWithLeg(record,leg,vault,initial,sale){
+  const expected={...leg,amount:(Number(leg.amount_minor)/100).toFixed(2),
+    customer_vault_id:vault,initial_transaction_id:initial,
+    merchant,testMode:true,transaction:record.transaction,
+    ...(sale?{approved:true}:{status:record.status})};
+  return Object.getPrototypeOf(record)===Object.prototype &&
+    Object.keys(record).every(k=>Object.hasOwn(expected,k) && record[k]===expected[k]);
+}
+
+export function simulator(map,directory) {
   return async ({order,lines},test)=>{
     const p=await plan(map,order,lines);
-    requireProof(!claimed.has(order));
-    claimed.add(order);
+    await claimOrder(directory,p.order);
     const {testMode,merchantId,processors,vaultAcrossRoutes,consent}=await test.inspect();
     requireProof(testMode===true && merchantId===merchant && vaultAcrossRoutes===true && consent===true &&
       processors.length===4 && p.legs.every(l=>processors.some(x=>x.active===true &&
@@ -35,7 +60,8 @@ export function simulator(map) {
       };
       const result=await test.sale(request);
       requireProof(result?.testMode===true && result.merchant===merchant && result.approved===true &&
-        result.processor===leg.processor && result.reference===leg.reference && agreesWithLeg(result,leg) &&
+        result.processor===leg.processor && result.reference===leg.reference &&
+        agreesWithLeg(result,leg,vault??result.customer_vault_id,initial??result.transaction,true) &&
         typeof result.transaction==='string' && /^[a-zA-Z0-9_-]{1,100}$/.test(result.transaction) &&
         !ids.has(result.transaction));
       ids.add(result.transaction);
@@ -46,7 +72,7 @@ export function simulator(map) {
       }
       const row=await test.lookup(leg.reference,result.transaction);
       requireProof(row?.transaction===result.transaction && row.reference===leg.reference &&
-        row.processor===leg.processor && row.mid===leg.mid && agreesWithLeg(row,leg) &&
+        row.processor===leg.processor && row.mid===leg.mid && agreesWithLeg(row,leg,vault,initial,false) &&
         row.amount_minor===leg.amount_minor && row.currency===leg.currency &&
         row.merchant===merchant && row.testMode===true && ['captured','settled'].includes(row.status));
       records.push({order:leg.order,code:leg.code,...row});
