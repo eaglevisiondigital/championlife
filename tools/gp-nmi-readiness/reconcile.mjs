@@ -7,11 +7,19 @@ const gatewayId = prefix + '1f', org = prefix + '10', form = prefix + '11';
 const labels = ['online', 'youth', 'kids', 'sowgo-outreach'];
 const merchant = '1376550';
 // Pin DT's two TEST processors independently of both the plan and the exports.
-const church = { processor_id: 'ccprocessora', proof_reference: 'DT-20261217-NMI-1376550-8548094' };
-const outreach = { processor_id: 'ccprocessorb', proof_reference: 'DT-20261217-NMI-1376550-8548095' };
-const pinned = { online: church, youth: church, kids: church, 'sowgo-outreach': outreach };
+const testA = { processor_id: 'ccprocessora', proof_reference: 'DT-20261217-NMI-1376550-8548094' };
+const testB = { processor_id: 'ccprocessorb', proof_reference: 'DT-20261217-NMI-1376550-8548095' };
+// TEST routing only. Processor A carries three separate logical destinations.
+// Never use its total as evidence of separate Champion Youth or Champion Kids MIDs.
+const pinned = { online: testA, youth: testA, kids: testA, 'sowgo-outreach': testB };
+const destinations = {
+  online: [prefix+'31','Online'],
+  youth: [prefix+'32','Champion Youth'],
+  kids: [prefix+'33','Champion Kids'],
+  'sowgo-outreach': [prefix+'34','SowGo Outreach'],
+};
 const currencies = ['USD', 'CAD'];
-const processorIds = [church.processor_id, outreach.processor_id];
+const processorIds = [testA.processor_id, testB.processor_id];
 const funds = new Map([...labels, 'online-b', 'online-c'].map((code, i) => [
   prefix + (41 + i), { code, name: code, designation: labels[i] ?? 'online' },
 ]));
@@ -26,11 +34,11 @@ for (const [id, accounting_code, code, label, designation] of [
   ['7777a1a0-d6b9-4d6c-91c4-7d50c2b2e432','1211','general-offering','General Offering','online'],
   ['e8578693-9190-45b3-bb37-8ab354393313','1212','tithe','Tithe','online'],
   ['a4de7e43-5ec3-4841-ba3d-0954fbb39f0f','21132','outreach-monthly-partner','Outreach Monthly Partner','sowgo-outreach'],
-  ['c93bd4fe-a42c-4d37-bfa5-e98e3c32e9b1','21131','outreach-one-time-offering','Outreach One Time Offering','sowgo-outreach'],
+  ['c93bd4fe-a42c-4d37-bfa5-e98e3c32e9b1','21131','outreach-one-time-offering','Outreach One-Time','sowgo-outreach'],
   ['7b80c46d-59a8-4b7e-a014-cd2152a92257','1217','guest-minister','Guest Minister','online'],
   [prefix+'43','1214','kids',"Children's",'kids'],
   [prefix+'42','1215','youth','Youth','youth'],
-  ['da98dae1-f618-482c-935d-b963410dd935','4144','st-thomas-mission-trip','St Thomas Mission Trip','online'],
+  ['da98dae1-f618-482c-935d-b963410dd935','4144','st-thomas-mission-trip','St Thomas Missions Payments','sowgo-outreach'],
 ]) {
   funds.set(id, {code, accounting_code, label, name: funds.get(id)?.name ?? label, designation});
 }
@@ -370,9 +378,12 @@ export function reconcile(plan, gateway, ledger, matrix) {
       operations.filter(x => x.processor_id === id)));
     const designations = labels.map(name => ({
       ...group(name, x => funds.get(x.fund_id)?.designation === name), processor_id: pinned[name].processor_id,
+      destination_id: destinations[name][0], designation: destinations[name][1],
     }));
-    const byFund = [...funds].map(([id, {name, label, accounting_code}]) => ({
+    const byFund = [...funds].map(([id, {name, label, accounting_code, designation}]) => ({
       ...group(name, x => x.fund_id === id), fund_id:id, label:label ?? name, accounting_code:accounting_code ?? null,
+      destination_id: destinations[designation][0], designation: destinations[designation][1],
+      processor_id: pinned[designation].processor_id,
     }));
     return { totals: summarize(currency, 'all', events, rows, operations), processors, designations, funds: byFund };
   }

@@ -260,7 +260,7 @@ async function verifyPartnerPages(page,actions) {
       assert.equal(await page.locator('#donor-frequency').inputValue(),frequency);
       assert.equal(await page.locator('#donor-fund').inputValue(),fund);
       assert.equal(await page.locator('#donor-fund option:checked').textContent(),
-        isChurch ? 'General Offering' : frequency==='monthly' ? 'Outreach Monthly Partner' : 'Outreach One Time Offering');
+        isChurch ? 'General Offering' : frequency==='monthly' ? 'Outreach Monthly Partner' : 'Outreach One-Time');
       assert.deepEqual(actions,[{action:'form',organization_id:organization,form_id:form}]);
     }
   }

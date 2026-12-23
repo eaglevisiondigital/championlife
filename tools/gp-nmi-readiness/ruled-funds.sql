@@ -1,3 +1,51 @@
+-- Acceptance TEST 1376550 only, following routing-correction.sql.
+-- Refresh the two static captions and the two ministry designation names.
+-- Leave financial evidence, filters, grant checks and all privileges intact.
+do $titles$
+declare
+  org constant uuid:='7fd20a07-1839-40fb-a852-3a99dd2cbb10';
+  gw constant uuid:='7fd20a07-1839-40fb-a852-3a99dd2cbb1f';
+  rpt constant regprocedure:='private.gp_test_report_data()'::regprocedure;
+  prior jsonb;
+  changed jsonb;
+  acl aclitem[];
+  definition text;
+  stamp text;
+begin
+  perform private.giving_lock(org);
+  if current_user<>'postgres' or private.gp_test_fresh_ready() is not true or
+    (select count(*) from public.giving_funds f
+     join public.giving_destinations d on d.organization_id=f.organization_id and d.id=f.destination_id
+     join private.payments_nmi_accounts a on a.organization_id=d.organization_id and a.gateway_id=d.gateway_id
+     join private.payments_nmi_routes r on r.organization_id=org and r.gateway_id=gw and r.route_id=d.processor_route_id
+     where f.organization_id=org and d.gateway_id=gw and d.active and r.enabled
+     and a.merchant_reference='1376550' and a.environment='sandbox'
+     and (f.accounting_code,f.name,d.purpose,d.checkout_label,r.processor_id) in (
+       ('21131','Outreach One-Time','sowgo-outreach','SowGo Outreach','ccprocessorb'),
+       ('4144','St Thomas Missions Payments','sowgo-outreach','SowGo Outreach','ccprocessorb'),
+       ('1214','Kids','kids','Champion Kids','ccprocessora'),('1215','Youth','youth','Champion Youth','ccprocessora')))<>4
+  then raise exception 'Expected corrected TEST 1376550 routing'; end if;
+  select p.proacl,encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')
+    into strict acl,stamp from pg_proc p where p.oid=rpt and not p.prosecdef;
+  if stamp='03e1b5fd13beedd8ad3613daa39a03e72bd5ce6962395d1728dc43fb79b591a3' then return; end if;
+  if stamp<>'71e25e133c9357bc346ecef9f7832f8867059e442ade5c96168eda7f59d9395e'
+    then raise exception 'Unexpected TEST reporting definition'; end if;
+  prior:=private.gp_test_report_data()-'as_of';
+  definition:=pg_get_functiondef(rpt);
+  definition:=replace(definition,'Outreach One Time Offering','Outreach One-Time');
+  definition:=replace(definition,'St Thomas Mission Trip','St Thomas Missions Payments');
+  definition:=replace(definition,$old$bb32','Youth'$old$,$new$bb32','Champion Youth'$new$);
+  definition:=replace(definition,$old$bb33','Kids'$old$,$new$bb33','Champion Kids'$new$);
+  execute definition;
+  changed:=private.gp_test_report_data()-'as_of';
+  if changed is distinct from jsonb_set(jsonb_set(prior,'{funds,3,name}','"Outreach One-Time"'),
+      '{funds,7,name}','"St Thomas Missions Payments"')
+    or not exists(select from pg_proc p where p.oid=rpt and not p.prosecdef and p.proacl is not distinct from acl
+      and encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='03e1b5fd13beedd8ad3613daa39a03e72bd5ce6962395d1728dc43fb79b591a3')
+    then raise exception 'Unexpected effect on TEST reports'; end if;
+end
+$titles$;
+
 -- Acceptance rypmibgtfdynbxcrdtvc, TEST 1376550 only, one atomic step.
 -- Replaces the seven demonstration links using the eight already-assigned TEST
 -- records. No switch cycling, gateway change, order repair or historical recoding.
@@ -16,11 +64,11 @@ declare
     (1,'@1211@','1211','general-offering','General Offering','General Offering',31,'online',21),
     (2,'@1212@','1212','tithe','Tithe','Tithe',31,'online',21),
     (3,'@21132@','21132','outreach-monthly-partner','Outreach Monthly Partner','Outreach Monthly Partner',34,'sowgo-outreach',24),
-    (4,'@21131@','21131','outreach-one-time-offering','Outreach One Time Offering','Outreach One Time Offering',34,'sowgo-outreach',24),
+    (4,'@21131@','21131','outreach-one-time-offering','Outreach One-Time','Outreach One-Time',34,'sowgo-outreach',24),
     (5,'@1217@','1217','guest-minister','Guest Minister','Guest Minister',31,'online',21),
     (6,'@1214@','1214','kids','Kids','Children''s',33,'kids',21),
     (7,'@1215@','1215','youth','Youth','Youth',32,'youth',21),
-    (8,'@4144@','4144','st-thomas-mission-trip','St Thomas Mission Trip','St Thomas Mission Trip',31,'online',21)
+    (8,'@4144@','4144','st-thomas-mission-trip','St Thomas Missions Payments','St Thomas Missions Payments',34,'sowgo-outreach',24)
   ) v(pos,fid,acct,code,internal_name,label,dno,leg,rno)$funds$;
   old_lines constant text:='[{"fund_id":"7fd20a07-1839-40fb-a852-3a99dd2cbb47","amount_minor":"500"}]';
   new_lines text:='[{"fund_id":"@1211@","amount_minor":"500"}]';
@@ -127,6 +175,11 @@ begin
       and f.accounting_code=v.acct and f.name=v.internal_name
     join public.giving_destinations d$part$);
   body:=replace(replace(body,'where form_id=form)=7','where form_id=form)=8'),'   )=7;','   )=8;');
+  body:=replace(body,'and d.purpose=v.leg and d.active=opened',
+    $part$and d.purpose=v.leg and d.active=opened
+      and d.checkout_label=case v.leg when 'kids' then 'Champion Kids' when 'youth' then 'Champion Youth'
+        when 'sowgo-outreach' then 'SowGo Outreach' when 'online' then 'Online' end
+      and d.settlement_label='' and d.deposit_label=''$part$);
   execute body;
 
   -- Reorder only verified options returned by the underlying donor RPC.

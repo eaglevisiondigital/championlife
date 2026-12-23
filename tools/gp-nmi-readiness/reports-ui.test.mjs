@@ -14,8 +14,8 @@ const browser = await chromium.launch({
 });
 const funds = [
   ['1211','General Offering'],['1212','Tithe'],['21132','Outreach Monthly Partner'],
-  ['21131','Outreach One Time Offering'],['1217','Guest Minister'],['1214',"Children's"],
-  ['1215','Youth'],['4144','St Thomas Mission Trip'],
+  ['21131','Outreach One-Time'],['1217','Guest Minister'],['1214',"Children's"],
+  ['1215','Youth'],['4144','St Thomas Missions Payments'],
 ].map(([code,name]) => ({code,name,mapped:['1211','1212','21131'].includes(code)}));
 const entry = {
   day:'2026-12-22', currency:'USD', amount_minor:'500', kind:'gift', fund_code:'1211',
@@ -34,7 +34,7 @@ const fixture = {
     entry,
     {...entry, amount_minor:'-125',kind:'refund'},
     {...entry, currency:'CAD', amount_minor:'610',session_id:'fixture-cad',transaction_id:'cad-only',
-      fund:'Outreach One Time Offering', designation:'SowGo Outreach', fund_code:'21131'},
+      fund:'Outreach One-Time', designation:'SowGo Outreach', fund_code:'21131'},
     {...entry, amount_minor:'25',day:'2026-12-21',fund_code:null,fund:'Unlinked',session_id:'unlinked',
       transaction_id:'unlinked-verified', designation:' \t=SUM(1,2)'},
     captured, legacy,
@@ -70,6 +70,43 @@ try {
     await page.addScriptTag({content:script});
     await page.waitForSelector('#report:visible,#issue:visible');
   };
+  // Archived and corrected TEST RPC labels must identify the same fund by
+  // code. Do not rewrite an unrelated or unnumbered posting by its text.
+  const oldFunds=funds.map(f=>({...f,mapped:true,
+    name:f.code==='21131'?'Outreach One Time Offering':f.code==='4144'?'St Thomas Mission Trip':f.name}));
+  const examples=[
+    ['1211','General Offering','Online','100'],
+    ['1214',"Children's",'Kids','200'],
+    ['1215','Youth','Youth','300'],
+    ['21131','Outreach One Time Offering','SowGo Outreach','400'],
+    ['4144','St Thomas Mission Trip','SowGo Outreach','500'],
+    [null,'St Thomas Mission Trip','Online','600'],
+  ].map(([fund_code,fund,designation,amount_minor],i)=>({...entry,fund_code,fund,designation,amount_minor,
+    session_id:'routing-order-'+i,transaction_id:'routing-transaction-'+i}));
+  await load({...fixture,funds:oldFunds,entries:examples});
+  assert.deepEqual((await rows()).map(r=>r.slice(0,2)),[
+    ...funds.map(f=>[f.name,f.code]),['Other verified funds','—']]);
+  const corrected=await exportView('funds');
+  assert.match(corrected,/"Outreach One-Time","21131","Mapped","1",4.00,0.00/);
+  assert.match(corrected,/"St Thomas Missions Payments","4144","Mapped","1",5.00,0.00/);
+  await page.click('#tab-routes');
+  assert.match(await text('#note'),/shared TEST processor A/);
+  for(const [label,sum,id] of [['Champion Kids','2.00','1214'],['Champion Youth','3.00','1215']]) {
+    assert.deepEqual((await rows()).find(row=>row[0]===label),[label,'1',sum,'0.00']);
+    await page.getByRole('button',{name:label,exact:true}).click();
+    assert.deepEqual((await rows()).map(r=>r.slice(3,5)),[[id,label]]);
+    await page.click('#tab-routes');
+  }
+  assert.deepEqual((await rows()).find(row=>row[0]==='Online'),['Online','2','7.00','0.00']);
+  assert.deepEqual((await rows()).find(row=>row[0]==='SowGo Outreach'),['SowGo Outreach','2','9.00','0.00']);
+  await page.click('#tab-entries');
+  const postings=await rows();
+  assert.equal(postings.find(r=>r[3]==='4144')[2],'St Thomas Missions Payments');
+  assert.equal(postings.find(r=>r[3]==='21131')[2],'Outreach One-Time');
+  assert.equal(postings.find(r=>r[3]==='—')[2],'St Thomas Mission Trip');
+  await load({...fixture,funds:oldFunds.map(f=>f.code==='1211'?{...f,name:'St Thomas Mission Trip'}:f)});
+  assert.deepEqual((await rows())[0].slice(0,2),['St Thomas Mission Trip','1211']);
+  console.log('PASS TEST title pairs, unnumbered history, Champion Kids and Champion Youth distinct from Online, SowGo 4144, per-designation drill-down and CSV.');
   await load(fixture);
   assert.equal(await text('#usd'),'$4.00');
   assert.equal(await text('#cad'),'$6.10');

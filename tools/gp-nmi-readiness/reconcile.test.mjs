@@ -333,7 +333,7 @@ async function checkGeneralFund(routes) {
   const {funds}=JSON.parse(await readFile(new URL('target.json',import.meta.url),'utf8'));
   const expected=[
     {id:fixtureId(47),code:null,label:'Where Most Needed',slug:code,dest:31},
-    ...funds.map((f,i)=>({...f, dest:[31,31,34,34,31,33,32,31][i],
+    ...funds.map((f,i)=>({...f, dest:[31,31,34,34,31,33,32,34][i],
       slug:['general-offering','tithe','outreach-monthly-partner','outreach-one-time-offering',
         'guest-minister','kids','youth','st-thomas-mission-trip'][i]})),
   ];
@@ -381,12 +381,20 @@ async function checkGeneralFund(routes) {
         [f.code,f.label,String(500+i),String(500+i),'0']);
     }
     assert.equal(funds.find(f=>f.name==='online').gateway_sales,'0');
-    assert.deepEqual(designations.map(r=>r.gateway_sales),['2516','507','506','1007']);
-    assert.deepEqual(processors.map(p=>p.gateway_sales),['3529','1007']);
+    const designation = {31:'Online',32:'Champion Youth',33:'Champion Kids',34:'SowGo Outreach'};
+    for(const {dest,id} of expected) {
+      const row=funds.find(r=>r.fund_id===id);
+      assert.deepEqual([row.destination_id,row.designation,row.processor_id],
+        [fixtureId(dest),designation[dest],dest===34?'ccprocessorb':'ccprocessora']);
+    }
+    assert.deepEqual(designations.map(r=>[r.designation,r.gateway_sales]),
+      [['Online','2008'],['Champion Youth','507'],['Champion Kids','506'],['SowGo Outreach','1515']]);
+    assert.deepEqual(processors.map(p=>p.gateway_sales),['3021','1515']);
   }
   // Reject same-processor swaps, a stale default, altered route proofs,
   // and an invalid SQL route even when both currencies still balance.
-  for (const [i,target] of [[0,fixtureId(41)],[0,expected[1].id],[1,fixtureId(47)],[1,expected[2].id],[3,expected[4].id]]) {
+  for (const [i,target] of [[0,fixtureId(41)],[0,expected[1].id],[1,fixtureId(47)],[1,expected[2].id],[3,expected[4].id],
+    [6,expected[7].id],[7,expected[6].id],[6,expected[1].id],[7,expected[1].id],[8,expected[1].id]]) {
     const misposted=structuredClone(ledger);
     misposted.legs[i].fund_id=misposted.movements[i].fund_id=target;
     assert.equal(reconcile(plan,gateway,misposted,matrix).status,'HOLD');
@@ -399,6 +407,15 @@ async function checkGeneralFund(routes) {
   const wrongRoute=structuredClone(gateway);
   wrongRoute.events[0].processor_id='ccprocessorb';
   assert.equal(reconcile(plan,wrongRoute,ledger,matrix).status,'HOLD');
+  // Even identical gateway and ledger amounts under A cannot establish a valid 4144 gift.
+  for (const currency of ['USD','CAD']) {
+    const churchOnly=structuredClone({gateway,ledger});
+    const stThomas=churchOnly.ledger.legs.find(l=>l.currency===currency && l.fund_id===expected[8].id);
+    Object.assign(stThomas,routes.online);
+    churchOnly.gateway.events.find(e=>e.transaction_id===stThomas.provider_reference).processor_id='ccprocessora';
+    assert.equal(reconcile(plan,churchOnly.gateway,churchOnly.ledger,matrix).status,'HOLD');
+  }
+  console.log('PASS 1214 Champion Kids and 1215 Champion Youth kept separate on TEST A. USD/CAD 4144 requires SowGo TEST B. Swaps and church misroutes held.');
   const lines=[code,'online','kids','youth','sowgo-outreach','online-b','online-c'].map(f=>line(f,'500'));
   const checkout = lines => makePlan(routes,start_at,end_at,mode,[{currency:'USD',lines}]);
   assert.equal(checkout(lines.slice(0,6)).checkouts[0].length,6);

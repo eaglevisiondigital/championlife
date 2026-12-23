@@ -34,6 +34,19 @@
         text(row.status) && (row.next_date === null || day(row.next_date)));
   };
 
+  // Older TEST report snapshots contain the former display names. Resolve
+  // these two exact code/name pairs without altering or reassigning the ledger.
+  function fundTitle(code, name) {
+    if (code === '21131' && name === 'Outreach One Time Offering') return 'Outreach One-Time';
+    if (code === '4144' && name === 'St Thomas Mission Trip') return 'St Thomas Missions Payments';
+    return name;
+  }
+  function designationTitle(name) {
+    if (name === 'Kids') return 'Champion Kids';
+    if (name === 'Youth') return 'Champion Youth';
+    return name;
+  }
+
   function amount(minor, grouped = true) {
     const absolute = minor < 0n ? -minor : minor;
     const major = absolute / 100n;
@@ -68,7 +81,7 @@
     if (current === 'funds') {
       const groups = groupBy('fund_code');
       const funds = codes.map(code => data.funds.find(f => f.code === code));
-      const rows = funds.map(f => [f.name, f.code, f.mapped ? 'Mapped' : 'Unmapped',
+      const rows = funds.map(f => [fundTitle(f.code, f.name), f.code, f.mapped ? 'Mapped' : 'Unmapped',
         ...(f.mapped ? summary(groups.get(f.code) || []) : [null,null,null])]);
       if (groups.has(null)) rows.push(['Other verified funds',null,'Unassigned',...summary(groups.get(null))]);
       const mapped = funds.filter(f => f.mapped).length;
@@ -81,19 +94,23 @@
       const daily = current === 'days';
       const field = daily ? 'day' : 'designation';
       const groups = [...groupBy(field)].sort(([a],[b]) => daily ? b.localeCompare(a) : a.localeCompare(b));
+      // Keep raw destination keys for grouping and drill-down. A shared TEST
+      // processor must never collapse distinct destinations into one report.
+      const rows = groups.map(([key, entries]) => [daily ? key : designationTitle(key), ...summary(entries)]);
+      const keys = new Map(rows.map((row, i) => [row, groups[i][0]]));
       return table(daily ? 'Giving by day' : 'Giving by designation',
         daily ? 'Ledger dates use ' + data.timezone + '. Select a day to see its verified postings.' :
-          'Select a designation to see its verified gifts and refunds.',
+          'Select a designation to see its verified gifts and refunds. Champion Kids and Champion Youth each use a separate designation on shared TEST processor A. Separate settlement is unverified.',
         [daily ? 'Day' : 'Designation', ...summaryColumns],
-        groups.map(([name, rows]) => [name,...summary(rows)]), 'No verified postings yet.',
-        row => ({field,key:row[0],name:row[0]}));
+        rows, 'No verified postings yet.',
+        row => ({field,key:keys.get(row),name:row[0]}));
     }
     if (current === 'entries') {
       const entries = data.entries.filter(e => !filter || (verified(e) && e[filter.field] === filter.key));
       return table(filter ? 'Verified postings · ' + filter.name : 'All ledger postings',
         'Entries awaiting verification are excluded from totals. A refund shows the original gift’s transaction ID.',
         ['Day',{title:'Verification',style:'status'},'Fund','Code','Designation','Entry','Currency',number('Amount'),{title:'Original transaction ID',style:'id'},order],
-        entries.sort(newest).map(e => [e.day,verified(e) ? 'Verified' : 'Awaiting verification',e.fund,e.fund_code,e.designation,e.kind,e.currency,
+        entries.sort(newest).map(e => [e.day,verified(e) ? 'Verified' : 'Awaiting verification',fundTitle(e.fund_code,e.fund),e.fund_code,designationTitle(e.designation),e.kind,e.currency,
           BigInt(e.amount_minor),e.transaction_id,e.session_id]), 'No ledger postings to show.');
     }
     if (current === 'recurring') {
@@ -105,7 +122,7 @@
     return table('Failed payments and reviews',
       'These amounts are excluded from net giving. Verify the gateway result before taking any action.',
       ['Day',status,'Operation','Fund','Designation','Currency',number('Amount'),order],
-      [...data.queue].sort(newest).map(r => [r.day,r.status,r.operation,r.fund,r.designation,
+      [...data.queue].sort(newest).map(r => [r.day,r.status,r.operation,r.fund,designationTitle(r.designation),
         r.currency,BigInt(r.amount_minor),r.session_id]), 'No payments need review.');
   }
 

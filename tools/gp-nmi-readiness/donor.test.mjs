@@ -15,7 +15,7 @@ const assets = new Set(['/nmi-giving.html', '/assets/css/giving.css', '/assets/c
 const funds = target.funds.map(({id,label}) => ({id,label}));
 assert.deepEqual(target.funds.map(row=>row.code),['1211','1212','21132','21131','1217','1214','1215','4144']);
 assert.deepEqual(funds.map(row=>row.label),['General Offering','Tithe','Outreach Monthly Partner',
-  'Outreach One Time Offering','Guest Minister',"Children's",'Youth','St Thomas Mission Trip']);
+  'Outreach One-Time','Guest Minister',"Children's",'Youth','St Thomas Missions Payments']);
 const eligible = funds.map(f=>({...f,purpose:'charitable_contribution'}));
 const form = {available:true, sandbox:true, form_id:target.form, label:'Offline fixture', monthly_allowed:true,
   currency:'USD', currencies:['USD', 'CAD'], recurring_allowed:false, confirmation_ready:true, funds:eligible};
@@ -348,7 +348,7 @@ try {
       await page.getByText('Refunded '+currency+(multiple?' 2.03':' 12.03'),{exact:true}).waitFor();
       await page.getByText('Remaining gift '+currency+(multiple?' 11.99':' 0.00')).waitFor();
       await page.getByText('General Offering — '+currency+(multiple?' 10.00':' 0.00'),{exact:true}).waitFor();
-      if (multiple) await page.getByText('Outreach One Time Offering — '+currency+' 1.99').waitFor();
+      if (multiple) await page.getByText('Outreach One-Time — '+currency+' 1.99').waitFor();
       assert.equal(scenario.requests.filter(p=>p.action==='execute').length,1);
       if (monthly) {
         await page.getByText('General Offering — '+currency+' 12.03 monthly').waitFor();

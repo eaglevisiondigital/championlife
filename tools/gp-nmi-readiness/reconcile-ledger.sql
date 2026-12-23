@@ -30,11 +30,11 @@ with bounds as (
     ('7777a1a0-d6b9-4d6c-91c4-7d50c2b2e432','general-offering','1211','General Offering',31,21),
     ('e8578693-9190-45b3-bb37-8ab354393313','tithe','1212','Tithe',31,21),
     ('a4de7e43-5ec3-4841-ba3d-0954fbb39f0f','outreach-monthly-partner','21132','Outreach Monthly Partner',34,24),
-    ('c93bd4fe-a42c-4d37-bfa5-e98e3c32e9b1','outreach-one-time-offering','21131','Outreach One Time Offering',34,24),
+    ('c93bd4fe-a42c-4d37-bfa5-e98e3c32e9b1','outreach-one-time-offering','21131','Outreach One-Time',34,24),
     ('7b80c46d-59a8-4b7e-a014-cd2152a92257','guest-minister','1217','Guest Minister',31,21),
     ('7fd20a07-1839-40fb-a852-3a99dd2cbb43','kids','1214','Kids',33,21),
     ('7fd20a07-1839-40fb-a852-3a99dd2cbb42','youth','1215','Youth',32,21),
-    ('da98dae1-f618-482c-935d-b963410dd935','st-thomas-mission-trip','4144','St Thomas Mission Trip',31,21)
+    ('da98dae1-f618-482c-935d-b963410dd935','st-thomas-mission-trip','4144','St Thomas Missions Payments',34,24)
   ) as routes(fund,code,accounting_code,name,dest,route)
 ), sessions as (
   select s.id, c.form_id, s.currency, s.status, s.intended_minor::text,
@@ -72,6 +72,11 @@ with bounds as (
       and ln.payment_purpose='charitable_contribution'
       and p.merchant_reference=t.merchant_reference and p.proof_reference=b.proof_reference
       and r.proof_reference=b.proof_reference and r.route_id=b.route_id and r.processor_id=b.processor_id
+      -- A shared TEST processor cannot prove the destination by itself.
+      and d.purpose=case b.code when 'kids' then 'kids' when 'youth' then 'youth'
+        when 'sowgo-outreach' then 'sowgo-outreach' when 'outreach-monthly-partner' then 'sowgo-outreach'
+        when 'outreach-one-time-offering' then 'sowgo-outreach' when 'st-thomas-mission-trip' then 'sowgo-outreach'
+        else 'online' end
       and d.processor_route_id=r.route_id and not d.active
       and gr.environment='sandbox' and gr.external_processor_id=r.processor_id
       -- Routes retain their USD default. The frozen leg selects presentment currency.
