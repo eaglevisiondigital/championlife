@@ -49,3 +49,32 @@ export async function deliverNext({ claim, send, finish, allowedInbox }) {
   await finish(item.id, 'accepted', providerId);
   return providerId;
 }
+
+// Resend's connector requires text for direct sends. Use a published HTML template
+// that has been checked against the exact rendered invitation for this run.
+export function templateSender(template, sendTemplate) {
+  return async message => {
+    if (!template?.id || template.text || template.html !== message.html ||
+        template.subject !== message.subject || template.from !== message.from ||
+        template.reply_to?.length || template.variables?.length) {
+      throw new Error('The TEST template must match the invitation exactly.');
+    }
+    return sendTemplate({from:message.from, to:message.to,
+      idempotencyKey:message.idempotencyKey, template:{id:template.id}});
+  };
+}
+
+export function testCampaignWorker({ db, campaign, allowedInbox, template, sendTemplate }) {
+  const send = templateSender(template, sendTemplate);
+  const claim = async () => {
+    const result = await db.query('select private.sowgo_claim_invitation($1) as item',[campaign]);
+    return result.rows[0].item;
+  };
+  const finish = async (id, status, providerId) => {
+    const result = await db.query(
+      "update private.sowgo_invitations set status=$2,provider_id=$3 where id=$1 and campaign_id=$4 and status='sending' returning id",
+      [id,status,providerId,campaign]);
+    if (result.rows.length !== 1) throw new Error('Check the provider receipt before retrying.');
+  };
+  return () => deliverNext({claim, send, finish, allowedInbox});
+}

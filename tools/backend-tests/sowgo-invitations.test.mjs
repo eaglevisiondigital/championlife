@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { invitation, deliverNext } from './sowgo-invitations.mjs';
+import { invitation, deliverNext, templateSender } from './sowgo-invitations.mjs';
 const inbox = 'inbox@example.test';
 const item = {
   id: 'ec0daeea-8ebf-4d09-b870-d673e1779f09', code: 'test_sowgo_event', inbox,
@@ -34,4 +34,17 @@ test('an empty queue sends nothing and ambiguous results are held', async () => 
   assert.equal(await deliverNext(driver), null);
   await assert.rejects(deliverNext({...driver,claim:async () => item}));
   assert.deepEqual(calls,['provider','held']);
+});
+
+test('the connector receives only a matching HTML template and its original delivery key', async () => {
+  const message = invitation(item, inbox);
+  const template = { id:'template-id',from:message.from,subject:message.subject,html:message.html };
+  const calls = [];
+  const send = async data => calls.push(data);
+  for (const patch of [{html:''},{html:'Other template'},{text:'Text fallback'},{subject:'Other subject'}]) {
+    await assert.rejects(templateSender({...template,...patch},send)(message));
+  }
+  await templateSender(template,send)(message);
+  assert.deepEqual(calls, [{from:message.from, to:[inbox], template:{id:template.id},
+    idempotencyKey:message.idempotencyKey}]);
 });

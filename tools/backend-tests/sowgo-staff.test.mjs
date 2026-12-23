@@ -3,7 +3,7 @@ import test from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
 import { readFileSync } from 'node:fs';
 import { outreachOperationalOrder } from './outreach-operational-fixture-order.mjs';
-import { deliverNext } from './sowgo-invitations.mjs';
+import { invitation, testCampaignWorker } from './sowgo-invitations.mjs';
 
 test('an assigned coordinator can complete the four steps and queue one consented invitation', async () => {
   const db = new PGlite();
@@ -71,19 +71,22 @@ test('an assigned coordinator can complete the four steps and queue one consente
     await db.exec('reset role');
     assert.equal((await db.query('select * from private.sowgo_invitations')).rows.length,1);
     const sent = [];
-    const driver = {
-      allowedInbox:'inbox@example.test',
-      claim: async () => (await db.query('select private.sowgo_claim_invitation($1) item',[campaign])).rows[0].item,
-      send: async message => { sent.push(message); return {id:crypto.randomUUID()}; },
-      finish: async (id,status,providerId) => db.query(
-        'update private.sowgo_invitations set status=$2,provider_id=$3 where id=$1',[id,status,providerId])
-    };
-    await deliverNext(driver);
-    assert.equal(await deliverNext(driver),null);
+    const template = { ...invitation({
+      id:crypto.randomUUID(), first:decision.first_name, inbox:'inbox@example.test',
+      code:'test_sowgo_sample',host:host.name,address:host.address,zone:'America/Chicago',
+      service:'2099-12-27T16:00:00Z'
+    },'inbox@example.test'),id:'test-html' };
+    const deliver = testCampaignWorker({
+      db, campaign, template, allowedInbox:'inbox@example.test',
+      sendTemplate:async message => { sent.push(message); return {id:crypto.randomUUID()}; }
+    });
+    assert.ok(await deliver());
+    assert.equal(await deliver(),null);
     assert.equal(sent.length,1);
     assert.equal(sent[0].text,undefined);
-    assert.ok(sent[0].html.includes(host.name));
-    assert.ok(sent[0].html.includes('https://championlifefwb.com/watch'));
+    assert.equal(sent[0].template.id,'test-html');
+    assert.ok(template.html.includes(host.name));
+    assert.ok(template.html.includes('https://championlifefwb.com/watch'));
     await asUser(staff);
     assert.equal((await save('read')).invitation,'accepted');
   } finally {
