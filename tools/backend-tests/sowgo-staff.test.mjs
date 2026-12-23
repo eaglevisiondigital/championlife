@@ -12,11 +12,12 @@ test('an assigned coordinator can complete the four steps and queue one consente
     await load('fixtures/supabase-test-bootstrap.sql');
     await load('../../supabase/bootstrap/automatic-rls.sql');
     for (const name of outreachOperationalOrder) await load('../../supabase/migrations/' + name);
+    await load('fixtures/sowgo-unified-acceptance.sql');
     await load('../../supabase/release/sowgo-staff-acceptance.sql');
     await db.exec(`
       insert into auth.users(id,email,email_confirmed_at) values(gen_random_uuid(),'staff@example.test',now());
       do $$
-      declare 
+      declare
        staff uuid := (select id from auth.users where email='staff@example.test');
        student uuid := gen_random_uuid();
        volunteer uuid := gen_random_uuid();

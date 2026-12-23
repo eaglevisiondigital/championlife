@@ -19,7 +19,7 @@
   border-bottom: 3px solid #e65313;
   padding: 15px 22px;
 }
-#sowgo-outreach h2 { color: white; font-size: 1.25rem; margin: 0; }
+#outreach-registration-staff #sowgo-outreach header h2 { color: #fff; font-size: 1.25rem; margin: 0; }
 #sowgo-outreach header span { font-size: .8rem; font-weight: bold; color: #ffd5bf; }
 #sowgo-outreach .sowgo-step {
   display: grid;

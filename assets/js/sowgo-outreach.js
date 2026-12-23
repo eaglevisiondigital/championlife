@@ -157,7 +157,14 @@
         }
         if (error || !data) throw Error('Unavailable');
         render(panel, data);
-        if (action === 'read') cards.closest('.registration-summary').before(panel);
+        if (action === 'read') {
+          const summary = cards.closest('.registration-summary');
+          const title = summary.querySelector('h2');
+          const detail = summary.querySelector('p');
+          if (detail) detail.textContent = 'These counts cover event households. Decisions and volunteers are listed separately.';
+          if (title) title.textContent = 'Household registration totals';
+          summary.before(panel);
+        }
       } catch {
         if (active() && panel.isConnected) {
           panel.querySelector('[role="alert"]').textContent = 'Could not save. Reload to check your last change before trying again.';
