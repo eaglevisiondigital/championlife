@@ -178,6 +178,69 @@
     return details;
   }
 
+  function childSetup(household) {
+    const details = element('details', null, 'kids-add-child');
+    const summary = element('summary', 'Add a Child');
+    const form = element('form', null, 'classroom-family-editor');
+    const basics = element('div', null, 'kids-child-basics');
+    const field = (caption, name, type, required = true) => {
+      const input = element('input');
+      input.name = name;
+      input.type = type;
+      input.required = required;
+      input.autocomplete = 'off';
+      input.maxLength = name === 'grade' ? 40 : 100;
+      basics.append(label(caption, input));
+      return input;
+    };
+    const first = field('First Name', 'first_name', 'text');
+    field('Last Name', 'last_name', 'text');
+    const birthday = field('Birthday', 'birth_date', 'date');
+    birthday.max = new Date().toISOString().slice(0, 10);
+    field('Grade (optional)', 'grade', 'text', false);
+    const save = element('button', 'Save Child');
+    save.type = 'submit';
+    const cancel = element('button', 'Cancel');
+    cancel.type = 'button';
+    const actions = element('div', null, 'classroom-family-allergy-actions');
+    actions.append(save, cancel);
+    const feedback = element('p');
+    feedback.setAttribute('role', 'status');
+    form.append(element('p', 'Add a child to ' + household.name + '. You can choose a classroom after saving.'),
+      basics, profile.allergyFields({ allergies: [] }), actions, feedback);
+    details.append(summary, form);
+    details.addEventListener('toggle', () => { if (details.open) first.focus(); });
+    cancel.addEventListener('click', () => {
+      form.reset();
+      feedback.textContent = '';
+      details.open = false;
+      summary.focus();
+    });
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      if (save.disabled) return;
+      const request = generation;
+      const fields = new FormData(form);
+      const payload = { ...Object.fromEntries(fields), ...profile.allergyPayload(fields), household_id: household.id };
+      save.disabled = cancel.disabled = true;
+      feedback.textContent = 'Saving…';
+      try {
+        const child = await rpc('add_child', payload);
+        await Promise.allSettled(pendingCheckIns);
+        if (request !== generation) return;
+        await load({ message: first.value.trim() + ' was added to your family.' });
+        const room = byId('classroom-family-room-' + household.id + '-' + child.person_id);
+        const editor = byId('classroom-family-profile-' + household.id + '-' + child.person_id);
+        (room && !room.disabled ? room : editor?.querySelector('summary'))?.focus();
+      } catch (error) {
+        if (request === generation) feedback.textContent = statusMessage(error, 'Could not add this child. Check My Family before trying again.');
+      } finally {
+        save.disabled = cancel.disabled = false;
+      }
+    });
+    return details;
+  }
+
   function allergyReview(household, participant, focusAfterConfirm) {
     const editorId = `classroom-family-profile-${household.id}-${participant.id}`;
     return profile.reviewPrompt(participant, {
@@ -357,6 +420,58 @@
     return form;
   }
 
+  function teacherNote(receipt, child) {
+    const section = element('details', null, 'kids-service-note');
+    const summary = element('summary', 'Note for Teacher');
+    summary.setAttribute('aria-label', 'Note for Teacher · ' + child.name);
+    const form = element('form', null, 'classroom-family-editor');
+    const input = element('textarea');
+    input.rows = 3;
+    input.disabled = true;
+    input.maxLength = 500;
+    input.autocomplete = 'off';
+    input.placeholder = 'What would help your child today?';
+    const save = element('button', 'Save Note');
+    save.type = 'submit';
+    const message = element('p');
+    message.setAttribute('role', 'status');
+    const request = { session_id: receipt.session_id, attendance_id: child.id };
+    const hint = element('small', 'Only this service. The assigned classroom team can read this note after check-in. Keep pickup codes private. For allergies, edit the care profile.');
+    form.append(hint, label('Note for ' + child.room_name, input), save, message);
+    section.append(summary, form);
+    let revision = 0;
+    async function sync(saving) {
+      const current = ++revision;
+      input.disabled = save.disabled = true;
+      message.textContent = saving ? 'Saving…' : 'Loading…';
+      try {
+        const result = await rpc('teacher_note', saving ? { ...request, note: input.value.trim() } : request);
+        if (current !== revision || !section.isConnected) return;
+        input.value = result.note || '';
+        message.textContent = saving ? (result.note ? 'Note saved for this service.' : 'Note removed.') : '';
+        input.disabled = save.disabled = false;
+        if (!saving) input.focus({ preventScroll: true });
+      } catch (error) {
+        if (current !== revision) return;
+        message.textContent = statusMessage(error, 'Could not open this note. Close it and try again.');
+        if (saving) input.disabled = save.disabled = false;
+      }
+    }
+    section.addEventListener('toggle', () => {
+      if (section.open) void sync(false);
+      else {
+        revision++;
+        input.value = '';
+        message.textContent = '';
+      }
+    });
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      if (!save.disabled) void sync(true);
+    });
+    return section;
+  }
+
   function receiptCard(receipt) {
     const panel = element('article', null, 'family-member classroom-family-receipt');
     panel.id = `classroom-family-receipt-${receipt.id}`;
@@ -372,17 +487,24 @@
     panel.append(element('h3', heading));
     if (receipt.state === 'prechecked') {
       panel.append(element('p', waiting ? 'Your labels are waiting at the station.' : scan ?
-        'Scan your phone at the Welcome Desk to print your labels.' :
+        'Show this QR code at the Welcome Desk for your labels.' :
         'Your labels are queued for staff review before printing.'));
     }
     if (live) {
       const credential = element('div', null, 'kids-credential');
       const qr = window.ClassroomCheckinQr?.image(receipt.scan_token);
       if (qr && scan) credential.append(qr);
-      credential.append(element('strong', 'Your Security Code'), element('code', receipt.security_code));
+      const code = element('code');
+      code.setAttribute('aria-label', [...receipt.security_code].join(' '));
+      for (const character of receipt.security_code) code.append(element('span', character));
+      credential.append(element('strong', 'Your Security Code'), code);
       const barcode = window.ClassroomCheckinQr?.barcode?.(receipt.security_code);
       if (barcode) credential.append(barcode);
-      if (qr && !scan) credential.append(qr);
+      if (qr && !scan) {
+        const alternate = element('details', null, 'kids-scan-option');
+        alternate.append(element('summary', 'Show QR Code'), qr);
+        credential.append(alternate);
+      }
       panel.append(credential);
       if (waiting) {
         const printedAt = new Intl.DateTimeFormat(undefined, { hour:'numeric', minute:'2-digit' });
@@ -397,7 +519,7 @@
       const family = state?.households?.find(home => home.id === receipt.household_id);
       const person = family?.participants?.find(row => row.id === child.participant_id && row.can_edit);
       if (person && live && person.relationship === 'child') {
-        const care = element('button', 'Care Notes for Teachers', 'kids-teacher-care');
+        const care = element('button', 'Edit Care Profile', 'kids-teacher-care');
         care.type = 'button';
         care.addEventListener('click', () => {
           const editor = byId('classroom-family-profile-' + family.id + '-' + person.id);
@@ -407,6 +529,9 @@
         card.children[1].append(care);
       }
       panel.append(card);
+      if (person?.relationship === 'child' && live && ['prechecked', 'checked_in'].includes(child.status)) {
+        panel.append(teacherNote(receipt, child));
+      }
     }
     if (waiting) {
       const show = element('button', 'Show My Code');
@@ -421,7 +546,7 @@
       });
       panel.append(show);
     }
-    if (live) panel.append(element('p', scan ? 'Labels print when you scan. Keep this tag on your phone for pickup.'
+    if (live) panel.append(element('p', scan ? 'Keep this code private. Show it again at pickup.'
       : 'Keep this tag on your phone. Show it at pickup.', 'kids-receipt-note'));
     return panel;
   }
@@ -505,9 +630,7 @@
         }
         if (children.childElementCount) profiles.append(children);
         if (household.can_edit && data.organization.id === tenant) {
-          const addChild = element('a', 'Add a Child', 'family-action');
-          addChild.href = '/member-intake.html?' + new URLSearchParams({org:tenant});
-          profiles.append(addChild);
+          profiles.append(childSetup(household));
         }
         if (adults.childElementCount > 1) profiles.append(adults);
         panel.append(profiles);

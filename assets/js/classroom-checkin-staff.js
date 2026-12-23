@@ -248,6 +248,84 @@
     return header;
   }
 
+  // Browsers cannot report a label printer's status. Remember only this
+  // operator's destination hint and the time they checked a real test label.
+  function printerCheck(station) {
+    const key = `${deviceKey()}:${state.organization.id}:${station.id}:printer`;
+    const { time_zone: zone } = state.configuration.campuses.find(c => c.id === station.campus_id);
+    const day = new Intl.DateTimeFormat('en-US', { timeZone: zone });
+    const clock = new Intl.DateTimeFormat('en-US', { timeZone: zone, hour: 'numeric', minute: '2-digit' });
+    const saved = remembered(key);
+    const section = el('section', null, { class: 'station-printer', 'aria-label': 'Label printer' });
+    const heading = el('div');
+    const readiness = el('strong', '', { role: 'status' });
+    const message = feedback();
+    const destination = input('text', { maxlength: 80, placeholder: 'Choose in the print dialog' });
+    destination.value = typeof saved.name === 'string' ? saved.name : '';
+    const check = el('div', null, { class: 'classroom-actions', hidden: true });
+    const actions = el('div', null, { class: 'classroom-actions' });
+    let checked = saved.checked;
+    function update() {
+      const ready = Number.isFinite(checked) && checked <= Date.now() && day.format(checked) === day.format(Date.now());
+      readiness.textContent = ready ? 'Printer Ready · Staff checked at ' + clock.format(checked) : 'Printer Not Checked';
+      readiness.dataset.ready = String(ready);
+    }
+    function store(time) {
+      checked = time;
+      update();
+      try { localStorage.setItem(key, JSON.stringify({ name: destination.value.trim(), checked })); }
+      catch { message.textContent = 'This browser could not save the printer check.'; }
+    }
+    function resetCheck() {
+      check.hidden = true;
+      message.textContent = '';
+      store(null);
+    }
+    destination.addEventListener('input', resetCheck);
+    destination.addEventListener('keydown', event => {
+      // In station settings, Enter must not also save the organization's policy.
+      if (event.key === 'Enter') event.preventDefault();
+    });
+    const test = button('Print Test Label', () => void run(test, message, async () => {
+      resetCheck();
+      const name = destination.value;
+      const sample = printer.labels({
+        created_at: new Date().toISOString(),
+        participants: [{ name: 'TEST LABEL', room_name: station.name }]
+      }, state.organization.slug, false, { time_zone: zone });
+      sample.classList.add('station-test-label');
+      sample.querySelector('.classroom-participant-label').append(
+        el('p', 'Check that all four edges are visible.', { class: 'classroom-print-notes' }));
+      await printer.print(sample);
+      if (!section.isConnected || destination.value !== name) return;
+      check.hidden = false;
+      message.textContent = 'Did one clear label come out of the right printer?';
+      confirm.focus({ preventScroll: true });
+    }));
+    const confirm = button('Yes, Label Printed', () => {
+      check.hidden = true;
+      message.textContent = 'Check the destination again if you change printers.';
+      store(Date.now());
+    });
+    const retry = button('No Label or Poor Print', () => {
+      resetCheck();
+      message.textContent = 'Check the label roll and the selected printer, then print another test.';
+    }, { class: 'classroom-secondary-action' });
+    check.append(confirm, retry);
+    actions.append(test, button('Reset Check', resetCheck, { class: 'classroom-secondary-action' }));
+    heading.append(el('h3', 'Label Printer'), readiness);
+    section.append(heading, field('Printer name on this device', destination),
+      el('small', '4 × 2.25 in · Select this printer in the browser print dialog each time.'),
+      actions, message, check);
+    update();
+    const timer = setInterval(() => {
+      if (section.isConnected) update();
+      else clearInterval(timer);
+    }, 60000);
+    state.timers.push(timer);
+    return section;
+  }
+
   function servicePicker(start) {
     const section = panel(null, 'station-panel station-service');
     const campus = state.station.campus_id;
@@ -263,8 +341,7 @@
     const subtitle = el('p');
     const choices = el('div', null, { class: 'station-options', role: 'group', 'aria-label': 'Choose a service' });
     const info = el('div', null, { class: 'classroom-actions' });
-    info.append(el('span', 'Printer · Browser Print Dialog', { class: 'station-pill' }),
-      el('span', 'Active Classrooms · ' + roomCount, { class: 'station-pill' }),
+    info.append(el('span', 'Active Classrooms · ' + roomCount, { class: 'station-pill' }),
       el('span', 'Staff Signed In', { class: 'station-pill' }));
     let selection;
     function opens(service) { return Date.parse(service.starts_at) - service.opens_minutes_before * 60_000; }
@@ -302,7 +379,7 @@
       const active = options.filter(item => available(item, now));
       choose(active.includes(selection) ? selection : active[0]);
     }
-    section.append(header, el('h3', 'Welcome to ' + title), subtitle, choices, info, launch);
+    section.append(header, el('h3', 'Welcome to ' + title), subtitle, choices, info, printerCheck(state.station), launch);
     render();
     state.timers.push(setInterval(render, 30_000));
     return section;
@@ -607,7 +684,10 @@
       return;
     }
 
-    container.append(kioskPairing());
+    const setup = details('Label Printer · ' + state.station.name);
+    setup.className = 'station-printer-daily';
+    setup.append(printerCheck(state.station));
+    container.append(kioskPairing(), setup);
     const manual = button('Refresh Roster', () => void run(manual, reportStatus, refresh));
     reportActions.append(manual);
     const clock = new Intl.DateTimeFormat('en-US', {
@@ -617,7 +697,9 @@
       datetime: state.session.starts_at, class: 'roster-service'
     });
     roster.querySelector('h2').after(rosterTime);
-    roster.append(el('h3', 'All Participants'), list);
+    roster.append(el('h3', 'All Participants'), el('p',
+      'At pickup, choose Verify checkout. Match the family tag and confirm who is taking the child home.',
+      { class: 'classroom-muted' }), list);
     const work = stationWorkspace(volunteer, () => roomStaff);
     if (volunteer) {
       const [search, ...arrivalPanels] = work.panels;
@@ -777,7 +859,8 @@
     report.replaceChildren(header, totals, el('h3', 'Check-Ins by Service'), services,
       attendanceTable(['Classroom', 'Check-Ins', 'Allergies', 'Peak'], dailyRooms.map(([name, count, allergies, peak, capacity]) =>
         [withRoomLogo(el('span', name)), count, allergies || '0', capacity ? peak + '/' + capacity + (peak >= capacity ? ' full' : '') : peak])),
-      el('p', sundayComparison(daily.check_ins, daily.prior_sunday_check_ins, summary.prior_sunday), {class:'kids-comparison'}));
+      el('p', sundayComparison(daily.check_ins, daily.prior_sunday_check_ins, summary.prior_sunday), {class:'kids-comparison'}),
+      el('a', 'View pickup counts by classroom · ' + state.session.name, { href: '#attendance-board' }));
     if (peaks.length) report.append(el('p', 'Rooms that reached capacity today include ' + peaks.join(', ') + '. Review staffing before the next service.'));
   }
 
@@ -989,6 +1072,12 @@
     const pickup = person.checked_out_at ? ' · ' + clock.format(new Date(person.checked_out_at)) : '';
     const status = el('span', statusName(person) + pickup, { class: 'classroom-status-chip', 'data-state': person.status });
     row.append(identity, time, care, status);
+    if (person.teacher_note) {
+      const note = details('Note for this service');
+      note.className = 'roster-service-note';
+      note.append(el('p', person.teacher_note));
+      row.append(note);
+    }
     return row;
   }
 
@@ -1070,15 +1159,17 @@
     if (participant.relationship === 'adult' && people.some(entry => entry.id === participant.participant_id && entry.status !== 'not_authorized')) {
       person.value = participant.participant_id;
     }
-    const credential = el('input', null, { type: 'text', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', required: true, maxlength: '128' });
+    // A shared classroom screen must never display a scanned or typed pickup credential.
+    const credential = el('input', null, { type: 'password', autocomplete: 'off', spellcheck: 'false', required: true, maxlength: '128' });
+    section.addEventListener('toggle', () => { if (!section.open) credential.value = ''; });
     const message = feedback();
     form.append(field('Checkout contact', person), field('Security code or QR scan', credential));
     const scanner = cameraControl(credential);
     if (scanner) form.append(scanner);
     bind(form, 'Complete checkout', message, async () => {
       const value = credential.value.trim();
-      const result = await staff('checkout', atStation({ attendance_id: participant.id, pickup_person_id: person.value, credential: value }));
       credential.value = '';
+      const result = await staff('checkout', atStation({ attendance_id: participant.id, pickup_person_id: person.value, credential: value }));
       section.open = false;
       status.textContent = `${result?.name || participant.name} checked out.`;
       await refresh();
@@ -1469,9 +1560,9 @@
         const settings = await walkthrough('settings');
         await printer.print(printer.labels(labels, state.organization.slug, settings.print_enabled,
           { ...stationContext(), room_staff: staffing() }));
-        if (scope === state.scope && acquired) {
+        if (scope === state.scope && !receipt.printed_at) {
           state.offeredPrints.add(receipt.id);
-          for (const region of [queueList, arrivalResults]) {
+          for (const region of [queueList, arrivalResults, receipts]) {
             for (const control of region.querySelectorAll('[data-ack-print]')) {
               if (control.dataset.ackPrint === receipt.id) control.disabled = false;
             }
@@ -1490,8 +1581,10 @@
       }
     }
 
-    async function acknowledgePrint(receiptId) {
-      const updated = await staff('print_ack', atStation({ receipt_id: receiptId, claim_token: claimToken }));
+    async function acknowledgePrint(receiptId, credential) {
+      const updated = await staff('print_ack', atStation({
+        receipt_id: receiptId, claim_token: claimToken, credential, staff_confirmed: true
+      }));
       state.offeredPrints.delete(receiptId);
       if (reviewedArrival?.id === receiptId) presentArrival(updated, reviewedArrival.credential);
     }
@@ -1512,12 +1605,23 @@
         query.value = '';
         query.focus();
       }, { class: 'classroom-primary-action' });
-      actions.append(reprint, done);
+      done.disabled = true;
+      const mark = button('Mark labels printed', () => void run(mark, message, async () => {
+        await staff('print_ack', atStation({
+          receipt_id: receipt.id, credential: receipt.security_code, staff_confirmed: true, walk_in: true
+        }));
+        state.offeredPrints.delete(receipt.id);
+        mark.remove();
+        done.disabled = false;
+        message.textContent = 'Labels confirmed. Give the family their tags.';
+        done.focus({ preventScroll: true });
+      }), { disabled: true, 'data-ack-print': receipt.id });
+      actions.append(reprint, mark, done);
       receipts.replaceChildren(confirmed, heading, el('p', summary.join(' · ')), labelCards(receipt.participants),
         el('p', 'Check the labels at the printer. Confirm each room with the family and remind them to keep their security tag for pickup.'),
         actions, message);
       receipts.scrollIntoView({ block: 'center' });
-      done.focus({ preventScroll: true });
+      reprint.focus({ preventScroll: true });
     }
 
     function presentArrival(receipt, credential) {
@@ -1536,9 +1640,9 @@
         await refresh();
       }), { disabled: !printed, class: 'campaign-gold classroom-primary-action' });
       let acknowledge;
-      if (receipt.print_mode === 'immediate' && !printed) {
+      if (!printed) {
         acknowledge = button('Mark labels printed', () => void run(acknowledge, message, async () => {
-          await acknowledgePrint(receipt.id);
+          await acknowledgePrint(receipt.id, credential);
           await refresh();
         }), { disabled: !state.offeredPrints.has(receipt.id), 'data-ack-print': receipt.id });
       }
@@ -1548,11 +1652,6 @@
           current = await reviewQueuedLabels(current);
         }
         await print(current);
-        if (current.print_mode === 'arrival' && !current.printed_at) {
-          const updated = await staff('print_ack', atStation({ receipt_id: current.id, credential }));
-          presentArrival(updated, credential);
-          return;
-        }
         if (acknowledge) {
           message.textContent = 'Mark the labels printed after checking the printer.';
         } else {
@@ -1592,7 +1691,7 @@
       actions.append(reprint);
       if (acknowledge) actions.append(acknowledge);
       actions.append(confirmation);
-      let instructions = 'Print the labels, then confirm that the adult has collected them.';
+      let instructions = 'Check each printed label before you mark it printed. Confirm collection when the adult has the labels.';
       if (printed) instructions = 'Labels are waiting for pickup. Confirm after the adult collects them.';
       else if (receipt.print_mode === 'immediate') instructions = 'Review the app’s labels before printing. Confirm the print before pickup.';
       arrivalResults.replaceChildren(
@@ -1600,6 +1699,17 @@
         el('p', instructions), actions, message
       );
       if (editor) arrivalResults.insertBefore(editor, actions);
+      if (receipt.print_mode === 'arrival' && !printed) {
+        // A family tablet can print but cannot acknowledge the print. The
+        // staffed desk checks the family's labels without printing another set.
+        const tablet = details('Printed on a Tablet');
+        const verified = input('checkbox');
+        verified.addEventListener('change', () => {
+          acknowledge.disabled = !verified.checked && !state.offeredPrints.has(receipt.id);
+        });
+        tablet.append(field('I checked the tablet labels against these names and rooms.', verified, 'classroom-inline'));
+        arrivalResults.insertBefore(tablet, actions);
+      }
     }
 
     function reviewQueuedLabels(receipt, selection) {
@@ -2582,10 +2692,7 @@
     const disclosure = details('Tag Printing Settings');
     disclosure.classList.add('classroom-setup-section');
     const form = el('form', null, { class: 'campaign-form' });
-    const mode = select([
-      ['immediate', 'Queue app pre-check-in labels for staff review'],
-      ['arrival', 'Review and print after scanning the arrival tag']
-    ], '', { required: true, disabled: true });
+    let mode;
     const message = feedback();
     const organization = state.organization.id;
     function policy(p_mode) {
@@ -2595,39 +2702,62 @@
     }
     const printTag = input('checkbox', { disabled: true });
     form.classList.add('kids-print-settings');
-    const options = el('div', null, {class:'kids-print-modes'});
+    const options = el('div', null, { class: 'kids-print-modes', role: 'group', 'aria-label': 'Tag Printing Policy' });
     const explanation = el('p', null, {class:'kids-comparison','aria-live':'polite'});
     for (const [choice, label] of [['arrival','Scan a QR Code on Arrival'],['immediate','Queue Labels at Check-In']]) {
       const control = button(label, () => {
-        mode.value = choice;
+        mode = choice;
         updateMode();
       }, {value:choice,disabled:true});
       options.append(control);
     }
     function updateMode() {
       for (const control of options.children) {
-        control.disabled = mode.disabled;
-        control.setAttribute('aria-pressed',String(control.value === mode.value));
+        control.disabled = false;
+        control.setAttribute('aria-pressed', String(control.value === mode));
       }
-      explanation.textContent = mode.value === 'arrival' ?
+      explanation.textContent = mode === 'arrival' ?
         'Parents show the QR code on their phone. Scan it at the Welcome Desk and print the labels there.' :
         'The app queues labels when a parent pre-checks in. Staff review the names and classrooms before printing.';
     }
-    mode.addEventListener('change',updateMode);
     const reset = button('Reset to Defaults', () => {
-      mode.value = 'arrival';
+      mode = 'arrival';
       printTag.checked = false;
       updateMode();
       message.textContent = 'Save the policy to apply these changes.';
     }, {disabled:true});
-    form.append(el('h3', 'When a Family Pre-Checks In'), options, explanation, field('Tag Printing Policy', mode),
-      el('p', 'Choose the label printer in the print dialog. Set the station and service on the check-in screen.'),
-      el('strong','Eight-Character Security Code'),
-      el('h3', 'Global Propel Security Tags'),
-      el('p', 'Families can show the tag on their phone. This setting controls paper security tags for ' + state.organization.name + '.'),
-      field('Print a Separate Security Tag', printTag, 'classroom-inline'));
+    const context = el('div', null, { class: 'station-settings-context' });
+    const station = select(state.configuration.stations.map(item => [item.id, item.name]), 'Choose a station');
+    station.value = state.station?.id || '';
+    const summary = el('div', null, { class: 'station-settings-summary' });
+    function showPrinter() {
+      const selected = state.configuration.stations.find(item => item.id === station.value);
+      summary.replaceChildren();
+      if (!selected) return;
+      const campus = state.configuration.campuses.find(item => item.id === selected.campus_id);
+      const room = state.configuration.rooms.find(item => item.id === selected.room_id);
+      const service = state.station?.id === selected.id && state.session;
+      const edit = button('Edit Station', () => {
+        const editor = workspace.querySelector('[aria-label="Saved station"]');
+        editor.closest('details').open = true;
+        editor.value = selected.id;
+        editor.dispatchEvent(new Event('change'));
+        editor.focus();
+      }, { class: 'classroom-secondary-action' });
+      summary.append(el('strong', [campus.name, room?.name || 'Volunteer Desk', service?.name].filter(Boolean).join(' · ')),
+        edit, printerCheck(selected));
+    }
+    station.addEventListener('change', showPrinter);
+    context.append(el('h2', 'Station Settings'), field('Check-In Station', station), summary);
+    showPrinter();
+    form.append(context, el('h3', 'When a Family Pre-Checks In'), options, explanation,
+      el('h3', 'Security Tags'), el('strong', 'Eight-Character Security Code'),
+      el('p', 'Families keep their digital tag. Turn on a paper receipt to print one extra tag per family.'),
+      field('Print a Separate Security Tag', printTag, 'classroom-inline'),
+      el('small', 'Printing policy and paper tags apply to all stations at ' + state.organization.name + '.'));
     const save = bind(form, 'Save Tag Printing Policy', message, async () => {
-      mode.value = (await policy(mode.value)).mode;
+      mode = (await policy(mode)).mode;
+      updateMode();
       printTag.checked = (await walkthrough('settings', { print_enabled: printTag.checked })).print_enabled;
       message.textContent = 'Tag printing policy saved.';
     });
@@ -2635,14 +2765,13 @@
     save.disabled = true;
     let loading = false;
     disclosure.addEventListener('toggle', () => {
-      if (!disclosure.open || loading || !mode.disabled) return;
+      if (!disclosure.open || loading || !printTag.disabled) return;
       loading = true;
       void run(null, message, async () => {
         try {
-          mode.value = (await policy()).mode;
+          mode = (await policy()).mode;
           printTag.checked = (await walkthrough('settings')).print_enabled;
           printTag.disabled = false;
-          mode.disabled = false;
           reset.disabled = false;
           updateMode();
           save.disabled = false;

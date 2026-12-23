@@ -233,6 +233,21 @@ async function rehearse(t, db, pack, mode) {
     await rejects("update supabase_migrations.schema_migrations set statements=array['changed'] where version='20261206000100'",
       pack.post, /History does not match/);
   });
+  await t.test('forward Kids changes follow the frozen pack without granting print confirmation to tablets', async () => {
+    const forward = classroomCheckinMigrationOrder.filter(file => file.startsWith('20261223'));
+    for (const file of forward) await db.exec(source('supabase/migrations/' + file));
+    const { rows } = await db.query(`select tgname from pg_trigger
+      where tgrelid='private.classroom_receipts'::regclass and tgname='classroom_require_print_confirmation'
+      and tgenabled='O'`);
+    assert.equal(rows.length, 1);
+    for (const role of ['anon','authenticated','service_role']) {
+      const privileges = await db.query(`select
+        has_function_privilege($1,'private.classroom_require_print_confirmation()', 'EXECUTE') as trigger_access,
+        has_function_privilege($1,'private.classroom_arrival(uuid,private.classroom_stations,uuid,text,jsonb)', 'EXECUTE') as arrival_access`, [role]);
+      assert.deepEqual(privileges.rows, [{ trigger_access: false, arrival_access: false }]);
+    }
+    if (adoption) assert.deepEqual(await snapshot(db), before);
+  });
 }
 
 try {

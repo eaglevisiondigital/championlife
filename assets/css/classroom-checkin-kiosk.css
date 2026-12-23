@@ -99,7 +99,7 @@ button:focus-visible, input:focus-visible { outline: 3px solid #174abe; outline-
 #kiosk-participants { list-style: none; padding: 0; margin: 0; }
 #kiosk-participants li { display: grid; gap: .25rem; padding-block: .65rem; border-bottom: 1px solid var(--line); }
 #kiosk-arrival { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-#kiosk-participants, #kiosk-complete, #kiosk-print.primary { grid-column: 1 / -1; }
+#kiosk-participants, #kiosk-complete, #kiosk-check-print, #kiosk-print.primary { grid-column: 1 / -1; }
 #kiosk-print:not(.primary), #kiosk-edit, #kiosk-cancel { font-size: 1rem; min-height: 2.75rem; }
 #kiosk-cancel { grid-column: 2; grid-row: 2; }
 #kiosk-done, #kiosk-complete { font-size: 1.35rem; min-height: 3.5rem; }

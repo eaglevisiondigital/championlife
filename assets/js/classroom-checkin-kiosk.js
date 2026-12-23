@@ -174,6 +174,7 @@
     byId('edit').hidden = Boolean(receipt.printed_at);
     byId('print').hidden = Boolean(receipt.printed_at);
     byId('complete').hidden = !receipt.printed_at;
+    byId('check-print').hidden = true;
     resetTimer();
   }
 
@@ -221,8 +222,8 @@
     try {
       await printer.print(printer.labels(receipt, receipt.slug, receipt.print_enabled));
       if (current !== generation) return;
-      instructions.textContent = 'Confirm check-in once you have all your labels.';
-      byId('complete').hidden = false;
+      instructions.textContent = 'Show staff your labels and code. After they confirm, check the label status.';
+      byId('check-print').hidden = false;
       byId('edit').hidden = true;
       byId('print').textContent = 'Reprint Tags';
       byId('print').classList.remove('primary');
@@ -236,7 +237,19 @@
       }
     }
   });
+  byId('check-print').addEventListener('click', () => {
+    // A fresh lookup also renews the review after staff change the receipt.
+    resetTimer();
+    void submit('lookup', station.token, receipt.scan_token, result => {
+      if (result.printed_at) review(result);
+      else {
+        status.textContent = 'Waiting for staff confirmation.';
+        resetTimer();
+      }
+    });
+  });
   byId('complete').addEventListener('click', () => {
+    if (!receipt?.printed_at) return;
     void submit('complete', station.token, receipt.scan_token, () => {
       show('done', 'Check-In Complete', 'Keep your security code for pickup.');
       idle = setTimeout(home, 6000);

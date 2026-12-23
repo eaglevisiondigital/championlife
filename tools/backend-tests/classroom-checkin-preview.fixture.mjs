@@ -240,9 +240,9 @@ export async function createClassroomPreviewFixture({ staffNavigation = false, c
     assert(classroomCheckinMigrationOrder.includes('20261210121000_classroom_puppet_skits.sql'), 'Teacher resource migrations are registered');
     // For the upgrade proof, replay the forward migration over existing
     // campus data. Keep the older multi-campus fixture for regression tests.
-    const geofence = '20261223000100_classroom_geofence.sql';
+    const upgrades = classroomCheckinMigrationOrder.filter(file => file.startsWith('20261223'));
     for (const file of nmiMigrationOrder) {
-      if (championCampus && file === geofence) continue;
+      if (championCampus && upgrades.includes(file)) continue;
       try {
         await db.exec(await migration(file));
       } catch (error) {
@@ -260,7 +260,7 @@ export async function createClassroomPreviewFixture({ staffNavigation = false, c
       await db.query(`update private.classroom_sessions set starts_at=now()+interval '2 hours' where id<>$1`, [sessions.service]);
       await db.query(`update private.classroom_sessions set starts_at=now()+interval '30 minutes',
         opens_minutes_before=120,name='Kids Service' where id=$1`, [sessions.service]);
-      await db.exec(await migration(geofence));
+      for (const file of upgrades) await db.exec(await migration(file));
     }
     const functions = (await db.query(`
       select proname, proargnames, proargtypes::regtype[] as argtypes

@@ -326,7 +326,9 @@ body.classroom-staff #staff-main .classroom-care-tabs [aria-selected="false"]:no
     & .station-options > button[aria-pressed=true], & .station-children > section:has(.classroom-participant input:checked) {
       border-color: var(--station-teal); background: var(--station-tint); box-shadow: none;
     }
-    & .station-options > button:enabled:hover { border-color: var(--station-teal); color: var(--station-ink); }
+    & .station-options > button:enabled:hover {
+      background: var(--station-tint); border-color: var(--station-teal); color: var(--station-ink);
+    }
     & .station-options > button:disabled { opacity: 1; color: var(--station-muted); cursor: not-allowed; }
     & .station-options > button[aria-pressed=false] .station-pill { background: #e9eeee; color: var(--station-muted); }
     & .station-options > button:focus-visible { outline: 3px solid #205bd0; }
@@ -482,6 +484,16 @@ body.classroom-staff #staff-main .classroom-care-tabs [aria-selected="false"]:no
     & .classroom-status-chip[data-state=checked_in] { background: #d9f3e7; color: #075d3b; }
     & .classroom-status-chip[data-state=checked_out] { background: #fff0dc; color: #8c3800; }
     & .classroom-status-chip[data-state=no_show] { background: #ffe8e8; color: #991326; }
+    & .roster-service-note {
+      grid-column: 1 / -1;
+      margin: 0;
+      padding: .55rem .8rem;
+      border-left: .25rem solid #147d89;
+      background: #eef8f8;
+      color: #143b41;
+    }
+    & .roster-service-note summary { color: #07565d; cursor: pointer; font-weight: 700; }
+    & .roster-service-note p { margin: .5rem 0 0; white-space: pre-wrap; }
     & .roster-line time { white-space: nowrap; font-variant-numeric: tabular-nums; font-weight: 700; }
     & [data-attendance-id] { padding-block: .25rem .65rem; }
     & [data-attendance-id] > p { font-size: .85rem; margin-block: .15rem; }
@@ -603,4 +615,44 @@ body.classroom-staff #staff-main .classroom-care-tabs [aria-selected="false"]:no
 @media print {
   .classroom-print-sibling-inline { display: flex; align-items: baseline; gap: .08in; margin-top: 0; padding-top: .01in; }
   .classroom-print-sibling-inline strong { font-size: 9pt; }
+}
+
+@media screen {
+  #staff-main .station-printer, #staff-main .kids-print-settings {
+    box-sizing: border-box; min-width: 0; color: #19383e; background: #fff;
+    border: 1px solid #c6dde0; border-radius: 1rem;
+    padding: clamp(.85rem, 2vw, 1.4rem); overflow-wrap: anywhere;
+    & :is(h2, h3, label, label > span, .classroom-feedback) { color: #16393f; }
+    & :is(input[type=text], select) {
+      box-sizing: border-box; width: 100%; min-width: 0; color: inherit; color-scheme: light;
+      border: 1px solid #96b6bd; border-radius: .6rem; background: #fff; font-size: 1rem;
+    }
+    & button { min-width: 0; white-space: normal; border-radius: .75rem; }
+    & button:not(:hover, .kids-print-modes button) { color: white; background: #116f79; border-color: #116f79; }
+    & button.classroom-secondary-action:not(:hover), & > button[type=button]:not(:hover) {
+      color: #15383e; background: #e8f0f1; border-color: transparent;
+    }
+    & small { color: #455e67; font-size: .91rem; line-height: 1.5; }
+    & .classroom-inline { display: flex; justify-content: space-between; cursor: pointer; }
+    & input[type=checkbox] { width: 1.6rem; height: 1.6rem; accent-color: #117b86; }
+  }
+  #staff-main .station-printer {
+    display: grid; gap: .6rem; margin-top: .9rem; background: #f5fafb;
+    & > div:first-child, & > label { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; justify-content: space-between; }
+    & > label > input { flex: 1 1 14rem; max-width: 24rem; margin: 0; }
+    & h3, & .classroom-actions { margin: 0; }
+    & strong { padding: .4rem .75rem; border-radius: 1rem; background: #fff0c2; color: #694511; font-size: .9rem; }
+    & strong[data-ready=true] { background: #dcf4e7; color: #095337; }
+    & [hidden] { display: none; }
+  }
+  #staff-main .kids-print-settings {
+    display: grid; gap: .8rem;
+    & h2, & h3, & p { margin: 0; }
+    & > h3 { border-top: 1px solid #d5e3e4; padding-top: 1rem; }
+    & .station-settings-context { display: grid; gap: .65rem; }
+    & .station-settings-summary > button { margin-left: .6rem; }
+  }
+}
+@media print {
+  .station-test-label .classroom-print-label { border: 1pt dashed #18373d; padding: .12in; }
 }

@@ -118,6 +118,21 @@ try {
   }
   assert.deepEqual(review.participants.find(p => p.room_name === 'Elementary').colors, ['red', 'blue']);
   await assert.rejects(kiosk('complete', token, family.security_code), blocked);
+  await assert.rejects(complete(), { code: '23514', message: /staff to confirm/ });
+  assert.equal((await kiosk('status', classroom.token)).checked_in_count, 0);
+  const ack = (receipt, extra = {}, profile = 'volunteer') => rpc(profile, 'classroom_checkin_staff', {
+    p_organization: organization, p_action: 'print_ack', p_payload: {
+      station_id: stations.desk, session_id: sessions.service, credential: receipt.security_code, receipt_id: receipt.id, ...extra
+    }
+  });
+  await assert.rejects(kiosk('print_ack', token, family.security_code), denied);
+  await assert.rejects(ack(family, { staff_confirmed: true }, 'parent'), denied);
+  await assert.rejects(ack(family), blocked);
+  await assert.rejects(ack(family, { staff_confirmed: false }), blocked);
+  assert.equal((await kiosk('lookup', token, family.security_code)).printed_at, null);
+  assert((await ack(family, { staff_confirmed: true })).printed_at);
+  await assert.rejects(complete(), blocked); // Receipt changed after review.
+  assert((await kiosk('lookup', token, family.security_code)).printed_at);
   await db.exec("update private.classroom_kiosks set reviewed_at=now()-interval '3 minutes'");
   await assert.rejects(complete(), blocked);
   await kiosk('lookup', token, family.security_code.toLowerCase());
@@ -145,6 +160,8 @@ try {
   await rpc('volunteer', 'classroom_review_queued_labels', { p_org: organization, p_station: stations.desk,
     p_session: sessions.service, p_receipt: queued.id });
   await staff('print_claim');
+  await assert.rejects(staff('print_ack'), blocked);
+  args.staff_confirmed = true;
   await staff('print_ack');
   await assert.rejects(kiosk('complete', token, queued.security_code, true), blocked);
   assert((await kiosk('lookup', token, queued.security_code)).printed_at);
@@ -154,6 +171,11 @@ try {
 
   await rpc('administrator', 'classroom_checkin_tag_policy', { p_organization: organization, p_mode: 'arrival' });
   const direct = await precheck([{ participant_id: people.allergyA, room_id: rooms.elementary }]);
+  await assert.rejects(rpc('volunteer', 'classroom_checkin_staff', {
+    p_organization: organization, p_action: 'arrival_complete',
+    p_payload: { station_id: stations.desk, session_id: sessions.service, credential: direct.security_code },
+  }), { code: '23514', message: /staff to confirm/ });
+  await ack(direct, { staff_confirmed: true });
   const deskArrival = await rpc('volunteer', 'classroom_checkin_staff', {
     p_organization: organization, p_action: 'arrival_complete',
     p_payload: { station_id: stations.desk, session_id: sessions.service, credential: direct.security_code },
@@ -163,6 +185,20 @@ try {
     select count(*)::int as total from private.classroom_audit where event_type='checked_in' and not via_kiosk
   `)).rows[0].total, 1);
   console.log('PASS existing staff desk arrivals are distinguished from kiosk arrivals in the audit trail');
+
+  const walkIn = await rpc('volunteer', 'classroom_checkin_staff', {
+    p_organization: organization, p_action: 'check_in', p_payload: {
+      station_id: stations.desk, session_id: sessions.service, household_id: household, checkin_contact_id: people.parent,
+      participants: [{ participant_id: people.allergyB, room_id: rooms.elementary }]
+    }
+  });
+  assert.equal(walkIn.printed_at, null);
+  const confirm = { staff_confirmed: true, walk_in: true };
+  await assert.rejects(ack(walkIn, { walk_in: true }), blocked);
+  await assert.rejects(ack(walkIn, confirm, 'administrator'), denied);
+  await assert.rejects(ack(walkIn, { ...confirm, station_id: stations.classroom }), denied);
+  assert.deepEqual(await ack(walkIn, confirm), { id: walkIn.id, printed: true });
+  console.log('PASS only the staff member at the original station can confirm a walk-in print');
 
   assert.deepEqual(await kiosk('sign_out', token), { signed_out: true });
   await assert.rejects(kiosk('status', token), denied);

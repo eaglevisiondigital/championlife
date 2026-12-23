@@ -211,7 +211,7 @@ try {
     f.org, station, session, receipt.id
   ]);
   await db.query("select public.classroom_checkin_staff($1, 'print_claim', $2)", [f.org, labelPickup]);
-  await db.query("select public.classroom_checkin_staff($1, 'print_ack', $2)", [f.org, labelPickup]);
+  await db.query("select public.classroom_checkin_staff($1, 'print_ack', $2)", [f.org, { ...labelPickup, staff_confirmed: true }]);
   await assert.rejects(() => db.query("select public.classroom_checkin_staff($1, 'arrival_complete', $2)", [f.org, labelPickup]),
     /no longer meets the selected room eligibility rules/);
   console.log('PASS arrival rechecks assignment after revocation');
@@ -280,6 +280,21 @@ try {
   await actor(f.otherDonor);
   assert(!(await parent('context')).receipts.some(entry => entry.id === delegatedReceipt.id));
   console.log('PASS another adult needs explicit authorization and delegated check-in does not grant medical profile or shared credential access');
+  const addition = { household_id:f.household, first_name:'Linden', last_name:'Synthetic',
+    birth_date:'2019-04-15', grade:'1', allergies:['kiwi'], confirm_allergies:true, own_treats:true };
+  await assert.rejects(() => parent('add_child', {...addition, household_id:adultsHousehold}), {code:'42501'});
+  await actor(f.donor);
+  await assert.rejects(() => parent('add_child', addition, f.other), {code:'42501'});
+  await assert.rejects(() => parent('add_child', {...addition, person_id:child}), {code:'22023'});
+  await assert.rejects(() => parent('add_child', {...addition, allergies:['x'.repeat(101)]}), {code:'22023'});
+  const created = await parent('add_child', addition);
+  await assert.rejects(() => parent('add_child', {...addition, first_name:' LINDEN ', allergies:[]}), {code:'23505'});
+  const readBack = participantIn(await parent('context'), f.household, created.person_id);
+  assert.equal(readBack.birth_date, addition.birth_date);
+  assert.equal(readBack.own_treats, true);
+  assert.equal(readBack.allergy_review_due, false);
+  assert.deepEqual(readBack.allergies, addition.allergies);
+  console.log('PASS manager adds a child once, invalid care rolls back, duplicate and unauthorized writes rejected');
 } finally {
   await db.close();
 }

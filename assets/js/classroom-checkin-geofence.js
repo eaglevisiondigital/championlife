@@ -62,7 +62,35 @@
       dismiss.textContent = 'Not Today';
       dismiss.addEventListener('click', clearPrompt);
       const children = nearbyChildren?.(service.session_id, household) || [];
-      nearby.replaceChildren(heading, detail, ...children, link, dismiss);
+      if (nearbyChildren) {
+        const serviceTime = document.createElement('time');
+        serviceTime.dateTime = service.starts_at;
+        serviceTime.textContent = new Intl.DateTimeFormat(undefined, { weekday:'long', hour:'numeric', minute:'2-digit' })
+          .format(new Date(service.starts_at));
+        detail.textContent = service.name + (minutes > 0 ? ' starts in ' + minutes + (minutes === 1 ? ' minute.' : ' minutes.') : ' is underway.');
+        const group = document.createElement('fieldset');
+        const legend = document.createElement('legend');
+        legend.textContent = 'Who’s checking in?';
+        group.append(legend, ...children);
+        group.hidden = !children.length;
+        const updateSelection = () => {
+          const empty = children.length && !group.querySelector('input:checked');
+          link.setAttribute('aria-disabled', String(Boolean(empty)));
+          link.textContent = empty ? 'Choose a child to continue' : 'Start Check-In';
+        };
+        link.addEventListener('click', event => {
+          if (link.getAttribute('aria-disabled') === 'true') {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            group.querySelector('input')?.focus();
+          }
+        }, true);
+        group.addEventListener('change', updateSelection);
+        updateSelection();
+        nearby.replaceChildren(heading, serviceTime, detail, group, link, dismiss);
+      } else {
+        nearby.replaceChildren(heading, detail, link, dismiss);
+      }
       nearby.hidden = false;
       expiry = setTimeout(clearPrompt, Math.max(0, Date.parse(service.ends_at) - Date.now()));
     }

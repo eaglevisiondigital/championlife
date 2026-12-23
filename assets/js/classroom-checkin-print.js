@@ -264,7 +264,7 @@
         staffLine(roomStaff[room.id]), node('span', 'Printed ' + dateLabel(new Date(), context), 'classroom-print-stamp'),
         table, node('strong', 'Expected ' + room.participants.length + ' · Here ' + here.length +
           ' · Picked Up ' + pickedUp), node('strong', 'Severe Allergies in Room ' + allergies, 'classroom-print-allergy-count'),
-        node('p', 'If a child leaves the room, mark the time and initial it here.', 'classroom-print-footnote'));
+        node('p', 'Verify pickup in the app. Record the time and initials here. Keep family codes off this sheet.', 'classroom-print-footnote'));
       container.append(section);
     }
     if (!rooms.length) container.append(node('p', 'There are no participants for this service.'));
@@ -306,7 +306,7 @@
       if (total) copy.append(table);
       else copy.append(node('p', 'No checked-in children are on this care list.'));
       copy.append(node('p', 'Printed ' + dateLabel(new Date(), context) +
-        '. Shred after the last service. Update care details in the app or at the station.', 'classroom-print-footnote'));
+        '. Keep family codes off this list. Shred it after the last service.', 'classroom-print-footnote'));
       container.append(copy);
     }
     list(rooms);

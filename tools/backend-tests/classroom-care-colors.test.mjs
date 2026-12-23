@@ -42,6 +42,7 @@ test('Profile controls and child labels agree, and the optional phone tag copy s
     const children = Object.keys(meanings).map(color => ({
       name: 'Sample ' + color, is_child: true, room_id: 'one', room_name: 'Elementary',
       status: 'checked_in', colors: [color], allergies: ['Peanuts'], medical_notes: 'Medical note',
+      teacher_note: 'Private service note', security_code: receipt.security_code, scan_token: receipt.scan_token,
     }));
     for (const [color, meaning] of Object.entries(meanings)) {
       const pages = printer.allergyRoster('Service', children, color);
@@ -49,10 +50,12 @@ test('Profile controls and child labels agree, and the optional phone tag copy s
       assert.deepEqual([...pages.querySelectorAll('tbody tr')].map(row => row.cells[0].lastChild.textContent),
         ['Sample ' + color, 'Sample ' + color]);
       assert.equal(pages.textContent.includes('Medical note'), color === 'blue');
+      assert.doesNotMatch(pages.outerHTML, /Private service note|41CAFEB0|TEST-ONLY-CODE/);
     }
     const roster = printer.roster('Service', children, () => 'Checked In',
       { one: { teacher: 'Teacher One', helper: 'Helper Two', check_in: 'Staff Three' } });
     assert.match(roster.textContent, /Teacher One.*Helper Two.*Staff Three/);
+    assert.doesNotMatch(roster.outerHTML, /Private service note|41CAFEB0|TEST-ONLY-CODE/);
     assert.deepEqual([...roster.querySelectorAll('.classroom-print-dot')].map(dot => dot.textContent),
       ['RED', 'YELLOW', 'GREEN', 'BLUE']);
   } finally { window.close(); }
@@ -110,6 +113,10 @@ test('Photos preserve both care markers, with household, station, teacher and pi
   const kiosk = (p_action, p_key, p_credential = null, p_labels_collected = false) =>
     rpc(null, 'classroom_kiosk', { p_action, p_key, p_credential, p_labels_collected }, 'anon');
   const { token } = await kiosk('pair', issued.code);
+  await rpc('volunteer', 'classroom_checkin_staff', {
+    p_organization: organization, p_action: 'print_ack',
+    p_payload: { ...desk, receipt_id: family.id, credential: family.security_code, staff_confirmed: true },
+  });
   const receipt = await kiosk('lookup', token, family.scan_token);
   assert.equal(receipt.print_enabled, true);
   assert.deepEqual(receipt.participants.find(person => person.room_name === 'Elementary').colors, ['red', 'blue']);
@@ -153,4 +160,79 @@ test('Photos preserve both care markers, with household, station, teacher and pi
     assert.deepEqual(await teacher(), []);
     await assert.rejects(save('volunteer'), denied);
   });
+});
+
+test('Service notes follow one attendance, stay off shared copies and disappear at checkout', async t => {
+  const fixture = await createClassroomPreviewFixture();
+  t.after(() => fixture.close());
+  const { db, rpc } = fixture;
+  const denied = { code: '42501' };
+  const service = sessions.service;
+  const family = (p_action, p_payload = {}, who = 'parent', org = organization) =>
+    rpc(who, 'classroom_checkin_family', { p_action, p_payload, p_organization: org });
+  const station = (p_action, station_id, extra = {}, who = 'volunteer') => rpc(who, 'classroom_checkin_staff', {
+    p_organization: organization, p_action, p_payload: { station_id, session_id: service, ...extra },
+  });
+  const checkIn = session_id => family('precheck', {
+    household_id: household, session_id, participants: [{ participant_id: people.child, room_id: rooms.elementary }],
+  });
+  const receipt = await checkIn(service);
+  const ref = { session_id: service, attendance_id: receipt.participants[0].id };
+  const note = 'Please send the water bottle home today.';
+  const update = (fields = {}, who, org) => family('teacher_note', { ...ref, ...fields }, who, org);
+  const { rows: [{ day }] } = await db.query(
+    'select private.classroom_campus_local_date(organization_id,campus_id,starts_at)::text as day from private.classroom_sessions where id=$1',
+    [service]);
+  const teacher = (who, room_id = rooms.elementary) => rpc(who, 'classroom_teacher_resources', {
+    p_action: 'roster', p_payload: { organization_id: organization, room_id, service_date: day },
+  });
+  const checkPrivate = data => {
+    const body = JSON.stringify(data);
+    for (const value of [note, 'teacher_note', receipt.security_code, receipt.scan_token]) assert(!body.includes(value));
+  };
+  for (const who of ['administrator', 'ordinary', 'volunteer', 'foreignAdmin']) {
+    await assert.rejects(update({ note }, who), denied);
+    await assert.rejects(update({}, who), denied);
+  }
+  await assert.rejects(update({ note }, 'parent', otherOrganization), denied);
+  await assert.rejects(update({ note, session_id: sessions.arrival }), denied);
+  for (const value of ['x'.repeat(501), [], null, receipt.scan_token, 'Pickup ' + receipt.security_code.toLowerCase()]) {
+    await assert.rejects(update({ note: value }), { code: '22023' });
+  }
+  assert.deepEqual(await update(), { note: null });
+  assert.deepEqual(await update({ note: '  First note  ' }), { note: 'First note' });
+  assert.deepEqual(await update({ note: '' }), { note: null });
+  assert.deepEqual(await update({ note }), { note });
+  assert.deepEqual(await update(), { note });
+  assert(!JSON.stringify(await family('context')).includes(note));
+  await db.query("insert into private.classroom_teacher_assignments values ($1,$2,$3,'teacher'),($1,$2,$4,'main_helper')",
+    [organization, rooms.elementary, people.volunteer, people.uncleared]);
+  checkPrivate(await teacher('volunteer'));
+  checkPrivate(await station('roster', stations.classroom));
+
+  const arrival = { credential: receipt.scan_token, receipt_id: receipt.id, staff_confirmed: true };
+  await station('print_ack', stations.desk, arrival);
+  await station('arrival_complete', stations.desk, arrival);
+  await assert.rejects(teacher('volunteer', rooms.preK), denied);
+  assert.equal((await teacher('volunteer'))[0].teacher_note, note);
+  assert.equal((await station('roster', stations.classroom))[0].teacher_note, note);
+  checkPrivate(await teacher('uncleared'));
+  checkPrivate(await teacher('administrator'));
+  checkPrivate(await station('roster', stations.classroom, {}, 'administrator'));
+  checkPrivate(await station('roster', stations.desk));
+  checkPrivate(await station('classroom_roster', stations.classroom));
+  checkPrivate(await station('allergy_roster', stations.classroom));
+  checkPrivate(await rpc('volunteer', 'classroom_attendance_summary', {
+    p_organization: organization, p_station: stations.classroom, p_session: service,
+  }));
+  const { rows } = await db.query('select medical_notes from private.classroom_participant_profiles where person_id=$1', [people.child]);
+  assert.equal(rows[0].medical_notes, 'Synthetic medical note');
+  await station('checkout', stations.classroom, { ...ref, pickup_person_id: people.parent, credential: receipt.security_code });
+  checkPrivate(await teacher('volunteer'));
+  checkPrivate(await station('roster', stations.classroom));
+  await assert.rejects(update(), denied);
+  await assert.rejects(update({ note }), denied);
+  assert.equal((await db.query('select teacher_note from private.classroom_attendance where id=$1', [ref.attendance_id])).rows[0].teacher_note, null);
+  const next = await checkIn(sessions.arrival);
+  assert.deepEqual(await update({ session_id: sessions.arrival, attendance_id: next.participants[0].id }), { note: null });
 });

@@ -195,6 +195,7 @@ async function verifyCampusBirthdayBoundary() {
   await assert.rejects(call('volunteer', 'arrival_complete', arrival), { code: '23514', message: /eligibility rules/i });
 
   await call('administrator', 'save_campus', { id: campus.id, name, time_zone: 'UTC' });
+  await call('volunteer', 'print_ack', { ...arrival, staff_confirmed: true });
   const checkedIn = await call('volunteer', 'arrival_complete', arrival);
   await call('volunteer', 'checkout', { ...location, attendance_id: checkedIn.participants[0].id,
     pickup_person_id: people.parent, credential: pending.security_code });
