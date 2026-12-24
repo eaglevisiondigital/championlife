@@ -45,10 +45,82 @@ test('first visit sends normalized fields and returns only a private, stable bro
   assert.equal(url, '/rest/v1/rpc/record_guest_intake');
   assert.equal(payload.firstName, 'Synthetic');
   assert.equal(payload.visitNumber, 1);
+  assert.equal(payload.spouseName, '');
+  assert.deepEqual(payload.kids, []);
+  assert.equal(payload.attendedClassToday, false);
   assert.equal(payload.wantsPrayer, true);
   assert.deepEqual(payload.interests, ['Volunteering', 'Small Groups']);
   assert.match(payload.newReturnTokenHash, /^[a-f\d]{64}$/);
   assert.ok(!cookie.includes(payload.newReturnTokenHash));
+});
+
+test('a returning guest submits all family answers together without client-supplied household or person IDs', async () => {
+  const calls = [];
+  const fetcher = async (url, options) => {
+    if (url.pathname === '/rest/v1/rpc/guest_intake_prefill') {
+      return Response.json({ firstName: 'TEST', lastName: 'Family', email: 'guest-preview+family@example.invalid' });
+    }
+    calls.push({ path: url.pathname, payload: JSON.parse(options.body).p_payload });
+    return Response.json({ registrationId: 'internal-registration', householdId: 'internal-household' });
+  };
+  const headers = { Cookie: `__Secure-champion_guest_return=${'a'.repeat(64)}` };
+  const response = await handleGuestIntake(request({
+    requestId: sample.requestId, visitNumber: 2, notes: sample.notes,
+    spouseName: '  Taylor   Family ', attendedClassToday: true, householdId: 'untrusted',
+    kids: [{ firstName: ' Remy ', age: 0, personId: 'untrusted' }, { firstName: 'Zoë', age: 6 }]
+  }, headers), { ...backend, fetcher, syntheticOnly: true });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { ok: true });
+  assert.equal(calls.length, 1);
+  const [{ path, payload }] = calls;
+  assert.equal(path, '/rest/v1/rpc/record_guest_card_family');
+  assert.match(payload.returnTokenHash, /^[a-f\d]{64}$/);
+  assert.equal(payload.householdId, undefined);
+  assert.equal(payload.spouseName, 'Taylor Family');
+  assert.deepEqual(payload.kids, [{ firstName: 'Remy', age: 0 }, { firstName: 'Zoë', age: 6 }]);
+  assert.equal(payload.attendedClassToday, true);
+  assert.equal(payload.wantsPrayer, true);
+});
+
+test('malformed family answers cannot trigger a partial card submission', async () => {
+  const child = { firstName: 'TEST', age: 6 };
+  const fetcher = () => assert.fail('Database must not be called');
+  for (const fields of [
+    { spouseName: 'Taylor' }, { spouseName: 3 }, { spouseName: 'T ' + 'a'.repeat(99) },
+    { kids: child }, { kids: Array(21).fill(child) }, { kids: [null] },
+    { kids: [child, { firstName: ' test ', age: 6 }] },
+    ...['', ' ', 'a'.repeat(101), 'A\0B', undefined].map(firstName => ({ kids: [{ ...child, firstName }] })),
+    ...[-1, 121, 0.5, '6', null, undefined].map(age => ({ kids: [{ ...child, age }] })),
+    { attendedClassToday: 'false' }, { attendedClassToday: 1 }
+  ]) {
+    const response = await handleGuestIntake(request({ ...sample, ...fields }), { ...backend, fetcher });
+    assert.equal(response.status, 400);
+  }
+});
+
+test('new answers never fall back to a database that ignores them, and family conflicts stay private', async () => {
+  const calls = [];
+  const fetcher = async url => {
+    calls.push(url.pathname);
+    return Response.json({ code: 'PGRST202' }, { status: 404 });
+  };
+  for (const fields of [
+    { spouseName: 'Taylor Family' }, { attendedClassToday: true },
+    { kids: Array.from({ length: 20 }, (_, i) => ({ firstName: 'TEST', age: 120 - i })) }
+  ]) {
+    const response = await handleGuestIntake(request({ ...sample, ...fields }), { ...backend, fetcher });
+    assert.equal(response.status, 503);
+  }
+  assert.deepEqual(calls, Array(3).fill('/rest/v1/rpc/record_guest_card_family'));
+  const blocked = await handleGuestIntake(request({ ...sample, spouseName: 'Taylor Family' }), {
+    ...backend, fetcher: async () => Response.json({
+      code: '42501', message: 'Guest family verification required', details: 'private'
+    }, { status: 403 })
+  });
+  assert.equal(blocked.status, 403);
+  assert.deepEqual(await blocked.json(), {
+    error: { code: 'family_verification', message: 'Please ask the guest team for help recording your family.' }
+  });
 });
 
 test('prefill requires the browser credential and filters prayer and internal data', async () => {
@@ -56,7 +128,10 @@ test('prefill requires the browser credential and filters prayer and internal da
   const fetcher = async (url, options) => {
     assert.equal(url.pathname, '/rest/v1/rpc/guest_intake_prefill');
     tokenHash = JSON.parse(options.body).p_token_hash;
-    return Response.json({ firstName: 'Synthetic', notes: 'private', personId: 'internal', interests: ['Prayer Request'] });
+    return Response.json({
+      firstName: 'Synthetic', notes: 'private', personId: 'internal', interests: ['Prayer Request'],
+      spouseName: 'Taylor Family', kids: [{ firstName: 'TEST', age: 7 }], attendedClassToday: true
+    });
   };
   const missing = await handleGuestIntake(request({ action: 'prefill' }), { ...backend, fetcher });
   assert.deepEqual(await missing.json(), { ok: true, details: null });
@@ -70,6 +145,9 @@ test('prefill requires the browser credential and filters prayer and internal da
   assert.equal(details.notes, undefined);
   assert.equal(details.personId, undefined);
   assert.equal(details.interests, undefined);
+  assert.equal(details.spouseName, undefined);
+  assert.equal(details.kids, undefined);
+  assert.equal(details.attendedClassToday, undefined);
 });
 
 test('return visits can omit all contact fields and surface a safe unmatched error', async () => {
@@ -168,6 +246,10 @@ test('PR #201 and #214 can use the existing binding only for the pinned preview 
       : Response.json({ registrationId: 'internal-registration', issueReturnToken: true });
   });
 
+  // The unbuilt PR 247 adapter is closed even if another preview has a valid backend.
+  const familyOrigin = 'https://deploy-preview-247--championlifechurch.netlify.app';
+  assert.equal((await submit(sample, familyOrigin)).status, 503);
+  assert.equal(fetcher.mock.callCount(), 0);
   const first = await submit(proofGuest);
   assert.equal(first.status, 200);
   const headers = { Cookie: first.headers.get('set-cookie').split(';')[0] };

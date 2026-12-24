@@ -1,0 +1,96 @@
+name: Connection Card preview proof
+on:
+  pull_request:
+    branches: [main]
+    types: [synchronize]
+
+permissions:
+  contents: read
+  statuses: read
+
+concurrency:
+  group: connection-card-proof-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  named-proof:
+    if: >-
+      github.repository == 'eaglevisiondigital/championlife' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.head_ref == 'codex/connection-card-family-20261218' &&
+      github.event.pull_request.number == 247
+    runs-on: ubuntu-latest
+    timeout-minutes: 16
+    env:
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts --prefix tools/backend-tests
+      - run: tools/backend-tests/node_modules/.bin/playwright install --with-deps chromium
+      - name: Resolve only this PR's successful Netlify candidate
+        id: ready
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$PR_NUMBER" =~ ^[1-9][0-9]*$ && "$HEAD_SHA" =~ ^[a-f0-9]{40}$ ]]
+          preview="https://deploy-preview-${PR_NUMBER}--championlifechurch.netlify.app"
+          for attempt in {1..45}; do
+            status=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${HEAD_SHA}/status" --jq \
+              '.statuses[] | select(.context == "netlify/championlifechurch/deploy-preview") | [.state, .target_url] | @tsv')
+            if [[ "$status" == success$'\t'"$preview" || "$status" == success$'\t'"$preview/"* ]]; then
+              echo "Netlify deployed $HEAD_SHA to $preview"
+              exit 0
+            fi
+            if [[ "$status" == failure$'\t'* || "$status" == error$'\t'* ]]; then
+              echo 'Netlify did not build this PR successfully.' >&2
+              exit 1
+            fi
+            sleep 10
+          done
+          echo 'No Netlify deployment matched this exact revision.' >&2
+          exit 1
+      - name: Exercise the hosted Connection Card with named synthetic guests
+        run: |
+          node tools/backend-tests/connection-card-hosted.mjs "$PR_NUMBER" "$GITHUB_WORKSPACE" "$RUNNER_TEMP/connection-proof"
+      - name: Check live Minden redirect and registration assets with GET only
+        if: always() && steps.ready.outcome == 'success'
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import { readFile } from 'node:fs/promises';
+          const live = 'https://championlifefwb.com';
+          const entry = await fetch('https://sowgo.org/register', {redirect: 'manual'});
+          const url = live + '/outreach-register.html?campaign=minden-2026';
+          console.log('SowGo', entry.status, entry.headers.get('location'));
+          assert.equal(entry.status, 302);
+          assert.equal(entry.headers.get('location'), url);
+          const page = await fetch(url, {redirect: 'manual'});
+          assert.equal(page.status, 200);
+          const html = await page.text();
+          assert.match(html, /id="outreach-registration-app"/);
+          console.log('Minden registration', page.status);
+          for (const name of ['js/outreach-registration-public.js', 'js/outreach-registration-form.js',
+              'js/outreach-staff-common.js', 'css/outreach-registration.css', 'css/outreach-campaigns.css']) {
+            const path = 'assets/' + name;
+            assert.ok(html.includes(path));
+            const response = await fetch(live + '/' + path, {redirect: 'error'});
+            assert.equal(response.status, 200);
+            assert.ok(Buffer.from(await response.arrayBuffer()).equals(await readFile(path)), path);
+            console.log('Matches repository', path);
+          }
+          NODE
+      - name: Save HTTP receipts and phone captures
+        if: always() && steps.ready.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: connection-card-proof-${{ github.event.pull_request.head.sha }}
+          path: ${{ runner.temp }}/connection-proof/
+          if-no-files-found: error
+          retention-days: 7
