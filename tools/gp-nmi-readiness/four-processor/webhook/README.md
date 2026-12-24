@@ -1,0 +1,32 @@
+# 1370202 Test Mode webhook receiver
+
+This is an offline candidate on draft PR 237. No listener, route registration, public bundle, credentials or automatic migration is included. The existing 1376550 receiver and checkout window are separate. Do not register this path in a portal.
+
+## Request contract
+
+`createWebhook({project, enabled, routing, readSecret, query})` returns a Fetch request handler. It requires the exact acceptance project origin from `../plan.mjs`, explicit receiver enablement and the independently pinned private map. Its proposed path is `/functions/v1/gp-test-1370202-webhook`, POST without query parameters. The associated signing secret name is **proposed** as `GP_GIVING_1370202_TEST_MODE_WEBHOOK_SIGNING_KEY`. Read only that merchant's dedicated TEST webhook signing key. Neither API key nor the 1376550 webhook secret can substitute. A trusted ingress must preserve original URL and bytes, prohibit request logging and enforce request timeouts. Do not trust forwarded headers for routing.
+
+The gateway signature is `Webhook-Signature: t=<nonce>,s=<hex HMAC-SHA256>` over the nonce, a period and the original UTF-8 body. The existing gateway verifier supplies this operation. The nonce is opaque. Replay protection relies on durable unique records. Require JSON, a single uncompressed body of at most 262144 bytes and no duplicate field names. No signature header, raw body, email, payment data or signing key is retained.
+
+Only `transaction.sale.success`, `transaction.refund.success` and `transaction.void.success` are in scope. The signed object must have an event ID and event_body with merchant.id 1370202, features.is_test_mode true, transaction_id and a pinned processor_id. The receiver checks optional amount, currency, routing and leg reference echoes against the committed leg. An order_id must identify the per-leg reference. Optional parent_transaction_id and original_transaction_id must agree. Same-ID voids and separately identified full adjustments are covered. A different adjustment ID with no verifiable parent stays unmatched. Partial adjustments, subscriptions and other event types remain outside this profile. Verify actual signed event shapes, adjustment amount conventions, headers and redelivery policy before hosting. Test Mode in a signed delivery does not authorize outbound activity.
+
+## Persistence and review
+
+The injected query function must run the one parameterized statement against the isolated private TEST database and return the result rows only after commit. A storage error yields 503. Invalid deliveries receive 400, a conflict 409, other paths 404 and unsupported methods 405. A 200 acknowledges a durable observation only. Repeated IDs with changed bytes fail. Repeated actions with a new ID and identical safe projection retain their delivery ID without creating a second action. The two unique constraints enforce the boundary across restarts.
+
+The new `inbox.sql` is a **separate review candidate** depending on the checkout store. It defines two restricted tables, two private views and one function, with no grants. It changes none of the checkout objects. Only a separately approved dedicated receiver role could receive schema usage and EXECUTE on `gp_split_test.receive_webhook(text,text,text,text,jsonb)`. No direct table, role-management, checkout, recovery or finance privileges. The review identity must be separate. Confirm default privileges and API isolation before use.
+
+The internal reviewer reads `gp_split_test.webhook_evidence`. Early arrivals stay unmatched until there is a recorded transaction on a committed dispatch. Never match by amount alone. Conflicting references require investigation. A linked sale without a posting shows query_required. The receiver never calls Query or submits a payment. Only independent checkout or recovery evidence can create an existing-store posting. posting_matched describes that join. It does not establish a bank deposit, external ledger reconciliation or receipt delivery. Refund and void observations hold the affected sale for adjustment_review regardless of arrival order. They do not issue adjustments or edit ledger records. Preserve any outstanding unmatched or conflicting deliveries for review.
+
+Before a later hosting decision, add the receiver as its own stage to the reviewed installation and rollback inventory. If enabled in a future authorized environment, stop ingress before isolating its role. Preserve any records, role or object drift and unresolved deliveries for investigation. Only for a separately approved, verified empty and unchanged installation, reverse the receiver function, webhook_evidence, webhook_matches, webhook_deliveries and webhook_actions in that order with RESTRICT before reverting its checkout dependencies. Do not run the older empty checkout rollback over this candidate.
+
+## Offline tests
+
+Run from this directory with Node 22+ and the existing backend test dependencies. Supply only the private noncredential route map already used by checkout tests. No payment or signature credentials are needed.
+
+```sh
+node envelope.test.mjs
+node receiver.test.mjs "$PRIVATE_MAP"
+```
+
+The tests construct signed requests with random synthetic signing material and use PGlite in memory, no database address. The recovery case calls a local response fixture. In-process overlapping deliveries test duplicate handling on a serialized connection. Multi-connection contention, real provider delivery, role provisioning and hosted behavior require separate proof.
