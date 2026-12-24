@@ -1,5 +1,5 @@
-// Separate from the 1376550 donation and enrollment handlers. One frozen
-// rehearsal per order. No NMI transport or real payment credentials here.
+// Pure routing shared by the read-only display and the separate server checkout.
+// The server supplies the private inventory. No destination comes from the client.
 export const project='https://rypmibgtfdynbxcrdtvc.supabase.co';
 export const origin='https://deploy-preview-237--championlifechurch.netlify.app';
 export const merchant='1370202';
@@ -20,9 +20,18 @@ export async function verifyMap(config) {
 // The proof must exercise all four destinations. Several funds can share a
 // processor, but never a leg. Derive routing from code, never a caller's MID.
 export async function plan(config,order,lines) {
+  const result=await checkoutPlan(config,order,lines,'USD');
+  requireMatch(new Set(result.legs.map(l=>l.processor)).size===4);
+  return result;
+}
+
+// A real gift may use any subset, including multiple funds on one processor.
+export async function checkoutPlan(config,order,input,currency) {
+  const lines=structuredClone(input);
+  requireMatch(currency==='USD' || currency==='CAD');
   const map=structuredClone(config);
   await verifyMap(map);
-  requireMatch(id(order) && Array.isArray(lines) && lines.length>=4 && lines.length<=8);
+  requireMatch(id(order) && Array.isArray(lines) && lines.length>=1 && lines.length<=8);
   const seen=new Set();
   const legs=lines.map(line=>{
     requireMatch(line && Object.keys(line).sort().join(',')==='amount_minor,code');
@@ -31,10 +40,9 @@ export async function plan(config,order,lines) {
       /^[1-9]\d{0,5}$/.test(amount_minor) && Number(amount_minor)>=100);
     seen.add(code);
     const destination=assignments.get(code);
-    return Object.freeze({order,reference:crypto.randomUUID(),code,amount_minor,currency:'USD',
+    return Object.freeze({order,reference:crypto.randomUUID(),code,amount_minor,currency,
       destination,...map.routes[destination]});
   });
-  requireMatch(new Set(legs.map(l=>l.processor)).size===4);
   return Object.freeze({merchant,order,mode:'test_only',legs:Object.freeze(legs)});
 }
 export const exampleLines=all=>(all?[...assignments.keys()]:['1211','21132','1214','1215'])

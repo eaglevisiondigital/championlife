@@ -1,0 +1,36 @@
+# Four-processor TEST checkout for PR 237
+
+This is the supervised one-time path for merchant 1370202 in Test Mode. It is **closed and uninstalled**. It does not share a route, authorization, payment record or deployment with the 1376550 form. The public staff routing display continues to simulate routes. No public build imports this directory.
+
+## Executable path
+
+1. The private same-origin application in `app.mjs` serves the page, the original site logo, the pinned NMI component and a POST handler. There is no automatic listener. A trusted host would supply the verified private map, an autocommit PostgreSQL query function, the scoped secret reader and an HTTPS transport. No ambient network or credential fallback exists on the server.
+2. The browser must have an opaque, server-issued `__Host-gp-split` session cookie with 32 random bytes encoded as lowercase hex, Secure, HttpOnly, Path=/, SameSite=Strict. The server holds only its digest. The application accepts the pinned PR origin only. No request parameter can enable checkout. No session issuer or operator console is published here.
+3. An independently controlled approval binds one immutable checkout ID, ordered fund codes and exact amounts, currency, two key fingerprints, an approval ID and validity window. The operator must confirm Test Mode, active processors, permitted currencies, Query, signatures, Vault creation and direction-specific reuse. The controls expire after 60 seconds without fresh evidence. A stale local label cannot establish current gateway mode. No permissions are seeded. No current deployment is authorized.
+4. One to eight distinct lines are supported, in USD or CAD, each 1.00 to 9,999.99. General Offering is visibly preselected on each line. Duplicate funds, unknown codes and route overrides fail. The server derives the destination and MID from the privately pinned inventory in `../plan.mjs`. The approved order, leg references and affirmative consent commit before tokenization.
+5. The pinned browser component creates one provider token. Its Test Mode, merchant and currency response is checked before accepting the secure frames. The component's internal second initialization receives the checked response without a second token request. Only a completed token reaches the application. The SDK version and create/lookup shapes are pinned assumptions to verify before any upgrade.
+6. The server consumes a unique token digest once and reserves each dispatch before the wire call. The first Classic sale sends the token and requests Vault creation. Each later sale uses the returned Vault ID and initial transaction ID. Every leg uses its own gateway order reference and processor, including two funds on the same processor. The single platform order joins those references. Only the first sale can use a token. No card data, reusable method or raw response is persisted.
+7. Every sale and Query rechecks current authority and the identity of the private binding. The observation must match the leg, transaction, merchant, Test Mode, processor, currency and amount. Capture alone creates no settlement posting. On a decline, timeout, mismatch or partial outcome, stop. Do not replay the token, retry a sale, finish remaining legs automatically or automatically reverse other gifts.
+8. Donor refresh and status requests read the existing order. The separate internal `createRecovery` worker can verify an outstanding transaction by ID or by the original leg reference if the ID is missing. It cannot initiate or resume sales. The private `ledger` and `completed` views are TEST evidence only. Neither posts to the shared finance ledger. Never classify an offline packet as independent provider evidence.
+
+## Installation boundaries
+
+`store.sql` and `authority.sql` are review artifacts for a separate private TEST database context. They are outside automatic migrations. Do not apply them to the 1376550 acceptance instance. The package has no production profile. No customer Vault or callback service can be inferred from a key, an empty report, a database flag or a successful fixture.
+
+A future approved host must use a dedicated database role with only schema usage and execute on permission, prepare, start_checkout, claim, observe, snapshot and snapshot_by_checkout. Keep direct table writes, the inner reserve primitive, permission issuance and recovery out of that role. A separate recovery identity needs snapshot, review_permission, settle and recover. Each query must commit independently. Never wrap external operations in a database transaction. No HTTP route exposes recovery. A trusted session issuer and independently refreshed owner controls are required before installation. Use only the 1370202 Test Mode API and Tokenization bindings. Do not log headers, cookies, request bodies, tokens, provider replies or key fingerprints.
+
+The account is live-capable. Before any real TEST action, independently establish the active mode, positive filtering and contract for the Classic endpoints, response fields (including order echo, Vault ID, merchant and test flags), duplicate protection for equal amounts, currency support, Vault rights on each route and signed event subscriptions. Missing evidence holds the checkout. A positive Query alone does not prove signed delivery, a matching deposit, provider receipt delivery or the shared finance integration. Those require separate hosted evidence. No gateway contact is required for the checks below.
+
+## Offline checks
+
+Use the repository's Node 22+ dependencies, Chromium and a disposable PostgreSQL 17 installation. Set `TEST_POSTGRES_BIN` to the PostgreSQL binary directory. Point `PRIVATE_MAP` to the approved nonsecret route inventory outside Git. The browser walks use the actual SDK with offline Chromium, blocked DNS, local interception of all requests and synthetic secure frames. The server calls a synthetic transport. No gateway key is needed.
+
+```sh
+node transport.test.mjs
+node client.test.mjs
+node store.test.mjs
+node server.test.mjs "$PRIVATE_MAP"
+node journey.test.mjs "$PRIVATE_MAP"
+```
+
+An optional second argument to `journey.test.mjs` names an existing private output directory. Keep its synthetic leg evidence and route inventory out of Git. The full walks use four USD funds at desktop width and eight CAD funds at mobile width. Both verify the durable reservation before the token, exactly one initial sale, every later Vault use, the per-fund joins and the absence of additional payment requests on refresh.
