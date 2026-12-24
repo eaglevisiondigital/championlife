@@ -14,17 +14,30 @@ Only `transaction.sale.success`, `transaction.refund.success` and `transaction.v
 
 The injected query function must run the one parameterized statement against the isolated private TEST database and return the result rows only after commit. A storage error yields 503. Invalid deliveries receive 400, a conflict 409, other paths 404 and unsupported methods 405. A 200 acknowledges a durable observation only. Repeated IDs with changed bytes fail. Repeated actions with a new ID and identical safe projection retain their delivery ID without creating a second action. The two unique constraints enforce the boundary across restarts.
 
-The new `inbox.sql` is a **separate review candidate** depending on the checkout store. It defines two restricted tables, two private views and one function, with no grants. It changes none of the checkout objects. Only a separately approved dedicated receiver role could receive schema usage and EXECUTE on `gp_split_test.receive_webhook(text,text,text,text,jsonb)`. No direct table, role-management, checkout, recovery or finance privileges. The review identity must be separate. Confirm default privileges and API isolation before use.
+The new `inbox.sql` is a **separate review candidate** requiring both the checkout store and authority objects. It defines two restricted tables, two private views and one function, with no grants. It changes none of the checkout objects. Only a separately approved dedicated receiver role could receive schema usage and EXECUTE on `gp_split_test.receive_webhook(text,text,text,text,jsonb)`. No direct table, role-management, checkout, recovery or finance privileges. The review identity must be separate. Confirm default privileges and API isolation before use.
 
 The internal reviewer reads `gp_split_test.webhook_evidence`. Early arrivals stay unmatched until there is a recorded transaction on a committed dispatch. Never match by amount alone. Conflicting references require investigation. A linked sale without a posting shows query_required. The receiver never calls Query or submits a payment. Only independent checkout or recovery evidence can create an existing-store posting. posting_matched describes that join. It does not establish a bank deposit, external ledger reconciliation or receipt delivery. Refund and void observations hold the affected sale for adjustment_review regardless of arrival order. They do not issue adjustments or edit ledger records. Preserve any outstanding unmatched or conflicting deliveries for review.
 
-Before a later hosting decision, add the receiver as its own stage to the reviewed installation and rollback inventory. If enabled in a future authorized environment, stop ingress before isolating its role. Preserve any records, role or object drift and unresolved deliveries for investigation. Only for a separately approved, verified empty and unchanged installation, reverse the receiver function, webhook_evidence, webhook_matches, webhook_deliveries and webhook_actions in that order with RESTRICT before reverting its checkout dependencies. Do not run the older empty checkout rollback over this candidate.
+## Mandatory installation order for a disposable offline database
+
+1. Keep all traffic and workers off. Use a fresh, isolated database with no `gp_split_test` schema. Exclude concurrent DDL for the entire procedure. Record the target and owner, grants, memberships, default privileges and initial catalog.
+2. Commit Phase A from [store.sql](../checkout/store.sql). Reconnect and verify nine empty tables, nine functions and two invoker views.
+3. Commit Phase B from [authority.sql](../checkout/authority.sql). **Stop before C until a fresh owner read verifies all of AB.** Compare the archived definitions, object IDs, owner and access. Require 13 empty tables with row security, 13 functions with the reviewed signatures, two invoker views, both enabled immutability triggers, ten foreign keys, no policies or service grants, and no receiver objects. Treat an unverified count as a refusal.
+4. Use [inbox.sql](inbox.sql) as one complete Phase C transaction. Its first block takes exclusive locks on all 13 tables without waiting, checks access and the reviewed definitions, and checks each table for rows with filtering disallowed. The guard runs before any receiver DDL. On `P0AB1` or any other error, roll back the attempt, reconnect and verify the prior inventory, grants and data. Stop for review. Never resume below the guard or remove evidence to make a check pass.
+5. After a successful commit, reconnect and compare all AB definitions and access. Require exactly the five new receiver objects, 15 empty tables, 14 functions, four invoker views, two application triggers and eleven foreign keys. The guard adds no persistent object.
+
+The eight catalog fingerprints in `inbox.sql` are taken from a clean install of the reviewed A and B files. They cover relations, columns, functions, views, triggers, constraints, indexes and dependencies. To review a changed baseline, use a new disposable database built from the reviewed sources. Run the `relations` through `observed` CTEs with the guard's search path and `to_regnamespace('gp_split_test')` for `v_schema`, ending in `select * from observed order by category`. Compare the underlying catalog entries and source diff before approving any new fingerprints. Never derive the expected values from a target that failed the check. Local OIDs and the owner's name are verified separately. A PostgreSQL change that alters rendered definitions requires review.
+
+## Receiver rollback
+
+If enabled in a future authorized environment, stop ingress before isolating its role. Preserve any records, role or object drift and unresolved deliveries for investigation. Only for a separately approved, verified empty and unchanged installation, reverse the receiver function, webhook_evidence, webhook_matches, webhook_deliveries and webhook_actions in that order with RESTRICT before reverting its checkout dependencies. Verify the exact AB baseline before continuing. Do not run the older empty checkout rollback over this candidate.
 
 ## Offline tests
 
 Run from this directory with Node 22+ and the existing backend test dependencies. Supply only the private noncredential route map already used by checkout tests. No payment or signature credentials are needed.
 
 ```sh
+node install.test.mjs
 node envelope.test.mjs
 node receiver.test.mjs "$PRIVATE_MAP"
 ```
