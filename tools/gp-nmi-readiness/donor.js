@@ -153,16 +153,32 @@
   const hasAdjustment = value => adjusted(value.status) || adjusted(value.receipt?.session_status) ||
     value.receipt?.refunded_minor !== undefined || value.legs.some(leg => adjusted(leg?.status));
 
+  // Capture and a held receipt may precede independent settlement. The status
+  // read can omit operation_status, so check every leg on both paths.
+  const awaitingSettlement = value => value.legs.some(leg => leg?.status === 'captured') ||
+    (value.operation_status !== undefined && value.operation_status !== 'settled' &&
+      !(value.operation_status === 'failed' && ['declined', 'failed', 'partial'].includes(value.status)));
+  let adjustedSession = null;
+
   function finalResult(value, session) {
     if (value?.session_id !== session || value.sandbox !== true ||
         !Array.isArray(value.legs) || !value.legs.length) return false;
     if (hasAdjustment(value)) return true; // Verified separately, including voids with pending sessions.
+    // A stale status response must never replace an observed adjustment with
+    // the original gross gift. Leave the order available for a fresh read.
+    if (adjustedSession === session) return false;
     const {receipt, status, currency, legs} = value;
     if (status === 'declined' || status === 'failed')
-      return !receipt && legs.every(leg => leg.status === 'failed');
+      return !receipt && legs.every(leg => leg.status === 'failed') &&
+        (value.operation_status === undefined || value.operation_status === 'failed');
     if (!['success', 'partial'].includes(status) || receipt?.session_id !== session ||
         receipt.sandbox !== true || !receiptStates.has(receipt.delivery) || receipt.currency !== currency ||
         !currencies.includes(currency) || !Array.isArray(receipt.funds)) return false;
+    // Keep the cancel button available for a draft recurring instruction.
+    // A captured-only result with no schedule takes the bounded status path.
+    if (awaitingSettlement(value) && !(Array.isArray(value.recurring) && value.recurring.some(row =>
+        intervals.has(row?.frequency) && row.frequency !== 'once' &&
+        legs.some(leg => leg.fund_id === row.fund_id && leg.frequency === row.frequency)))) return false;
     const paid = legs.filter(leg => ['captured', 'settled'].includes(leg.status));
     const failed = legs.filter(leg => leg.status === 'failed');
     if (!paid.length || paid.length + failed.length !== legs.length ||
@@ -190,6 +206,7 @@
     let receipt = value.receipt;
     let revised = false;
     if (hasAdjustment(value)) {
+      adjustedSession = session;
       if (verifiedRefund(value)) {
         message = receipt.session_status === 'refunded'
           ? 'Your sandbox gift was fully refunded.'
@@ -206,6 +223,9 @@
           : 'The adjustment is awaiting confirmation. Check the order and do not submit another gift.';
         receipt = null;
       }
+    } else if (awaitingSettlement(value)) {
+      message = messages.unconfirmed;
+      receipt = null;
     }
     root.replaceChildren(
       element('h1', 'Giving status'),

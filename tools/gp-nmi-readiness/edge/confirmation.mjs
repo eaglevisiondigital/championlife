@@ -1,3 +1,4 @@
+import {provesSale} from './strict.mjs';
 // Dedicated acceptance only. No payment operations are available in this module.
 // Read-only NMI Query always uses the server-issued sale order or its transaction ID.
 import {credential,reference,decimalMinor} from '../_shared/payments/nmi.mjs';
@@ -99,6 +100,9 @@ export async function confirmSale(transport,dispatch,providerId,wait=sleep) {
       if(!rows.length)continue;
       if(rows.length!==1)return uncertain('query_ambiguous');
       const row=rows[0];
+      if (scope.route_id==='7fd20a07-1839-40fb-a852-3a99dd2cbb21' &&
+          scope.currency==='USD' && dispatch.amount_minor==='500' &&
+          row.status==='settled' && !provesSale(xml,row,scope))return uncertain('query_ambiguous');
       if(row.order_reference!==order || (providerId && row.provider_reference!==providerId) ||
          testProcessor(row.processor_id)!==scope.processor_id ||
          row.currency!==scope.currency || row.amount_minor!==dispatch.amount_minor ||

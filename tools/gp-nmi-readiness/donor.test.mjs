@@ -142,11 +142,11 @@ try {
     await page.locator('#donor-fund'+suffix).selectOption('outreach');
     await page.locator('#donor-outreach'+suffix+' [value="'+id+'"]').check();
   };
-  const enter = async (frequency, currency, multi=false) => {
+  const enter = async (frequency, currency, multi=false, amount='12.03') => {
     await choose(frequency);
     await page.locator('#donor-currency').selectOption(currency);
     assert.equal(await button('Add another designation').isDisabled(),false);
-    await page.getByLabel('Amount in '+currency,{exact:true}).fill('12.03');
+    await page.getByLabel('Amount in '+currency,{exact:true}).fill(amount);
     if (multi) {
       await button('Add another designation').click();
       await outreach(funds[3].id,'-2');
@@ -586,9 +586,9 @@ try {
     legs:value.legs.map(leg=>({...leg,status:'created'}))});
   const declined = value => ({...value, status:'declined', receipt:null,
     legs:value.legs.map(leg=>({...leg,status:'failed'}))});
-  const payOnce = async (options, multi=false) => {
+  const payOnce = async (options, multi=false, amount) => {
     await start(options);
-    await enter('once','USD',multi);
+    await enter('once','USD',multi,amount);
     if (multi) await page.locator('#nmi-save').check();
     await button('Complete test fields').click();
     await twice(button('Give in sandbox'));
@@ -638,6 +638,120 @@ try {
     await page.getByText('Received USD 12.03').waitFor();
     verifyReads(4);
   }
+  // Capture is provisional even when the session says success and a held
+  // receipt already exists. A status read can omit operation_status.
+  await page.addInitScript(() => {
+    window.sawSuccess = false;
+    window.addEventListener('DOMContentLoaded', () => {
+      const root = document.querySelector('#nmi-giving-app');
+      new MutationObserver(() => {
+        if (/Received USD|gift was received|Receipt delivery is on hold|Some designations succeeded/.test(root.innerText))
+          window.sawSuccess = true;
+      }).observe(root, {childList:true, subtree:true});
+    });
+  });
+  const payFive = (options, multi=false) => payOnce(options, multi, '5.00');
+  const checkGift = async count => {
+    verifyReads(count);
+    const [,created,executed] = scenario.requests;
+    assert.equal(created.lines[0].amount_minor,'500');
+    assert.equal(created.lines[0].fund_id,funds[0].id);
+    assert.equal(executed.payment_token,token);
+    assert.equal(executed.session_id,scenario.value.session_id);
+    assert.deepEqual(await page.evaluate(()=>window.metrics),{checks:1,mounts:1,completed:1,destroys:1});
+    assert.equal(await button('Give in sandbox').count(),0);
+    assert.equal(await button('Complete test fields').count(),0);
+  };
+  const unconfirmed = async (reads, previouslySettled=false) => {
+    await page.getByText(/could not confirm.*Do not submit another gift/).waitFor();
+    await page.getByText('Order '+scenario.value.session_id).waitFor();
+    assert.equal(await page.getByText(/Received |was received|was declined|payment failed|Receipt delivery|remaining gift|Some designations succeeded/i).count(),0);
+    if (!previouslySettled) assert.equal(await page.evaluate(()=>window.sawSuccess),false);
+    await checkGift(reads);
+  };
+  const received = async reads => {
+    await page.getByText('Received USD 5.00').waitFor();
+    await page.getByText('Your sandbox gift was received.').waitFor();
+    await checkGift(reads);
+  };
+  const captured = v => ({...v,legs:v.legs.map((leg,i)=>i===0?{...leg,status:'captured'}:leg)});
+  const capturedSale = v => ({...captured(v),operation_status:'captured'});
+  await payFive({saleResult:capturedSale,statusResult:captured});
+  await unconfirmed(3);
+  scenario.statusResult=undefined;
+  await twice(button('Check status'));
+  await received(4);
+  scenario.statusResult=captured;
+  await twice(button('Check current status'));
+  await unconfirmed(5,true);
+  for (const statusResult of [captured,pending]) {
+    await payFive({saleResult:pending,statusResult});
+    await unconfirmed(3);
+  }
+  let attempts = 0;
+  await payFive({saleResult:capturedSale,statusResult:v=>++attempts===1?captured(v):v});
+  await received(2);
+  const review = v => ({...v,operation_status:'review'});
+  await payFive({saleResult:review,statusResult:review});
+  await unconfirmed(3);
+  await payFive({saleResult:v=>({...captured(v),operation_status:'settled'}),statusResult:captured},true);
+  await unconfirmed(3);
+
+  // Once the donor sees an adjustment, stale v1 cannot restore gross success.
+  const adjusted = v => ({...v,legs:v.legs.map(leg=>({...leg,status:'refunded'})),receipt:{...v.receipt,
+    session_status:'refunded',refund_id:randomUUID(),original_receipt_id:randomUUID(),
+    delivery:'held',intended_minor:'500',original_minor:'500',adjustment_minor:'500',
+    refunded_minor:'500',total_minor:'0',funds:[{leg_id:v.legs[0].id,fund:'General Offering',
+    tax_eligible:true,original_minor:'500',refunded_minor:'500',amount_minor:'0'}]}});
+  const refunded = async reads => {
+    await page.getByText('Your sandbox gift was fully refunded.').waitFor();
+    await page.getByText('Original gift USD 5.00').waitFor();
+    await page.getByText('Refunded USD 5.00').waitFor();
+    await page.getByText('Remaining gift USD 0.00').waitFor();
+    assert.equal(await page.getByText(/^Received |sandbox gift was received/).count(),0);
+    await checkGift(reads);
+  };
+  await payFive({saleResult:v=>({...v,operation_status:'settled'})});
+  await received(0);
+  const gross=scenario.value;
+  const revised=adjusted(gross);
+  await refresh({...gross,legs:revised.legs},/adjustment is awaiting confirmation/);
+  await checkGift(1);
+  await refresh(revised,/fully refunded/);
+  await refunded(2);
+  scenario.value=gross;
+  await twice(button('Check current status'));
+  await unconfirmed(3,true);
+  scenario.value={...revised,receipt:{...revised.receipt,delivery:'delivered'}};
+  await twice(button('Check status'));
+  await refunded(4);
+  await page.getByText(/provider confirmed delivery/).waitFor();
+  await payFive({saleResult:adjusted});
+  await refunded(0);
+
+  await start({draft:true});
+  await enter('monthly','USD',false,'5.00');
+  await page.locator('#nmi-save').check();
+  await button('Complete test fields').click();
+  await twice(button('Start monthly test gift'));
+  await page.getByText('Monthly gift · draft').waitFor();
+  await unconfirmed(0);
+  assert.equal(await button('Cancel monthly gift').count(),1);
+  const failure = v => ({...declined(v),operation_status:'failed'});
+  await payFive({saleResult:failure});
+  await page.getByText(/test payment was declined/).waitFor();
+  await checkGift(0);
+  const inconsistent = v => review(failure(v));
+  await payFive({saleResult:inconsistent,statusResult:inconsistent});
+  await unconfirmed(3);
+  await payFive({saleResult:v=>({...v,status:'partial',operation_status:'failed',
+    legs:v.legs.map(leg=>leg.fund_id===funds[3].id?{...leg,status:'failed'}:leg),
+    receipt:{...v.receipt,total_minor:'500',funds:v.receipt.funds.slice(0,1)}})},true);
+  await page.getByText(/Some designations succeeded/).waitFor();
+  await page.getByText('Received USD 5.00').waitFor();
+  await checkGift(0);
+  console.log('PASS 13 offline settlement and receipt cases. Bounded reads, no premature success, no gross restoration after refund, no sale retry.');
+
   await payOnce({});
   await page.getByText('Received USD 12.03').waitFor();
   await page.addInitScript(() => {

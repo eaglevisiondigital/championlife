@@ -88,7 +88,9 @@ async function transport(url,{body,method}) {
       return new Response('<nm_response><transaction><transaction_id>'+id+'</transaction_id>'+
         '<order_id>'+order+'</order_id><processor_id>'+(['numeric','numeric-vault'].includes(failure)?numericProcessor(sent.processor_id):sent.processor_id)+'</processor_id>'+
         '<amount>'+sent.amount.toFixed(2)+'</amount><currency>'+sent.currency+'</currency>'+
-        '<condition>'+(failure==='unsettled'?'pendingsettlement':'complete')+'</condition></transaction></nm_response>');
+        '<condition>'+(failure==='unsettled'?'pendingsettlement':'complete')+'</condition>'+
+        '<action><action_type>sale</action_type><success>1</success><amount>'+sent.amount.toFixed(2)+'</amount></action>'+
+        '</transaction></nm_response>');
     }
     throw Error('Unexpected external request');
   } catch(error) {

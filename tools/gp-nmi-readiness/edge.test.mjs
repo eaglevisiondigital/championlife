@@ -14,15 +14,15 @@ const ids={organization_id:organization,form_id:form};
 const fixture=new Map([['SUPABASE_URL',pin.project]]);
 const payment='PAYMENTS_7FD20A07183940FBA8523A99DD2CBB1F_SANDBOX_V1';
 const signature='PAYMENTS_7FD20A07183940FBA8523A99DD2CBB1F_SANDBOX_WEBHOOK_V1';
-let calls=[];
+let calls=[], delivery, supportsDeferred=false;
 async function mockFetch(path,{body}) {
   assert.equal(path,pin.project+'/rest/v1/rpc/nmi_giving_service');
   const {p_org,p_action}=JSON.parse(body);
   assert.equal(p_org,organization);
   calls.push(p_action);
   if(p_action==='form')return Response.json({available:false});
-  if(p_action==='webhook_scope')return Response.json({merchant_reference:merchant});
-  if(p_action==='webhook')return Response.json({duplicate:true});
+  if(p_action==='webhook_scope')return Response.json({merchant_reference:merchant,...(supportsDeferred?{deferred_sale:true}:{})});
+  if(p_action==='webhook'){delivery=JSON.parse(body).p_payload;return Response.json({duplicate:true});}
   throw Error('Unexpected RPC');
 }
 try{
@@ -49,7 +49,7 @@ try{
       assert.match(adapter,/if \(op === "sale" && observeSale\)/);
       assert.equal(adapter.replace("import {saleProcessor} from '../../nmi-giving/query-auth.mjs';\n",'')
         .replace('fetcher = fetch, observeSale,','fetcher = fetch,')
-        .replace('\n    if (op === "sale" && result.processor_id) result.processor_id = saleProcessor(config, scope, result.processor_id);','')
+        .replace("\n    if (['sale','refund','void'].includes(op) && result.processor_id) result.processor_id = saleProcessor(config, scope, result.processor_id);",'')
         .replace('\n    if (op === "sale" && observeSale) observeSale({http:res.status});','')
         .replace(/\n    if \(op === "sale" && observeSale\)[\s\S]*?\}\);/,''),base);
     } else assert.equal(adapter,base);
@@ -138,9 +138,9 @@ try{
   assert.deepEqual(calls,[]);
   const result=await request(payload);
   assert.equal(result.status,200);assert.equal((await result.json()).available,false);
-  const signed=async (id,test,processor='ccprocessora')=>{
-    const raw=JSON.stringify({event_id:'fixture',event_type:'transaction.sale.success',
-      event_body:{merchant:{id},transaction_id:'fixture-id',processor_id:processor,features:{is_test_mode:test}}});
+  const signed=async (id,test,processor='ccprocessora',type='transaction.sale.success',extra={})=>{
+    const raw=JSON.stringify({event_id:'fixture',event_type:type,
+      event_body:{merchant:{id},transaction_id:'fixture-id',processor_id:processor,features:{is_test_mode:test},...extra}});
     const mac=createHmac('sha256',fixture.get(signature)).update('fixture.'+raw).digest('hex');
     return hook(raw,gateway,'t=fixture,s='+mac);
   };
@@ -151,6 +151,20 @@ try{
   assert.deepEqual(calls,['form']);
   assert.equal((await signed(merchant,true)).status,200);
   assert.deepEqual(calls,['form','webhook_scope','webhook']);
+  assert(!Object.hasOwn(delivery,'signed_sale')); // Prior SQL rejects unknown fields.
+  supportsDeferred=true;
+  assert.equal((await signed(merchant,true)).status,200);
+  assert.equal(delivery.signed_sale,true);
+  for(const [processor,type,extra] of [
+    ['8548095','transaction.sale.success',{}],
+    ['8548094','transaction.capture.success',{}],
+    ['8548094','transaction.sale.failure',{}],
+    ['8548094','transaction.sale.success',{subscription:{id:'recurring-fixture'}}]
+  ]){
+    assert.equal((await signed(merchant,true,processor,type,extra)).status,200);
+    assert(!Object.hasOwn(delivery,'signed_sale'));
+  }
+  console.log('PASS only a signed Online TEST sale success can request deferred confirmation.');
   fixture.set('SUPABASE_URL','https://example.invalid');
   assert.equal((await request(payload)).status,503);assert.equal((await hook()).status,503);
   assert.equal(runtime(fixture).readSecret(payment),'');

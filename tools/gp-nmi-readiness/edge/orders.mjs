@@ -1,3 +1,4 @@
+import {observe} from './handle.mjs';
 // PR 237 only. One checkout capability, one session, no browser-supplied vault
 // reference. The single-use payment token never reaches an RPC or a second sale.
 import {organization, form, gateway, merchant, pin, scoped as commonScope} from './runtime.mjs';
@@ -136,6 +137,15 @@ async function sale(ctx, work, expected, method, instruction) {
   }
   if (provisional) result.provider_reference = provisional;
   const view = await call('complete',{...lease,...result});
+  if(expected && !instruction && !expected.recurring && !expected.save && expected.currency==='USD' &&
+      expected.route_id==='7fd20a07-1839-40fb-a852-3a99dd2cbb21' && expected.amount_minor==='500' &&
+      result.authoritative===true && result.status==='captured' && result.provider_reference &&
+      view.operation_status==='captured'){
+    try{
+      const later=await observe({...ctx,confirmSale},organization,work.session_id,work.id,result.provider_reference);
+      if(later.verified)return {result:later.view,saved};
+    }catch{ /* unresolved lookup stays in the database for review */ }
+  }
   return {result:view,saved};
 }
 

@@ -1,3 +1,5 @@
+import {observe} from './handle.mjs';
+import {confirmSale} from './confirmation.mjs';
 // Preserves the bounded, strict UTF-8 signature reader deployed as acceptance v9.
 // Source e1abdef, with an additional TEST-only scope check before secret selection.
 import {organization, gateway as testGateway, merchant} from './runtime.mjs';
@@ -115,8 +117,14 @@ export function createGivingWebhook(config, fetcher = fetch, readSecret = () => 
       if (typeof subscription === 'string' && /^[A-Za-z0-9_-]{1,120}$/.test(subscription)) {
         payload.subscription_reference = subscription;
       }
+      if (scope.deferred_sale===true && JSON.parse(raw).event_type==='transaction.sale.success' &&
+          processor==='ccprocessora' && event.kind==='transaction' && event.status==='captured' &&
+          !Object.hasOwn(JSON.parse(raw).event_body,'subscription')) payload.signed_sale=true;
       const accepted = await rpc('webhook', org, payload);
-      if (accepted.lookup_id) {
+      if (accepted.lookup_id && accepted.linked_sale) {
+        await observe({config,readSecret,fetcher,rpc,confirmSale},org,accepted.session_id,
+          accepted.linked_sale,event.provider_reference,accepted);
+      } else if (accepted.lookup_id) {
         await executeNmiGiving({
           config, organization_id: org, session_id: accepted.session_id,
           id: accepted.lookup_id, rpc, fetcher, readSecret,

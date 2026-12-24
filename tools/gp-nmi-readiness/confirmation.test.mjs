@@ -68,6 +68,61 @@ try {
       assert.equal(out.amount_minor,'500');
     }
   }
+  // Exercise the actual post-commit handoff. A provisional sale is never
+  // enough for a confirmation. The read is keyed by the recorded transaction.
+  const {observe}=await import(pathToFileURL(join(root,'nmi-giving/handle.mjs')));
+  const processorScope={...scope,route_id:organization.slice(0,-2)+'21',route_verified:true};
+  const sale=row.replace('<action>','<amount>5.00</amount><action>');
+  const id=randomUUID(),session_id=randomUUID(),lease=randomUUID(),tx='txn_a';
+  const claim={id,session_id,lease,order_reference,claimed:true,scope:processorScope,
+    amount_minor:'500',operation:'transaction',recovery_operation:'sale',transaction_reference:tx};
+  const reserved={matched:true,session_id,lookup_id:id};
+  for(const [evidence,ok] of [
+    [envelope(sale),true],[denied,false],[empty,false],
+    [envelope(sale.replace(/<action>.*<\/action>/,'')),false],
+    [envelope(sale.replace('<action>','<action><order_id>another</order_id>')),false],
+    [envelope(sale.replace('<action>','<action><processor_id>8548095</processor_id>')),false],
+    [envelope(sale.replace('<action>','<action><transaction_id>another</transaction_id>')),false],
+    [envelope(sale.replace('<action>','<action><currency>CAD</currency>')),false],
+    [envelope(sale.replace('<action>','<subscription_id>other</subscription_id><action>')),false],
+    [envelope(sale.replace('complete','pendingsettlement')),false]
+  ]){
+    calls=[];
+    reply=evidence;
+    const steps=[];
+    let completion;
+    const rpc=async(action,org,data)=>{
+      assert.equal(org,organization);
+      steps.push(action);
+      if(action==='resolve_early_sale'){
+        assert.deepEqual(data,{session_id,id:order_reference});
+        return reserved;
+      }
+      assert.equal(data.session_id,session_id);
+      assert.equal(data.id,id);
+      if(action==='claim')return claim;
+      assert.equal(data.lease,lease);
+      if(action==='handoff')return claim;
+      assert.equal(action,'complete');
+      completion=data;
+      return {operation_status:data.status};
+    };
+    const seen=await observe({...transport,confirmSale,rpc},organization,session_id,order_reference,tx);
+    assert.deepEqual(steps,['resolve_early_sale','claim','handoff','complete']);
+    assert.equal(calls.length,1);
+    assert.equal(calls[0].id,tx);
+    assert.equal(calls[0].order,null);
+    assert.equal(seen.verified,ok);
+    assert.equal(completion.authoritative,ok);
+    assert.equal(completion.status,ok?'settled':'review');
+  }
+  const unavailable=async action=>{assert.equal(action,'resolve_early_sale');return {matched:false}};
+  calls=[];
+  assert.deepEqual(await observe({...transport,confirmSale,rpc:unavailable},organization,session_id,order_reference,tx),{reserved:false});
+  const other=async action=>{assert.equal(action,'claim');return {...claim,scope:{...processorScope,merchant_reference:'other'}}};
+  await assert.rejects(observe({...transport,confirmSale,rpc:other},organization,session_id,order_reference,tx,reserved),/Claim mismatch/);
+  assert.equal(calls.length,0);
+  console.log('PASS one bounded linked sale read. Denials, conflicting evidence, missing reservations and wrong merchant held.');
   console.log('PASS TEST confirmation. 5 readiness cases and '+cases.length+' independent Query cases. No sale transport.');
 } finally {
   await rm(root,{recursive:true,force:true});

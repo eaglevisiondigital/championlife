@@ -25,7 +25,7 @@ function acceptanceSale(source) {
     source.replace(input,input+' observeSale,')
     .replace(read,'if (op === "sale" && observeSale) observeSale({http:res.status});\n    '+read)
     .replace(anchor,anchor+`
-    if (op === "sale" && result.processor_id) result.processor_id = saleProcessor(config, scope, result.processor_id);
+    if (['sale','refund','void'].includes(op) && result.processor_id) result.processor_id = saleProcessor(config, scope, result.processor_id);
     if (op === "sale" && observeSale) observeSale({
       http:res.status,code:/^[0-9]{3}$/.test(String(data?.response_code))?String(data.response_code):null,
       status:result.status,category:result.category,providerId:result.provider_reference,
@@ -33,10 +33,51 @@ function acceptanceSale(source) {
     });`);
 }
 export const names=['nmi-giving','nmi-giving-webhook'];
+function edit(s,match,value){
+  if (!match || s.split(match).length!==2) throw Error('Review changed TEST executor');
+  return s.replace(match,()=>value);
+}
+// Keep the shared runtime unchanged. Replace its two generic adjustment paths
+// in the pinned TEST packages only, including webhook-driven recovery.
+function withAdjustments(s,receiver){
+  s=edit(s,' let claim=await rpc(',[
+    " if(!adjust.cleanRequest(session_id,id))return {status:'held',retry_automatically:false};",
+    ' let claim=await rpc('].join('\n'));
+  s=edit(s,' const recovery=',[
+    ' const initial=structuredClone(claim);',
+    ' const eligible=c=>adjust.pinned(c,config,organization_id,session_id,id,'+receiver+');',
+    " if(adjust.adjustment(claim)&&!eligible(claim)) { await rpc('release',organization_id,{session_id,id,lease:claim.lease});return {status:'held',retry_automatically:false} }",
+    ' const recovery='].join('\n'));
+  const anchor="  if(['sale','authorize'].includes(op)){";
+  const branch=[
+    '  if(adjust.adjustment(initial)||adjust.adjustment(claim)){',
+    '   if(!eligible(claim)||!adjust.unchanged(initial,claim))throw Error("TEST scope mismatch");',
+    '   const action=adjust.kind(claim);',
+    "   const byQuery=op==='transaction';",
+    '   const observed=byQuery?null:await adapter[action]({transaction_reference:claim.transaction_reference,',
+    "      ...(action==='refund'?{amount_minor:claim.amount_minor}:{})});",
+    '   const reference=byQuery?claim.parent_provider_reference:adjust.directID(claim,observed);',
+    '   if(!reference)result=adjust.review();',
+    '   else{',
+    '     provisional=reference;',
+    '     const original=await query.transaction({transaction_reference:claim.transaction_reference,adjustment:true});',
+    '     result=adjust.checked(claim,reference,original);',
+    '   }',
+    "  }else if(['sale','authorize'].includes(op)){"
+  ].join('\n');
+  s=edit(s,anchor,branch);
+  const oldRecovery=s.match(/    if\(claim\.recovery_operation==='refund'\)[^\n]*\n    if\(claim\.recovery_operation==='void'[^\n]*\n/)?.[0];
+  const oldDirect=s.match(/  \}else if\(\['refund','void'\]\.includes\(op\)\)\{[\s\S]+?(?=  \}else if\(op==='recurring_create'\))/)?.[0];
+  s=edit(edit(s,oldRecovery,''),oldDirect,'');
+  return "import * as adjust from './adjustment.mjs';\n"+s;
+}
 // Query can select by transaction ID alone. Also verify the original dispatch
 // ID on signed webhook and staff recovery of a sale. Adjustment lookups have
-// separate matching rules and retain their existing behavior.
-function acceptanceExecutor(source) {
+// separate checks against the original sale and its action history.
+function acceptanceExecutor(source, receiver) {
+  if(createHash('sha256').update(source).digest('hex')!=='1936675b44a0983d2a8f450e0b792ef0c3b0ef830ec202b8a26c308b6331291d')
+    throw Error('Review changed shared executor before enabling TEST recovery');
+  source=withAdjustments(source,receiver);
   const anchor='result=await query.transaction({transaction_reference:claim.transaction_reference,order_reference:claim.order_reference});';
   if(source.split(anchor).length!==2) throw Error('Review changed NMI recovery');
   return source.replace(anchor,anchor+`
@@ -82,6 +123,9 @@ function acceptanceGateway(source) {
 // Never let an HTTP 200 Classic error become an authenticated empty batch.
 export function acceptanceQuery(source,name) {
   const edits=[
+    ['async function page(params,page){','async function page(params,page,adjustment=false){'],
+    ['async transaction({transaction_reference,order_reference})','async transaction({transaction_reference,order_reference,adjustment=false})'],
+    ['{order_id:reference(order_reference)},0);','{order_id:reference(order_reference)},0,adjustment);'],
     ["new URLSearchParams({security_key:key,...params,result_limit:'100',page_number:String(page)})",
       "queryBody(config,scope,key,params,'100',String(page))"],
     ["return queryProjection(new TextDecoder().decode(bytes),scope);",
@@ -90,13 +134,13 @@ export function acceptanceQuery(source,name) {
   if(/^(?:<\\?xml[^?]*\\?>\\s*)?<nm_response\\s*\\/>$/.test(xml))return [];
   const rows=queryProjection(xml,scope);
   if(!rows.length && !/^(?:<\\?xml[^?]*\\?>\\s*)?<nm_response>\\s*<\\/nm_response>$/.test(xml))fail();
-  return rows.map(row=>({...row,processor_id:testProcessor(row.processor_id)}));`]
+  return rows.map(row=>({...row,processor_id:testProcessor(row.processor_id),...(adjustment?{adjustmentHistory:history(xml)}:{})}));`]
   ];
   for(const [needle,change] of edits) {
     if(source.split(needle).length!==2)throw Error('Review changed TEST Query adapter');
     source=source.replace(needle,change);
   }
-  return `import {queryBody,queryError,testProcessor} from '../../${name}/query-auth.mjs';\n`+source;
+  return `import {history} from './adjustment.mjs';\nimport {queryBody,queryError,testProcessor} from '../../${name}/query-auth.mjs';\n`+source;
 }
 export function bundle(name) {
   if(!names.includes(name)) throw Error('Unexpected acceptance function');
@@ -110,13 +154,16 @@ export function bundle(name) {
     {name:name+'/runtime.mjs',content:read('edge/runtime.mjs')},
     {name:name+'/gateway.mjs',content:gateway},
     {name:name+'/query-auth.mjs',content:read('edge/query-auth.mjs')},
-    ...receiver ? [] : [{name:name+'/orders.mjs',content:read('edge/orders.mjs')},
-      {name:name+'/confirmation.mjs',content:read('edge/confirmation.mjs')}],
+    ...receiver ? [] : [{name:name+'/orders.mjs',content:read('edge/orders.mjs')}],
+    ...['confirmation','handle','strict'].map(module=>({
+      name:name+'/'+module+'.mjs',content:read('edge/'+module+'.mjs')
+    })),
+    {name:'_shared/payments/adjustment.mjs',content:read('edge/adjustment.mjs')},
     ...paths.map(p=>{
       const path='_shared/payments/'+p;
       const source=read(functions+path);
       if(p==='nmi-query.mjs')return {name:path,content:acceptanceQuery(source,name)};
-      const content=p==='nmi.mjs'?(receiver?acceptanceAdapter(source):acceptanceSale(acceptanceAdapter(source))):p==='nmi-executor.mjs'?acceptanceExecutor(source):source;
+      const content=p==='nmi.mjs'?(receiver?acceptanceAdapter(source):acceptanceSale(acceptanceAdapter(source))):p==='nmi-executor.mjs'?acceptanceExecutor(source,receiver):source;
       return {name:path,content};
     })
   ];

@@ -31,7 +31,7 @@ const processors = new Map([
 ]);
 export const routeProcessor = route => processors.get(route);
 
-// Only a claimed 1376550 sale may accept the numeric equivalent of the
+// Only claimed 1376550 sales and adjustments may accept the numeric equivalent of the
 // server-selected route. Keep other echoes unchanged for strict rejection.
 export function saleProcessor(config,scope,id) {
   if (config.project!==pin.project || scope.organization_id!==organization ||
