@@ -21,6 +21,27 @@ try{
   const before=await revision(page,sha,0);
   const output='routing-evidence';
   await mkdir(output,{recursive:true});
+  // Verify the visible donor target before inspecting any plans. A successful
+  // plan display cannot establish a payable checkout on another merchant.
+  const landing=await page.goto(site+'/');
+  assert.equal(landing.status(),200);
+  assert.equal(page.url(),site+'/');
+  const label='Champion Life Giving TEST · Gateway '+before.merchant;
+  assert(await page.getByText(label,{exact:true}).isVisible());
+  const destination=async name=>{
+    const link=page.getByRole('link',{name,exact:true});
+    assert(await link.isVisible());
+    const url=new URL(await link.getAttribute('href'),site);
+    assert.equal(url.origin,site);
+    return url.pathname;
+  };
+  const donor=await destination('Check test availability');
+  const plan=await destination('Four-processor rehearsal');
+  assert.deepEqual([donor,plan],['/nmi-giving.html','/staff-test-routing.html']);
+  await page.screenshot({path:output+'/merchant.png',fullPage:true});
+  const target={commit:sha,at:new Date().toISOString(),label,donor,plan,
+    netlify:await landing.headerValue('x-nf-request-id')};
+  console.log('Verified preview target',label,donor,plan,target.netlify);
   const views=[];
   const sampleRequests=[];
   page.on('request',r=>{if(r.url()===route)sampleRequests.push(r.method())});
@@ -80,6 +101,7 @@ try{
   const after=await revision(page,sha,0);
   const proof={before,views,after,sampleRequests,blockedBeforeNetwork:check(),simulated:true,
     payable:false,submissions:0,tokenizations:0};
+  await writeFile(output+'/merchant.json',JSON.stringify(target,null,2)+'\n');
   await writeFile(output+'/verified.json',JSON.stringify(proof,null,2)+'\n');
   console.log('PASS hosted route display only',sha,'4 views, 2 read-only plans, no checkout');
 }finally{await browser.close()}
