@@ -113,5 +113,5 @@ try{
     payable:false,submissions:0,tokenizations:0};
   await writeFile(output+'/merchant.json',JSON.stringify(target,null,2)+'\n');
   await writeFile(output+'/verified.json',JSON.stringify(proof,null,2)+'\n');
-  console.log('PASS hosted route display only',sha,'4 routing views, 8 held donor views, 2 mixed reviews, no checkout');
+  console.log('PASS hosted route display only',sha,'4 routing views, 8 held donor views, USD and CAD with per-fund frequency checks, no checkout');
 }finally{await browser.close()}

@@ -39,33 +39,45 @@ export async function heldPages(titles){
 <header><div><img src="/assets/images/logo-gold.png" alt="Champion Life"><strong>TEST · 1370202</strong></div></header>
 <main data-form="${slug}">
   <nav aria-label="Giving forms">${links}</nav>
-  <p class="kicker">One-time gift · USD</p>
+  <p class="kicker">Giving preview</p>
   <h1>${escape(title)}</h1>
-  <p class="note"><strong>Payments are off.</strong> Enter an amount to see how your gift would be divided. Your entries stay on this page.</p>
+  <p class="note"><strong>Payments are off.</strong> You can review your choices here. No money will move and no gifts will be scheduled.</p>
   <section>
     <noscript>Turn on JavaScript to preview a gift.</noscript>
-    <form hidden autocomplete="off" aria-label="Preview a one-time gift">
+    <form hidden autocomplete="off" aria-label="Preview a gift">
+      <div class="currency" role="radiogroup" aria-labelledby="currency-label" aria-describedby="currency-note">
+        <span id="currency-label">Currency</span>
+        <label><input type="radio" name="currency" value="USD" checked>USD</label>
+        <label><input type="radio" name="currency" value="CAD">CAD</label>
+      </div>
+      <p id="currency-note">One currency applies to all funds. Switching keeps the amounts you enter.</p>
       <div id="lines"></div>
       <button id="add" type="button">Add another fund</button>
       <p id="error" role="alert" hidden></p>
-      <div class="total"><span>Total</span><output id="sum" aria-live="polite">$0.00 USD</output></div>
+      <div id="sum" class="totals" aria-live="polite" aria-atomic="true"></div>
       <button id="review" type="button">Review gift</button>
     </form>
     <div id="summary" hidden>
       <h2 tabindex="-1">Review your test gift</h2>
-      <ul></ul>
-      <div class="total"><span>Total</span><strong id="review-total"></strong></div>
-      <p>No payment will be sent. This preview won’t start a subscription.</p>
+      <ul id="review-lines"></ul>
+      <div id="review-total" class="totals"></div>
       <button id="edit" type="button">Edit gift</button>
     </div>
   </section>
-  <p class="footnote">This preview is for one-time gifts. Choosing a monthly partner fund won’t enroll you in recurring giving.</p>
 </main>
 <template id="line">
   <fieldset>
     <legend>Fund</legend>
-    <label>Designation<select class="fund">${options(funds)}</select></label>
-    <label>Amount (USD)<span class="amount-wrap"><span aria-hidden="true">$</span><input class="amount" type="text" inputmode="decimal" autocomplete="off" placeholder="0.00" required></span></label>
+    <label class="designation">Designation<select class="fund" required>${options(funds)}</select></label>
+    <label>How often
+      <select class="frequency" required>
+        <option value="monthly" selected>Monthly</option>
+        <option value="once">One time</option>
+        <option value="weekly">Weekly</option>
+        <option value="biweekly">Every 2 weeks</option>
+      </select>
+    </label>
+    <label>Amount (<span class="code">USD</span>)<span class="amount-wrap"><span aria-hidden="true">$</span><input class="amount" type="text" inputmode="decimal" autocomplete="off" placeholder="0.00" required></span></label>
     <button type="button" class="remove">Remove</button>
   </fieldset>
 </template>
