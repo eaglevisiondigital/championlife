@@ -42,4 +42,29 @@ node envelope.test.mjs
 node receiver.test.mjs "$PRIVATE_MAP"
 ```
 
-The tests construct signed requests with random synthetic signing material and use PGlite in memory, no database address. The recovery case calls a local response fixture. In-process overlapping deliveries test duplicate handling on a serialized connection. Multi-connection contention, real provider delivery, role provisioning and hosted behavior require separate proof.
+The receiver tests construct signed requests with random synthetic material and use PGlite in memory. The recovery case calls a local response fixture. Those overlapping deliveries share a serialized connection.
+
+### Concurrent delivery on disposable PostgreSQL
+
+Set `TEST_POSTGRES_BIN` to a local PostgreSQL 17 binary directory. Run the
+following command with no ambient PostgreSQL settings.
+
+```sh
+node delivery.pg.test.mjs "$PRIVATE_MAP"
+```
+
+The test creates a private Unix socket and a disposable cluster. It generates
+the signing material in memory and passes each request directly to the local
+handler. Two restricted connections can only call the receiver function.
+A separate observer verifies that the second connection waits for the first,
+checks the committed rows and confirms that a restart preserves them.
+
+Each of the four processors receives synthetic USD and CAD sale, refund and
+void notifications. The fixture deliberately has no checkout. A valid event
+produces one unmatched observation. Identical copies and new signatures
+preserve the original delivery. Another event ID with the same action adds
+one audit row. A conflict must roll back. Unsigned and invalid signatures
+must fail before the storage callback. The other 13 tables stay empty.
+
+No gateway delivery, merchant subscription, hosted signing configuration,
+settlement or ledger posting can be verified by this local test.
