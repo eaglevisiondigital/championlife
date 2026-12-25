@@ -6,8 +6,6 @@ import {intentDate, planIntent} from './intent.mjs';
 
 const titles = new Map(JSON.parse(readFileSync(new URL('../held-catalog.json',import.meta.url)))
   .flatMap(r=>r.funds));
-const disclosure = 'TEST rehearsal. I agree to storing a test payment method and giving separately to each fund as shown. Only recurring lines repeat until I cancel them. No payment method will be stored and no payment will run in this rehearsal.';
-const editDisclosure = 'TEST rehearsal. I agree to storing a test payment method and repeating only the edited fund as shown until I cancel it. Other funds keep their existing terms. Cancelled funds stay cancelled. No payment method will be stored and no payment will run in this rehearsal.';
 const schema = 'gp_recurring_rehearsal';
 const check = ok => { if (!ok) throw Error('Recurring rehearsal held'); };
 const id = s => typeof s==='string' &&
@@ -20,10 +18,12 @@ export function recurringRehearsal(db, routing, owner) {
   check(id(owner) && typeof db?.host==='string' && db.host.startsWith('/tmp/gp-recur-'));
   const map = structuredClone(routing);
 
-  async function writeReview(previous, reviewId, gift, anchor, editCode=null) {
+  async function writeReview(previous, reviewId, gift, anchor, targets=null) {
     check(id(reviewId) && (previous===null || (id(previous) && previous!==reviewId)));
     const plan = await planIntent(map,gift,anchor);
     check(plan.merchant==='1370202' && !plan.payable && plan.lines.some(l=>l.schedule));
+    const {rows:[{disclosure}]}=await db.query(`select ${schema}.review_disclosure($1) as disclosure`,
+      [targets?.length??0]);
     const terms = {review:reviewId, merchant:plan.merchant, version:'recurring-rehearsal-v1',
       disclosure, currency:plan.currency, anchor,
       lines:plan.lines.map(({code,amount_minor,frequency,destination,schedule})=>{
@@ -31,14 +31,14 @@ export function recurringRehearsal(db, routing, owner) {
         return {code,title:titles.get(code),amount_minor,frequency,destination,next:schedule?.next ?? null};
       })};
     if (previous!==null) terms.replaces=previous;
-    if (editCode!==null) {
+    if (targets!==null) {
       const {rows}=await db.query(`select c.code from ${schema}.cancellations c
         join ${schema}.reviews r using (owner_id,root_id)
         where r.id=$1 and r.owner_id=$2 order by c.code`,[previous,owner]);
-      terms.editCode=editCode;
+      if (targets.length===1) terms.editCode=targets[0];
+      else terms.editCodes=targets;
       terms.cancelledCodes=rows.map(r=>r.code);
-      terms.disclosure=editDisclosure;
-      check(!terms.cancelledCodes.includes(editCode));
+      check(targets.every(code=>!terms.cancelledCodes.includes(code)));
     }
     const result = await db.query(`insert into ${schema}.reviews(id,owner_id,terms,previous_id)
       values($1,$2,$3,$4) on conflict (id) do nothing`,[reviewId,owner,terms,previous]);
@@ -59,24 +59,40 @@ export function recurringRehearsal(db, routing, owner) {
 
   // A line edit cannot supply sibling terms, a destination, or a new anchor.
   // Currency is an assertion about the selected gift, never a conversion.
-  async function replaceFund(previous,reviewId,edit) {
-    check(exact(edit,['code','currency','amount_minor','frequency']));
-    const {code,currency,amount_minor,frequency}=edit;
-    check(titles.has(code) && ['weekly','biweekly','monthly'].includes(frequency));
-    check(id(previous));
+  const replaceFund=(previous,reviewId,edit)=>replaceLines(previous,reviewId,[edit],1);
+  const replacePair=(previous,reviewId,edits)=>replaceLines(previous,reviewId,edits,2);
+
+  async function replaceLines(previous,reviewId,edits,count) {
+    check(id(previous) && Array.isArray(edits) && edits.length===count && Object.keys(edits).length===count);
+    // Snapshot each change before reading the accepted baseline. One bad or
+    // missing target must never silently turn a pair into a single edit.
+    const changes=new Map();
+    for(let i=0;i<count;i++){
+      check(Object.hasOwn(edits,i) && exact(edits[i],['code','currency','amount_minor','frequency']));
+      const {code,currency,amount_minor,frequency}=edits[i];
+      check(titles.has(code) && !changes.has(code) && ['weekly','biweekly','monthly'].includes(frequency));
+      check(typeof amount_minor==='string' && /^[1-9]\d{2,5}$/.test(amount_minor));
+      changes.set(code,{currency,amount_minor,frequency});
+    }
     const {rows}=await db.query(`select r.terms from ${schema}.reviews parent
       join ${schema}.reviews r using (root_id,owner_id)
       join ${schema}.acceptances a on a.review_id=r.id
       where parent.id=$1 and parent.owner_id=$2 and r.revision<=parent.revision
       order by r.revision desc limit 1`,[previous,owner]);
     check(rows.length===1);
-    const {terms}=rows[0];
-    const target=terms.lines.find(l=>l.code===code);
-    check(currency===terms.currency && target && target.next &&
-      (amount_minor!==target.amount_minor || frequency!==target.frequency));
-    const lines=terms.lines.map(l=>l.code===code ? {code,amount_minor,frequency} :
-      {code:l.code,amount_minor:l.amount_minor,frequency:l.frequency});
-    return writeReview(previous,reviewId,{currency,lines},terms.anchor,code);
+    const {currency,anchor,lines:original}=rows[0].terms;
+    const targets=[];
+    const lines=original.map(l=>{
+      const {code}=l,change=changes.get(code);
+      if (!change) return {code,amount_minor:l.amount_minor,frequency:l.frequency};
+      const {amount_minor,frequency}=change;
+      check(currency===change.currency && l.next &&
+        (amount_minor!==l.amount_minor || frequency!==l.frequency));
+      targets.push(code);
+      return {code,amount_minor,frequency};
+    });
+    check(targets.length===count);
+    return writeReview(previous,reviewId,{currency,lines},anchor,targets);
   }
 
   async function inspect(reviewId) {
@@ -153,5 +169,5 @@ export function recurringRehearsal(db, routing, owner) {
     });
     return {schedules,totals};
   }
-  return Object.freeze({review,replace,replaceFund,inspect,accept,cancel,project,portfolio});
+  return Object.freeze({review,replace,replaceFund,replacePair,inspect,accept,cancel,project,portfolio});
 }

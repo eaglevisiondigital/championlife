@@ -111,6 +111,26 @@ currency and frequency. A targeted approval supersedes just the changed
 schedule. The separate whole-gift `replace` operation still replaces every
 recurring line. Neither path can run a payment.
 
+### Changing two funds together offline
+
+Run `node paired.test.mjs "$PRIVATE_MAP"` on the disposable local setup.
+Use `replacePair(previousId, newId, edits)` for one fresh review of two
+existing recurring lines. Each edit uses the same fields as `replaceFund`.
+Both edits must change the amount or frequency, use distinct fund codes
+and match the original gift currency. Review both changes together in the
+original display order. Both approvals apply to the entire review.
+
+One acceptance records two schedules with one consent timestamp. The
+database rolls back the decision and both schedules if either insert fails
+or a row is skipped. Other schedules retain their exact IDs and consent
+times. One-time lines never gain a schedule.
+
+If two tabs edit separate funds from the same version, only one review can
+advance. Reload the current terms before starting the second review. A
+cancellation during a pending review invalidates consent for the entire
+pair, even if the cancelled line is a sibling. Review the remaining change
+again. After consent commits, cancellation follows only its own fund.
+
 ## Executable path
 
 1. The private same-origin application in `app.mjs` serves the page, the original site logo, the pinned NMI component and a POST handler. There is no automatic listener. A trusted host would supply the verified private map, an autocommit PostgreSQL query function, the scoped secret reader and an HTTPS transport. No ambient network or credential fallback exists on the server.
