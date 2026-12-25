@@ -153,6 +153,27 @@ duplicate guard. Two orderly database restarts and fresh reader processes
 check the retained evidence. This covers client disconnects with intact local
 storage. It assumes the retained evidence is available to the new process.
 
+### Losing the retained evidence across restart
+
+The lost-reply test above supplied intact evidence to every reader. Permanent
+loss of that evidence was outside its proof. Run
+`node paired-loss.test.mjs "$PRIVATE_MAP"` to exercise the separate hold path.
+
+The disposable writer stages one file per review. After interrupting the
+connection before COMMIT or suppressing the COMMIT reply, it removes or
+damages the sole file and exits before PostgreSQL restarts. The reader
+receives the original review request and file location. It gets no backup,
+separate transaction ID, outcome label or independent history snapshot.
+Some damaged files still contain a transaction ID, which alone is insufficient.
+It has a local read-only identity with no checkout or consent write grants.
+Missing or damaged files return HOLD. No new decision is requested or recorded.
+
+An independent test observer compares the stored rows, schedule identities
+and timestamps before and after each restart and read. This establishes that
+neither fund was duplicated or partially replaced. The observer's known
+fixture outcomes are unavailable to recovery. Without the retained record,
+the reader cannot establish the original outcome or authorize another attempt.
+
 ## Executable path
 
 1. The private same-origin application in `app.mjs` serves the page, the original site logo, the pinned NMI component and a POST handler. There is no automatic listener. A trusted host would supply the verified private map, an autocommit PostgreSQL query function, the scoped secret reader and an HTTPS transport. No ambient network or credential fallback exists on the server.
