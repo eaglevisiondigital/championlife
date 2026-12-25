@@ -17,8 +17,15 @@ create table gp_recurring_rehearsal.reviews (
   id uuid primary key,
   owner_id uuid not null,
   terms jsonb not null,
+  root_id uuid not null,
+  revision integer not null check (revision>0),
+  previous_id uuid unique,
+  cancellations_seen integer not null,
   reviewed_at timestamptz not null default clock_timestamp(),
   unique (owner_id,id),
+  unique (root_id,revision),
+  foreign key (owner_id,previous_id) references gp_recurring_rehearsal.reviews(owner_id,id),
+  check (previous_id is distinct from id and terms->>'replaces' is not distinct from previous_id::text),
   check (terms->>'merchant' is not distinct from '1370202'
     and terms->>'version' is not distinct from 'recurring-rehearsal-v1'
     and terms->>'review' is not distinct from id::text
@@ -53,11 +60,78 @@ create table gp_recurring_rehearsal.cancellations (
   schedule_id uuid primary key,
   owner_id uuid not null,
   review_id uuid not null,
+  root_id uuid not null,
   code text not null,
   cancelled_at timestamptz not null default clock_timestamp(),
+  unique(root_id,code),
   foreign key (owner_id,review_id) references gp_recurring_rehearsal.reviews(owner_id,id),
   foreign key (review_id,code,schedule_id) references gp_recurring_rehearsal.schedules(review_id,code,id)
 );
+
+-- Every edit, decision and cancellation takes the same original review lock.
+-- Read committed gives the checks after a wait a fresh view of the winner.
+create function gp_recurring_rehearsal.lock_review(actor uuid, target uuid) returns uuid
+language plpgsql volatile set search_path=pg_catalog,gp_recurring_rehearsal,pg_temp as $$
+declare root uuid;
+begin
+  if current_setting('transaction_isolation')<>'read committed'
+  then raise exception 'Recurring rehearsal held'; end if;
+  select r.root_id into root from reviews r where r.id=target and r.owner_id=actor;
+  if not found then raise exception 'Recurring rehearsal held'; end if;
+  perform 1 from reviews where id=root for update;
+  return root;
+end $$;
+
+create function gp_recurring_rehearsal.sequence_review() returns trigger
+language plpgsql set search_path=pg_catalog,gp_recurring_rehearsal,pg_temp as $$
+begin
+  if new.previous_id is null then
+    new.root_id:=new.id;
+    new.revision:=1;
+  else
+    new.root_id:=lock_review(new.owner_id,new.previous_id);
+    if exists(select from reviews where previous_id=new.previous_id and id<>new.id)
+    then raise exception 'Recurring rehearsal held'; end if;
+    select revision+1 into new.revision from reviews where id=new.previous_id;
+  end if;
+  select count(*) into new.cancellations_seen from cancellations where root_id=new.root_id;
+  new.reviewed_at:=clock_timestamp();
+  return new;
+end $$;
+create trigger sequence_review before insert on gp_recurring_rehearsal.reviews
+  for each row execute function gp_recurring_rehearsal.sequence_review();
+
+create function gp_recurring_rehearsal.check_decision() returns trigger
+language plpgsql set search_path=pg_catalog,gp_recurring_rehearsal,pg_temp as $$
+declare root uuid; reviewed reviews%rowtype;
+begin
+  root:=lock_review(new.owner_id,new.review_id);
+  if exists(select from reviews where previous_id=new.review_id)
+  then raise exception 'Recurring rehearsal held'; end if;
+  -- An exact replay of a committed decision is a read-only acknowledgement.
+  if exists(select from acceptances where review_id=new.review_id) then return new; end if;
+  select * into strict reviewed from reviews where id=new.review_id;
+  if reviewed.cancellations_seen<>(select count(*) from cancellations where root_id=root)
+    or exists(select from cancellations c, jsonb_array_elements(reviewed.terms->'lines') l
+              where c.root_id=root and c.code=l->>'code' and l->>'frequency'<>'once')
+  then raise exception 'Recurring rehearsal held'; end if;
+  new.accepted_at:=clock_timestamp();
+  return new;
+end $$;
+create trigger check_decision before insert on gp_recurring_rehearsal.acceptances
+  for each row execute function gp_recurring_rehearsal.check_decision();
+
+-- A cancellation targets the reviewed fund across this revision chain only.
+-- Keep the original, fully scoped schedule ID as evidence of the request.
+create function gp_recurring_rehearsal.scope_cancel() returns trigger
+language plpgsql set search_path=pg_catalog,gp_recurring_rehearsal,pg_temp as $$
+begin
+  new.root_id:=lock_review(new.owner_id,new.review_id);
+  new.cancelled_at:=clock_timestamp();
+  return new;
+end $$;
+create trigger scope_cancel before insert on gp_recurring_rehearsal.cancellations
+  for each row execute function gp_recurring_rehearsal.scope_cancel();
 
 -- Even a direct insert must match an accepted recurring line. In particular
 -- an immutable review containing a one-time gift cannot authorize it to recur.
@@ -110,13 +184,19 @@ end $$;
 create view gp_recurring_rehearsal.instructions with (security_invoker=true) as
   select r.owner_id,s.review_id,s.id,s.code,s.currency,s.amount_minor,s.frequency,s.anchor,
     a.accepted_at,c.cancelled_at,
-    case when c.schedule_id is null then 'held' else 'cancelled' end as state,
-    case when c.schedule_id is null then s.projected_next end as next_projection,
+    case when c.schedule_id is not null then 'cancelled'
+         when r.revision<latest.rev then 'superseded' else 'held' end as state,
+    case when c.schedule_id is null and r.revision=latest.rev then s.projected_next end as next_projection,
     false as active, null::timestamptz as next_run_at
   from gp_recurring_rehearsal.schedules s
   join gp_recurring_rehearsal.acceptances a using (review_id)
   join gp_recurring_rehearsal.reviews r on r.id=s.review_id
-  left join gp_recurring_rehearsal.cancellations c on c.schedule_id=s.id;
+  cross join lateral (
+    select max(v.revision) as rev from gp_recurring_rehearsal.reviews v
+    join gp_recurring_rehearsal.acceptances d on d.review_id=v.id
+    where v.root_id=r.root_id
+  ) latest
+  left join gp_recurring_rehearsal.cancellations c on c.root_id=r.root_id and c.code=s.code;
 revoke all on all tables in schema gp_recurring_rehearsal from public;
 revoke all on all functions in schema gp_recurring_rehearsal from public;
 commit;

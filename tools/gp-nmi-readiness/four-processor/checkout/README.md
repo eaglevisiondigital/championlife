@@ -66,6 +66,30 @@ payment dates. No payment method, checkout session or charge is created.
 This does not establish donor identity, gateway enrollment, first settlement,
 or cancellation at a provider. The hosted controls remain separate.
 
+### Changes to a reviewed gift
+
+Run `node replacement.test.mjs "$PRIVATE_MAP"` with the same local dependencies,
+Playwright and Chromium. Set `TEST_CHROMIUM_BIN` if Chromium is outside
+`/usr/bin/chromium`. The two tabs use offline test pages with network access
+blocked. They make no checkout request.
+
+Use `review` for a new gift. For an edit, call
+`replace(previousId, newId, gift, anchor)` with the exact review being changed.
+Every edit creates an immutable successor. Editing clears the browser's two
+agreements. The backend rejects stale decisions even when an old tab still
+shows both boxes checked. Only the latest reviewed terms can be accepted.
+The last accepted schedule stays held until fresh consent supersedes it.
+
+The local database serializes edits, decisions and cancellations on the
+original review. It uses read committed isolation and records timestamps
+after waiting for that lock. Cancellation follows the same fund code within
+the same gift. If cancellation wins first, an outstanding review must be
+replaced. If acceptance wins first, cancelling via the original schedule
+also cancels the replacement for that fund. A cancelled recurring fund
+cannot return through another edit of the same gift. Independent gifts and
+other funds remain separate. The test checks actual blocking from a third
+connection, restarts the database and replays the decisions.
+
 ## Executable path
 
 1. The private same-origin application in `app.mjs` serves the page, the original site logo, the pinned NMI component and a POST handler. There is no automatic listener. A trusted host would supply the verified private map, an autocommit PostgreSQL query function, the scoped secret reader and an HTTPS transport. No ambient network or credential fallback exists on the server.

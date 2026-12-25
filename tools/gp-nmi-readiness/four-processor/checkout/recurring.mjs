@@ -19,8 +19,8 @@ export function recurringRehearsal(db, routing, owner) {
   check(id(owner) && typeof db?.host==='string' && db.host.startsWith('/tmp/gp-recur-'));
   const map = structuredClone(routing);
 
-  async function review(reviewId, gift, anchor) {
-    check(id(reviewId));
+  async function writeReview(previous, reviewId, gift, anchor) {
+    check(id(reviewId) && (previous===null || (id(previous) && previous!==reviewId)));
     const plan = await planIntent(map,gift,anchor);
     check(plan.merchant==='1370202' && !plan.payable && plan.lines.some(l=>l.schedule));
     const terms = {review:reviewId, merchant:plan.merchant, version:'recurring-rehearsal-v1',
@@ -29,18 +29,28 @@ export function recurringRehearsal(db, routing, owner) {
         check(titles.has(code));
         return {code,title:titles.get(code),amount_minor,frequency,destination,next:schedule?.next ?? null};
       })};
-    const result = await db.query(`insert into ${schema}.reviews(id,owner_id,terms)
-      values($1,$2,$3) on conflict (id) do nothing`,[reviewId,owner,terms]);
+    if (previous!==null) terms.replaces=previous;
+    const result = await db.query(`insert into ${schema}.reviews(id,owner_id,terms,previous_id)
+      values($1,$2,$3,$4) on conflict (id) do nothing`,[reviewId,owner,terms,previous]);
     if (!result.rowCount) {
       const stored = await inspect(reviewId);
-      check(same(stored.terms,terms));
+      check(!stored.replaced && same(stored.terms,terms));
     }
     return terms;
   }
 
+  // New gifts and edits are distinct. An edit must name the exact version
+  // being replaced and gets a fresh ID. It never copies earlier agreements.
+  const review = (reviewId,gift,anchor)=>writeReview(null,reviewId,gift,anchor);
+  const replace = async (previous,reviewId,gift,anchor)=>{
+    check(id(previous));
+    return writeReview(previous,reviewId,gift,anchor);
+  };
+
   async function inspect(reviewId) {
     check(id(reviewId));
-    const {rows} = await db.query(`select r.terms, r.reviewed_at, a.accepted_at,
+    const {rows} = await db.query(`select r.terms, r.reviewed_at, a.accepted_at, r.revision,
+        exists(select from ${schema}.reviews v where v.previous_id=r.id) as replaced,
         coalesce((select jsonb_agg(to_jsonb(i)-'owner_id' order by i.code)
           from ${schema}.instructions i where i.review_id=r.id and i.owner_id=r.owner_id),'[]') as schedules
       from ${schema}.reviews r left join ${schema}.acceptances a on a.review_id=r.id
@@ -63,7 +73,7 @@ export function recurringRehearsal(db, routing, owner) {
       on conflict (review_id) do nothing`,[terms.review,owner,terms]);
     if (rowCount===1) return 'recorded';
     const stored = await inspect(terms.review);
-    check(stored.accepted_at && same(stored.terms,terms));
+    check(!stored.replaced && stored.accepted_at && same(stored.terms,terms));
     return 'already_recorded';
   }
 
@@ -75,7 +85,7 @@ export function recurringRehearsal(db, routing, owner) {
         (schedule_id,owner_id,review_id,code)
       select id,owner_id,review_id,code from ${schema}.instructions
         where id=$1 and owner_id=$2 and review_id=$3 and code=$4
-      on conflict (schedule_id) do nothing`,[schedule,owner,review,code]);
+      on conflict (root_id,code) do nothing`,[schedule,owner,review,code]);
     if (rowCount===1) return 'cancelled';
     const stored = await inspect(review);
     check(stored.schedules.some(s=>s.id===schedule && s.code===code && s.state==='cancelled'));
@@ -91,5 +101,5 @@ export function recurringRehearsal(db, routing, owner) {
       date:intentDate(s.anchor,s.frequency,cycle)
     }));
   }
-  return Object.freeze({review,inspect,accept,cancel,project});
+  return Object.freeze({review,replace,inspect,accept,cancel,project});
 }
