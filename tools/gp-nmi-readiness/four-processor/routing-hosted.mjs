@@ -37,7 +37,9 @@ try{
   };
   const donor=await destination('Check test availability');
   const plan=await destination('Four-processor rehearsal');
-  assert.deepEqual([donor,plan],['/nmi-giving.html','/staff-test-routing.html']);
+  // Netlify may remove the final .html from published links.
+  assert.deepEqual([donor,plan].map(path=>path.replace(/\.html$/,'')),
+    ['/nmi-giving','/staff-test-routing']);
   await page.screenshot({path:output+'/merchant.png',fullPage:true});
   const target={commit:sha,at:new Date().toISOString(),label,donor,plan,
     netlify:await landing.headerValue('x-nf-request-id')};
