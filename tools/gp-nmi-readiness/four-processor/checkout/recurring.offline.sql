@@ -84,15 +84,49 @@ end $$;
 
 create function gp_recurring_rehearsal.sequence_review() returns trigger
 language plpgsql set search_path=pg_catalog,gp_recurring_rehearsal,pg_temp as $$
+declare parent reviews%rowtype; baseline jsonb; target text; idx integer; prior_line jsonb; edited_line jsonb;
 begin
   if new.previous_id is null then
+    if new.terms ? 'editCode' then raise exception 'Recurring rehearsal held'; end if;
     new.root_id:=new.id;
     new.revision:=1;
   else
     new.root_id:=lock_review(new.owner_id,new.previous_id);
     if exists(select from reviews where previous_id=new.previous_id and id<>new.id)
     then raise exception 'Recurring rehearsal held'; end if;
-    select revision+1 into new.revision from reviews where id=new.previous_id;
+    select * into strict parent from reviews where id=new.previous_id;
+    new.revision:=parent.revision+1;
+    if new.terms->>'currency' is distinct from parent.terms->>'currency'
+    then raise exception 'Recurring rehearsal held'; end if;
+    if new.terms ? 'editCode' then
+      -- Compare against the last accepted gift. An abandoned draft for a
+      -- cancelled fund may be discarded, never carried into sibling terms.
+      target:=new.terms->>'editCode';
+      select r.terms into baseline from reviews r join acceptances a on a.review_id=r.id
+        where r.root_id=new.root_id and r.revision<=parent.revision order by r.revision desc limit 1;
+      if baseline is null or jsonb_typeof(new.terms->'editCode') is distinct from 'string'
+        or (parent.terms->>'editCode' is distinct from target
+            and not exists(select from cancellations where root_id=new.root_id and code=parent.terms->>'editCode')
+            and not exists(select from acceptances where review_id=parent.id))
+        or new.terms->'cancelledCodes' is distinct from
+           (select coalesce(jsonb_agg(c.code order by c.code),'[]'::jsonb)
+              from cancellations c where c.root_id=new.root_id)
+        or new.terms->'cancelledCodes' ? target
+        or (new.terms - array['review','replaces','editCode','lines','cancelledCodes','disclosure']) is distinct from
+           (baseline - array['review','replaces','editCode','lines','cancelledCodes','disclosure'])
+      then raise exception 'Recurring rehearsal held'; end if;
+      select (n-1)::integer,l into idx,prior_line
+        from jsonb_array_elements(baseline->'lines') with ordinality q(l,n)
+        where l->>'code'=target;
+      edited_line:=new.terms->'lines'->idx;
+      if idx is null or prior_line->>'frequency'='once'
+        or coalesce(edited_line->>'frequency','') not in ('weekly','biweekly','monthly')
+        or (edited_line - array['amount_minor','frequency','next']) is distinct from
+           (prior_line - array['amount_minor','frequency','next'])
+        or (edited_line - 'next') is not distinct from (prior_line - 'next')
+        or ((new.terms->'lines') - idx) is distinct from ((baseline->'lines') - idx)
+      then raise exception 'Recurring rehearsal held'; end if;
+    end if;
   end if;
   select count(*) into new.cancellations_seen from cancellations where root_id=new.root_id;
   new.reviewed_at:=clock_timestamp();
@@ -113,7 +147,8 @@ begin
   select * into strict reviewed from reviews where id=new.review_id;
   if reviewed.cancellations_seen<>(select count(*) from cancellations where root_id=root)
     or exists(select from cancellations c, jsonb_array_elements(reviewed.terms->'lines') l
-              where c.root_id=root and c.code=l->>'code' and l->>'frequency'<>'once')
+              where c.root_id=root and c.code=l->>'code' and l->>'frequency'<>'once'
+                and (not (reviewed.terms ? 'editCode') or reviewed.terms->>'editCode'=c.code))
   then raise exception 'Recurring rehearsal held'; end if;
   new.accepted_at:=clock_timestamp();
   return new;
@@ -142,6 +177,7 @@ begin
     select from reviews r join acceptances a on a.review_id=r.id
     cross join lateral jsonb_array_elements(r.terms->'lines') l
     where r.id=new.review_id and new.code=l->>'code' and new.frequency=l->>'frequency'
+      and (not (r.terms ? 'editCode') or r.terms->>'editCode'=new.code)
       and new.frequency<>'once' and new.amount_minor::text=l->>'amount_minor'
       and new.currency=r.terms->>'currency' and new.anchor=(r.terms->>'anchor')::date
       and new.projected_next=(l->>'next')::date
@@ -151,8 +187,8 @@ end $$;
 create trigger verify_line before insert on gp_recurring_rehearsal.schedules
   for each row execute function gp_recurring_rehearsal.match_terms();
 
--- One statement persists the decision and all its recurring lines. A failed
--- insert rolls back the entire decision. A repeated decision cannot fire again.
+-- A complete review records every recurring line. An explicit fund edit
+-- records just its target and keeps each sibling's existing consent and ID.
 create function gp_recurring_rehearsal.record_schedules() returns trigger
 language plpgsql set search_path=pg_catalog,gp_recurring_rehearsal,pg_temp as $$
 begin
@@ -160,7 +196,8 @@ begin
     select r.id,l->>'code',r.terms->>'currency',(l->>'amount_minor')::integer,
       l->>'frequency',(r.terms->>'anchor')::date,(l->>'next')::date
     from reviews r cross join lateral jsonb_array_elements(r.terms->'lines') l
-    where r.id=new.review_id and r.owner_id=new.owner_id and l->>'frequency' is distinct from 'once';
+    where r.id=new.review_id and r.owner_id=new.owner_id and l->>'frequency' is distinct from 'once'
+      and (not (r.terms ? 'editCode') or r.terms->>'editCode'=l->>'code');
   if not found then raise exception 'A recurring line is required'; end if;
   return new;
 end $$;
@@ -195,6 +232,7 @@ create view gp_recurring_rehearsal.instructions with (security_invoker=true) as
     select max(v.revision) as rev from gp_recurring_rehearsal.reviews v
     join gp_recurring_rehearsal.acceptances d on d.review_id=v.id
     where v.root_id=r.root_id
+      and (not (v.terms ? 'editCode') or v.terms->>'editCode'=s.code)
   ) latest
   left join gp_recurring_rehearsal.cancellations c on c.root_id=r.root_id and c.code=s.code;
 revoke all on all tables in schema gp_recurring_rehearsal from public;

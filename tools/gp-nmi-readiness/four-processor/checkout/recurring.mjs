@@ -7,6 +7,7 @@ import {intentDate, planIntent} from './intent.mjs';
 const titles = new Map(JSON.parse(readFileSync(new URL('../held-catalog.json',import.meta.url)))
   .flatMap(r=>r.funds));
 const disclosure = 'TEST rehearsal. I agree to storing a test payment method and giving separately to each fund as shown. Only recurring lines repeat until I cancel them. No payment method will be stored and no payment will run in this rehearsal.';
+const editDisclosure = 'TEST rehearsal. I agree to storing a test payment method and repeating only the edited fund as shown until I cancel it. Other funds keep their existing terms. Cancelled funds stay cancelled. No payment method will be stored and no payment will run in this rehearsal.';
 const schema = 'gp_recurring_rehearsal';
 const check = ok => { if (!ok) throw Error('Recurring rehearsal held'); };
 const id = s => typeof s==='string' &&
@@ -19,7 +20,7 @@ export function recurringRehearsal(db, routing, owner) {
   check(id(owner) && typeof db?.host==='string' && db.host.startsWith('/tmp/gp-recur-'));
   const map = structuredClone(routing);
 
-  async function writeReview(previous, reviewId, gift, anchor) {
+  async function writeReview(previous, reviewId, gift, anchor, editCode=null) {
     check(id(reviewId) && (previous===null || (id(previous) && previous!==reviewId)));
     const plan = await planIntent(map,gift,anchor);
     check(plan.merchant==='1370202' && !plan.payable && plan.lines.some(l=>l.schedule));
@@ -30,6 +31,15 @@ export function recurringRehearsal(db, routing, owner) {
         return {code,title:titles.get(code),amount_minor,frequency,destination,next:schedule?.next ?? null};
       })};
     if (previous!==null) terms.replaces=previous;
+    if (editCode!==null) {
+      const {rows}=await db.query(`select c.code from ${schema}.cancellations c
+        join ${schema}.reviews r using (owner_id,root_id)
+        where r.id=$1 and r.owner_id=$2 order by c.code`,[previous,owner]);
+      terms.editCode=editCode;
+      terms.cancelledCodes=rows.map(r=>r.code);
+      terms.disclosure=editDisclosure;
+      check(!terms.cancelledCodes.includes(editCode));
+    }
     const result = await db.query(`insert into ${schema}.reviews(id,owner_id,terms,previous_id)
       values($1,$2,$3,$4) on conflict (id) do nothing`,[reviewId,owner,terms,previous]);
     if (!result.rowCount) {
@@ -46,6 +56,28 @@ export function recurringRehearsal(db, routing, owner) {
     check(id(previous));
     return writeReview(previous,reviewId,gift,anchor);
   };
+
+  // A line edit cannot supply sibling terms, a destination, or a new anchor.
+  // Currency is an assertion about the selected gift, never a conversion.
+  async function replaceFund(previous,reviewId,edit) {
+    check(exact(edit,['code','currency','amount_minor','frequency']));
+    const {code,currency,amount_minor,frequency}=edit;
+    check(titles.has(code) && ['weekly','biweekly','monthly'].includes(frequency));
+    check(id(previous));
+    const {rows}=await db.query(`select r.terms from ${schema}.reviews parent
+      join ${schema}.reviews r using (root_id,owner_id)
+      join ${schema}.acceptances a on a.review_id=r.id
+      where parent.id=$1 and parent.owner_id=$2 and r.revision<=parent.revision
+      order by r.revision desc limit 1`,[previous,owner]);
+    check(rows.length===1);
+    const {terms}=rows[0];
+    const target=terms.lines.find(l=>l.code===code);
+    check(currency===terms.currency && target && target.next &&
+      (amount_minor!==target.amount_minor || frequency!==target.frequency));
+    const lines=terms.lines.map(l=>l.code===code ? {code,amount_minor,frequency} :
+      {code:l.code,amount_minor:l.amount_minor,frequency:l.frequency});
+    return writeReview(previous,reviewId,{currency,lines},terms.anchor,code);
+  }
 
   async function inspect(reviewId) {
     check(id(reviewId));
@@ -101,5 +133,25 @@ export function recurringRehearsal(db, routing, owner) {
       date:intentDate(s.anchor,s.frequency,cycle)
     }));
   }
-  return Object.freeze({review,replace,inspect,accept,cancel,project});
+
+  // One snapshot of the donor's held schedules across gifts and currencies.
+  // Preserve the originating review and schedule IDs for cancellation.
+  async function portfolio() {
+    const {rows}=await db.query(`select r.root_id, to_jsonb(i)-'owner_id' as line
+      from ${schema}.instructions i join ${schema}.reviews r on r.id=i.review_id
+      where i.owner_id=$1 and i.state='held' order by i.currency,r.root_id,i.code`,[owner]);
+    const totals={},seen=new Set();
+    const schedules=rows.map(({root_id,line})=>{
+      const key=root_id+':'+line.code;
+      check(!seen.has(key) && !line.active && line.next_run_at===null);
+      seen.add(key);
+      const bucket=totals[line.currency]??={};
+      const n=(bucket[line.frequency]??0)+line.amount_minor;
+      check(Number.isSafeInteger(n));
+      bucket[line.frequency]=n;
+      return {root_id,...line};
+    });
+    return {schedules,totals};
+  }
+  return Object.freeze({review,replace,replaceFund,inspect,accept,cancel,project,portfolio});
 }

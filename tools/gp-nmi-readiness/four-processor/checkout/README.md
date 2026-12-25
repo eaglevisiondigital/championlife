@@ -90,6 +90,27 @@ cannot return through another edit of the same gift. Independent gifts and
 other funds remain separate. The test checks actual blocking from a third
 connection, restarts the database and replays the decisions.
 
+### Replacing one recurring fund offline
+
+Run `node multifund.test.mjs "$PRIVATE_MAP"` with the same local PostgreSQL
+setup. The exercise uses the disposable rehearsal schema only. A donor may
+have USD and CAD schedules side by side. Each gift has one currency and
+its own consent. Keep the latest review ID per gift.
+
+Use `replaceFund(previousId, newId, {code, currency, amount_minor, frequency})`
+for an edit to one recurring line. The previous ID is the current review of
+that gift. The service checks the currency and rebuilds untouched terms from
+the most recent accepted review. The new disclosure identifies the edit and
+lists any cancelled codes. Obtain both approvals again. The previous schedule
+stays held until the new decision commits. A cancellation during review
+invalidates the pending consent. Start a fresh review for a sibling edit.
+
+Use `portfolio()` to inspect held lines with their original schedule and
+review IDs for cancellation. It totals integer cents separately for each
+currency and frequency. A targeted approval supersedes just the changed
+schedule. The separate whole-gift `replace` operation still replaces every
+recurring line. Neither path can run a payment.
+
 ## Executable path
 
 1. The private same-origin application in `app.mjs` serves the page, the original site logo, the pinned NMI component and a POST handler. There is no automatic listener. A trusted host would supply the verified private map, an autocommit PostgreSQL query function, the scoped secret reader and an HTTPS transport. No ambient network or credential fallback exists on the server.
