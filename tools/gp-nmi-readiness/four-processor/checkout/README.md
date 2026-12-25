@@ -2,6 +2,46 @@
 
 This is the supervised one-time path for merchant 1370202 in Test Mode. It is **closed and uninstalled**. It does not share a route, authorization, payment record or deployment with the 1376550 form. The public staff routing display continues to simulate routes. No public build imports this directory.
 
+## Held schedule planning
+
+`intent.mjs` runs in the private checkout backend offline. It has no HTTP action.
+Call `planIntent(routing, gift, anchor)` with the pinned map and a server-supplied
+UTC date such as `2028-01-31`. A gift uses one currency and one to eight distinct funds.
+
+```json
+{
+  "currency": "CAD",
+  "lines": [
+    {"code": "1211", "amount_minor": "500", "frequency": "monthly"},
+    {"code": "1212", "amount_minor": "625", "frequency": "once"}
+  ]
+}
+```
+
+Each fund needs its own `once`, `weekly`, `biweekly` or `monthly` choice.
+The existing checkout planner verifies the private routing map, fund codes and
+amounts. The intent keeps each line separate even when two funds share a processor.
+Only recurring lines get an inactive schedule. For the example, the next monthly
+dates are February 29 and March 31. `intentDate(anchor, frequency, cycle)` always
+uses the original date. Weekly and biweekly cycles add 7 and 14 days respectively.
+
+`planBatch(routing, gifts, anchor)` groups integer cents by currency and frequency.
+Each gift still uses one currency. There is no conversion or combined weekly and
+monthly total. Both planners return held terms without a usable order or payment
+reference. The existing one-time planner rejects frequency-bearing lines. Never
+strip schedules to send a gift through that path. Actual enrollment would require
+separate consent, approval bound to the terms, persistence and settlement proof.
+
+Run the two checks below from this directory with Node 22.15+ and the offline
+dependencies listed below. The second uses a new socket-only database with empty
+controls and read-only comparisons after schema setup. The first optionally takes
+the saved `held-forms.json` browser evidence as its second argument.
+
+```sh
+node intent.test.mjs "$PRIVATE_MAP"
+node intent.pg.test.mjs "$PRIVATE_MAP"
+```
+
 ## Executable path
 
 1. The private same-origin application in `app.mjs` serves the page, the original site logo, the pinned NMI component and a POST handler. There is no automatic listener. A trusted host would supply the verified private map, an autocommit PostgreSQL query function, the scoped secret reader and an HTTPS transport. No ambient network or credential fallback exists on the server.
