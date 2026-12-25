@@ -131,6 +131,28 @@ cancellation during a pending review invalidates consent for the entire
 pair, even if the cancelled line is a sibling. Review the remaining change
 again. After consent commits, cancellation follows only its own fund.
 
+### Recovering a lost paired-consent COMMIT reply offline
+
+Run `node paired-recovery.test.mjs "$PRIVATE_MAP"` with the same disposable
+PostgreSQL setup. The writer stages the exact review, acceptance, both
+schedule records, database identity and transaction ID before COMMIT.
+Retain this evidence separately until the outcome is known. Staged evidence
+alone never confirms consent.
+
+Use `recoverPair` on a fresh read-only connection. A positive answer
+requires the committed transaction and both original schedule IDs, exact
+terms, owner and consent timestamp. A missing reply, unresolved or aborted
+transaction, mismatched record or unavailable history leaves recovery held.
+Recovery never submits consent. A later cancellation or replacement makes a
+confirmed result historical and stays in force.
+
+For all fund pairs in both currencies, the test closes the writer either
+before COMMIT or after a separate connection sees the commit but before the
+writer receives its reply. Only independently confirmed pairs exercise the
+duplicate guard. Two orderly database restarts and fresh reader processes
+check the retained evidence. This covers client disconnects with intact local
+storage. It assumes the retained evidence is available to the new process.
+
 ## Executable path
 
 1. The private same-origin application in `app.mjs` serves the page, the original site logo, the pinned NMI component and a POST handler. There is no automatic listener. A trusted host would supply the verified private map, an autocommit PostgreSQL query function, the scoped secret reader and an HTTPS transport. No ambient network or credential fallback exists on the server.
