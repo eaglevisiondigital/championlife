@@ -42,6 +42,30 @@ node intent.test.mjs "$PRIVATE_MAP"
 node intent.pg.test.mjs "$PRIVATE_MAP"
 ```
 
+## Recurring consent and cancellation rehearsal
+
+Run `node recurring.test.mjs "$PRIVATE_MAP"` with the offline dependencies below
+and an absolute `TEST_POSTGRES_BIN`. The test owns a temporary local PostgreSQL
+cluster. It needs no PG connection settings. It refuses ambient PG variables.
+The SQL in `recurring.offline.sql` is only for this offline test. Keep it out
+of all deployment, installation and rollback packages.
+
+`recurring.mjs` takes a trusted synthetic owner, a local test client and the
+reviewed routing map. Each review fixes the UTC anchor, currency, full list
+of fund terms and disclosure. Affirmative storage and recurring consent must
+match that exact review. A single database statement records consent and
+one held schedule per recurring fund. One-time lines stay in the review.
+Repeated decisions reuse the same review ID. A changed gift needs fresh
+review and consent. Cancellation names the owner, review, fund and schedule.
+It appends one cancellation record and removes future calendar projections
+for that line only. Replaying consent cannot revive the cancelled schedule.
+
+The test verifies the records across four PostgreSQL restarts. Each
+projection uses the synthetic anchor and remains separate from executable
+payment dates. No payment method, checkout session or charge is created.
+This does not establish donor identity, gateway enrollment, first settlement,
+or cancellation at a provider. The hosted controls remain separate.
+
 ## Executable path
 
 1. The private same-origin application in `app.mjs` serves the page, the original site logo, the pinned NMI component and a POST handler. There is no automatic listener. A trusted host would supply the verified private map, an autocommit PostgreSQL query function, the scoped secret reader and an HTTPS transport. No ambient network or credential fallback exists on the server.
