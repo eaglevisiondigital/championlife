@@ -6,6 +6,7 @@ import {createRequire} from 'node:module';
 import {tmpdir} from 'node:os';
 import {dirname, extname, join} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {checkHeldForms} from './four-processor/held-check.mjs';
 import {buildSite} from '../site-build/build.mjs';
 import {buildGivingPreview, resolvePreview} from './preview.mjs';
 
@@ -106,7 +107,9 @@ try {
       .filter(entry=>entry.isFile()).map(entry=>join(entry.parentPath,entry.name).slice(output.length+1));
     const reports=['staff-giving-reports.html','giving-reports/index.html','giving-reports/reports.css',
       'giving-reports/reports.js','giving-reports/source.js','staff-giving-sign-in.html',
-      'staff-test-routing.html','assets/js/four-processor.js','assets/css/four-processor.css'];
+      'staff-test-routing.html','assets/js/four-processor.js','assets/css/four-processor.css',
+      'assets/js/held-giving.js','assets/css/held-giving.css',
+      ...['online','sowgo','kids','youth'].map(route=>'giving-test/'+route+'/index.html')];
     assert.deepEqual(files.sort(),[...expected,...(enabled?['assets/css/donor.css',partnerLogo,...partnerPaths.map(pageFile),...reports]:[])].sort());
     if(enabled){
       assert.equal(await read(reports[0]),await read(reports[1]));
@@ -228,6 +231,11 @@ async function offlineBrowser(enabled,files,headers) {
       await page.goto(alternate+checkout);
       await page.getByText(/Secure sandbox giving is unavailable/).waitFor();
       assert.deepEqual(actions,[{action:'form',organization_id:organization,form_id:form}]);
+      const held = await checkHeldForms(page,process.env.GP_HELD_FORM_EVIDENCE);
+      assert.equal(held.views.length,8);
+      assert.equal(held.mixed.length,2);
+      assert.deepEqual(actions,[{action:'form',organization_id:organization,form_id:form}]);
+      await page.setViewportSize({width:1280,height:900});
       await verifyPartnerPages(page,actions);
       // The partner pages can be reviewed while checkout is held, without opening payment fields.
       actions.length=0;

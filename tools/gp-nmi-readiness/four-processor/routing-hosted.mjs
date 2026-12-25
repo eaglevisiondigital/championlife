@@ -1,8 +1,9 @@
-// PR 237 public rehearsal only. No SDK, forms, login, donor data or payment requests.
+// PR 237 public rehearsal only. No SDK, payment entry, login, donor data or payment requests.
 import assert from 'node:assert/strict';
 import {mkdir,writeFile} from 'node:fs/promises';
 import {createRequire} from 'node:module';
 import {restrict,revision} from '../partner-hosted.mjs';
+import {checkHeldForms} from './held-check.mjs';
 const {chromium}=createRequire(new URL('../../backend-tests/package.json',import.meta.url))('playwright');
 const site='https://deploy-preview-237--championlifechurch.netlify.app';
 const route='https://rypmibgtfdynbxcrdtvc.supabase.co/functions/v1/gp-test-four-routes';
@@ -100,10 +101,17 @@ try{
   }
   assert.equal(new Set(views.map(v=>v.order)).size,4);
   assert.deepEqual(sampleRequests,['GET','GET']);
+  // Separate page with a local GET list only. No route API or checkout calls.
+  const donorPage=await browser.newPage({serviceWorkers:'block'});
+  donorPage.setDefaultTimeout(15000);
+  const checkDonor=await restrict(donorPage,{held:true});
+  const heldForms=await checkHeldForms(donorPage,output);
+  heldForms.blockedBeforeNetwork=checkDonor();
+  await donorPage.close();
   const after=await revision(page,sha,0);
-  const proof={before,views,after,sampleRequests,blockedBeforeNetwork:check(),simulated:true,
+  const proof={before,views,after,heldForms,sampleRequests,blockedBeforeNetwork:check(),simulated:true,
     payable:false,submissions:0,tokenizations:0};
   await writeFile(output+'/merchant.json',JSON.stringify(target,null,2)+'\n');
   await writeFile(output+'/verified.json',JSON.stringify(proof,null,2)+'\n');
-  console.log('PASS hosted route display only',sha,'4 views, 2 read-only plans, no checkout');
+  console.log('PASS hosted route display only',sha,'4 routing views, 8 held donor views, 2 mixed reviews, no checkout');
 }finally{await browser.close()}

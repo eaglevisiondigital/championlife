@@ -2,6 +2,7 @@
 import {readFile, writeFile, mkdir, copyFile, rm, realpath} from 'node:fs/promises';
 import {join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {heldPages} from './four-processor/held-pages.mjs';
 import {partnerPages} from './partner-pages.mjs';
 const target = JSON.parse(await readFile(new URL('./target.json',import.meta.url)));
 const project = 'https://rypmibgtfdynbxcrdtvc.supabase.co';
@@ -55,7 +56,7 @@ footer{margin-top:2rem;border-top:1px solid #bbcec8;padding-top:1rem;font-size:.
 ${enabled?'<p>For supervised testing only. Use synthetic donor details and approved NMI test cards.</p><a href="'+donor.replace('&','&amp;')+'">Check test availability</a>':'<p>Owner setup is pending. Payment entry is disabled. No donation can be made on this page.</p>'}
 ${enabled?'<nav aria-label="Partner pages"><a href="/give.html">Champion Life giving</a><a href="/outreach-partner.html">SowGo Outreach giving</a></nav>':''}
 <footer>Acceptance preview 237 &nbsp;·&nbsp; Build ${sha.slice(0,12)}
-${enabled?'<p><a href="/staff-giving-reports.html">Staff giving reports</a> <a href="/staff-giving-sign-in.html">Staff sign-in</a> <a href="/staff-test-routing.html">Four-processor rehearsal</a></p>':''}</footer></main></body></html>`;
+${enabled?'<p><a href="/staff-giving-reports.html">Staff giving reports</a> <a href="/staff-giving-sign-in.html">Staff sign-in</a> <a href="/staff-test-routing.html">Four-processor rehearsal</a></p><p><a href="/giving-test/online/">Preview the four giving forms</a></p>':''}</footer></main></body></html>`;
 }
 export async function buildGivingPreview({root,env,output}) {
   const {publishableKey,...config}=resolvePreview(env);
@@ -104,6 +105,7 @@ export async function buildGivingPreview({root,env,output}) {
       const source=await readFile(path,'utf8');
       files[dest]=type==='js'?source.replace('/* APPROVED_TITLES */',JSON.stringify(titles)):source;
     }
+    Object.assign(files,await heldPages(titles));
     // Generate sandbox pages, never copy the production pages or embed their payment links.
     Object.assign(files,partnerPages(donor,target.funds));
     // Publish only the staff UI. All data is fetched with a signed-in staff session.

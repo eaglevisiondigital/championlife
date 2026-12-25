@@ -1,0 +1,58 @@
+[
+  {
+    "slug": "gp-test-1370202-online",
+    "title": "Champion Life",
+    "funds": [
+      [
+        "1211",
+        "General Offering"
+      ],
+      [
+        "1212",
+        "Tithe"
+      ],
+      [
+        "1217",
+        "Guest Minister"
+      ]
+    ]
+  },
+  {
+    "slug": "gp-test-1370202-sowgo",
+    "title": "SowGo Outreach",
+    "funds": [
+      [
+        "21132",
+        "SowGo Outreach Monthly Partner"
+      ],
+      [
+        "21131",
+        "SowGo Outreach One Time"
+      ],
+      [
+        "4144",
+        "St Thomas Missions Payments"
+      ]
+    ]
+  },
+  {
+    "slug": "gp-test-1370202-kids",
+    "title": "Champion Kids",
+    "funds": [
+      [
+        "1214",
+        "Champion Kids"
+      ]
+    ]
+  },
+  {
+    "slug": "gp-test-1370202-youth",
+    "title": "Champion Youth",
+    "funds": [
+      [
+        "1215",
+        "Champion Youth"
+      ]
+    ]
+  }
+]

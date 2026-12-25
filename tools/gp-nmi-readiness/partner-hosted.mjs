@@ -1,5 +1,6 @@
 // Public donor-view check for PR 237. Inspect the links without opening checkout.
 import assert from 'node:assert/strict';
+import {heldPaths} from './four-processor/held-check.mjs';
 import {mkdir, writeFile} from 'node:fs/promises';
 import {createRequire} from 'node:module';
 import {join} from 'node:path';
@@ -17,18 +18,18 @@ const tidy = path => path.replace(/(?:\/index)?\.html$|\/$/,'');
 
 // Chrome pauses every request here, including each hop in a pretty-URL redirect.
 // No payment SDK, checkout, authentication, external host or write is needed.
-export async function restrict(page,{routing=false}={}) {
+export async function restrict(page,{routing=false,held=false}={}) {
   const session = await page.context().newCDPSession(page);
   const blocked = [];
   let unexpected = 0;
   session.on('Fetch.requestPaused', async ({requestId,request,resourceType}) => {
     const url = new URL(request.url);
-    const local = url.origin===origin && (url.pathname==='/preview-status.json' ||
-      url.pathname==='/assets/images/logo-gold.png' || (routing
+    const local = url.origin===origin && (held ? heldPaths.includes(url.pathname) :
+      url.pathname==='/preview-status.json' || url.pathname==='/assets/images/logo-gold.png' || (routing
         ? ['/','/staff-test-routing','/assets/css/four-processor.css','/assets/js/four-processor.js'].includes(url.pathname)
         : routes.some(route=>tidy(route)===tidy(url.pathname)) || url.pathname==='/assets/images/sowgo-logo-light.png'));
     // Only the separate routing page may read the non-payable TEST plan.
-    const sample = routing && url.href===project+'/functions/v1/gp-test-four-routes';
+    const sample = routing && !held && url.href===project+'/functions/v1/gp-test-four-routes';
     const permitted = request.method==='GET' && !url.username && !url.password &&
       !url.search && (local || sample);
     if (!permitted) {
