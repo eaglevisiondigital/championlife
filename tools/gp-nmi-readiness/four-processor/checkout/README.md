@@ -174,6 +174,31 @@ neither fund was duplicated or partially replaced. The observer's known
 fixture outcomes are unavailable to recovery. Without the retained record,
 the reader cannot establish the original outcome or authorize another attempt.
 
+### Restart with independent backups
+
+Run `node paired-backup.test.mjs "$PRIVATE_MAP"` on disposable PostgreSQL 17.
+The writer takes separate snapshots for two local archives. It keeps two
+generations and stores each manifest digest outside the archives.
+It deletes the primary copy after interrupting the connection, then exits.
+These are separate directories on one machine. The test assumes that the
+supervisor independently retains the required generation number and trusts
+the current digest. A complete old set with its old digest fails. Remote
+custody and loss of the entire machine remain untested.
+
+Each fresh reader must match both archives, their assigned positions, the
+review owner, currency and independently retained current digest. A pair
+of old copies with its matching old manifest must fail. Recovery reads
+the current generation into memory and checks the transaction against the
+database in a read-only snapshot. A later cancellation or edit wins even
+when both backups match. The result stays held for every outcome. A verified
+commit describes the original schedules only. Recovery cannot issue consent,
+start payments, replay an approval or write back to either archive.
+
+The test covers all 28 fund pairs per currency before COMMIT and after a
+lost reply. Six additional cases cover cancelling either leg and replacing
+one leg later. Separate observers compare the full history, projections and
+file inventories after each restart and each new reader.
+
 ## Executable path
 
 1. The private same-origin application in `app.mjs` serves the page, the original site logo, the pinned NMI component and a POST handler. There is no automatic listener. A trusted host would supply the verified private map, an autocommit PostgreSQL query function, the scoped secret reader and an HTTPS transport. No ambient network or credential fallback exists on the server.
