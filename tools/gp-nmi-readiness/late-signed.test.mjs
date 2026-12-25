@@ -1,4 +1,4 @@
-// TEST 1376550 only. PGlite owns the entire disposable fixture. Exercise
+// TEST 1376550 only. PGlite or a disposable Unix-socket PostgreSQL cluster. Exercise
 // the real signed handler and SQL with no checkout, gateway or mail transport.
 import assert from 'node:assert/strict';
 import {createHash,createHmac,randomBytes,randomUUID} from 'node:crypto';
@@ -6,6 +6,7 @@ import {mkdirSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import {dirname,join} from 'node:path';
 import {pathToFileURL} from 'node:url';
+import {withCluster} from './four-processor/checkout/recurring.cluster.mjs';
 import {bundle} from './edge-package.mjs';
 import {organization as org,form,gateway,merchant,pin} from './edge/runtime.mjs';
 
@@ -14,12 +15,18 @@ const sha=data=>createHash('sha256').update(data).digest('hex');
 const {PGlite}=createRequire(new URL('../backend-tests/package.json',import.meta.url))('@electric-sql/pglite');
 // The extracted offline evidence kit can supply the exact validated order
 // without a repository or Git history. Never accept a different inventory.
-const order=process.argv[2]==='--frozen-order'?JSON.parse(read('./nmi-order.json')):
+const order=process.argv.includes('--frozen-order')?JSON.parse(read('./nmi-order.json')):
   (await import('../backend-tests/migration-order.mjs')).nmiOrder;
 assert.equal(sha(JSON.stringify(order)),'4a8e006f7551234f2b04900676999c30424457302b5fc711df3e2b1a03a184de');
 assert.equal(merchant,'1376550');
 const tmp=mkdtempSync('/tmp/gp-late-');
-const db=new PGlite();
+const concurrent=process.argv.includes('--concurrent');
+let db;
+async function attach(cluster){
+  const client=await cluster.connect();
+  client.exec=sql=>client.query(sql);
+  db=client;
+}
 const rows=async(sql,args=[])=>(await db.query(sql,args)).rows;
 const value=async(sql,args=[])=>Object.values((await rows(sql,args))[0])[0];
 const id=n=>'7fd20a07-1839-40fb-a852-3a99dd2cbb'+n;
@@ -115,7 +122,7 @@ async function service(action,payload){
   finally{await db.exec('reset role')}
 }
 const calls=[];
-async function transport(url,{body,method}){
+async function transport(url,{body,method},rpc=service,trace=calls){
   if(url!==pin.project+'/rest/v1/rpc/nmi_giving_service' || method!=='POST'){
     counts.outbound++;
     throw Error('Unexpected transport');
@@ -124,9 +131,9 @@ async function transport(url,{body,method}){
   assert.equal(owner,org);
   assert(['webhook_scope','webhook','claim'].includes(action));
   const entry={action,payload};
-  calls.push(entry);
+  trace.push(entry);
   if(action==='claim')return Response.json({claimed:false});
-  const result=await service(action,payload);
+  const result=await rpc(action,payload);
   entry.result=result;
   return Response.json(result);
 }
@@ -140,7 +147,7 @@ async function build(){
   }
   const {createGivingWebhook}=await import(pathToFileURL(join(tmp,'nmi-giving-webhook/gateway.mjs')));
   const config={project:pin.project,acceptance_pin:pin,serviceKey:'in-memory-rpc-stub',enabled:true};
-  return createGivingWebhook(config,transport,name=>
+  return (send=transport)=>createGivingWebhook(config,send,name=>
     name==='PAYMENTS_7FD20A07183940FBA8523A99DD2CBB1F_SANDBOX_WEBHOOK_V1'?material:'');
 }
 
@@ -218,14 +225,133 @@ const state=()=>value(`select jsonb_build_array(
   (select count(*) from public.giving_audit where organization_id=$1),
   (select count(*) from private.nmi_giving_attempts where organization_id=$1))`,[org]);
 
-async function run(){
+// Both handlers verify their own signature and complete webhook_scope first.
+// Pause the winner inside the storage transaction until PostgreSQL confirms
+// that the second connection is waiting on that transaction. An observer
+// reads the committed history through a third connection while they overlap.
+async function racePair(cluster,factory,initial){
+  const writers=await Promise.all([cluster.connect(),cluster.connect()]);
+  assert.equal(new Set([db,...writers].map(c=>c.processID)).size,3);
+  const stats={waits:0,exact:0,fresh:0,uncommittedHidden:0,oneLookup:0,duplicates:0,postRestart:0};
+  const replay=[];
+  for(const client of writers){
+    await client.query("set role service_role;set lock_timeout='8s';set statement_timeout='12s'");
+    assert.equal((await client.query("select current_user='service_role' and inet_server_addr() is null as ok")).rows[0].ok,true);
+  }
+  async function pair(make,event,fresh){
+    const before=await state();
+    const [a,b]=stats.waits%4<2?writers:[writers[1],writers[0]];
+    const staged=Promise.withResolvers(),unblock=Promise.withResolvers(),finish=Promise.withResolvers();
+    const traces=[[],[]];
+    function runner(client,i,request){
+      const rpc=async(action,payload)=>{
+        const invoke=async()=>(await client.query('select public.nmi_giving_service($1,$2,$3) as r',
+          [action,org,payload])).rows[0].r;
+        if(action==='webhook_scope')return invoke();
+        assert.equal(action,'webhook');
+        assert.equal(payload.event_id,event.event_id);
+        if(i===1){
+          // Park the duplicate after scope lookup but before storage.
+          staged.resolve();
+          await unblock.promise;
+          return invoke();
+        }
+        await client.query('begin');
+        try{
+          const result=await invoke();
+          assert(result.lookup_id && !result.financial_posting);
+          unblock.resolve();
+          await finish.promise;
+          await client.query('commit');
+          return result;
+        }catch(e){
+          await client.query('rollback');
+          throw e;
+        }
+      };
+      return factory((url,options)=>transport(url,options,rpc,traces[i]))(request());
+    }
+    const early=async task=>{await task;throw Error('Handler finished before the expected database wait')};
+    const duplicate=runner(b,1,fresh?packet(event):make);
+    let original;
+    try{
+      await Promise.race([staged.promise,early(duplicate)]);
+      original=runner(a,0,make);
+      await Promise.race([unblock.promise,early(original)]);
+      const deadline=Date.now()+5000;
+      while(!await value('select $1::integer=any(pg_blocking_pids($2::integer))',[a.processID,b.processID])){
+        assert(Date.now()<deadline,'No database wait observed');
+        await new Promise(res=>setTimeout(res,5));
+      }
+      stats.waits++;
+      stats[fresh?'fresh':'exact']++;
+      assert.deepEqual(await state(),before);
+      assert.deepEqual(await snapshot(),initial);
+      stats.uncommittedHidden++;
+    }finally{
+      unblock.resolve();
+      finish.resolve();
+      await Promise.allSettled([original,duplicate]);
+    }
+    const [res,copy]=await Promise.all([original,duplicate]);
+    assert.equal(res.status,200);
+    assert.equal(copy.status,200);
+    assert.deepEqual(await copy.json(),{accepted:true,duplicate:true});
+    assert.deepEqual(traces[1].map(c=>c.action),['webhook_scope','webhook']);
+    assert.deepEqual(traces[0][1].payload,traces[1][1].payload);
+    assert.deepEqual(traces[1][1].result,{duplicate:true});
+    const after=await state();
+    for(const idx of [0,1,4])assert.equal(after[idx],before[idx]+1);
+    assert.equal(after[2],before[2]);
+    const row=await rows(`select e.digest, a.id as lookup from private.nmi_giving_events e
+      join private.nmi_giving_attempts a on a.organization_id=e.organization_id
+      join private.payments_operations p on p.id=a.id and p.gateway_id=e.gateway_id
+      where e.gateway_id=$1 and e.event_id=$2 and p.payload_digest=e.digest and p.operation='transaction'
+        and e.provider_reference=a.provider_reference`,[gateway,event.event_id]);
+    assert.deepEqual(row,[{digest:sha(JSON.stringify(event)),lookup:traces[0][1].result.lookup_id}]);
+    stats.oneLookup++;
+    stats.duplicates++;
+    replay.push(make);
+    return {res,trace:traces[0]};
+  }
+  async function restart(handle){
+    async function history(){
+      const result={};
+      for(const table of ['private.nmi_giving_events','private.nmi_giving_attempts','private.payments_operations',
+        'private.nmi_giving_results','public.giving_audit']){
+        result[table]=await value("select jsonb_agg(t order by to_jsonb(t)::text) from "+table+" t where organization_id=$1",[org]);
+      }
+      return result;
+    }
+    const saved=await history();
+    await cluster.restart();
+    await attach(cluster);
+    assert.deepEqual(await history(),saved);
+    assert.deepEqual(await snapshot(),initial);
+    for(const make of replay){
+      const n=calls.length;
+      const duplicate=await handle(make());
+      assert.equal(duplicate.status,200);
+      assert.deepEqual(await duplicate.json(),{accepted:true,duplicate:true});
+      assert.deepEqual(calls.slice(n).map(c=>c.action),['webhook_scope','webhook']);
+      stats.postRestart++;
+    }
+    assert.deepEqual(await history(),saved);
+    assert.deepEqual(await snapshot(),initial);
+    assert.deepEqual(stats,{waits:48,exact:24,fresh:24,uncommittedHidden:48,oneLookup:48,duplicates:48,postRestart:48});
+  }
+  return {pair,restart,stats};
+}
+
+async function run(cluster){
   await setup();
-  const handle=await build();
+  const factory=await build(),handle=factory();
   const items=[];
   for(const currency of ['USD','CAD'])for(const processor of [8548094,8548095])
     for(const status of ['refunded','voided'])items.push(await seed(currency,processor,status));
   const initial=await snapshot();
   baseline(items,initial);
+  const races=cluster?await racePair(cluster,factory,initial):null;
   const same=async()=>{
     assert.deepEqual(await snapshot(),initial);
     counts.comparisons++;
@@ -248,10 +374,10 @@ async function run(){
     for(const alias of [false,true]){
       const notice=alias?{...event,event_id:randomUUID()}:event;
       const make=packet(notice),prior=calls.length;
-      const res=await handle(make());
+      const {res,trace}=races?await races.pair(make,notice,alias):
+        {res:await handle(make()),trace:calls.slice(prior)};
       assert.equal(res.status,200);
       assert.deepEqual(await res.json(),{accepted:true,duplicate:false});
-      const trace=calls.slice(prior);
       assert.deepEqual(trace.map(c=>c.action),['webhook_scope','webhook','claim']);
       const {lookup_id:lookup,session_id,financial_posting}=trace[1].result;
       assert.equal(session_id,f.sid);
@@ -279,20 +405,24 @@ async function run(){
     cases.push({currency:f.currency,processor:f.processor,initial:f.terminal,kind,retained:f.terminal,
       postings:f.terminal==='refunded'?2:0,receipts:f.terminal==='refunded'?2:0});
   }
+  if(races)await races.restart(handle);
   assert.equal(counts.outbound,0);
   assert.deepEqual(await controls(),[false,false,false,false]);
   const [events,lookups,results]=await state();
   assert.deepEqual([events,lookups,results],[48,48,48]);
   assert.deepEqual(counts,{outbound:0,events:48,duplicates:96,rejected:120,lookups:48,completions:48,guards:16,comparisons:216});
-  console.log(JSON.stringify({mode:'offline',merchant,cases,counts,held:true,historyUnchanged:true,
+  console.log(JSON.stringify({mode:'offline',merchant,cases,counts,races:races?.stats,held:true,historyUnchanged:true,
     originalReceipts:4,corrections:4,voidReceipts:0,voidPostings:0},null,2));
 }
 
-try{await run()}
+try{
+  if(concurrent)await withCluster(async cluster=>{await attach(cluster);await run(cluster)});
+  else{db=new PGlite();await run()}
+}
 catch(e){
   console.error(e.message,e.where?.slice(0,240),e.stack?.split('\n').filter(s=>s.includes('late-signed.test.mjs')).slice(0,3));
   process.exitCode=1;
 }finally{
-  await db.close();
+  if(!concurrent)await db?.close();
   rmSync(tmp,{recursive:true,force:true});
 }

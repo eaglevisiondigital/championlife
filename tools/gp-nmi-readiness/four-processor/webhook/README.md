@@ -95,3 +95,24 @@ a gateway, a checkout session from a donor, or an email service.
 
 These tests leave genuine delivery, merchant subscription settings,
 settlement and inbox receipt verification outside the offline proof.
+
+### Simultaneous delivery
+
+Use the same offline environment. Both commands below need TEST_POSTGRES_BIN
+and start a disposable PostgreSQL server listening only on a private socket.
+
+```sh
+node late.pg.test.mjs "$PRIVATE_MAP"
+node ../../late-signed.test.mjs --concurrent
+```
+
+Two handlers process the same event ID. Half the pairs reuse the original
+request and half sign the same body with a fresh nonce. A third connection
+checks pg_blocking_pids and confirms the uncommitted effect is still hidden.
+It checks the committed result, restarts PostgreSQL and checks every replay.
+
+For 1376550 the expected effect is one event with one verification lookup
+linked by its digest. The lookup completion is synthetic. For 1370202 the
+effect is one linked action in adjustment review. A distinct event ID can
+create an audit row on 1370202 or a separate lookup on 1376550. Neither path
+may change financial records on these fixtures.

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {createHash,createHmac,randomBytes,randomUUID} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
+import {setTimeout as delay} from 'node:timers/promises';
 import {withCluster} from '../checkout/recurring.cluster.mjs';
 import {checkoutPlan,exampleLines,merchant,project,verifyMap} from '../plan.mjs';
 import {createWebhook,endpoint,signingBinding} from './receiver.mjs';
@@ -14,7 +15,8 @@ await verifyMap(routing);
 assert.equal(merchant,'1370202');
 const material=randomBytes(32).toString('hex');
 const sha=s=>createHash('sha256').update(s).digest('hex');
-const counts={recorded:0,duplicates:0,rejected:0,callbacks:0,restarts:0,afterRestart:0,outbound:0};
+const counts={recorded:0,duplicates:0,rejected:0,callbacks:0,restarts:0,afterRestart:0,outbound:0,
+  waits:0,lateWaits:0,exactWaits:0,freshWaits:0};
 globalThis.fetch=globalThis.WebSocket=()=>{counts.outbound++;throw Error('Offline only')};
 
 // Seed historical links directly in the disposable database. A refund case
@@ -56,15 +58,7 @@ async function receiver(socket){
       (select array_agg(proname::text) from pg_proc where pronamespace='gp_split_test'::regnamespace
         and has_function_privilege(oid,'EXECUTE')) as callable`);
   assert.deepEqual(role,{actor:'late_inbox',local:true,restricted:true,callable:['receive_webhook']});
-  const send=createWebhook({project,enabled:true,routing,
-    readSecret:name=>name===signingBinding?material:null,
-    async query(sql,args){
-      counts.callbacks++;
-      assert.equal(sql,'select gp_split_test.receive_webhook($1,$2,$3,$4,$5::jsonb) as outcome');
-      return (await db.query(sql,args)).rows;
-    }
-  });
-  return {send,close:()=>db.end()};
+  return {db,close:()=>db.end()};
 }
 
 function event({leg,origin},kind){
@@ -86,13 +80,71 @@ function signed(e,fault){
   return ()=>new Request(endpoint,{method:'POST',headers,body:raw+(fault==='altered'?' ':'')});
 }
 
-async function deliver(inbox,build,expected){
-  const prior=counts.callbacks,res=await inbox.send(build());
+async function deliver({db},build,expected,beforeCommit){
+  const trace=[];
+  let callbacks=0;
+  const send=createWebhook({project,enabled:true,routing,
+    readSecret:name=>name===signingBinding?material:null,
+    async query(sql,args){
+      callbacks++;
+      counts.callbacks++;
+      assert.equal(sql,'select gp_split_test.receive_webhook($1,$2,$3,$4,$5::jsonb) as outcome');
+      await db.query('begin');
+      try{
+        const {rows}=await db.query(sql,args);
+        trace.push(rows[0].outcome);
+        if(beforeCommit)await beforeCommit();
+        await db.query('commit');
+        return rows;
+      }catch(error){
+        await db.query('rollback');
+        throw error;
+      }
+    }
+  });
+  const res=await send(build());
   const invalid=expected==='rejected';
+  assert.equal(callbacks,invalid?0:1);
+  assert.deepEqual(trace,invalid?[]:[expected==='duplicates'?'duplicate':'recorded']);
   assert.equal(res.status,invalid?400:200);
   assert.deepEqual(await res.json(),invalid?{accepted:false}:{accepted:true,duplicate:expected==='duplicates'});
-  assert.equal(counts.callbacks,prior+(invalid?0:1));
   counts[expected]++;
+}
+
+// Pause only after the winner has inserted the action and delivery, before
+// its COMMIT. Count a collision only when an independent session can see the
+// duplicate waiting on that exact backend and neither row is visible yet.
+async function race(observer,left,right,request,e,prior,original){
+  const staged=Promise.withResolvers(),release=Promise.withResolvers();
+  const first=deliver(left,request,'recorded',()=>{
+    staged.resolve();
+    return release.promise;
+  });
+  let second;
+  try{
+    await Promise.race([staged.promise,first.then(()=>assert.fail('Expected open transaction'))]);
+    const exact=counts.waits%2===0;
+    second=deliver(right,exact?request:signed(e),'duplicates');
+    const deadline=Date.now()+5000;
+    let finished=false;
+    second.then(()=>{finished=true},()=>{finished=true});
+    for(;;){
+      const {rows:[{blocked}]}=await observer.query(
+        'select $1::int=any(pg_blocking_pids($2::int)) as blocked',
+        [left.db.processID,right.db.processID]);
+      if(blocked)break;
+      assert(!finished && Date.now()<deadline,'No concurrent wait on the first transaction');
+      await delay(5);
+    }
+    assert.deepEqual(await observations(observer),prior);
+    assert.deepEqual(await baseline(observer),original);
+    assert(!finished,'Duplicate acknowledged before commit');
+    counts.waits++;
+    counts[exact?'exactWaits':'freshWaits']++;
+  }finally{
+    release.resolve();
+    await Promise.all([first,second]);
+  }
 }
 
 // Include the complete row contents, IDs and timestamps, not just totals.
@@ -157,6 +209,8 @@ await withCluster(async cluster=>{
   }
   const cases=[],replays=[];
   let inbox=await receiver(observer.host);
+  const rival=await receiver(observer.host);
+  assert.equal(new Set([observer.processID,inbox.db.processID,rival.db.processID]).size,3);
   try{
     for(const row of fixtures){
       const {leg,first}=row,other=first==='refund'?'void':'refund';
@@ -168,12 +222,19 @@ await withCluster(async cluster=>{
           await deliver(inbox,signed(e,fault),'rejected');
         }
         assert.deepEqual(await observations(observer),prior);
-        await deliver(inbox,request,'recorded');
+        if(kinds.length)held(prior,row,kinds);
+        await race(observer,inbox,rival,request,e,prior,original);
+        if(kinds.length)counts.lateWaits++;
         kinds.push(kind);
         const saved=await observations(observer);
         held(saved,row,kinds);
+        assert.deepEqual(await baseline(observer),original);
         assert.equal(saved.actions.length,prior.actions.length+1);
         assert.equal(saved.deliveries.length,prior.deliveries.length+1);
+        const stored=saved.deliveries.find(d=>d.event_id===e.event_id);
+        assert.equal(stored.digest,sha(JSON.stringify(e)));
+        assert.equal(stored.kind,kind);
+        assert.equal(stored.tx,e.event_body.transaction_id);
         assert.deepEqual(saved.actions.filter(a=>!(a.kind===kind && a.tx===e.event_body.transaction_id)),prior.actions);
         assert.deepEqual(saved.deliveries.filter(d=>d.event_id!==e.event_id),prior.deliveries);
         await deliver(inbox,request,'duplicates');
@@ -192,7 +253,7 @@ await withCluster(async cluster=>{
       cases.push({first,code:leg.code,processor:leg.processor,currency:leg.currency,
         disposition:'adjustment_review',postings:first==='refund'?1:0});
     }
-  }finally{await inbox.close()}
+  }finally{await Promise.all([inbox.close(),rival.close()])}
   const before=await observations(observer);
   assert.equal(before.actions.length,96);
   assert.equal(before.deliveries.length,192);
@@ -213,7 +274,8 @@ await withCluster(async cluster=>{
   assert.deepEqual(final,before);
   assert.deepEqual(await baseline(observer),original);
   for(const row of fixtures)held(final,row,['sale','refund','void']);
-  assert.deepEqual(counts,{recorded:96,duplicates:384,rejected:288,callbacks:480,restarts:1,afterRestart:96,outbound:0});
+  assert.deepEqual(counts,{recorded:96,duplicates:480,rejected:288,callbacks:576,restarts:1,afterRestart:96,outbound:0,
+    waits:96,lateWaits:64,exactWaits:48,freshWaits:48});
   console.log(JSON.stringify({mode:'offline',merchant,cases,counts,actions:final.actions.length,
     deliveries:final.deliveries.length,originalPostings:original.postings.n,
     protectedTables:13,historyUnchanged:true,receiptsInScope:false},null,2));
