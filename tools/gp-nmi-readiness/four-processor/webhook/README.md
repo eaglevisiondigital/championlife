@@ -68,3 +68,30 @@ must fail before the storage callback. The other 13 tables stay empty.
 
 No gateway delivery, merchant subscription, hosted signing configuration,
 settlement or ledger posting can be verified by this local test.
+
+### Late signed notifications after adjustments
+
+From this directory, use the same offline dependencies and synthetic map.
+
+```sh
+node late.pg.test.mjs "$PRIVATE_MAP"
+node ../../late-signed.test.mjs
+```
+
+Both tests generate signing material in memory. Neither needs merchant keys,
+a gateway, a checkout session from a donor, or an email service.
+
+* For 1370202, the disposable PostgreSQL test follows a refund or void
+  observation with a sale and the opposite adjustment. The inbox must keep
+  adjustment review in place. Replays after restart add no effects. A second
+  event ID for an existing action adds only a delivery record. This schema
+  has no final reversal or receipt writer.
+* For TEST 1376550, PGlite starts with refunded and voided histories in
+  USD and CAD on both card processors. The assembled handler uses local RPC
+  calls. Provider lookups are replaced with explicit synthetic completions.
+  A distinct ID may open another lookup. The same ID must never open two.
+  The test compares the original ledger rows, terminal states, receipt
+  versions and held outbox snapshots throughout. No receipt is sent.
+
+These tests leave genuine delivery, merchant subscription settings,
+settlement and inbox receipt verification outside the offline proof.
