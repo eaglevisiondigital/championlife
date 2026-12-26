@@ -1,24 +1,45 @@
 // Server entry points. Only the authenticated handle is an HTTP handler.
 // No deployed function, route, timer or default network transport is registered.
 import {createCare} from './service.mjs';
+import {pending} from './settlement.mjs';
+import {isCareDelivery} from './delivery.mjs';
 import {drainNotices} from './outbox.mjs';
 import {createRail} from './rail.mjs';
 import {enrollment,org,signedIn} from './source.mjs';
 import target from '../target.json' with {type:'json'};
 
-export function worker(service,db,delivery) {
+export function worker(service,db,delivery,scope) {
   let active;
+  // Existing authenticated payment records are the inbox. A late event may
+  // precede its posting, so unresolved work remains visible on future passes.
+  // This capability is separate from the service's payment and mail paths.
+  const enabled=scope?.project===target.projectRef && scope?.merchant==='1376550' &&
+    target.merchant===scope.merchant && typeof service.recoverStored==='function';
+  const observe=op=>enabled ? service.recoverStored(op) : Promise.resolve('held');
+  async function recover(){
+    if(!enabled)return 'held';
+    const counts={paid:0,review:0,ignored:0,held:0};
+    for(const {id} of await pending(db)){
+      try{
+        const state=await observe(id);
+        if(['paid','review','ignored'].includes(state))counts[state]++;
+        else counts.held++;
+      }catch{counts.held++;}
+    }
+    return counts;
+  }
   async function run(){
     if(active)return active;
     // Manual requests are picked up on the same outbox pass as scheduled work.
     active=(async()=>{
+      const settlements=await recover();
       const changes=await service.tick();
       const notices=delivery ? await drainNotices(db,delivery) : 'held';
-      return {changes,notices};
+      return {settlements,changes,notices};
     })();
     try{return await active;} finally{active=null;}
   }
-  return {run, start({every,report}){
+  return {run,recover,observe,start({every,report}){
     // Register only from an authorized TEST worker host. No browser start action.
     if(typeof every!=='function' || typeof report!=='function')throw Error('Missing worker host');
     return every(60000,async()=>{
@@ -28,7 +49,8 @@ export function worker(service,db,delivery) {
 }
 
 export function acceptanceService({db,auth,project,merchant,boundary,delivery}){
-  if(project!==target.projectRef || merchant!==target.merchant || !auth || !db)
+  if(project!==target.projectRef || merchant!==target.merchant || !auth || !db ||
+      (delivery && !isCareDelivery(delivery)))
     throw Error('Expected the isolated acceptance service');
   const permit=async(tx,g,kind,actor)=>{
     if(!boundary?.authority)return false;
@@ -53,5 +75,6 @@ export function acceptanceService({db,auth,project,merchant,boundary,delivery}){
   }
   const service=createCare({db,merchant,project,authenticate:signedIn(auth),rail:createRail(boundary),
     permit,onCancel});
-  return {handle:service.handle,enroll:service.enroll,onSettlement:service.onSettlement,worker:worker(service,db,delivery)};
+  const jobs=worker(service,db,delivery,{project,merchant});
+  return {handle:service.handle,enroll:service.enroll,onSettlement:jobs.observe,worker:jobs};
 }

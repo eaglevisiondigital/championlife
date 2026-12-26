@@ -4,6 +4,7 @@ import target from '../target.json' with {type:'json'};
 import {authorize,enrollment} from './source.mjs';
 import {renderNotice} from './notices.mjs';
 import {createRail} from './rail.mjs';
+import {observedSettlement} from './settlement.mjs';
 
 const schema='gp_care_1376550';
 const check=ok=>{if(!ok) throw Error('Recurring gift held');};
@@ -127,11 +128,17 @@ export function createCare({db,project,merchant,authenticate,clock=()=>new Date(
     await save(tx,g,'claim_'+kind,actor);
     return {g,op,slot,actor,day};
   }
-  async function complete(job,result){
-    const {op,slot,actor,day}=job;
-    return trans(async tx=>{
+  // The first definitive result wins. A delayed dispatch reply can arrive
+  // after the passive observer already committed the payment and its receipt.
+  async function completeLocked(tx,job,result){
+      const {op,slot,actor,day}=job;
       const {data:g}=await lock(tx,job.g.id);
-      check(g.busy===op && g.cycle===job.g.cycle);
+      if(g.busy!==op){
+        const prior=await one(tx,`select state from ${table('operation')} where id=$1 and gift=$2`,[op,g.id]);
+        check(prior.state==='paid');
+        return 'paid';
+      }
+      check(g.cycle===job.g.cycle);
       const method=slot.startsWith('method-');
       let state='review';
       if(method && result?.vaultRef && result.vaultRef!==g.vaultRef && /^\d{4}$/.test(result.last4) &&
@@ -173,6 +180,16 @@ export function createCare({db,project,merchant,authenticate,clock=()=>new Date(
         [state,method||state==='review'?null:result.reference,op,g.id]);
       await save(tx,g,state,actor);
       return state;
+  }
+  const complete=(job,result)=>trans(tx=>completeLocked(tx,job,result));
+
+  // Internal only. Never execute dispatch, Query or transport on this path.
+  async function recoverStored(op){
+    return trans(async tx=>{
+      const evidence=await observedSettlement(tx,op);
+      if(!evidence)return 'ignored';
+      if(!evidence.result)return 'review';
+      return completeLocked(tx,evidence.job,evidence.result);
     });
   }
   async function perform(job,token){
@@ -278,5 +295,5 @@ export function createCare({db,project,merchant,authenticate,clock=()=>new Date(
     if(result.status!=='paid')return 'review';
     return complete(job,result);
   }
-  return Object.freeze({enroll,handle,tick,onSettlement});
+  return Object.freeze({enroll,handle,tick,onSettlement,recoverStored});
 }

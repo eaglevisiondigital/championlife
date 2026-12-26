@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { renderNotice } from './notices.mjs';
 
 const inboxHash = '369b727e15aa10e94fa4dc082f5b37b9f783b0e905b40074690d5189fd9f6b00';
-const allowed = address => typeof address === 'string' &&
+export const allowed = address => typeof address === 'string' &&
   createHash('sha256').update(address).digest('hex') === inboxHash;
 const check = ok => { if (!ok) throw Error('Hold recurring TEST notice for review'); };
 const timestamp = value => new Date(value).toISOString();
@@ -76,10 +76,11 @@ async function dispatch(tx, item, recipient, until, send) {
       where gift=$1 and id=$2 and state='paid' and reference is not null`, [item.gift, payload.reference]);
     check(paid.rows.length === 1);
   }
+  // Pass only the notice coordinates to the server-side delivery boundary.
   const result = await send({
     to: [recipient], idempotencyKey: 'gp-care-1376550-' + item.id,
     ...renderNotice(payload)
-  });
+  }, tx, {id:item.id, gift:item.gift, person:item.person, kind:payload.kind, operation:payload.reference});
   check(!result?.error && typeof result?.id === 'string' && /^[a-zA-Z0-9_-]{1,120}$/.test(result.id));
   return finish(tx, item.id, 'accepted', result.id);
 }

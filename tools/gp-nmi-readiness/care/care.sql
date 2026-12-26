@@ -45,3 +45,8 @@ alter table gp_care_1376550.operation enable row level security;
 alter table gp_care_1376550.task enable row level security;
 alter table gp_care_1376550.notice enable row level security;
 alter table gp_care_1376550.history enable row level security;
+
+-- An unobserved result remains discoverable across worker restarts. No lease
+-- timeout, retry authorization or additional payment queue is created.
+create index care_unobserved on gp_care_1376550.operation(at_time,id)
+  where state in ('claimed','review') and slot not like 'method-%' and reference is null;

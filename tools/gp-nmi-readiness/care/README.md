@@ -20,8 +20,14 @@ This is a TEST candidate. Only the held donor and staff screens go into the prev
 5. The worker can register a one-minute tick. Worker claims and transport must be separately authorized before any host starts that timer. No valid settlement means no receipt. A later verified payment is reconciled through the internal operation ID. The sender accepts only the pinned TEST inbox. Independent inbox evidence must match the message.
 6. Online and SowGo are distinct TEST routes. Kids and Youth retain their own designations and cannot fall back to Online. Holds stay in place for unbound routes and unassigned codes. No 1370202 gateway work is included.
 
+## Settlement and receipt delivery
+
+Before checking for due gifts, the worker looks for operations awaiting a result. It can also process one operation by ID. It reads the existing signed event, independently verified Query result and gift posting. All three must match the payment, donor, instruction and route. Under a schedule lock, a matching result closes the task, advances the original schedule and reserves the receipt once. An early event remains available for a later pass. This observer has no gateway transport.
+
+The host must construct createCareDelivery with a confirmed TEST owner lookup, an exclusive claim shared with the original receipt sender, and an approved mail client. It must deny the claim if another sender owns the payment or its outcome is unknown. The delivery code checks the stored envelope, approved sender, pinned recipient and operation before handing off the message. The independent inbox reader supplies a separate observation. A send acknowledgment alone never proves delivery. These host dependencies and the timer remain disconnected.
+
 ## Checks
 
-From this directory run each of browser.test.mjs, notices.test.mjs, outbox.test.mjs, rail.test.mjs, source.test.mjs and service.test.mjs with Node 24 and the existing tools/backend-tests dependencies. Local browsers intercept requests. The SQL tests run on disposable PGlite. Synthetic card and mail results prove local handling only. The partner workflow separately checks the held hosted screens with public GETs.
+From this directory run each of browser.test.mjs, notices.test.mjs, outbox.test.mjs, rail.test.mjs, source.test.mjs, service.test.mjs, settlement.test.mjs and delivery.test.mjs with Node 24 and the existing tools/backend-tests dependencies. Local browsers intercept requests. The SQL tests run on disposable PGlite. Synthetic card and mail results prove local handling only. The partner workflow separately checks the held hosted screens with public GETs.
 
 No operator should infer a working merchant credential, vault entitlement, settled gift, signed webhook or inbox delivery from these tests.
