@@ -109,6 +109,7 @@ try {
       'giving-reports/reports.js','giving-reports/source.js','staff-giving-sign-in.html',
       'staff-test-routing.html','assets/js/four-processor.js','assets/css/four-processor.css',
       'assets/js/held-giving.js','assets/css/held-giving.css',
+      'giving-care/index.html','giving-care/care.css','giving-care/care.js',
       ...['online','sowgo','kids','youth'].map(route=>'giving-test/'+route+'/index.html')];
     assert.deepEqual(files.sort(),[...expected,...(enabled?['assets/css/donor.css',partnerLogo,...partnerPaths.map(pageFile),...reports]:[])].sort());
     if(enabled){

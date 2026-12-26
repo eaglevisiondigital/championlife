@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="referrer" content="no-referrer">
+  <title>Recurring gifts · Champion Life TEST</title>
+  <link rel="stylesheet" href="./care.css">
+  <script src="/assets/js/supabase-config.js" defer></script>
+  <script src="./care.js" defer></script>
+</head>
+<body>
+  <header>
+    <div class="wrap row">
+      <img src="/assets/images/logo-gold.png" alt="Champion Life Church" width="2049" height="400">
+      <span class="test">TEST · 1376550</span>
+    </div>
+  </header>
+  <main class="wrap">
+    <section id="login">
+      <p class="label">Recurring giving</p>
+      <h1 id="title">Donor sign-in</h1>
+      <p id="intro">Use your TEST account to see your scheduled gifts, update a card or cancel a gift.</p>
+      <form id="signin" method="post">
+        <label for="email">TEST email</label>
+        <input id="email" type="email" autocomplete="username" autocapitalize="none" spellcheck="false" disabled required>
+        <label for="password">Password</label>
+        <input id="password" type="password" autocomplete="current-password" disabled required>
+        <button disabled>Sign in</button>
+      </form>
+      <a id="switch" href="#staff">Staff sign-in</a>
+    </section>
+    <section id="dashboard" hidden>
+      <p class="label" id="audience"></p>
+      <div class="row">
+        <h1 tabindex="-1" id="heading">My recurring gifts</h1>
+        <div class="actions">
+          <button id="refresh" class="secondary">Refresh</button>
+          <button id="logout" class="secondary">Sign out</button>
+        </div>
+      </div>
+      <div id="filters" hidden>
+        <label>Fund<select id="fund"></select></label>
+        <label>Processor<select id="processor"></select></label>
+        <label>Status<select id="status"></select></label>
+      </div>
+    </section>
+    <p role="status" id="feedback">Sign-in requires JavaScript and the TEST preview.</p>
+    <section id="gifts" aria-label="Recurring gifts"></section>
+    <footer class="row">
+      <a href="/give.html">Make a one-time gift</a>
+      <span>TEST preview only. Checkout is on hold.</span>
+    </footer>
+  </main>
+  <dialog aria-labelledby="question">
+    <h2 id="question"></h2>
+    <p id="summary"></p>
+    <p id="detail"></p>
+    <div id="fields"></div>
+    <label id="consent" hidden><input type="checkbox" id="agree"> I authorize this new TEST card for future payments on this gift only.</label>
+    <div class="actions">
+      <button id="confirm" disabled>Confirm</button>
+      <button id="back" class="secondary" autofocus>Go back</button>
+    </div>
+  </dialog>
+</body>
+</html>

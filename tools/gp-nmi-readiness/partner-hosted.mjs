@@ -155,6 +155,9 @@ if (process.argv[1]===fileURLToPath(import.meta.url)) {
     result.blockedBeforeNetwork = checkRequests();
     await writeFile('partner-evidence/verification.json',JSON.stringify(result,null,2)+'\n');
     console.log('PASS PR 237 partner format',result.after.commit,'4 routes, 8 screenshots');
+    // A separate check after all original partner evidence is complete.
+    const {heldScreens}=await import('./care/hosted.mjs');
+    await heldScreens(browser,result.after.commit,'partner-evidence');
   } finally {
     await browser.close();
   }
