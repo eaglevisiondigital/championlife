@@ -1,149 +1,131 @@
-// Offline only. PostgreSQL persistence is real, external dependencies are
-// synthetic functions. No SDK initialization, HTTP transport or mail delivery.
-import test from 'node:test';
+// Unit checks only. No checkout, network, transport, DB install or credential.
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
+import test from 'node:test';
 import {readFileSync} from 'node:fs';
-import {createRequire} from 'node:module';
 import target from '../target.json' with {type:'json'};
-import {SAVED_SQL,createSaved} from './saved.mjs';
-const {PGlite}=createRequire(new URL('../../backend-tests/package.json',import.meta.url))('@electric-sql/pglite');
+import {currentMethod,soulFund,authorized,verify} from './saved.mjs';
+import {soulTerms,paymentRequest,walletHandoff,createSoul,SOUL_SQL} from './soul.mjs';
+import {moderation,overlayText} from './soul-recognition.mjs';
 
-test('saved giving TEST boundary',async t=>{
-  const db=new PGlite();
-  t.after(()=>db.close());
-  await db.exec(readFileSync(new URL('../care/care.sql',import.meta.url),'utf8'));
-  await db.exec(SAVED_SQL);
-  const count=async name=>(await db.query('select count(*)::int n from gp_care_1376550.'+name)).rows[0].n;
-  const actor=randomUUID(),person=randomUUID(),other=randomUUID(),owner2=randomUUID();
-  const channels=['Online','SowGo'];
-  const sales=[],canonical=[],records=new Map();
-  async function seed(currency='USD',processor='Online',override={}){
-    const id=randomUUID(),fund=target.funds[processor==='Online'?0:2];
-    const g={id,merchant:target.merchant,processor,processorId:processor==='Online'?'8548094':'8548095',
-      currency,frequency:'monthly',fundId:fund.id,code:fund.code,version:3,methodVersion:1,
-      cents:2200,expiry:'2029-12',last4:'1234',anchor:'2026-12-20',vaultRef:'synthetic-method-'+id,
-      initialTransactionId:'original-'+id,status:'active',...override};
-    records.set(id,{...g,person,route:processor==='Online'?'ccprocessora':'ccprocessorb'});
-    await db.query('insert into gp_care_1376550.schedule(id,person,data) values($1,$2,$3)',[id,person,JSON.stringify(g)]);
-    return {id,currency,version:3,fundId:fund.id,cents:701,frequency:'once',consent:true,
-      recurringConsent:false,requestId:randomUUID()};
-  }
-  const result=p=>({merchant_reference:target.merchant,order_reference:p.attemptId,provider_reference:'tx-'+p.attemptId,
-    processor_id:p.route,currency:p.currency,amount_minor:String(p.cents)});
-  const create=(fixture={})=>createSaved({
-    db,project:target.projectRef,merchant:target.merchant,clock:()=>new Date('2027-01-01T12:00Z'),
-    authenticate:async token=>token==='owner'?actor:token==='other'?other:null,
-    access:async(_tx,user)=>user===actor?person:owner2,
-    source:async(_tx,id)=>({...records.get(id),...fixture.source}),
-    policy:async(_tx,p)=>{
-      canonical.push(p);
-      return {...p,project:target.projectRef,merchant:target.merchant,testMode:true,windowOpen:true,
-        queryReady:true,freshIntent:true,currentMandate:true,routeVerified:true,canonicalOrder:true,
-        claimed:true,webhookReceiptOnly:true,dispatch:true,...fixture.policy};
-    },
-    adapter:scope=>({sale:async request=>{
-      sales.push({scope,request});
-      if(fixture.lost)throw Error('Do not expose this');
-      if(fixture.declined)return {status:'failed',category:'declined'};
-      return {status:'captured',provider_reference:'tx-'+request.order_reference};
-    }}),
-    query:async p=>({...result(p),authoritative:true,refunded_minor:'0',
-      status:fixture.declined?'failed':'settled',category:fixture.declined?'declined':null,...fixture.query}),
-    postings:async p=>fixture.rows??(fixture.declined?[]:[{...result(p),id:randomUUID(),line_id:randomUUID(),
-      session_id:p.orderId,organization_id:target.organization,gateway_id:target.gateway,
-      person_id:p.person,fund_id:p.fundId,source:'nmi_sandbox',valid:true,status:'settled',kind:'gift',
-      original_id:null,frequency:p.frequency,signed_event_verified:true,
-      instruction_id:p.recurringConsent?randomUUID():null,mandate_confirmed:p.recurringConsent,...fixture.leg}])
-  });
-  const app=create();
-  const request=(data,token='owner',origin=target.origin)=>new Request(target.origin+'/api/quick-saved',{
-    method:'POST',headers:{origin,'content-type':'application/json',authorization:'Bearer '+token},
-    body:JSON.stringify(data)});
-  await t.test('preview origin, ownership and masked fields only',async()=>{
-    const body=await seed();
-    const list=await app.handle(request({action:'methods'}));
-    assert.equal(list.headers.get('cache-control'),'no-store');
-    assert.deepEqual(await list.json(),{methods:[{id:body.id,currency:'USD',fundId:body.fundId,
-      version:3,expiry:'2029-12',last4:'1234'}]});
-    assert.deepEqual(await app.methods('other'),[]);
-    assert.equal((await app.handle(request({action:'methods'},'invalid'))).status,409);
-    assert.equal((await app.handle(request({action:'methods'},'owner','https://example.invalid'))).status,409);
-    assert.equal((await app.submit('other',body)).status,'held');
-  });
-  await t.test('consent, source, routing, stale version, controls and authorization fail closed',async()=>{
-    const body=await seed();
-    for(const change of [{consent:false},{recurringConsent:true},{frequency:'monthly'},
-      {cents:1.5},{cents:-1},{cents:0},{currency:'CAD'},{fundId:target.funds[2].id},
-      {version:2},{processor:'SowGo'},{vaultRef:'input'},{requestId:'142b386e-c88e-4e16-b0b5-cc6da822824a'}])
-      assert.equal((await app.submit('owner',{...body,...change})).status,'held');
-    for(const source of [{person:owner2},{route:'ccprocessorb'},{currency:'CAD'},
-      {frequency:'weekly'},{vaultRef:'old'},{initialTransactionId:null}])
-      assert.equal((await create({source}).submit('owner',body)).status,'held');
-    for(const changes of [{processor:'Kids',processorId:null},{methodVersion:2},{status:'cancelled'},
-      {expiry:'2026-12'},{busy:'other-operation'},{endDate:'2026-12-01'}])
-      assert.equal((await app.submit('owner',await seed('USD','Online',changes))).status,'held');
-    for(const policy of [{project:'other'},{merchant:'1370202'},{testMode:false},{queryReady:false},
-      {routeVerified:false},{windowOpen:false},{currentMandate:false},{claimed:false},{freshIntent:false},
-      {orderId:randomUUID()},{webhookReceiptOnly:false},{currency:'CAD'},{dispatch:false}])
-      assert.equal((await create({policy}).submit('owner',body)).status,'held');
-    assert.equal(await count('quick_request'),0);
-    assert.equal(sales.length,0);
-  });
-  await t.test('16 routed currency and cadence combinations, simultaneous duplicate and replay',async()=>{
-    for(const processor of channels)for(const currency of ['USD','CAD'])
-      for(const frequency of ['once','monthly','weekly','biweekly']){
-        const body={...await seed(currency,processor),frequency,recurringConsent:frequency!=='once'};
-        const before=sales.length;
-        const pair=await Promise.all([app.submit('owner',body),app.submit('owner',body)]);
-        assert.equal(pair[0].orderId,pair[1].orderId);
-        assert(pair.some(p=>p.status==='paid'));
-        const replay=await create().handle(request({action:'submit',...body}));
-        assert.deepEqual(await replay.json(),{status:'paid',orderId:pair[0].orderId});
-        assert.equal((await app.submit('owner',{...body,cents:2})).status,'held');
-        assert.equal(sales.length,before+1);
-        const {scope,request:submitted}=sales.at(-1),p=canonical.at(-1);
-        assert.equal(scope.merchant_reference,'1376550');
-        assert.equal(scope.environment,'sandbox');
-        assert.equal(scope.processor_id,processor==='Online'?'ccprocessora':'ccprocessorb');
-        assert.equal(scope.currency,currency);
-        assert.deepEqual(submitted,{amount_minor:'701',save_method:false,order_reference:p.attemptId,
-          method:{initiated_by:'customer',vault_reference:records.get(body.id).vaultRef,
-            initial_transaction_id:records.get(body.id).initialTransactionId}});
+const person=randomUUID(),id=randomUUID(),requestId=randomUUID();
+const input={stream:'soul-fuel',requestId,cents:701,currency:'USD',frequency:'once',consent:true,
+  recurringConsent:false,anonymous:true,recognitionConsent:false};
+const saved={...input,id,version:2};
+const wallet={...input,wallet:'apple',paymentToken:'fixture-wallet-only',saveConsent:true};
+const plan={...soulTerms(saved),attemptId:randomUUID(),orderId:randomUUID(),person};
+const profile={id,version:2,person,currency:'USD',processorId:'8548095',route:'ccprocessorb',
+  verified:true,currentMandate:true,priorSettled:true,active:true,allowCustomerInitiated:true,
+  last4:'1234',expiry:'2028-10',initialTransactionId:'fixture-source',vaultRef:'fixture-profile',
+  project:target.projectRef,testMode:true,merchant:target.merchant,fundId:plan.fundId};
+
+test('all three streams pin exact SowGo accounts and refuse unknown designations',()=>{
+  for(const [stream,code] of [['soul-fuel','21131'],['soul-partner','21132'],['soul-thomas','4144']]){
+    assert.equal(soulFund(stream).code,code);
+    assert.equal(soulFund(stream,target.funds[0].id),null);
+    for(const currency of ['USD','CAD'])for(const frequency of ['once','monthly']){
+      const value={...saved,stream,currency,frequency,recurringConsent:frequency==='monthly'};
+      if(frequency!==(code==='21132'?'monthly':'once')){
+        assert.throws(()=>soulTerms(value));
+        continue;
       }
-    assert.equal(await count('quick_request'),16);
-  });
-  await t.test('late signed settlement only updates the held order, with no dispatch or receipt',async()=>{
-    const body=await seed('CAD','SowGo');
-    const {orderId,status}=await create({lost:true}).submit('owner',body);
-    assert.equal(status,'review');
-    const countBefore=sales.length;
-    const requestOutside=request({action:'onSettlement',orderId});
-    assert.equal((await app.handle(requestOutside)).status,409);
-    assert.equal(await create({leg:{signed_event_verified:false}}).onSettlement(orderId),false);
-    const pair=await Promise.all([app.onSettlement(orderId),app.onSettlement(orderId)]);
-    assert.equal(pair.filter(Boolean).length,1);
-    assert.deepEqual(await create().submit('owner',body),{status:'paid',orderId});
-    assert.equal(await app.onSettlement(orderId),false);
-    assert.equal(sales.length,countBefore);
-    assert.equal(await count('notice'),0);
-  });
-  await t.test('ambiguous results remain held after reload and never replay a payment',async()=>{
-    for(const f of [{lost:true},{query:{authoritative:false}},{query:{status:'captured'}},
-      {query:{refunded_minor:'10'}},{query:{currency:'CAD'}},{query:{order_reference:'other'}},
-      {rows:[]},{rows:[{},{}]},{leg:{signed_event_verified:false}},{leg:{fund_id:randomUUID()}},
-      {leg:{person_id:owner2}},{leg:{kind:'refund'}},{leg:{mandate_confirmed:false}},
-      {leg:{instruction_id:null}}]){
-      const body={...await seed(),frequency:'monthly',recurringConsent:true};
-      const before=sales.length;
-      const first=await create(f).submit('owner',body);
-      assert.equal(first.status,'review');
-      assert.deepEqual(await create().submit('owner',body),first);
-      assert.equal((await app.submit('owner',{...body,requestId:randomUUID()})).status,'held');
-      assert.equal(sales.length,before+1);
+      const t=soulTerms(value);
+      assert.equal(t.processor,'SowGo');
+      assert.equal(t.route,'ccprocessorb');
+      assert.equal(t.processorId,'8548095');
+      assert.equal(t.code,code);
     }
-    assert.equal((await create({declined:true}).submit('owner',await seed())).status,'declined');
-    assert.equal(await count('notice'),0);
-    assert.equal(await count('operation'),0);
-  });
+  }
+  for(const bad of [undefined,'','church','soul-thomas ','__proto__','soul-fuel&fund=1211'])
+    assert.throws(()=>soulTerms({...saved,stream:bad}));
+});
+
+test('only reviewed wallet and customer-initiated saved shapes, no token in persisted terms',()=>{
+  for(const w of ['apple','google']){
+    const t=soulTerms({...wallet,wallet:w});
+    assert(!JSON.stringify(t).includes(wallet.paymentToken));
+    const p=paymentRequest({...t,attemptId:plan.attemptId},wallet);
+    assert.equal(p.save_method,true);
+    assert.deepEqual(p.method,{payment_token:wallet.paymentToken});
+  }
+  const p=paymentRequest(plan,profile);
+  assert.equal(p.save_method,false);
+  assert.equal(p.method.initiated_by,'customer');
+  assert.equal(p.method.vault_reference,profile.vaultRef);
+  for(const c of [{wallet:'card'},{saveConsent:false},{paymentToken:'1234567890123456'},
+    {paymentToken:null},{id},{amount:1},{processor:'Online'},{fundId:target.funds[0].id},
+    {consent:false},{anonymous:null},{recognitionConsent:null},{frequency:'monthly'},
+    {recurringConsent:true},{currency:'EUR'},{cents:0},{cents:1.5}])
+    assert.throws(()=>soulTerms({...wallet,...c}));
+  assert.throws(()=>paymentRequest({...plan,processorId:'8548094'},profile));
+});
+
+test('current method only, masked fields, authority and route required',()=>{
+  const read=m=>currentMethod(m,person,input.stream,'2027-01-01');
+  assert.deepEqual(Object.keys(read(profile)).sort(),['currency','expiry','fundId','id','last4','version']);
+  for(const c of [{person:randomUUID()},{project:'other'},{merchant:'1370202'},{testMode:false},
+    {verified:false},{active:false},{currentMandate:false},{priorSettled:false},
+    {allowCustomerInitiated:false},{expiry:'2026-12'},{vaultRef:null},{initialTransactionId:null},
+    {processorId:'8548094'},{route:'ccprocessora'},{fundId:target.funds[0].id}])
+    assert.throws(()=>read({...profile,...c}));
+  const policy={...plan,project:target.projectRef,merchant:target.merchant,testMode:true,freshIntent:true,
+    windowOpen:true,queryReady:true,currentMandate:true,routeVerified:true,canonicalOrder:true,
+    claimed:true,webhookReceiptOnly:true,dispatch:true,streamLive:true,vaultReady:true,receiptOwnerVerified:true};
+  assert(authorized(policy,plan));
+  for(const key of Object.keys(policy))assert(!authorized({...policy,[key]:null},plan));
+  assert.throws(()=>createSoul({project:target.projectRef,merchant:'1370202'}));
+});
+
+test('evidence classifier requires a single matching signed and settled ledger gift',async()=>{
+  const q={merchant_reference:'1376550',order_reference:plan.attemptId,currency:'USD',amount_minor:'701',
+    processor_id:'8548095',authoritative:true,status:'settled',refunded_minor:'0',provider_reference:'fixture-tx'};
+  const p={...q,session_id:plan.orderId,organization_id:target.organization,gateway_id:target.gateway,
+    person_id:person,fund_id:plan.fundId,source:'nmi_sandbox',valid:true,kind:'gift',original_id:null,
+    id:randomUUID(),line_id:randomUUID(),frequency:'once',signed_event_verified:true,instruction_id:null};
+  const classify=(query,rows)=>verify(async()=>query,async()=>rows,plan,null);
+  assert.equal(await classify(q,[p]),'paid');
+  for(const rows of [[],[p,p],[{...p,signed_event_verified:false}],[{...p,person_id:id}],
+    [{...p,processor_id:'8548094'}],[{...p,fund_id:target.funds[0].id}],[{...p,status:'captured'}]])
+    assert.equal(await classify(q,rows),'review');
+  assert.equal(await classify({...q,authoritative:false},[p]),'review');
+});
+
+test('private by default, consent and moderation before acknowledgment, amount never public',()=>{
+  const row={id:randomUUID(),status:'pending',person,orderId:plan.orderId,cents:701,anonymous:true,
+    recognitionConsent:true};
+  const consent={person,orderId:plan.orderId,nameConsent:true,firstName:'Jo'};
+  assert.throws(()=>moderation({...row,recognitionConsent:false},'anonymous'));
+  assert.throws(()=>moderation(row,'name',consent));
+  const shown={...row,...moderation(row,'anonymous')};
+  assert.deepEqual(overlayText(shown),{id:row.id,text:'Thank you to an anonymous supporter of SowGo Outreach!'});
+  assert.throws(()=>overlayText({...shown,firstName:'Jo'}));
+  assert.throws(()=>overlayText({...shown,...moderation(shown,'hide')}));
+  const named={...row,anonymous:false};
+  for(const c of [{person:id},{orderId:id},{nameConsent:false},{firstName:'<Jo>'},
+    {firstName:'70.00'},{firstName:'Jo\nSmith'},{firstName:'Jo Smith'},{firstName:'x'.repeat(25)}])
+    assert.throws(()=>moderation(named,'name',{...consent,...c}));
+  assert.deepEqual(overlayText({...named,...moderation(named,'name',consent)}),
+    {id:row.id,text:'Thank you, Jo, for supporting SowGo Outreach!'});
+});
+
+test('static boundaries, no direct contact, receipt duplication, or generic quick-saved route',()=>{
+  const src=['saved.mjs','soul.mjs','soul-recognition.mjs']
+    .map(n=>readFileSync(new URL(n,import.meta.url),'utf8')).join('\n');
+  assert.doesNotMatch(src,/\bfetch\s*\(|process\.env|api\/quick-saved|8548094|ccprocessora|1370202|sendMail/);
+  assert.match(SOUL_SQL,/request_id uuid primary key/);
+  assert.match(SOUL_SQL,/order_id uuid unique not null references/);
+  assert.match(SOUL_SQL,/unique index soul_pending/);
+  assert.match(src,/on conflict\(order_id\) do nothing/);
+  assert.match(src,/interval '90 seconds'/);
+});
+
+test('wallet handoff is confined to the claimed order and two references',()=>{
+  const approved={status:'captured',customer_reference:'fixture-wallet',provider_reference:'fixture-tx',
+    unrelated:'not retained'};
+  const p={...plan,wallet:'apple',saveConsent:true};
+  assert.deepEqual(walletHandoff(p,approved),{attemptId:plan.attemptId,orderId:plan.orderId,
+    initialTransactionId:'fixture-tx',vaultRef:'fixture-wallet'});
+  for(const change of [{status:'review'},{status:'failed'},{customer_reference:null},{provider_reference:null}])
+    assert.throws(()=>walletHandoff(p,{...approved,...change}));
+  assert.throws(()=>walletHandoff({...p,saveConsent:false},approved));
 });

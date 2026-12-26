@@ -1,153 +1,118 @@
-// Public TEST preview defaults to review only. Never load a payment integration on hold.
+// Review only. No payment bridge, user identity, live feed or persistent state.
 (() => {
   'use strict';
   const el = id => document.getElementById(id);
-  const form = el('plan');
-  const frequency = form.elements.frequency;
-  const method = form.elements.method;
-  const fund = el('fund');
-  const amount = el('amount');
-  const sowgo = location.pathname.replace(/\/+$/, '') === '/q/sowgo';
-  const requested = new URLSearchParams(location.search).getAll('fund');
-  const initial = requested[0] ?? (sowgo ? '21132' : '1211');
-  const held = document.body.dataset.held !== 'false';
-  const labels = {card:'Card', saved:'Saved card', apple:'Apple Pay', google:'Google Pay'};
-  const plans = new Map(Array.from(fund.options, option => [option.value, option.text]));
-  let generation = 0, handle, bridge, locked = false;
-  if (!plans.has(initial) || requested.length > 1) {
+  const streams = new Map([
+    ['soul-fuel', {code:'21131', title:'Gospel in the Streets', fund:'SowGo Outreach One Time', qr:'qr.svg'}],
+    ['soul-partner', {code:'21132', title:'Monthly partners', fund:'SowGo Outreach Monthly Partner', qr:'partner.svg'}],
+    ['soul-thomas', {code:'4144', title:'St Thomas missions', fund:'St Thomas Missions Payments', qr:'thomas.svg'}]
+  ]);
+  const params = new URLSearchParams(location.search);
+  const stream = params.get('stream') ?? 'soul-fuel';
+  const code = params.get('fund') ?? '21131';
+  const selected = streams.get(stream);
+  const mode = params.get('view') ?? (location.pathname === '/q/app/' ? 'app' : 'web');
+  // An untagged link always opens the one-time outreach stream. A malformed
+  // or mixed pair must never silently redirect a gift or start a subscription.
+  if (document.body.dataset.held !== 'true' || !selected || code !== selected.code ||
+      !['app','web','embed'].includes(mode) ||
+      [...params.keys()].some(k=>!['stream','fund','view'].includes(k) || params.getAll(k).length !== 1)) {
     el('invalid').hidden = false;
     return;
   }
-  function showFund() {
-    const outreach = ['21132','21131','4144'].includes(fund.value);
-    el('title').textContent = outreach ? 'Give to SowGo Outreach' : 'Give to Champion Life';
-    if (['21132','21131'].includes(fund.value)) frequency.value = fund.value === '21132' ? 'monthly' : 'once';
+  const monthly = code === '21132';
+  const frequency = monthly ? 'monthly' : 'once';
+  const canonical = '/q/?stream=' + stream + '&fund=' + code;
+  const method = () => document.querySelector('[name=method]:checked').value;
+  const custom = el('amount');
+  document.body.dataset.view = mode;
+  el('soul-fuel-slot').dataset.stream = stream;
+  el('soul-fuel-slot').dataset.fund = code;
+  if (mode === 'app') el('platform').textContent = 'APP PREVIEW · TEST';
+  el('show').textContent = selected.title;
+  el('destination').textContent = selected.fund + ' · ' + selected.code;
+  el('share').href = el('scan').href = canonical;
+  el('qrLink').href = '/q/' + selected.qr;
+  el('qr').src = el('qrLink').getAttribute('href');
+  el('ongoing').hidden = !monthly;
+  el('page').hidden = false;
+
+  function clear() {
+    el('note').textContent = '';
+    custom.removeAttribute('aria-invalid');
+    for (const button of document.querySelectorAll('#amounts button')) {
+      button.classList.remove('selected');
+      const amount = button.dataset.cents ? button.textContent : 'a custom amount';
+      button.setAttribute('aria-label','Preview ' + amount + ' ' + el('currency').value +
+        (monthly ? ' monthly' : ' one-time') + ' for ' + selected.fund);
+    }
   }
-  function describeMethod() {
-    const hints = {
-      saved: held ? 'A saved card requires sign-in. Sign-in is on hold.' : 'Sign in at review to use a saved card.',
-      apple:'Apple Pay requires a supported device and card.',
-      google:'Google Pay requires a supported device and card.'
-    };
-    const hint = hints[method.value];
-    el('hint').textContent = hint || '';
-    el('hint').hidden = !hint;
+  function intent(cents, button) {
+    clear();
+    if (!Number.isSafeInteger(cents) || cents < 1 || cents > 1e12) {
+      el('note').textContent = 'Enter a positive amount with up to two decimal places.';
+      custom.setAttribute('aria-invalid','true');
+      custom.focus();
+      return;
+    }
+    const wallet = method() !== 'saved';
+    if (wallet && !el('save').checked) {
+      el('note').textContent = 'Confirm that you want to save the wallet payment method first.';
+      el('save').focus();
+      return;
+    }
+    if (monthly && !el('monthly').checked) {
+      el('note').textContent = 'Confirm the monthly schedule before choosing an amount.';
+      el('monthly').focus();
+      return;
+    }
+    const currency = el('currency').value;
+    const recognition = el('recognition').value;
+    const detail = Object.freeze({stream,code,currency,cents,frequency,method:method(),consent:true,
+      recurringConsent:monthly, saveConsent:wallet, anonymous:recognition === 'anonymous',
+      recognitionConsent:['anonymous','first_name'].includes(recognition)});
+    button.classList.add('selected');
+    const total = new Intl.NumberFormat('en-US',{style:'currency',currency,currencyDisplay:'code'}).format(cents/100);
+    el('note').textContent = 'Preview only. ' + total + (monthly ? ' monthly' : ' one-time') +
+      ' for ' + selected.fund + '. Nothing was charged, saved or shared.';
+    // Private page intent only. Never feed this into public recognition or settlement.
+    document.dispatchEvent(new CustomEvent('soul-fuel-preview',{detail}));
   }
-  function clearError() {
-    el('error').textContent = '';
-    amount.removeAttribute('aria-invalid');
+  function setCustom(show) {
+    el('custom').hidden = !show;
+    el('other').setAttribute('aria-expanded',String(show));
+    if (show) custom.focus();
   }
+  for (const button of document.querySelectorAll('[data-cents]')) {
+    button.onclick = () => { setCustom(false); intent(Number(button.dataset.cents),button); };
+  }
+  el('other').onclick = () => { clear(); setCustom(el('custom').hidden); };
+  custom.oninput = clear;
+  custom.onkeydown = e => { if (e.key === 'Enter') el('choose').click(); };
+  el('choose').onclick = () => {
+    const m = /^(\d{1,11})(?:\.(\d{1,2}))?$/.exec(custom.value.trim());
+    intent(m ? Number(m[1])*100 + Number((m[2] || '').padEnd(2,'0')) : NaN,el('other'));
+  };
+  document.querySelector('[data-soul-fuel-quick-giving]').onchange = event => {
+    clear();
+    if (event.target.name === 'method') {
+      el('save').checked = false;
+      el('returning').hidden = method() !== 'saved';
+      el('vault').hidden = method() === 'saved';
+    }
+    if (event.target.id === 'currency' || event.target.name === 'method') el('monthly').checked = false;
+  };
   function reset() {
-    form.reset();
-    fund.value = initial;
-    showFund();
-    clearError();
-    describeMethod();
-    form.hidden = false;
-    el('review').hidden = true;
+    for (const input of document.querySelectorAll('input')) {
+      if (input.type === 'checkbox' || input.type === 'radio') input.checked = input.defaultChecked;
+      else input.value = '';
+    }
+    el('currency').selectedIndex = el('recognition').selectedIndex = 0;
+    el('returning').hidden = false;
+    el('vault').hidden = true;
+    setCustom(false);
+    clear();
   }
-  if (!held) el('notice').textContent = 'TEST only. Use test details only.';
   reset();
-  form.onchange = event => {
-    if (event.target === fund) showFund();
-    if (event.target.name === 'frequency' && ['21132','21131'].includes(fund.value)) {
-      fund.value = frequency.value === 'monthly' ? '21132' : '21131';
-    }
-    describeMethod();
-  };
-  amount.oninput = clearError;
-  function load(src) {
-    return new Promise((resolve,reject)=>{
-      const script = document.createElement('script');
-      script.onload = resolve;
-      script.onerror = reject;
-      script.src = src;
-      document.head.append(script);
-    });
-  }
-  function release() {
-    generation++;
-    try { handle?.destroy(); } catch { /* Always clear the container. */ }
-    handle = null;
-    el('component').replaceChildren();
-  }
-  el('edit').onclick = () => {
-    if (locked) return;
-    release();
-    el('review').hidden = true;
-    form.hidden = false;
-    amount.focus();
-  };
-  window.addEventListener('pagehide',release);
-  window.addEventListener('pageshow',event=>{
-    if (event.persisted && !locked) reset();
-  });
-
-  form.onsubmit = async event => {
-    event.preventDefault();
-    if (locked || form.hidden) return;
-    const match = /^(\d{1,11})(?:\.(\d{1,2}))?$/.exec(amount.value.trim());
-    const cents = match && Number(match[1]) * 100 + Number((match[2] || '').padEnd(2,'0'));
-    if (!cents || cents > 1e12) {
-      el('error').textContent = 'Enter a positive dollar amount with up to two decimal places.';
-      amount.setAttribute('aria-invalid','true');
-      amount.focus();
-      return;
-    }
-    const plan = Object.freeze({code:fund.value,currency:el('currency').value,cents,
-      frequency:frequency.value,method:method.value});
-    if (!plans.has(plan.code) || !Object.hasOwn(labels,plan.method) ||
-        !['USD','CAD'].includes(plan.currency) || !['monthly','once'].includes(plan.frequency) ||
-        (plan.code === '21131' && plan.frequency !== 'once') ||
-        (plan.code === '21132' && plan.frequency !== 'monthly')) return;
-
-    const total = new Intl.NumberFormat('en-US',{style:'currency',currency:plan.currency,currencyDisplay:'code'}).format(cents / 100);
-    el('total').textContent = total + (plan.frequency === 'monthly' ? ' monthly' : ' one-time');
-    el('destination').textContent = plans.get(plan.code);
-    el('method').textContent = labels[plan.method];
-    form.hidden = true;
-    el('review').hidden = false;
-    el('heading').focus();
-    el('edit').disabled = false;
-    if (held || document.body.dataset.held !== 'false') {
-      el('status').textContent = 'Checkout is on hold. No payment or recurring gift has been created.';
-      return;
-    }
-
-    const thisReview = ++generation;
-    const messages = {
-      ready:'Check your gift before confirming.',
-      busy:'Checking your request. Please wait.',
-      success:'Your TEST gift was received.',
-      declined:'Your TEST payment did not go through.',
-      review:'Payment is unconfirmed. Do not submit another gift.',
-      unavailable:'This payment method is unavailable. You can edit your gift.'
-    };
-    let terminal = false;
-    function update(result) {
-      if (thisReview !== generation || terminal) return;
-      const state = Object.hasOwn(messages,result?.state) ? result.state : 'review';
-      terminal = ['review','success'].includes(state);
-      locked = terminal || state === 'busy';
-      el('edit').disabled = locked;
-      const message = Object.hasOwn(messages,result?.state) && typeof result.message === 'string' && result.message.trim();
-      el('status').textContent = message || messages[state];
-      if (terminal) release();
-    }
-    el('status').textContent = 'Preparing secure checkout…';
-    try {
-      bridge ??= load('/assets/js/supabase-config.js').then(()=>load('/q/bridge.js'));
-      await bridge;
-      if (generation !== thisReview) return;
-      const component = document.createElement('div');
-      el('component').append(component);
-      const instance = await window.GPQuick.mount(component,plan,update);
-      if (generation !== thisReview) instance?.destroy();
-      else handle = instance;
-    } catch {
-      if (thisReview !== generation) return;
-      update({state:locked ? 'review' : 'unavailable'});
-      if (!terminal) release();
-    }
-  };
+  window.addEventListener('pageshow',e=>{if (e.persisted) reset();});
 })();

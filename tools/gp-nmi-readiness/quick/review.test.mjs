@@ -13,6 +13,7 @@ const env={CONTEXT:'deploy-preview',NETLIFY:'true',REVIEW_ID:'268',
 try{
   await mkdir(join(root,'assets/images'),{recursive:true});
   await copyFile(new URL('../../../assets/images/logo-gold.png',import.meta.url),join(root,'assets/images/logo-gold.png'));
+  await copyFile(new URL('../../../assets/images/outreach-crowd.webp',import.meta.url),join(root,'assets/images/outreach-crowd.webp'));
   await mkdir(join(root,'tools/site-build'),{recursive:true});
   await copyFile(new URL('../../site-build/public-files.json',import.meta.url),join(root,'tools/site-build/public-files.json'));
   const ci={...env,GITHUB_ACTIONS:'true',COMMIT_REF:'',REVIEW_ID:'',
@@ -27,14 +28,18 @@ try{
   const actual=(await readdir(output,{recursive:true,withFileTypes:true})).filter(f=>f.isFile())
     .map(f=>join(f.parentPath,f.name).slice(output.length+1)).sort();
   const files=await quickFiles('268');
-  assert.deepEqual(actual,['index.html','assets/images/logo-gold.png','robots.txt','_headers','preview-status.json',
+  assert.deepEqual(actual,['index.html','assets/images/logo-gold.png','assets/images/outreach-crowd.webp','robots.txt','_headers','preview-status.json',
     ...Object.keys(files)].sort());
   assert.match(await readFile(join(output,'_headers'),'utf8'),/connect-src 'none'; form-action 'none'/);
-  for(const route of ['q/','q/sowgo/']){
+  for(const route of ['watch/','q/','q/sowgo/','q/app/']){
     const html=await readFile(join(output,route+'index.html'),'utf8');
     assert.match(html,/<body data-held="true">/);
     assert.doesNotMatch(html,/bridge\.js|supabase|https?:|<iframe/);
-    assert.notEqual(files[route+'qr.svg'],(await quickFiles('237'))[route+'qr.svg']);
+    assert.match(html,/data-soul-fuel-quick-giving/);
+    assert.match(html,/data-soul-fuel-alert-panel/);
   }
-  console.log('PASS 4 wrong builds and 5 false CI fixtures refused, 11 static files, separate QR targets, no payment bridge or backend');
+  await assert.rejects(quickFiles('237'));
+  assert.equal(new Set(['qr','partner','thomas'].map(n=>files['q/'+n+'.svg'])).size,3);
+  assert.equal(actual.some(f=>f.endsWith('.mjs')||f.endsWith('bridge.js')),false);
+  console.log('PASS 4 wrong builds and 5 false CI fixtures refused, '+actual.length+' static files, 3 stream QR targets, no payment bridge or backend');
 }finally{await rm(root,{recursive:true,force:true});}

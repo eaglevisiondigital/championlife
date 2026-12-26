@@ -1,11 +1,23 @@
-# Quick giving draft
+# Soul Fuel for SowGo Outreach
 
-PR 268 is based on the draft giving branch in PR 237. Only static files are served from the quick preview. The short paths are /q/ for General Offering and /q/sowgo/ for SowGo Outreach. Each page links to its own QR artwork. The draft and integration previews use different codes. Neither is for live promotion.
+Draft 268 is based on draft 237. Its TEST build is held. No live page, native app, checkout, gateway account, email, text or database is changed by this build. The stream names, tags and three sample amounts are draft examples. The regular partner pages and recurring workflow keep their own form rules.
 
-The page opens with a visible monthly choice, one-time second, and no amount. The donor chooses the fund and method. SowGo defaults to 21132 monthly and switches visibly to 21131 for one time. The review shows amount, currency, frequency, fund and method. Unsupported or duplicate fund parameters stop before any action.
+## Review paths
 
-The static build excludes the payment bridge, authentication, functions and database setup. Its content security policy blocks network connections and form submissions. It does not start collections. Build checks are in review.test.mjs.
+* /watch/ shows the held player layout with the amount buttons immediately below it. /q/app/ is the small-screen WebView candidate. The TEST mount in watch-slot.mjs attaches to the existing watch.html slot under #player-shell and can be removed. It does not point at the live site.
+* /q/?stream=soul-fuel&fund=21131 goes to SowGo Outreach One Time. /q/?stream=soul-partner&fund=21132 requires explicit monthly consent. /q/?stream=soul-thomas&fund=4144 is the St Thomas one-time stream. /q/ defaults to 21131. These are the only three stream configurations. Every one pins SowGo, TEST 1376550 CC Processor B 8548095. A mismatched stream fails closed.
+* /q/staff/ demonstrates private alerts and a moderated acknowledgment using sample data only. Amounts never appear in a public acknowledgment. Recognition starts off. A donor may opt in anonymously or opt in to first-name review.
 
-The uninstalled bridge uses the existing TEST form, challenge, single-line checkout, hosted fields or wallet event and the original order status. Uncertain outcomes allow only status reads. The saved-card candidate requires authenticated ownership, current matching mandate and vault binding, a new canonical order and a unique server claim. The server rejects unbound Kids or Youth requests instead of sending them to Online. The existing signed webhook and ledger are the only receipt path. No independent receipt sender is added.
+The build excludes the payment bridge, session integration, private API, storage, moderation service and database setup. The only allowed frame origin is the same site. CSP blocks connections and form submissions. The local review emits private preview intent only. A preview event can never authorize a payment or acknowledgment.
 
-The supervised path needs successful merchant Query verification, signed webhook delivery and Vault proof first. Then validate the actual browser wallet configuration and domain, canonical order reservation, signed settlement callback, contact and receipt restrictions before testing. Never enable this static draft by editing the DOM. No instruction here authorizes an installation, checkout opening, live payment, outgoing message or production switch.
+## Uninstalled integration
+
+An authorized host must bind the direct donor gesture to bridge.js, verify eligibility, provide a valid session and supply the server dependencies in soul.mjs. A saved method is checked again inside the order transaction. First-time wallets require explicit saving consent, an eligible Apple Pay or Google Pay instrument and verified merchant scope. The candidate stages the wallet reference privately and requires it to match the independent settlement. A settled ledger gift with a verified signed event is required before recognition. Only the existing receipt path may issue a receipt. No automatic replay after uncertainty.
+
+The TEST host must supply a unique canonical order reservation, current TEST controls, live stream identity and verified mandate. The moderated staff API additionally requires an active staff role and a stream-specific approval. Verified first names require independent consent for this particular gift. An anonymous choice cannot become a name. Published acknowledgments expire from the feed in 90 seconds. No overlay is triggered by a local tap.
+
+The supervised proof waits for Query authentication, genuine signed delivery and Vault verification. Wallet entitlement, domain registration, approved TV/app placement and actual device behavior remain unverified. QR images encode the proposed draft preview only. Do not publish or promote them.
+
+## Local draft checks
+
+Use Node 24 with the repository browser dependencies. Run node review.test.mjs, node --test saved.test.mjs, node browser.test.mjs and node slot.test.mjs from this folder. UI checks intercept requests and supply local fixtures. No hosted payment proof is implied.
