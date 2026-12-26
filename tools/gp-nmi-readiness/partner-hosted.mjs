@@ -157,7 +157,7 @@ if (process.argv[1]===fileURLToPath(import.meta.url)) {
     console.log('PASS PR 237 partner format',result.after.commit,'4 routes, 8 screenshots');
     // A separate check after all original partner evidence is complete.
     const {heldScreens}=await import('./care/hosted.mjs');
-    await heldScreens(browser,result.after.commit,'partner-evidence');
+    await heldScreens(browser,result.after.commit,'partner-evidence',revision);
   } finally {
     await browser.close();
   }

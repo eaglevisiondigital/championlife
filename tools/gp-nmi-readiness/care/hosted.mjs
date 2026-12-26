@@ -2,12 +2,11 @@
 import assert from 'node:assert/strict';
 import {join} from 'node:path';
 import {writeFile} from 'node:fs/promises';
-import {revision} from '../partner-hosted.mjs';
 const origin='https://deploy-preview-237--championlifechurch.netlify.app';
 const paths=new Set(['/giving-care/','/giving-care','/giving-care/care.css','/giving-care/care.js',
   '/assets/images/logo-gold.png','/assets/js/supabase-config.js','/preview-status.json','/favicon.ico']);
 
-export async function heldScreens(browser,sha,output){
+export async function heldScreens(browser,sha,output,revision){
   const views=[];
   for(const width of [1366,360]){
     for(const role of ['donor','staff']){
