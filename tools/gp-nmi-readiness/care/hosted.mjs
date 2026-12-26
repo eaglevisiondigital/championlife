@@ -4,7 +4,7 @@ import {join} from 'node:path';
 import {writeFile} from 'node:fs/promises';
 const origin='https://deploy-preview-237--championlifechurch.netlify.app';
 const paths=new Set(['/giving-care/','/giving-care','/giving-care/care.css','/giving-care/care.js',
-  '/assets/images/logo-gold.png','/assets/js/supabase-config.js','/preview-status.json','/favicon.ico']);
+  '/assets/images/logo-gold.png','/assets/js/supabase-config.js','/preview-status.json']);
 
 export async function heldScreens(browser,sha,output,revision){
   const views=[];
@@ -17,7 +17,13 @@ export async function heldScreens(browser,sha,output,revision){
           const req=route.request(),u=new URL(req.url());
           if(req.method()==='GET' && u.origin===origin && paths.has(u.pathname) && !u.search)
             return route.continue();
-          unexpected.push(req.method());
+          // Same rule as the partner walk. Netlify may inject its feedback
+          // script. Never load it or classify it as a donor request.
+          const decoration=req.method()==='GET' && (u.href===origin+'/favicon.ico' ||
+            (req.resourceType()==='script' && (u.origin==='https://netlify.live' ||
+              (u.origin===origin && u.pathname.startsWith('/.netlify/')))));
+          if(!decoration)unexpected.push([req.method(),u.hostname,u.pathname.slice(0,80)]);
+          console.log('Blocked before network',u.hostname,u.pathname.slice(0,80),decoration);
           return route.abort();
         });
         await revision(page,sha,0);
