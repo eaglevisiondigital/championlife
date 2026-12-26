@@ -20,7 +20,8 @@ const order=process.argv.includes('--frozen-order')?JSON.parse(read('./nmi-order
 assert.equal(sha(JSON.stringify(order)),'4a8e006f7551234f2b04900676999c30424457302b5fc711df3e2b1a03a184de');
 assert.equal(merchant,'1376550');
 const tmp=mkdtempSync('/tmp/gp-late-');
-const concurrent=process.argv.includes('--concurrent');
+const rollback=process.argv.includes('--rollback');
+const concurrent=rollback||process.argv.includes('--concurrent');
 let db;
 async function attach(cluster){
   const client=await cluster.connect();
@@ -226,7 +227,7 @@ const state=()=>value(`select jsonb_build_array(
   (select count(*) from private.nmi_giving_attempts where organization_id=$1))`,[org]);
 
 // Both handlers verify their own signature and complete webhook_scope first.
-// Pause the winner inside the storage transaction until PostgreSQL confirms
+// Pause the first writer inside the storage transaction until PostgreSQL confirms
 // that the second connection is waiting on that transaction. An observer
 // reads the committed history through a third connection while they overlap.
 async function racePair(cluster,factory,initial){
@@ -234,6 +235,42 @@ async function racePair(cluster,factory,initial){
   assert.equal(new Set([db,...writers].map(c=>c.processID)).size,3);
   const stats={waits:0,exact:0,fresh:0,uncommittedHidden:0,oneLookup:0,duplicates:0,postRestart:0};
   const replay=[];
+  const survivors=[];
+  if(rollback)Object.assign(stats,{rolledBack:0,afterRollbackClean:0,survivorOnly:0,survivorAfterRestart:0});
+  async function history(){
+    const result={};
+    for(const table of ['private.nmi_giving_events','private.nmi_giving_attempts','private.payments_operations',
+      'private.nmi_giving_results','public.giving_audit']){
+      result[table]=await value("select jsonb_agg(t order by to_jsonb(t)::text) from "+table+" t where organization_id=$1",[org]);
+    }
+    return result;
+  }
+
+  // PostgreSQL's xmin identifies the transaction that actually wrote the row.
+  // Completion later updates the operation and attempt, but the event is immutable.
+  async function assertSurvivor(proof,afterCompletion){
+    const {id,digest,first,second}=proof;
+    assert.deepEqual(await rows(`select pg_xact_status($1::xid8) as lost,pg_xact_status($2::xid8) as won,
+      (select count(*)::int from private.nmi_giving_attempts where id=$3) as attempts,
+      (select count(*)::int from private.payments_operations where id=$3) as operations,
+      (select count(*)::int from private.nmi_giving_results where attempt_id=$3) as results`,
+      [first.xid,second.xid,first.lookup]),[{lost:'aborted',won:'committed',attempts:0,operations:0,results:0}]);
+    const matches=await rows(`select e.xmin::text as creator,p.xmin::text as operation_creator,
+        a.xmin::text as attempt_creator,a.id as lookup
+      from private.nmi_giving_events e join private.payments_operations p
+        on p.organization_id=e.organization_id and p.gateway_id=e.gateway_id and p.payload_digest=e.digest
+      join private.nmi_giving_attempts a on a.id=p.id and a.organization_id=e.organization_id
+      where e.gateway_id=$1 and e.event_id=$2 and e.digest=$3 and p.operation='transaction'`,
+      [gateway,id,digest]);
+    assert.equal(matches.length,1);
+    const winner=matches[0],xid=String(BigInt.asUintN(32,BigInt(second.xid)));
+    assert.equal(winner.creator,xid);
+    assert.equal(winner.lookup,second.lookup);
+    if(!afterCompletion){
+      assert.equal(winner.operation_creator,xid);
+      assert.equal(winner.attempt_creator,xid);
+    }
+  }
   for(const client of writers){
     await client.query("set role service_role;set lock_timeout='8s';set statement_timeout='12s'");
     assert.equal((await client.query("select current_user='service_role' and inet_server_addr() is null as ok")).rows[0].ok,true);
@@ -242,7 +279,9 @@ async function racePair(cluster,factory,initial){
     const before=await state();
     const [a,b]=stats.waits%4<2?writers:[writers[1],writers[0]];
     const staged=Promise.withResolvers(),unblock=Promise.withResolvers(),finish=Promise.withResolvers();
-    const traces=[[],[]];
+    const traces=[[],[]],pending=[];
+    const ready=Promise.withResolvers(),commit=Promise.withResolvers();
+    const previous=rollback?await history():null;
     function runner(client,i,request){
       const rpc=async(action,payload)=>{
         const invoke=async()=>(await client.query('select public.nmi_giving_service($1,$2,$3) as r',
@@ -254,14 +293,25 @@ async function racePair(cluster,factory,initial){
           // Park the duplicate after scope lookup but before storage.
           staged.resolve();
           await unblock.promise;
-          return invoke();
+          if(!rollback)return invoke();
         }
         await client.query('begin');
         try{
           const result=await invoke();
           assert(result.lookup_id && !result.financial_posting);
-          unblock.resolve();
-          await finish.promise;
+          if(rollback){
+            const {rows:[{xid}]}=await client.query('select pg_current_xact_id()::text as xid');
+            pending[i]={xid,lookup:result.lookup_id};
+          }
+          if(i===0){
+            unblock.resolve();
+            await finish.promise;
+            // Exercise the actual error path, including ROLLBACK, before any claim.
+            if(rollback)throw Error('Synthetic first-writer interruption');
+          }else{
+            ready.resolve();
+            await commit.promise;
+          }
           await client.query('commit');
           return result;
         }catch(e){
@@ -288,18 +338,47 @@ async function racePair(cluster,factory,initial){
       assert.deepEqual(await state(),before);
       assert.deepEqual(await snapshot(),initial);
       stats.uncommittedHidden++;
+      if(rollback){
+        finish.resolve();
+        await Promise.race([ready.promise,early(duplicate)]);
+        const lost=await original;
+        assert.equal(lost.status,409);
+        assert.deepEqual(await lost.json(),{accepted:false,retry_automatically:false});
+        assert.deepEqual(traces[0].map(c=>c.action),['webhook_scope','webhook']);
+        assert.notEqual(pending[0].xid,pending[1].xid);
+        assert.notEqual(pending[0].lookup,pending[1].lookup);
+        assert.deepEqual(await rows(`select pg_xact_status($1::xid8) as first,
+          pg_xact_status($2::xid8) as second`,pending.map(r=>r.xid)),
+          [{first:'aborted',second:'in progress'}]);
+        stats.rolledBack++;
+        // The waiting writer now has its own provisional event and lookup.
+        // Before it may commit, prove that the original history is still exact.
+        assert.deepEqual(await history(),previous);
+        assert.deepEqual(await snapshot(),initial);
+        stats.afterRollbackClean++;
+      }
     }finally{
       unblock.resolve();
       finish.resolve();
+      commit.resolve();
       await Promise.allSettled([original,duplicate]);
     }
-    const [res,copy]=await Promise.all([original,duplicate]);
+    const [first,second]=await Promise.all([original,duplicate]);
+    const res=rollback?second:first,trace=traces[rollback?1:0];
     assert.equal(res.status,200);
-    assert.equal(copy.status,200);
-    assert.deepEqual(await copy.json(),{accepted:true,duplicate:true});
-    assert.deepEqual(traces[1].map(c=>c.action),['webhook_scope','webhook']);
     assert.deepEqual(traces[0][1].payload,traces[1][1].payload);
-    assert.deepEqual(traces[1][1].result,{duplicate:true});
+    if(rollback){
+      const proof={id:event.event_id,digest:sha(JSON.stringify(event)),first:pending[0],second:pending[1]};
+      await assertSurvivor(proof,false);
+      survivors.push(proof);
+      stats.survivorOnly++;
+    }else{
+      assert.equal(second.status,200);
+      assert.deepEqual(await second.json(),{accepted:true,duplicate:true});
+      assert.deepEqual(traces[1].map(c=>c.action),['webhook_scope','webhook']);
+      assert.deepEqual(traces[1][1].result,{duplicate:true});
+      stats.duplicates++;
+    }
     const after=await state();
     for(const idx of [0,1,4])assert.equal(after[idx],before[idx]+1);
     assert.equal(after[2],before[2]);
@@ -308,21 +387,12 @@ async function racePair(cluster,factory,initial){
       join private.payments_operations p on p.id=a.id and p.gateway_id=e.gateway_id
       where e.gateway_id=$1 and e.event_id=$2 and p.payload_digest=e.digest and p.operation='transaction'
         and e.provider_reference=a.provider_reference`,[gateway,event.event_id]);
-    assert.deepEqual(row,[{digest:sha(JSON.stringify(event)),lookup:traces[0][1].result.lookup_id}]);
+    assert.deepEqual(row,[{digest:sha(JSON.stringify(event)),lookup:trace[1].result.lookup_id}]);
     stats.oneLookup++;
-    stats.duplicates++;
     replay.push(make);
-    return {res,trace:traces[0]};
+    return {res,trace};
   }
   async function restart(handle){
-    async function history(){
-      const result={};
-      for(const table of ['private.nmi_giving_events','private.nmi_giving_attempts','private.payments_operations',
-        'private.nmi_giving_results','public.giving_audit']){
-        result[table]=await value("select jsonb_agg(t order by to_jsonb(t)::text) from "+table+" t where organization_id=$1",[org]);
-      }
-      return result;
-    }
     const saved=await history();
     await cluster.restart();
     await attach(cluster);
@@ -338,7 +408,14 @@ async function racePair(cluster,factory,initial){
     }
     assert.deepEqual(await history(),saved);
     assert.deepEqual(await snapshot(),initial);
-    assert.deepEqual(stats,{waits:48,exact:24,fresh:24,uncommittedHidden:48,oneLookup:48,duplicates:48,postRestart:48});
+    for(const proof of survivors){
+      await assertSurvivor(proof,true);
+      stats.survivorAfterRestart++;
+    }
+    assert.deepEqual(stats,{waits:48,exact:24,fresh:24,uncommittedHidden:48,oneLookup:48,
+      duplicates:rollback?0:48,postRestart:48,...(rollback?{
+        rolledBack:48,afterRollbackClean:48,survivorOnly:48,survivorAfterRestart:48
+      }:{})});
   }
   return {pair,restart,stats};
 }

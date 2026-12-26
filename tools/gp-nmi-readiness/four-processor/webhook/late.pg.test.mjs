@@ -11,12 +11,15 @@ import {createWebhook,endpoint,signingBinding} from './receiver.mjs';
 
 const pg=createRequire(new URL('../../../backend-tests/package.json',import.meta.url))('pg');
 const routing=JSON.parse(readFileSync(process.argv[2],'utf8'));
+const rollback=process.argv[3]==='--rollback';
+assert.equal(process.argv.length,rollback?4:3,'Expected a routing map and optional --rollback');
 await verifyMap(routing);
 assert.equal(merchant,'1370202');
 const material=randomBytes(32).toString('hex');
 const sha=s=>createHash('sha256').update(s).digest('hex');
 const counts={recorded:0,duplicates:0,rejected:0,callbacks:0,restarts:0,afterRestart:0,outbound:0,
   waits:0,lateWaits:0,exactWaits:0,freshWaits:0};
+if(rollback)Object.assign(counts,{rolledBack:0,afterRollbackClean:0,survivorOnly:0,survivorAfterRestart:0});
 globalThis.fetch=globalThis.WebSocket=()=>{counts.outbound++;throw Error('Offline only')};
 
 // Seed historical links directly in the disposable database. A refund case
@@ -82,6 +85,8 @@ function signed(e,fault){
 
 async function deliver({db},build,expected,beforeCommit){
   const trace=[];
+  const interruption=new Error('Forced interruption after storage, before commit');
+  let rolledBack=false;
   let callbacks=0;
   const send=createWebhook({project,enabled:true,routing,
     readSecret:name=>name===signingBinding?material:null,
@@ -94,10 +99,12 @@ async function deliver({db},build,expected,beforeCommit){
         const {rows}=await db.query(sql,args);
         trace.push(rows[0].outcome);
         if(beforeCommit)await beforeCommit();
+        if(expected==='rolledBack')throw interruption;
         await db.query('commit');
         return rows;
       }catch(error){
-        await db.query('rollback');
+        const result=await db.query('rollback');
+        rolledBack=error===interruption && result.command==='ROLLBACK';
         throw error;
       }
     }
@@ -106,17 +113,39 @@ async function deliver({db},build,expected,beforeCommit){
   const invalid=expected==='rejected';
   assert.equal(callbacks,invalid?0:1);
   assert.deepEqual(trace,invalid?[]:[expected==='duplicates'?'duplicate':'recorded']);
-  assert.equal(res.status,invalid?400:200);
-  assert.deepEqual(await res.json(),invalid?{accepted:false}:{accepted:true,duplicate:expected==='duplicates'});
+  assert.equal(rolledBack,expected==='rolledBack');
+  assert.equal(res.status,invalid?400:rolledBack?503:200);
+  assert.deepEqual(await res.json(),invalid||rolledBack?{accepted:false}:{accepted:true,duplicate:expected==='duplicates'});
   counts[expected]++;
 }
 
-// Pause only after the winner has inserted the action and delivery, before
-// its COMMIT. Count a collision only when an independent session can see the
-// duplicate waiting on that exact backend and neither row is visible yet.
+// Only the fresh, disposable cluster is used, so all XIDs fit in one epoch.
+async function xid(client){
+  const {rows:[row]}=await client.query('select pg_current_xact_id()::text as id');
+  assert.match(row.id,/^[1-9]\d*$/);
+  return row.id;
+}
+
+async function verifySurvivor(observer,{id,aborted,survivor}){
+  const {rows}=await observer.query(`
+    select pg_xact_status($2::xid8) as first, pg_xact_status($3::xid8) as second,
+           a.xmin::text as action, d.xmin::text as delivery
+    from gp_split_test.webhook_deliveries d
+    join gp_split_test.webhook_actions a using(kind,tx)
+    where d.event_id=$1`,[id,aborted,survivor]);
+  assert.deepEqual(rows,[{first:'aborted',second:'committed',action:survivor,delivery:survivor}]);
+}
+
+// Both transactions run the real receiver statement. Pause the first after
+// both inserts and require an independent observer to see the other writer
+// waiting on its backend. In rollback mode pause the survivor too, so the
+// observer can inspect the gap after the first transaction aborts.
 async function race(observer,left,right,request,e,prior,original){
   const staged=Promise.withResolvers(),release=Promise.withResolvers();
-  const first=deliver(left,request,'recorded',()=>{
+  const resumed=Promise.withResolvers(),finish=Promise.withResolvers();
+  const evidence={id:e.event_id};
+  const first=deliver(left,request,rollback?'rolledBack':'recorded',async()=>{
+    if(rollback)evidence.aborted=await xid(left.db);
     staged.resolve();
     return release.promise;
   });
@@ -124,7 +153,11 @@ async function race(observer,left,right,request,e,prior,original){
   try{
     await Promise.race([staged.promise,first.then(()=>assert.fail('Expected open transaction'))]);
     const exact=counts.waits%2===0;
-    second=deliver(right,exact?request:signed(e),'duplicates');
+    second=deliver(right,exact?request:signed(e),rollback?'recorded':'duplicates',rollback?async()=>{
+      evidence.survivor=await xid(right.db);
+      resumed.resolve();
+      await finish.promise;
+    }:undefined);
     const deadline=Date.now()+5000;
     let finished=false;
     second.then(()=>{finished=true},()=>{finished=true});
@@ -141,9 +174,29 @@ async function race(observer,left,right,request,e,prior,original){
     assert(!finished,'Duplicate acknowledged before commit');
     counts.waits++;
     counts[exact?'exactWaits':'freshWaits']++;
+    if(rollback){
+      release.resolve();
+      await first;
+      await Promise.race([resumed.promise,second.then(()=>assert.fail('Expected paused survivor'))]);
+      assert.notEqual(evidence.aborted,evidence.survivor);
+      const {rows}=await observer.query(
+        'select pg_xact_status($1::xid8) as first,pg_xact_status($2::xid8) as second',
+        [evidence.aborted,evidence.survivor]);
+      assert.deepEqual(rows,[{first:'aborted',second:'in progress'}]);
+      assert.deepEqual(await observations(observer),prior);
+      assert.deepEqual(await baseline(observer),original);
+      assert(!finished,'Survivor acknowledged before commit');
+      counts.afterRollbackClean++;
+    }
   }finally{
     release.resolve();
+    finish.resolve();
     await Promise.all([first,second]);
+  }
+  if(rollback){
+    await verifySurvivor(observer,evidence);
+    counts.survivorOnly++;
+    return evidence;
   }
 }
 
@@ -207,7 +260,7 @@ await withCluster(async cluster=>{
       for(const k of ['code','currency','processor','mid','amount_minor'])assert.equal(p[k],leg[k]);
     }
   }
-  const cases=[],replays=[];
+  const cases=[],replays=[],writers=[];
   let inbox=await receiver(observer.host);
   const rival=await receiver(observer.host);
   assert.equal(new Set([observer.processID,inbox.db.processID,rival.db.processID]).size,3);
@@ -223,7 +276,8 @@ await withCluster(async cluster=>{
         }
         assert.deepEqual(await observations(observer),prior);
         if(kinds.length)held(prior,row,kinds);
-        await race(observer,inbox,rival,request,e,prior,original);
+        const proof=await race(observer,inbox,rival,request,e,prior,original);
+        if(rollback)writers.push(proof);
         if(kinds.length)counts.lateWaits++;
         kinds.push(kind);
         const saved=await observations(observer);
@@ -274,8 +328,16 @@ await withCluster(async cluster=>{
   assert.deepEqual(final,before);
   assert.deepEqual(await baseline(observer),original);
   for(const row of fixtures)held(final,row,['sale','refund','void']);
-  assert.deepEqual(counts,{recorded:96,duplicates:480,rejected:288,callbacks:576,restarts:1,afterRestart:96,outbound:0,
-    waits:96,lateWaits:64,exactWaits:48,freshWaits:48});
+  if(rollback){
+    assert.equal(new Set(writers.flatMap(w=>[w.aborted,w.survivor])).size,192);
+    for(const proof of writers){
+      await verifySurvivor(observer,proof);
+      counts.survivorAfterRestart++;
+    }
+  }
+  assert.deepEqual(counts,{recorded:96,duplicates:rollback?384:480,rejected:288,callbacks:576,restarts:1,afterRestart:96,outbound:0,
+    waits:96,lateWaits:64,exactWaits:48,freshWaits:48,
+    ...(rollback?{rolledBack:96,afterRollbackClean:96,survivorOnly:96,survivorAfterRestart:96}:{})});
   console.log(JSON.stringify({mode:'offline',merchant,cases,counts,actions:final.actions.length,
     deliveries:final.deliveries.length,originalPostings:original.postings.n,
     protectedTables:13,historyUnchanged:true,receiptsInScope:false},null,2));

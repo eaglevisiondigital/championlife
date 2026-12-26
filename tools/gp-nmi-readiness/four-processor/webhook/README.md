@@ -116,3 +116,26 @@ linked by its digest. The lookup completion is synthetic. For 1370202 the
 effect is one linked action in adjustment review. A distinct event ID can
 create an audit row on 1370202 or a separate lookup on 1376550. Neither path
 may change financial records on these fixtures.
+
+### First delivery rolls back
+
+Run these two cases in the same offline environment to force a rollback
+after the first insert and before any handler acknowledges the event.
+
+```sh
+node late.pg.test.mjs "$PRIVATE_MAP" --rollback
+node ../../late-signed.test.mjs --concurrent --rollback
+```
+
+An observer confirms the second transaction is blocked on the first. The
+first writer rolls back. The observer checks the transaction states with
+pg_xact_status while the survivor is paused before commit. All visible
+records must still match the prior history.
+
+Once the survivor commits, the tests match the event and its related rows
+to the survivor's transaction ID using xmin. The split test checks both the
+action and delivery. The 1376550 test checks the event, operation and attempt
+before the synthetic lookup completes. Completion changes the operation
+and attempt, so after restart the test checks the immutable event owner,
+the surviving lookup ID and the absence of the aborted lookup. Replaying
+each delivery after restart must leave the stored records unchanged.
