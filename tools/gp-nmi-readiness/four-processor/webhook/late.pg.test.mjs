@@ -6,13 +6,15 @@ import {readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import {setTimeout as delay} from 'node:timers/promises';
 import {withCluster} from '../checkout/recurring.cluster.mjs';
+import {interrupt} from '../checkout/paired-fixture.mjs';
 import {checkoutPlan,exampleLines,merchant,project,verifyMap} from '../plan.mjs';
 import {createWebhook,endpoint,signingBinding} from './receiver.mjs';
 
 const pg=createRequire(new URL('../../../backend-tests/package.json',import.meta.url))('pg');
 const routing=JSON.parse(readFileSync(process.argv[2],'utf8'));
 const rollback=process.argv[3]==='--rollback';
-assert.equal(process.argv.length,rollback?4:3,'Expected a routing map and optional --rollback');
+const lostAck=process.argv[3]==='--lost-ack';
+assert.equal(process.argv.length,rollback||lostAck?4:3,'Expected a routing map and optional --rollback or --lost-ack');
 await verifyMap(routing);
 assert.equal(merchant,'1370202');
 const material=randomBytes(32).toString('hex');
@@ -20,6 +22,7 @@ const sha=s=>createHash('sha256').update(s).digest('hex');
 const counts={recorded:0,duplicates:0,rejected:0,callbacks:0,restarts:0,afterRestart:0,outbound:0,
   waits:0,lateWaits:0,exactWaits:0,freshWaits:0};
 if(rollback)Object.assign(counts,{rolledBack:0,afterRollbackClean:0,survivorOnly:0,survivorAfterRestart:0});
+if(lostAck)Object.assign(counts,{lostAck:0,firstOnly:0,waiterUnchanged:0,firstAfterRestart:0});
 globalThis.fetch=globalThis.WebSocket=()=>{counts.outbound++;throw Error('Offline only')};
 
 // Seed historical links directly in the disposable database. A refund case
@@ -86,7 +89,7 @@ function signed(e,fault){
 async function deliver({db},build,expected,beforeCommit){
   const trace=[];
   const interruption=new Error('Forced interruption after storage, before commit');
-  let rolledBack=false;
+  let rolledBack=false,unacknowledged=false;
   let callbacks=0;
   const send=createWebhook({project,enabled:true,routing,
     readSecret:name=>name===signingBinding?material:null,
@@ -100,9 +103,15 @@ async function deliver({db},build,expected,beforeCommit){
         trace.push(rows[0].outcome);
         if(beforeCommit)await beforeCommit();
         if(expected==='rolledBack')throw interruption;
+        if(expected==='lostAck'){
+          // The hook independently verified COMMIT and closed the socket.
+          unacknowledged=true;
+          throw Error('Commit reply lost');
+        }
         await db.query('commit');
         return rows;
       }catch(error){
+        if(expected==='lostAck')throw error;
         const result=await db.query('rollback');
         rolledBack=error===interruption && result.command==='ROLLBACK';
         throw error;
@@ -114,8 +123,9 @@ async function deliver({db},build,expected,beforeCommit){
   assert.equal(callbacks,invalid?0:1);
   assert.deepEqual(trace,invalid?[]:[expected==='duplicates'?'duplicate':'recorded']);
   assert.equal(rolledBack,expected==='rolledBack');
-  assert.equal(res.status,invalid?400:rolledBack?503:200);
-  assert.deepEqual(await res.json(),invalid||rolledBack?{accepted:false}:{accepted:true,duplicate:expected==='duplicates'});
+  assert.equal(unacknowledged,expected==='lostAck');
+  assert.equal(res.status,invalid?400:rolledBack||unacknowledged?503:200);
+  assert.deepEqual(await res.json(),invalid||rolledBack||unacknowledged?{accepted:false}:{accepted:true,duplicate:expected==='duplicates'});
   counts[expected]++;
 }
 
@@ -136,6 +146,16 @@ async function verifySurvivor(observer,{id,aborted,survivor}){
   assert.deepEqual(rows,[{first:'aborted',second:'committed',action:survivor,delivery:survivor}]);
 }
 
+async function verifyFirst(observer,{id,writer,waiter},pending=false){
+  const {rows}=await observer.query(`
+    select pg_xact_status($2::xid8) as first, pg_xact_status($3::xid8) as second,
+           a.xmin::text as action, d.xmin::text as delivery
+    from gp_split_test.webhook_deliveries d
+    join gp_split_test.webhook_actions a using(kind,tx)
+    where d.event_id=$1`,[id,writer,waiter]);
+  assert.deepEqual(rows,[{first:'committed',second:pending?'in progress':'committed',action:writer,delivery:writer}]);
+}
+
 // Both transactions run the real receiver statement. Pause the first after
 // both inserts and require an independent observer to see the other writer
 // waiting on its backend. In rollback mode pause the survivor too, so the
@@ -144,17 +164,20 @@ async function race(observer,left,right,request,e,prior,original){
   const staged=Promise.withResolvers(),release=Promise.withResolvers();
   const resumed=Promise.withResolvers(),finish=Promise.withResolvers();
   const evidence={id:e.event_id};
-  const first=deliver(left,request,rollback?'rolledBack':'recorded',async()=>{
+  const first=deliver(left,request,rollback?'rolledBack':lostAck?'lostAck':'recorded',async()=>{
     if(rollback)evidence.aborted=await xid(left.db);
+    if(lostAck)evidence.writer=await xid(left.db);
     staged.resolve();
-    return release.promise;
+    await release.promise;
+    if(lostAck)assert.equal(await interrupt(left.db,observer,evidence.writer,true),0);
   });
-  let second;
+  let second,firstOnly;
   try{
     await Promise.race([staged.promise,first.then(()=>assert.fail('Expected open transaction'))]);
     const exact=counts.waits%2===0;
-    second=deliver(right,exact?request:signed(e),rollback?'recorded':'duplicates',rollback?async()=>{
-      evidence.survivor=await xid(right.db);
+    second=deliver(right,exact?request:signed(e),rollback?'recorded':'duplicates',rollback||lostAck?async()=>{
+      if(rollback)evidence.survivor=await xid(right.db);
+      else evidence.waiter=await xid(right.db);
       resumed.resolve();
       await finish.promise;
     }:undefined);
@@ -174,7 +197,19 @@ async function race(observer,left,right,request,e,prior,original){
     assert(!finished,'Duplicate acknowledged before commit');
     counts.waits++;
     counts[exact?'exactWaits':'freshWaits']++;
-    if(rollback){
+    if(lostAck){
+      release.resolve();
+      await first;
+      await Promise.race([resumed.promise,second.then(()=>assert.fail('Expected paused duplicate'))]);
+      assert.notEqual(evidence.writer,evidence.waiter);
+      await verifyFirst(observer,evidence,true);
+      firstOnly=await observations(observer);
+      assert.equal(firstOnly.actions.length,prior.actions.length+1);
+      assert.equal(firstOnly.deliveries.length,prior.deliveries.length+1);
+      assert.deepEqual(await baseline(observer),original);
+      assert(!finished,'Duplicate committed before inspection');
+      counts.firstOnly++;
+    }else if(rollback){
       release.resolve();
       await first;
       await Promise.race([resumed.promise,second.then(()=>assert.fail('Expected paused survivor'))]);
@@ -192,6 +227,13 @@ async function race(observer,left,right,request,e,prior,original){
     release.resolve();
     finish.resolve();
     await Promise.all([first,second]);
+  }
+  if(lostAck){
+    await verifyFirst(observer,evidence);
+    assert.deepEqual(await observations(observer),firstOnly);
+    assert.deepEqual(await baseline(observer),original);
+    counts.waiterUnchanged++;
+    return evidence;
   }
   if(rollback){
     await verifySurvivor(observer,evidence);
@@ -276,8 +318,15 @@ await withCluster(async cluster=>{
         }
         assert.deepEqual(await observations(observer),prior);
         if(kinds.length)held(prior,row,kinds);
-        const proof=await race(observer,inbox,rival,request,e,prior,original);
-        if(rollback)writers.push(proof);
+        // A lost reply consumes one disposable connection. Later deliveries
+        // use the ordinary isolated receiver and never reuse this writer.
+        const firstWriter=lostAck?await receiver(observer.host):inbox;
+        try{
+          const proof=await race(observer,firstWriter,rival,request,e,prior,original);
+          if(rollback||lostAck)writers.push(proof);
+        }finally{
+          if(lostAck&&!firstWriter.db.connection.stream.destroyed)await firstWriter.close();
+        }
         if(kinds.length)counts.lateWaits++;
         kinds.push(kind);
         const saved=await observations(observer);
@@ -335,8 +384,16 @@ await withCluster(async cluster=>{
       counts.survivorAfterRestart++;
     }
   }
-  assert.deepEqual(counts,{recorded:96,duplicates:rollback?384:480,rejected:288,callbacks:576,restarts:1,afterRestart:96,outbound:0,
+  if(lostAck){
+    assert.equal(new Set(writers.flatMap(w=>[w.writer,w.waiter])).size,192);
+    for(const proof of writers){
+      await verifyFirst(observer,proof);
+      counts.firstAfterRestart++;
+    }
+  }
+  assert.deepEqual(counts,{recorded:lostAck?0:96,duplicates:rollback?384:480,rejected:288,callbacks:576,restarts:1,afterRestart:96,outbound:0,
     waits:96,lateWaits:64,exactWaits:48,freshWaits:48,
+    ...(lostAck?{lostAck:96,firstOnly:96,waiterUnchanged:96,firstAfterRestart:96}:{}),
     ...(rollback?{rolledBack:96,afterRollbackClean:96,survivorOnly:96,survivorAfterRestart:96}:{})});
   console.log(JSON.stringify({mode:'offline',merchant,cases,counts,actions:final.actions.length,
     deliveries:final.deliveries.length,originalPostings:original.postings.n,

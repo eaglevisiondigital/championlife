@@ -139,3 +139,24 @@ before the synthetic lookup completes. Completion changes the operation
 and attempt, so after restart the test checks the immutable event owner,
 the surviving lookup ID and the absence of the aborted lookup. Replaying
 each delivery after restart must leave the stored records unchanged.
+
+### First delivery commits and loses its reply
+
+Run against disposable local fixtures only.
+
+```sh
+node late.pg.test.mjs "$PRIVATE_MAP" --lost-ack
+node ../../late-signed.test.mjs --concurrent --lost-ack
+```
+
+The first writer stops reading before COMMIT. An observer confirms the
+transaction committed while the client has received no command completion.
+The socket closes before the client can read the reply. The observer checks
+ownership before the waiting duplicate commits, after it commits and after
+restart and replay. The first writer must own the sole effect throughout.
+
+On the 1376550 fixture, each original event has one prepared lookup. The
+first handler lost the reply and the duplicate has no new lookup to claim.
+These checks prove storage and duplicate handling only. The lookups remain
+unclaimed. This test does not establish recovery, settlement or delivery
+from the gateway.

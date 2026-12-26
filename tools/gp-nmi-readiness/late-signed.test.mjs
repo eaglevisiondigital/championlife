@@ -6,6 +6,7 @@ import {mkdirSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import {dirname,join} from 'node:path';
 import {pathToFileURL} from 'node:url';
+import {interrupt} from './four-processor/checkout/paired-fixture.mjs';
 import {withCluster} from './four-processor/checkout/recurring.cluster.mjs';
 import {bundle} from './edge-package.mjs';
 import {organization as org,form,gateway,merchant,pin} from './edge/runtime.mjs';
@@ -21,7 +22,9 @@ assert.equal(sha(JSON.stringify(order)),'4a8e006f7551234f2b04900676999c304244573
 assert.equal(merchant,'1376550');
 const tmp=mkdtempSync('/tmp/gp-late-');
 const rollback=process.argv.includes('--rollback');
-const concurrent=rollback||process.argv.includes('--concurrent');
+const lostAck=process.argv.includes('--lost-ack');
+assert(!(lostAck && rollback),'Select one interruption mode');
+const concurrent=rollback||lostAck||process.argv.includes('--concurrent');
 let db;
 async function attach(cluster){
   const client=await cluster.connect();
@@ -235,7 +238,8 @@ async function racePair(cluster,factory,initial){
   assert.equal(new Set([db,...writers].map(c=>c.processID)).size,3);
   const stats={waits:0,exact:0,fresh:0,uncommittedHidden:0,oneLookup:0,duplicates:0,postRestart:0};
   const replay=[];
-  const survivors=[];
+  const survivors=[],committed=[];
+  if(lostAck)Object.assign(stats,{lostAck:0,firstOnly:0,waiterUnchanged:0,firstAfterRestart:0});
   if(rollback)Object.assign(stats,{rolledBack:0,afterRollbackClean:0,survivorOnly:0,survivorAfterRestart:0});
   async function history(){
     const result={};
@@ -271,10 +275,29 @@ async function racePair(cluster,factory,initial){
       assert.equal(winner.attempt_creator,xid);
     }
   }
-  for(const client of writers){
+  // The first writer, not the successful HTTP responder, must own all three
+  // rows. Keep this lookup prepared throughout. No synthetic completion or
+  // subsequent verification claim should conceal a missing acknowledgment.
+  async function onlyFirst(proof,waiting){
+    const {id,digest,writer,waiter}=proof;
+    const xid=String(BigInt.asUintN(32,BigInt(writer.xid)));
+    const matches=await rows(`select pg_xact_status($4::xid8) as first,pg_xact_status($5::xid8) as second,
+        e.xmin::text as event_writer,p.xmin::text as operation_writer,a.xmin::text as attempt_writer,
+        a.id as lookup,a.state,a.session_id
+      from private.nmi_giving_events e join private.payments_operations p
+        on p.organization_id=e.organization_id and p.gateway_id=e.gateway_id and p.payload_digest=e.digest
+      join private.nmi_giving_attempts a on a.id=p.id and a.organization_id=e.organization_id
+      where e.gateway_id=$1 and e.event_id=$2 and e.digest=$3 and p.operation='transaction'
+        and e.provider_reference=a.provider_reference`,[gateway,id,digest,writer.xid,waiter.xid]);
+    assert.deepEqual(matches,[{first:'committed',second:waiting?'in progress':'committed',
+      event_writer:xid,operation_writer:xid,attempt_writer:xid,lookup:writer.lookup,
+      state:'prepared',session_id:writer.session}]);
+  }
+  async function configure(client){
     await client.query("set role service_role;set lock_timeout='8s';set statement_timeout='12s'");
     assert.equal((await client.query("select current_user='service_role' and inet_server_addr() is null as ok")).rows[0].ok,true);
   }
+  for(const client of writers)await configure(client);
   async function pair(make,event,fresh){
     const before=await state();
     const [a,b]=stats.waits%4<2?writers:[writers[1],writers[0]];
@@ -282,6 +305,7 @@ async function racePair(cluster,factory,initial){
     const traces=[[],[]],pending=[];
     const ready=Promise.withResolvers(),commit=Promise.withResolvers();
     const previous=rollback?await history():null;
+    let proof,afterFirst,ackLost=false;
     function runner(client,i,request){
       const rpc=async(action,payload)=>{
         const invoke=async()=>(await client.query('select public.nmi_giving_service($1,$2,$3) as r',
@@ -293,21 +317,27 @@ async function racePair(cluster,factory,initial){
           // Park the duplicate after scope lookup but before storage.
           staged.resolve();
           await unblock.promise;
-          if(!rollback)return invoke();
+          if(!rollback&&!lostAck)return invoke();
         }
         await client.query('begin');
         try{
           const result=await invoke();
-          assert(result.lookup_id && !result.financial_posting);
-          if(rollback){
+          if(lostAck&&i===1)assert.deepEqual(result,{duplicate:true});
+          else assert(result.lookup_id && !result.financial_posting);
+          if(rollback||lostAck){
             const {rows:[{xid}]}=await client.query('select pg_current_xact_id()::text as xid');
-            pending[i]={xid,lookup:result.lookup_id};
+            pending[i]={xid,lookup:result.lookup_id,session:result.session_id};
           }
           if(i===0){
             unblock.resolve();
             await finish.promise;
             // Exercise the actual error path, including ROLLBACK, before any claim.
             if(rollback)throw Error('Synthetic first-writer interruption');
+            if(lostAck){
+              assert.equal(await interrupt(client,db,pending[0].xid,true),0);
+              ackLost=true;
+              throw Error('Lost local COMMIT acknowledgment');
+            }
           }else{
             ready.resolve();
             await commit.promise;
@@ -315,7 +345,7 @@ async function racePair(cluster,factory,initial){
           await client.query('commit');
           return result;
         }catch(e){
-          await client.query('rollback');
+          if(!client.connection.stream.destroyed)await client.query('rollback');
           throw e;
         }
       };
@@ -338,7 +368,7 @@ async function racePair(cluster,factory,initial){
       assert.deepEqual(await state(),before);
       assert.deepEqual(await snapshot(),initial);
       stats.uncommittedHidden++;
-      if(rollback){
+      if(rollback||lostAck){
         finish.resolve();
         await Promise.race([ready.promise,early(duplicate)]);
         const lost=await original;
@@ -346,16 +376,23 @@ async function racePair(cluster,factory,initial){
         assert.deepEqual(await lost.json(),{accepted:false,retry_automatically:false});
         assert.deepEqual(traces[0].map(c=>c.action),['webhook_scope','webhook']);
         assert.notEqual(pending[0].xid,pending[1].xid);
-        assert.notEqual(pending[0].lookup,pending[1].lookup);
-        assert.deepEqual(await rows(`select pg_xact_status($1::xid8) as first,
-          pg_xact_status($2::xid8) as second`,pending.map(r=>r.xid)),
-          [{first:'aborted',second:'in progress'}]);
-        stats.rolledBack++;
-        // The waiting writer now has its own provisional event and lookup.
-        // Before it may commit, prove that the original history is still exact.
-        assert.deepEqual(await history(),previous);
+        if(lostAck){
+          assert(ackLost && a.connection.stream.destroyed);
+          assert.equal(pending[1].lookup,undefined);
+          proof={id:event.event_id,digest:sha(JSON.stringify(event)),writer:pending[0],waiter:pending[1]};
+          await onlyFirst(proof,true);
+          afterFirst=await history();
+          stats.lostAck++;
+        }else{
+          assert.notEqual(pending[0].lookup,pending[1].lookup);
+          assert.deepEqual(await rows(`select pg_xact_status($1::xid8) as first,
+            pg_xact_status($2::xid8) as second`,pending.map(r=>r.xid)),
+            [{first:'aborted',second:'in progress'}]);
+          stats.rolledBack++;
+          assert.deepEqual(await history(),previous);
+          stats.afterRollbackClean++;
+        }
         assert.deepEqual(await snapshot(),initial);
-        stats.afterRollbackClean++;
       }
     }finally{
       unblock.resolve();
@@ -365,7 +402,7 @@ async function racePair(cluster,factory,initial){
     }
     const [first,second]=await Promise.all([original,duplicate]);
     const res=rollback?second:first,trace=traces[rollback?1:0];
-    assert.equal(res.status,200);
+    assert.equal(res.status,lostAck?409:200);
     assert.deepEqual(traces[0][1].payload,traces[1][1].payload);
     if(rollback){
       const proof={id:event.event_id,digest:sha(JSON.stringify(event)),first:pending[0],second:pending[1]};
@@ -377,6 +414,17 @@ async function racePair(cluster,factory,initial){
       assert.deepEqual(await second.json(),{accepted:true,duplicate:true});
       assert.deepEqual(traces[1].map(c=>c.action),['webhook_scope','webhook']);
       assert.deepEqual(traces[1][1].result,{duplicate:true});
+      if(lostAck){
+        await onlyFirst(proof,false);
+        stats.firstOnly++;
+        assert.deepEqual(await history(),afterFirst);
+        assert.deepEqual(await snapshot(),initial);
+        stats.waiterUnchanged++;
+        committed.push(proof);
+        const replacement=await cluster.connect();
+        await configure(replacement);
+        writers[writers.indexOf(a)]=replacement;
+      }
       stats.duplicates++;
     }
     const after=await state();
@@ -387,10 +435,10 @@ async function racePair(cluster,factory,initial){
       join private.payments_operations p on p.id=a.id and p.gateway_id=e.gateway_id
       where e.gateway_id=$1 and e.event_id=$2 and p.payload_digest=e.digest and p.operation='transaction'
         and e.provider_reference=a.provider_reference`,[gateway,event.event_id]);
-    assert.deepEqual(row,[{digest:sha(JSON.stringify(event)),lookup:trace[1].result.lookup_id}]);
+    assert.deepEqual(row,[{digest:sha(JSON.stringify(event)),lookup:lostAck?proof.writer.lookup:trace[1].result.lookup_id}]);
     stats.oneLookup++;
     replay.push(make);
-    return {res,trace};
+    return {res,trace,ownerSession:proof?.writer.session};
   }
   async function restart(handle){
     const saved=await history();
@@ -412,10 +460,14 @@ async function racePair(cluster,factory,initial){
       await assertSurvivor(proof,true);
       stats.survivorAfterRestart++;
     }
+    for(const proof of committed){
+      await onlyFirst(proof,false);
+      stats.firstAfterRestart++;
+    }
     assert.deepEqual(stats,{waits:48,exact:24,fresh:24,uncommittedHidden:48,oneLookup:48,
       duplicates:rollback?0:48,postRestart:48,...(rollback?{
         rolledBack:48,afterRollbackClean:48,survivorOnly:48,survivorAfterRestart:48
-      }:{})});
+      }:lostAck?{lostAck:48,firstOnly:48,waiterUnchanged:48,firstAfterRestart:48}:{})});
   }
   return {pair,restart,stats};
 }
@@ -451,22 +503,29 @@ async function run(cluster){
     for(const alias of [false,true]){
       const notice=alias?{...event,event_id:randomUUID()}:event;
       const make=packet(notice),prior=calls.length;
-      const {res,trace}=races?await races.pair(make,notice,alias):
+      const {res,trace,ownerSession}=races?await races.pair(make,notice,alias):
         {res:await handle(make()),trace:calls.slice(prior)};
-      assert.equal(res.status,200);
-      assert.deepEqual(await res.json(),{accepted:true,duplicate:false});
-      assert.deepEqual(trace.map(c=>c.action),['webhook_scope','webhook','claim']);
-      const {lookup_id:lookup,session_id,financial_posting}=trace[1].result;
-      assert.equal(session_id,f.sid);
-      assert.equal(financial_posting,false);
       assert.equal(trace[1].payload.digest,sha(JSON.stringify(notice)));
-      assert.equal(trace[2].payload.id,lookup);
       counts.events++;
       counts.lookups++;
       await same();
-      const result=kind==='sale'?(alias?'settled':'captured'):(kind==='refund'?'refunded':'voided');
-      await observe(f,lookup,result);
-      await same();
+      if(lostAck){
+        // Neither handler received a new lookup to claim. Read-back alone
+        // must prove durability, including while the lookup is still pending.
+        assert.equal(ownerSession,f.sid);
+        assert.equal(trace[1].result,undefined);
+      }else{
+        assert.equal(res.status,200);
+        assert.deepEqual(await res.json(),{accepted:true,duplicate:false});
+        assert.deepEqual(trace.map(c=>c.action),['webhook_scope','webhook','claim']);
+        const {lookup_id:lookup,session_id,financial_posting}=trace[1].result;
+        assert.equal(session_id,f.sid);
+        assert.equal(financial_posting,false);
+        assert.equal(trace[2].payload.id,lookup);
+        const result=kind==='sale'?(alias?'settled':'captured'):(kind==='refund'?'refunded':'voided');
+        await observe(f,lookup,result);
+        await same();
+      }
       const stored=await state();
       for(const duplicate of [make,packet(notice)]){
         const start=calls.length;
@@ -486,8 +545,9 @@ async function run(cluster){
   assert.equal(counts.outbound,0);
   assert.deepEqual(await controls(),[false,false,false,false]);
   const [events,lookups,results]=await state();
-  assert.deepEqual([events,lookups,results],[48,48,48]);
-  assert.deepEqual(counts,{outbound:0,events:48,duplicates:96,rejected:120,lookups:48,completions:48,guards:16,comparisons:216});
+  assert.deepEqual([events,lookups,results],[48,48,lostAck?0:48]);
+  assert.deepEqual(counts,{outbound:0,events:48,duplicates:96,rejected:120,lookups:48,
+    completions:lostAck?0:48,guards:lostAck?0:16,comparisons:lostAck?168:216});
   console.log(JSON.stringify({mode:'offline',merchant,cases,counts,races:races?.stats,held:true,historyUnchanged:true,
     originalReceipts:4,corrections:4,voidReceipts:0,voidPostings:0},null,2));
 }
