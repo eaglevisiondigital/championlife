@@ -37,3 +37,9 @@ The old /q/ and /q/sowgo/ entry paths display the tagged one-time code. The old 
 Run `node qr-artwork.mjs` to compare the three SVGs with the deterministic generator. Use `node qr-artwork.mjs --write` only to regenerate the review artwork. The code uses the repository's QR generator at version 6, correction level M, with a four-module white border and an integer pixel grid at 784, 196, 147 and 98 pixels.
 
 Run `node qr.test.mjs` from this directory with Chromium, the repo Playwright dependencies, Python 3, Pillow, zxing-cpp and the system libzbar library. Set QUICK_EVIDENCE to a private output directory to retain screenshots. All requests stay in local fixtures. The test uses independent URL expectations, rejects missing, duplicate and mismatched results from either reader, and checks six full screens, six display crops, three compact crops, 18 standalone artwork renders and two legacy aliases. The checks establish decoding only. A working destination requires separate hosted evidence.
+
+## Hosted preview proof
+
+Draft #268 keeps the ordinary Classroom local build and browser walk. The hosted stage requires Netlify's success status and immutable preview for the exact head. On this branch alone, it verifies that Classroom and family pages remain absent on both origins. A change to their source, the shared builder or the pinned parent stops the check for review.
+
+The six public checks open Watch and app layouts for the three stream tags. They decode each displayed QR in Chromium using ZXing and ZBar, verify the exact TEST destination and open that URL read-only. Only pinned static GETs are allowed. The report records source and destination request IDs and the workflow saves screenshots. No payment controls are exercised. Run `node hosted.test.mjs` with the QR test prerequisites for offline contract checks. A local fixture result provides no evidence of a hosted deployment.

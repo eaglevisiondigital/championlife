@@ -105,6 +105,10 @@ jobs:
           done
           echo 'Netlify did not provide a ready Deploy Preview for this commit.' >&2
           exit 1
+      - uses: actions/setup-python@v5
+        if: github.event.pull_request.number == 268 && github.head_ref == 'codex/gp-quick-give-1376550-draft-20261226'
+        with:
+          python-version: '3.12'
       - name: Verify the deployed surface after the complete local classroom walk
         env:
           CLASSROOM_PREVIEW_URL: ${{ steps.preview.outputs.url }}
@@ -118,6 +122,16 @@ jobs:
             # Only the dedicated giving site is published here. Fail on any
             # classroom change or exposure, including on the immutable URL.
             node tools/gp-nmi-readiness/check-site-isolation.mjs
+          elif [[ "$PREVIEW_PR" == 268 && "$GITHUB_HEAD_REF" == codex/gp-quick-give-1376550-draft-20261226 ]]; then
+            # Keep the full local Classroom walk. Its files must be absent
+            # from both public origins of the held Soul Fuel build.
+            zbar=libzbar0
+            if apt-cache show libzbar0t64 2>/dev/null | grep -q '^Package: libzbar0t64'; then
+              zbar=libzbar0t64
+            fi
+            sudo apt-get install -y --no-install-recommends "$zbar"
+            python3 -m pip install --only-binary=:all: Pillow==11.3.0 zxing-cpp==2.3.0
+            node tools/gp-nmi-readiness/quick/hosted.mjs
           else
             node tools/backend-tests/classroom-checkin-preview.browser.mjs
           fi
@@ -129,6 +143,7 @@ jobs:
           path: |
             ${{ runner.temp }}/classroom-*.json
             ${{ runner.temp }}/classroom-*.pdf
+            ${{ runner.temp }}/soul-fuel/*.png
       - name: Require the local browser run to pass
         if: always() && steps.local-browser.outcome == 'failure'
         run: exit 1
