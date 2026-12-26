@@ -122,7 +122,10 @@ export async function walk(browser,out){
           assert.equal(await page.locator('#destination').innerText(),fund+' · '+code);
           assert.match(await page.locator('.hold').innerText(),/Checkout held/i);
           assert.equal(await page.locator('form,iframe,input[type=password]').count(),0);
-          assert.equal(await page.locator('#scan').evaluate(a=>a.href),expected);
+          for(const id of ['#scan','#share'])assert.equal(await page.locator(id).evaluate(a=>a.href),expected);
+          assert.equal(await page.getAttribute('#qrLink','href'),'/q/'+art);
+          assert.equal(await page.locator('#ongoing').isVisible(),code==='21132');
+          assert.equal(await page.locator('#monthly').isChecked(),false);
           assert.equal(await page.getAttribute('#qr','src'),'/q/'+art);
           assert(await page.locator('#qr').evaluate(q=>q.complete&&q.naturalWidth===784));
           assert.deepEqual(blocked,[]);
@@ -139,7 +142,7 @@ export async function walk(browser,out){
         assert.deepEqual(decoded.zbar,[expected]);
         await open(decoded.zxing[0],'web');
         await page.screenshot({path:join(out,name+'-landed.png'),fullPage:true});
-        results.push({source,view,fund,code,landed:expected,ids,decoded,held:true});
+        results.push({source,view,fund,code,landed:expected,ids,decoded,monthlyConsentShown:code==='21132',consentChecked:false,held:true});
         console.log('PASS Soul Fuel QR',view,code,ids.join(' '),expected);
       }finally{await page.close();}
     }
