@@ -155,8 +155,27 @@ The socket closes before the client can read the reply. The observer checks
 ownership before the waiting duplicate commits, after it commits and after
 restart and replay. The first writer must own the sole effect throughout.
 
-On the 1376550 fixture, each original event has one prepared lookup. The
-first handler lost the reply and the duplicate has no new lookup to claim.
-These checks prove storage and duplicate handling only. The lookups remain
-unclaimed. This test does not establish recovery, settlement or delivery
-from the gateway.
+For 1376550, [the TEST-only candidate](../../recover-late-lookups.sql)
+checks the duplicate under the service's organization lock. The original
+event keeps its writer and digest. A matching, unleased lookup can finish
+locally only when the parent and the full refund or void are already
+recorded, and the ledger agrees. The lookup and operation keep their IDs.
+The resolving transaction writes one `nmi.operation.late_resolved` audit
+with `authoritative:false`. It cannot write a gateway result, book a gift,
+send a receipt or dispatch a payment. Mismatched or ambiguous evidence
+leaves the task for review.
+
+Run the upgrade case to recover a pre-existing backlog after restart.
+
+```sh
+node ../../late-signed.test.mjs --lost-ack --upgrade
+```
+
+This begins with the old handler, restarts PostgreSQL with 48 prepared
+lookups and tests the candidate's one-time drain, including rollback of
+the entire installation. The normal lost-reply case instead resolves each
+task on the waiting duplicate. Both cases check the same event, lookup,
+audit and financial history through two restart replays. There is no
+background scheduler. A future loss without a second delivery after
+installation would need the private owner drain. Neither case establishes
+gateway delivery or settlement. The candidate stays offline until reviewed.

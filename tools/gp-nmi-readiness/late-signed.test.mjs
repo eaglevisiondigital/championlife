@@ -23,6 +23,9 @@ assert.equal(merchant,'1376550');
 const tmp=mkdtempSync('/tmp/gp-late-');
 const rollback=process.argv.includes('--rollback');
 const lostAck=process.argv.includes('--lost-ack');
+const upgrade=process.argv.includes('--upgrade');
+assert(!upgrade || lostAck,'Upgrade uses the pre-fix lost-ack fixture');
+const recoverySQL=()=>read('recover-late-lookups.sql');
 assert(!(lostAck && rollback),'Select one interruption mode');
 const concurrent=rollback||lostAck||process.argv.includes('--concurrent');
 let db;
@@ -57,6 +60,7 @@ async function setup(){
   `);
   for(const file of ['stage-test','late-webhook','test-bindings','shared-test','test-currencies',
     'monthly','orders','refund-receipt'])await db.exec(read(file+'.sql'));
+  if(lostAck && !upgrade)await db.exec(recoverySQL());
   // Seed a historical TEST account in the local database only. Ingress needs
   // a previously verified account. It does not need a payable route or keys.
   await rows('update private.payments_nmi_accounts set last_verified_at=now() where organization_id=$1 and gateway_id=$2',[org,gateway]);
@@ -107,7 +111,7 @@ async function seed(currency,processor,terminal){
 async function snapshot(){
   const result={};
   for(const table of ['public.giving_sessions','public.giving_session_lines','public.giving_transaction_legs',
-    'public.giving_refunds','public.giving_refund_outcomes','public.giving_ledger','public.giving_receipts',
+    ...(lostAck?['private.payment_ops_observations']:[]),'public.giving_refunds','public.giving_refund_outcomes','public.giving_ledger','public.giving_receipts',
     'private.nmi_giving_receipt_outbox','private.nmi_giving_checkouts']){
     result[table]=await value('select coalesce(jsonb_agg(t order by to_jsonb(t)::text),\'[]\') from '+table+' t where organization_id=$1',[org]);
   }
@@ -136,7 +140,13 @@ async function transport(url,{body,method},rpc=service,trace=calls){
   assert(['webhook_scope','webhook','claim'].includes(action));
   const entry={action,payload};
   trace.push(entry);
-  if(action==='claim')return Response.json({claimed:false});
+  // Lost replies never enter the synthetic completion path. A claim here
+  // would mean the resolver exposed work to the executor. Trace assertions
+  // below also check for calls the HTTP handler may have caught.
+  if(action==='claim'){
+    assert(!lostAck,'No executor work for locally resolved terminal events');
+    return Response.json({claimed:false});
+  }
   const result=await rpc(action,payload);
   entry.result=result;
   return Response.json(result);
@@ -239,7 +249,9 @@ async function racePair(cluster,factory,initial){
   const stats={waits:0,exact:0,fresh:0,uncommittedHidden:0,oneLookup:0,duplicates:0,postRestart:0};
   const replay=[];
   const survivors=[],committed=[];
-  if(lostAck)Object.assign(stats,{lostAck:0,firstOnly:0,waiterUnchanged:0,firstAfterRestart:0});
+  if(lostAck)Object.assign(stats,{lostAck:0,firstOnly:0,firstAfterRestart:0,
+    recoveredByWaiter:0,recoveredOnUpgrade:0,secondRestart:0,drainedAgain:0,
+    conflictsRefused:0,unsafeRefused:0,currencies:{USD:0,CAD:0}});
   if(rollback)Object.assign(stats,{rolledBack:0,afterRollbackClean:0,survivorOnly:0,survivorAfterRestart:0});
   async function history(){
     const result={};
@@ -275,30 +287,45 @@ async function racePair(cluster,factory,initial){
       assert.equal(winner.attempt_creator,xid);
     }
   }
-  // The first writer, not the successful HTTP responder, must own all three
-  // rows. Keep this lookup prepared throughout. No synthetic completion or
-  // subsequent verification claim should conceal a missing acknowledgment.
-  async function onlyFirst(proof,waiting){
+  // While the second transaction is paused the original writer owns all
+  // three records. After resolution only the operation and attempt may change.
+  async function onlyFirst(proof,waiting,resolved=false){
     const {id,digest,writer,waiter}=proof;
     const xid=String(BigInt.asUintN(32,BigInt(writer.xid)));
     const matches=await rows(`select pg_xact_status($4::xid8) as first,pg_xact_status($5::xid8) as second,
         e.xmin::text as event_writer,p.xmin::text as operation_writer,a.xmin::text as attempt_writer,
-        a.id as lookup,a.state,a.session_id
+        a.id as lookup,a.state,a.session_id,a.lease is null as unleased,p.status,
+        (select count(*)::int from private.nmi_giving_results where attempt_id=a.id) as results,
+        (select count(*)::int from public.giving_audit where subject_id=a.id) as audits
       from private.nmi_giving_events e join private.payments_operations p
         on p.organization_id=e.organization_id and p.gateway_id=e.gateway_id and p.payload_digest=e.digest
       join private.nmi_giving_attempts a on a.id=p.id and a.organization_id=e.organization_id
       where e.gateway_id=$1 and e.event_id=$2 and e.digest=$3 and p.operation='transaction'
         and e.provider_reference=a.provider_reference`,[gateway,id,digest,writer.xid,waiter.xid]);
+    assert.equal(matches.length,1);
+    const owner=resolved ? proof.resolver : xid;
+    assert(owner);
     assert.deepEqual(matches,[{first:'committed',second:waiting?'in progress':'committed',
-      event_writer:xid,operation_writer:xid,attempt_writer:xid,lookup:writer.lookup,
-      state:'prepared',session_id:writer.session}]);
+      event_writer:xid,operation_writer:owner,attempt_writer:owner,lookup:writer.lookup,
+      state:resolved?'completed':'prepared',session_id:writer.session,unleased:true,
+      status:resolved?'completed':'held',audits:resolved?1:0,results:0}]);
+    if(resolved){
+      assert.notEqual(xid,owner);
+      const resolution=await rows(`select u.xmin::text as resolver,u.action,u.safe_detail,l.status,l.currency
+        from public.giving_audit u join private.payments_operations p on p.id=u.subject_id
+        join public.giving_transaction_legs l on l.id=p.leg_id and l.organization_id=u.organization_id
+        where u.organization_id=$1 and u.subject_id=$2`,[org,writer.lookup]);
+      assert.deepEqual(resolution,[{resolver:owner,action:'nmi.operation.late_resolved',
+        safe_detail:{operation:'transaction',authoritative:false,retained:proof.terminal,
+          reason:'terminal_adjustment',sandbox:true},status:proof.terminal,currency:proof.currency}]);
+    }
   }
   async function configure(client){
     await client.query("set role service_role;set lock_timeout='8s';set statement_timeout='12s'");
     assert.equal((await client.query("select current_user='service_role' and inet_server_addr() is null as ok")).rows[0].ok,true);
   }
   for(const client of writers)await configure(client);
-  async function pair(make,event,fresh){
+  async function pair(make,event,fresh,terminal){
     const before=await state();
     const [a,b]=stats.waits%4<2?writers:[writers[1],writers[0]];
     const staged=Promise.withResolvers(),unblock=Promise.withResolvers(),finish=Promise.withResolvers();
@@ -379,7 +406,7 @@ async function racePair(cluster,factory,initial){
         if(lostAck){
           assert(ackLost && a.connection.stream.destroyed);
           assert.equal(pending[1].lookup,undefined);
-          proof={id:event.event_id,digest:sha(JSON.stringify(event)),writer:pending[0],waiter:pending[1]};
+          proof={id:event.event_id,currency:event.event_body.currency,terminal,digest:sha(JSON.stringify(event)),writer:pending[0],waiter:pending[1]};
           await onlyFirst(proof,true);
           afterFirst=await history();
           stats.lostAck++;
@@ -415,11 +442,17 @@ async function racePair(cluster,factory,initial){
       assert.deepEqual(traces[1].map(c=>c.action),['webhook_scope','webhook']);
       assert.deepEqual(traces[1][1].result,{duplicate:true});
       if(lostAck){
-        await onlyFirst(proof,false);
+        if(upgrade){
+          await onlyFirst(proof,false);
+          assert.deepEqual(await history(),afterFirst);
+        }else{
+          proof.resolver=String(BigInt.asUintN(32,BigInt(proof.waiter.xid)));
+          await onlyFirst(proof,false,true);
+          stats.recoveredByWaiter++;
+        }
         stats.firstOnly++;
-        assert.deepEqual(await history(),afterFirst);
+        stats.currencies[proof.currency]++;
         assert.deepEqual(await snapshot(),initial);
-        stats.waiterUnchanged++;
         committed.push(proof);
         const replacement=await cluster.connect();
         await configure(replacement);
@@ -430,6 +463,7 @@ async function racePair(cluster,factory,initial){
     const after=await state();
     for(const idx of [0,1,4])assert.equal(after[idx],before[idx]+1);
     assert.equal(after[2],before[2]);
+    if(lostAck)assert.equal(after[3],before[3]+(upgrade?0:1));
     const row=await rows(`select e.digest, a.id as lookup from private.nmi_giving_events e
       join private.nmi_giving_attempts a on a.organization_id=e.organization_id
       join private.payments_operations p on p.id=a.id and p.gateway_id=e.gateway_id
@@ -440,34 +474,131 @@ async function racePair(cluster,factory,initial){
     replay.push(make);
     return {res,trace,ownerSession:proof?.writer.session};
   }
+  const drain=()=>value('select private.gp_test_drain_late_lookups()');
+  async function assertResolved(){
+    const pending=await rows(`select l.currency, count(*)::int as total,
+      count(distinct a.id)::int as unique_ids,
+      count(*) filter(where a.state='completed' and p.status='completed' and a.lease is null)::int as resolved,
+      count(*) filter(where a.state='prepared')::int as pending
+      from private.nmi_giving_attempts a join private.payments_operations p using(id,organization_id)
+      join public.giving_transaction_legs l on l.id=p.leg_id and l.organization_id=p.organization_id
+      where p.operation='transaction' and p.organization_id=$1 group by l.currency order by l.currency`,[org]);
+    assert.deepEqual(pending,['CAD','USD'].map(currency=>({currency,total:24,unique_ids:24,resolved:24,pending:0})));
+    for(const proof of committed)await onlyFirst(proof,false,true);
+    assert.equal(await value('select count(*)::int from private.payment_ops_observations where organization_id=$1',[org]),0);
+    assert.deepEqual(await snapshot(),initial);
+  }
+  async function guardBacklog(){
+    // Change one field per lookup in an isolated transaction. The automatic
+    // install drain must resolve ONLY the other rows, even on the same leg.
+    const refused=[];
+    await db.exec('begin');
+    try{
+      for(const currency of ['USD','CAD']){
+        const group=committed.filter(x=>x.currency===currency);
+        const faults=[
+          "update private.nmi_giving_attempts set state='claimed',lease=gen_random_uuid() where id=$1",
+          "update private.nmi_giving_attempts set state='dispatched',lease=gen_random_uuid() where id=$1",
+          "update private.nmi_giving_attempts set parent_attempt_id=null where id=$1",
+          "update private.nmi_giving_attempts set provider_reference='different' where id=$1",
+          "update private.payments_operations set amount_minor=amount_minor+1 where id=$1",
+          "update private.payments_operations set status='review' where id=$1",
+          `insert into private.nmi_giving_results(organization_id,attempt_id,status,authoritative)
+            select organization_id,id,'review',false from private.nmi_giving_attempts where id=$1`,
+          `insert into private.payments_operations(organization_id,leg_id,gateway_id,operation,request_key,payload_digest,amount_minor)
+            select organization_id,leg_id,gateway_id,operation,gen_random_uuid(),payload_digest,amount_minor
+            from private.payments_operations where id=$1`
+        ];
+        for(const [i,sql] of faults.entries()){
+          const lookup=group[i].writer.lookup;
+          assert.equal((await db.query(sql,[lookup])).rowCount,1);
+          refused.push(lookup);
+        }
+      }
+      const heldRows=()=>rows(`select to_jsonb(a) as attempt,to_jsonb(p) as operation,
+          (select count(*)::int from public.giving_audit where subject_id=a.id) as audits
+        from private.nmi_giving_attempts a join private.payments_operations p using(id)
+        where a.id=any($1::uuid[]) order by a.id`,[refused]);
+      const protectedRows=await heldRows();
+      assert.equal(protectedRows.length,16);
+      await db.exec(recoverySQL());
+      assert.equal(await value("select count(*)::int from public.giving_audit where action='nmi.operation.late_resolved'"),32);
+      assert.equal(await drain(),0);
+      assert.deepEqual(await heldRows(),protectedRows);
+      assert.deepEqual(await snapshot(),initial);
+    }finally{await db.exec('rollback')}
+    return refused.length;
+  }
+  async function upgradeBacklog(){
+    assert.equal(committed.length,48);
+    for(const proof of committed)await onlyFirst(proof,false);
+    const unchanged=await history();
+    stats.unsafeRefused=await guardBacklog();
+    assert.deepEqual(await history(),unchanged);
+    // A rollback before the installation commits must retain every old row.
+    await db.exec('begin');
+    await db.exec(recoverySQL());
+    assert.equal(await drain(),0);
+    assert.equal(await value("select count(*)::int from public.giving_audit where action='nmi.operation.late_resolved'"),48);
+    await db.exec('rollback');
+    assert.deepEqual(await history(),unchanged);
+    assert.deepEqual(await snapshot(),initial);
+    assert.equal(await value("select to_regprocedure('private.gp_test_drain_late_lookups()')"),null);
+    await db.exec('begin');
+    const resolver=await value('select pg_current_xact_id()::xid::text');
+    await db.exec(recoverySQL());
+    await db.exec('commit');
+    for(const proof of committed)proof.resolver=resolver;
+    await assertResolved();
+    stats.recoveredOnUpgrade=48;
+  }
   async function restart(handle){
-    const saved=await history();
+    let saved=await history();
     await cluster.restart();
     await attach(cluster);
     assert.deepEqual(await history(),saved);
     assert.deepEqual(await snapshot(),initial);
-    for(const make of replay){
-      const n=calls.length;
-      const duplicate=await handle(make());
-      assert.equal(duplicate.status,200);
-      assert.deepEqual(await duplicate.json(),{accepted:true,duplicate:true});
-      assert.deepEqual(calls.slice(n).map(c=>c.action),['webhook_scope','webhook']);
-      stats.postRestart++;
+    if(lostAck){
+      if(upgrade)await upgradeBacklog();
+      await assertResolved();
+      saved=await history();
+      stats.drainedAgain=await drain();
+      assert.equal(stats.drainedAgain,0);
+      assert.deepEqual(await history(),saved);
     }
-    assert.deepEqual(await history(),saved);
-    assert.deepEqual(await snapshot(),initial);
+    for(let pass=0;pass<(lostAck?2:1);pass++){
+      if(pass){
+        await cluster.restart();
+        await attach(cluster);
+        assert.deepEqual(await history(),saved);
+        assert.equal(await drain(),0);
+      }
+      for(const make of replay){
+        const n=calls.length;
+        const duplicate=await handle(make());
+        assert.equal(duplicate.status,200);
+        assert.deepEqual(await duplicate.json(),{accepted:true,duplicate:true});
+        assert.deepEqual(calls.slice(n).map(c=>c.action),['webhook_scope','webhook']);
+        if(pass)stats.secondRestart++;
+        else stats.postRestart++;
+      }
+      assert.deepEqual(await history(),saved);
+      assert.deepEqual(await snapshot(),initial);
+      if(lostAck)await assertResolved();
+    }
     for(const proof of survivors){
       await assertSurvivor(proof,true);
       stats.survivorAfterRestart++;
     }
     for(const proof of committed){
-      await onlyFirst(proof,false);
+      await onlyFirst(proof,false,true);
       stats.firstAfterRestart++;
     }
     assert.deepEqual(stats,{waits:48,exact:24,fresh:24,uncommittedHidden:48,oneLookup:48,
       duplicates:rollback?0:48,postRestart:48,...(rollback?{
         rolledBack:48,afterRollbackClean:48,survivorOnly:48,survivorAfterRestart:48
-      }:lostAck?{lostAck:48,firstOnly:48,waiterUnchanged:48,firstAfterRestart:48}:{})});
+      }:lostAck?{lostAck:48,firstOnly:48,firstAfterRestart:48,recoveredByWaiter:upgrade?0:48,
+        recoveredOnUpgrade:upgrade?48:0,secondRestart:48,drainedAgain:0,conflictsRefused:48,unsafeRefused:upgrade?16:0,currencies:{USD:24,CAD:24}}:{})});
   }
   return {pair,restart,stats};
 }
@@ -503,17 +634,26 @@ async function run(cluster){
     for(const alias of [false,true]){
       const notice=alias?{...event,event_id:randomUUID()}:event;
       const make=packet(notice),prior=calls.length;
-      const {res,trace,ownerSession}=races?await races.pair(make,notice,alias):
+      const {res,trace,ownerSession}=races?await races.pair(make,notice,alias,f.terminal):
         {res:await handle(make()),trace:calls.slice(prior)};
       assert.equal(trace[1].payload.digest,sha(JSON.stringify(notice)));
       counts.events++;
       counts.lookups++;
       await same();
       if(lostAck){
-        // Neither handler received a new lookup to claim. Read-back alone
-        // must prove durability, including while the lookup is still pending.
+        // The first handler never saw an ID and neither handler called out.
+        // Recovery must use only the original durable database records.
         assert.equal(ownerSession,f.sid);
         assert.equal(trace[1].result,undefined);
+        // A correctly signed but changed body cannot be the recovery signal.
+        const conflict={...notice,event_body:{...notice.event_body,amount:'5.01'}};
+        const stateBefore=await state(), n=calls.length;
+        const response=await handle(packet(conflict)());
+        assert.equal(response.status,409);
+        assert.deepEqual(await response.json(),{accepted:false,retry_automatically:false});
+        assert.deepEqual(calls.slice(n).map(c=>c.action),['webhook_scope','webhook']);
+        assert.deepEqual(await state(),stateBefore);
+        races.stats.conflictsRefused++;
       }else{
         assert.equal(res.status,200);
         assert.deepEqual(await res.json(),{accepted:true,duplicate:false});
@@ -544,11 +684,19 @@ async function run(cluster){
   if(races)await races.restart(handle);
   assert.equal(counts.outbound,0);
   assert.deepEqual(await controls(),[false,false,false,false]);
+  // The legacy control deliberately supplies 32 synthetic adjustment
+  // observations. Neither recovery path may create even one.
+  const observations=await value("select count(*)::int from private.payment_ops_observations where organization_id=$1",[org]);
+  assert.equal(observations,lostAck?0:32);
   const [events,lookups,results]=await state();
   assert.deepEqual([events,lookups,results],[48,48,lostAck?0:48]);
   assert.deepEqual(counts,{outbound:0,events:48,duplicates:96,rejected:120,lookups:48,
     completions:lostAck?0:48,guards:lostAck?0:16,comparisons:lostAck?168:216});
   console.log(JSON.stringify({mode:'offline',merchant,cases,counts,races:races?.stats,held:true,historyUnchanged:true,
+    ...(lostAck?{localResolution:{mode:upgrade?'upgrade':'duplicate',audits:await value(
+      "select count(*)::int from public.giving_audit where action='nmi.operation.late_resolved'"),
+      pending:await value("select count(*)::int from private.nmi_giving_attempts where state='prepared'"),
+      providerResults:results,observations,extraFinancialEffects:0}}:{}),
     originalReceipts:4,corrections:4,voidReceipts:0,voidPostings:0},null,2));
 }
 
