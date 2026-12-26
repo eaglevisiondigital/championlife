@@ -16,7 +16,7 @@ export async function quickFiles(review='268'){
   if(review!==ownReview) throw Error('Unknown Soul Fuel preview');
   return {'q/index.html':html,'q/sowgo/index.html':html,'q/app/index.html':html,'watch/index.html':html,
     'q/quick.css':await read('quick.css'),'q/quick.js':await read('quick.js'),'q/overlay.js':await read('overlay.js'),
-    'q/qr.svg':await read('draft-soul.svg'),'q/partner.svg':await read('draft-partner.svg'),
+    'q/qr.svg':await read('draft-soul.svg'),'q/sowgo/qr.svg':await read('draft-soul.svg'),'q/partner.svg':await read('draft-partner.svg'),
     'q/thomas.svg':await read('draft-thomas.svg'),
     'q/staff/index.html':await read('staff.html'),'q/staff.js':await read('staff.js')};
 }

@@ -39,6 +39,7 @@ try{
     assert.match(html,/data-soul-fuel-alert-panel/);
   }
   await assert.rejects(quickFiles('237'));
+  assert.equal(files['q/sowgo/qr.svg'],files['q/qr.svg']);
   assert.equal(new Set(['qr','partner','thomas'].map(n=>files['q/'+n+'.svg'])).size,3);
   assert.equal(actual.some(f=>f.endsWith('.mjs')||f.endsWith('bridge.js')),false);
   console.log('PASS 4 wrong builds and 5 false CI fixtures refused, '+actual.length+' static files, 3 stream QR targets, no payment bridge or backend');

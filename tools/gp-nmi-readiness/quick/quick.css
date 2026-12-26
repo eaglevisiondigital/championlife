@@ -18,11 +18,11 @@ main {padding:20px 0 30px}
   background:linear-gradient(0deg,#0b0907e8,transparent 72%),url('/assets/images/outreach-crowd.webp') center/cover}
 .state,.caption,#scan,[data-soul-fuel-alert-panel] {position:absolute;left:4%}
 .state {top:7%;background:#17130fec;border-radius:6px;padding:5px 9px;letter-spacing:.05em}
-.caption {bottom:8%;max-width:min(60%,calc(92% - 132px))}
+.caption {bottom:8%;max-width:min(60%,calc(92% - 170px))}
 .caption strong {display:block;font:normal clamp(1.55rem,5.2vw,2.5rem)/1.08 Georgia,serif;letter-spacing:-.04em;margin-top:4px}
 #scan {left:auto;right:4%;bottom:8%;background:white;border-radius:8px;padding:5px;color:var(--ink);text-align:center;
   text-decoration:none;font-size:.74rem;font-weight:660}
-#scan img {width:114px;height:auto;display:block}
+#scan img {width:147px;height:auto;display:block}
 [data-soul-fuel-alert-panel]:not(:empty) {top:29%;max-width:58%;font-size:.92rem;line-height:1.15;background:#181410ee;color:var(--gold);
   border-radius:6px;padding:8px;overflow-wrap:anywhere}
 #soul-fuel-slot {background:#fff;border:1px solid #e3dfd6;border-top:3px solid var(--gold);border-radius:0 0 16px 16px;
@@ -82,18 +82,19 @@ footer p {font-size:.8rem}
   footer {font-size:.85rem;padding:16px}
   [data-soul-fuel-alert-panel]:not(:empty) {font-size:.76rem;top:27%;padding:4px 8px}
 }
-@media(max-width:360px) {
+@media(max-width:374px) {
   #soul-fuel-slot {padding:12px}
   #currency {padding:2px}
   .caption strong {font-size:1.3rem}
   header span,.state,.caption span {font-size:.62rem}
 }
 @media(min-width:680px) {
-  [data-view=web] #scan img {width:171px}
+  [data-view=web] #scan img {width:196px}
 }
-@media(max-width:360px) {
+@media(max-width:374px) {
   .caption {max-width:calc(92% - 124px)}
-  #scan {padding:1px}
+  #scan {padding:4px}
+  #scan img {width:98px}
 }
 #example {background:#141414;color:var(--gold);padding:18px;border-radius:12px}
 #alerts article {margin:12px auto;padding:16px;background:white;border:1px solid var(--line);border-radius:12px}

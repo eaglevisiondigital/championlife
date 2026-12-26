@@ -21,3 +21,19 @@ The supervised proof waits for Query authentication, genuine signed delivery and
 ## Local draft checks
 
 Use Node 24 with the repository browser dependencies. Run node review.test.mjs, node --test saved.test.mjs, node browser.test.mjs and node slot.test.mjs from this folder. UI checks intercept requests and supply local fixtures. No hosted payment proof is implied.
+
+### Soul Fuel QR review
+
+All codes target the held PR 268 preview. Both the Watch design and the app design use the same scan destination for a given stream. These review codes are unsuitable for a broadcast. No payment service is loaded.
+
+| Stream | Web artwork | App artwork | Tagged destination on deploy-preview-268--championlifechurch.netlify.app |
+| --- | --- | --- | --- |
+| Soul Fuel | /q/qr.svg | /q/qr.svg | /q/?stream=soul-fuel&fund=21131 |
+| Monthly partner | /q/partner.svg | /q/partner.svg | /q/?stream=soul-partner&fund=21132 |
+| St Thomas | /q/thomas.svg | /q/thomas.svg | /q/?stream=soul-thomas&fund=4144 |
+
+The old /q/ and /q/sowgo/ entry paths display the tagged one-time code. The old /q/sowgo/qr.svg artwork URL serves that same image. Discard the former untagged church and SowGo artwork. The old six checks counted two untagged URLs at three widths. The six current cases cover three stream and fund pairs on Watch and in the app layout.
+
+Run `node qr-artwork.mjs` to compare the three SVGs with the deterministic generator. Use `node qr-artwork.mjs --write` only to regenerate the review artwork. The code uses the repository's QR generator at version 6, correction level M, with a four-module white border and an integer pixel grid at 784, 196, 147 and 98 pixels.
+
+Run `node qr.test.mjs` from this directory with Chromium, the repo Playwright dependencies, Python 3, Pillow, zxing-cpp and the system libzbar library. Set QUICK_EVIDENCE to a private output directory to retain screenshots. All requests stay in local fixtures. The test uses independent URL expectations, rejects missing, duplicate and mismatched results from either reader, and checks six full screens, six display crops, three compact crops, 18 standalone artwork renders and two legacy aliases. The checks establish decoding only. A working destination requires separate hosted evidence.
