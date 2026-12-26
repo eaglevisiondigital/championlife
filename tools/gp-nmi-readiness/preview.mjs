@@ -108,6 +108,8 @@ export async function buildGivingPreview({root,env,output}) {
     Object.assign(files,await heldPages(titles));
     // Generate sandbox pages, never copy the production pages or embed their payment links.
     Object.assign(files,partnerPages(donor,target.funds));
+    const {quickFiles}=await import('./quick/review.mjs');
+    Object.assign(files,await quickFiles());
     // The care service, worker, SQL and TEST transports stay outside the public build.
     for(const name of ['care.html','care.css','care.js']){
       const src=fileURLToPath(new URL('./care/'+name,import.meta.url));

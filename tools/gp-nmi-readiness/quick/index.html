@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Quick give · Champion Life TEST</title>
+  <link rel="stylesheet" href="/q/quick.css">
+  <script defer src="/q/quick.js"></script>
+</head>
+<body data-held="true">
+  <header><div class="wrap">
+    <img src="/assets/images/logo-gold.png" width="2049" height="400" alt="Champion Life Church">
+    <span>TEST ONLY</span>
+  </div></header>
+  <main class="wrap">
+    <div class="intro">
+      <h1 id="title">Give to Champion Life</h1>
+      <p id="notice">Preview only. Checkout is on hold.</p>
+    </div>
+    <section id="panel" aria-labelledby="title">
+      <p id="invalid" hidden>We couldn’t find this fund. <a href="/q/">Choose a fund</a></p>
+      <form id="plan" hidden>
+        <fieldset>
+          <legend>How often?</legend>
+          <div class="choices">
+            <label><input type="radio" name="frequency" value="monthly" checked><span>Monthly</span></label>
+            <label><input type="radio" name="frequency" value="once"><span>One-time</span></label>
+          </div>
+        </fieldset>
+        <div>
+          <label for="fund">Fund</label>
+          <select id="fund" required>
+            <option value="1211">General Offering</option>
+            <option value="1212">Tithe</option>
+            <option value="21132">SowGo Outreach Monthly Partner</option>
+            <option value="21131">SowGo Outreach One Time</option>
+            <option value="1217">Guest Minister</option>
+            <option value="1214">Champion Kids</option>
+            <option value="1215">Champion Youth</option>
+            <option value="4144">St Thomas Missions Payments</option>
+          </select>
+        </div>
+        <div>
+          <label for="amount">Amount</label>
+          <div class="amount">
+            <span aria-hidden="true">$</span>
+            <input id="amount" type="text" inputmode="decimal" autocomplete="off" required aria-describedby="error">
+            <select id="currency" aria-label="Currency"><option>USD</option><option>CAD</option></select>
+          </div>
+          <p role="alert" id="error"></p>
+        </div>
+        <fieldset>
+          <legend>Payment method</legend>
+          <div class="choices methods">
+            <label><input type="radio" name="method" value="card" checked><span>Card</span></label>
+            <label><input type="radio" name="method" value="saved"><span>Saved card</span></label>
+            <label><input type="radio" name="method" value="apple"><span>Apple Pay</span></label>
+            <label><input type="radio" name="method" value="google"><span>Google Pay</span></label>
+          </div>
+          <p id="hint" hidden></p>
+        </fieldset>
+        <button class="primary" type="submit">Review gift <span aria-hidden="true">→</span></button>
+      </form>
+      <section id="review" aria-labelledby="heading" hidden>
+        <h2 id="heading" tabindex="-1">Review your gift</h2>
+        <p id="total"></p>
+        <dl>
+          <div><dt>Fund</dt><dd id="destination"></dd></div>
+          <div><dt>Payment</dt><dd id="method"></dd></div>
+        </dl>
+        <p id="status" role="status"></p>
+        <div id="component"></div>
+        <button id="edit" type="button">Edit gift</button>
+      </section>
+      <noscript>Turn on JavaScript to preview a gift.</noscript>
+    </section>
+    <aside>
+      <details>
+        <summary>Share a giving page</summary>
+        <div><a href="/q/">Champion Life</a><a href="/q/qr.svg">Champion Life QR</a></div>
+        <div><a href="/q/sowgo/">SowGo Outreach</a><a href="/q/sowgo/qr.svg">SowGo QR</a></div>
+      </details>
+      <p>Eligible gifts are tax-deductible to the extent allowed by law. Test gifts have no tax value.</p>
+      <p>Preview hosted by Living Faith Christian Center INC DBA Champion Life.</p>
+    </aside>
+  </main>
+</body>
+</html>
