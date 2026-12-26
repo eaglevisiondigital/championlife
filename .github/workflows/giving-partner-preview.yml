@@ -1,0 +1,60 @@
+name: Giving partner preview
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize, ready_for_review]
+permissions:
+  contents: read
+jobs:
+  partner-pages:
+    if: >-
+      github.event.pull_request.number == 237 &&
+      github.event.pull_request.head.repo.full_name == 'eaglevisiondigital/championlife' &&
+      github.head_ref == 'codex/gp-giving-hosted-prep-20261216'
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts --prefix tools/backend-tests
+      - name: Check the published TEST pages in desktop and mobile Chromium
+        env:
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha }}
+          CHROME_EXECUTABLE: /usr/bin/google-chrome
+        run: node tools/gp-nmi-readiness/partner-hosted.mjs
+      - name: Keep donor-view screenshots and request IDs
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: partner-pages-${{ github.event.pull_request.head.sha }}
+          path: partner-evidence/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Check the held four-processor rehearsal on the same build
+        env:
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha }}
+          CHROME_EXECUTABLE: /usr/bin/google-chrome
+        run: node tools/gp-nmi-readiness/four-processor/routing-hosted.mjs
+      - name: Save the public TEST routing views separately
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: held-route-display-${{ github.event.pull_request.head.sha }}
+          path: routing-evidence/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Exercise finance export access and changed figures in offline Chromium
+        env:
+          TEST_CHROMIUM_BIN: /usr/bin/google-chrome
+        run: node tools/gp-nmi-readiness/reports-ui.test.mjs
+      - name: Match the public finance scripts to the tested preview revision
+        env:
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node tools/gp-nmi-readiness/reports-hosted.mjs
+      - name: Test duplicate checkout and settlement claims on disposable PostgreSQL
+        run: TEST_POSTGRES_BIN="$(pg_config --bindir)" node tools/gp-nmi-readiness/four-processor/claims.test.mjs
