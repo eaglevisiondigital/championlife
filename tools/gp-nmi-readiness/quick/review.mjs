@@ -3,7 +3,7 @@
 import {readFile,realpath,writeFile,mkdir,rm} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import {resolve,dirname} from 'node:path';
-const ownReview='pending';
+const ownReview='268';
 const branch='codex/gp-quick-give-1376550-draft-20261226';
 export async function quickFiles(review='237'){
   const read=async name=>{
@@ -14,17 +14,17 @@ export async function quickFiles(review='237'){
   const html=await read('index.html');
   if(!html.includes('<body data-held="true">') || /bridge\.js|<iframe|https?:/i.test(html))throw Error('Review is not held');
   const prefix=review==='237'?'':'draft-';
-  const page=review===ownReview||review==='237'?html:html.replace(/<details>[\s\S]*?<\/details>/,'');
-  return {'q/index.html':page,'q/sowgo/index.html':page,'q/quick.css':await read('quick.css'),
-    'q/quick.js':await read('quick.js'),...((review==='237'||review===ownReview)?
-      {'q/qr.svg':await read(prefix+'church.svg'),'q/sowgo/qr.svg':await read(prefix+'sowgo.svg')}: {})};
+  if(review!==ownReview && review!=='237') throw Error('Unknown quick giving preview');
+  return {'q/index.html':html,'q/sowgo/index.html':html,'q/quick.css':await read('quick.css'),
+    'q/quick.js':await read('quick.js'),
+    'q/qr.svg':await read(prefix+'church.svg'),'q/sowgo/qr.svg':await read(prefix+'sowgo.svg')};
 }
 export async function quickReview({root,output,env}){
   const review=String(env.REVIEW_ID||'');
   if((env.HEAD||env.BRANCH)!==branch || env.CONTEXT!=='deploy-preview' || env.NETLIFY!=='true' ||
     !/^[1-9][0-9]*$/.test(review) || review==='237' || !/^[0-9a-f]{40}$/.test(env.COMMIT_REF||'') ||
     env.DEPLOY_PRIME_URL!=='https://deploy-preview-'+review+'--championlifechurch.netlify.app' ||
-    resolve(output)!==resolve(root,'dist') || (ownReview!=='pending' && review!==ownReview))
+    resolve(output)!==resolve(root,'dist') || review!==ownReview)
     throw Error('Quick give is limited to the held draft');
   const logo=resolve(root,'assets/images/logo-gold.png');
   if(await realpath(logo)!==logo)throw Error('Unexpected logo path');
