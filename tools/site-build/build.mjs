@@ -186,14 +186,15 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
     JSON.parse(await readFile(path.join(root, 'tools/site-build/public-files.json'), 'utf8'));
   const previewWatchAssets = tenantPreview ? (await import('./tenant-watch.mjs')).tenantWatchAssets : [];
   const branch = env.HEAD || env.BRANCH;
-  if(context==='deploy-preview' && branch==='codex/gp-quick-give-1376550-draft-20261226'){
-    const {quickReview}=await import('../gp-nmi-readiness/quick/review.mjs');
-    return quickReview({root,output,env});
-  }
   // A disposable CI build can use the PR head with another preview's URL.
   // Real deployments and any request for 237 still require all giving pins.
   const otherFixture = env.GITHUB_ACTIONS === 'true' && !env.COMMIT_REF && !env.REVIEW_ID &&
     /^https:\/\/deploy-preview-(?!237--)[1-9][0-9]*--championlifechurch\.netlify\.app$/.test(env.DEPLOY_PRIME_URL || '');
+  const classroomFixture = otherFixture && env.DEPLOY_PRIME_URL === 'https://deploy-preview-218--championlifechurch.netlify.app';
+  if (context === 'deploy-preview' && branch === 'codex/gp-quick-give-1376550-draft-20261226' && !classroomFixture) {
+    const { quickReview } = await import('../gp-nmi-readiness/quick/review.mjs');
+    return quickReview({root, output, env});
+  }
   if (context === 'deploy-preview' && branch === 'codex/gp-giving-hosted-prep-20261216' && !otherFixture) {
     const { buildGivingPreview } = await import('../gp-nmi-readiness/preview.mjs');
     return buildGivingPreview({root, env, output});
