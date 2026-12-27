@@ -1,0 +1,165 @@
+-- PR 237 review only. No role creation, automatic migration, control writer
+-- or grants. The owner of the private ABC schema owns these operations.
+begin;
+set local search_path = pg_catalog, pg_temp;
+-- Refuse partial or used installations. Keep the separate ABC catalog review.
+set local lock_timeout = '2s';
+set local row_security = off;
+do $guard$
+declare
+  n oid:=to_regnamespace('gp_split_test');
+  r record;
+  used boolean;
+begin
+  if not exists(select from pg_namespace where oid=n and nspowner=current_user::regrole)
+     or (select count(*) from pg_class where relnamespace=n and relkind='r')<>15
+     or (select count(*) from pg_class where relnamespace=n and relkind='r'
+           and relowner=current_user::regrole and relrowsecurity)<>15
+     or (select count(*) from pg_proc where pronamespace=n and proowner=current_user::regrole)<>14
+     or to_regprocedure('gp_split_test.receive_webhook(text,text,text,text,jsonb)') is null
+     or to_regprocedure('gp_split_test.permission(text)') is null
+     or to_regprocedure('gp_split_test.prepare(text,uuid,text)') is null
+     or to_regclass('gp_split_test.webhook_evidence') is null
+  then raise exception 'Private checkout requires reviewed ABC'; end if;
+  for r in select relname from pg_class where relnamespace=n and relkind='r' order by relname loop
+    execute format('lock table gp_split_test.%I in access exclusive mode nowait',r.relname);
+    execute format('select exists(select from gp_split_test.%I)',r.relname) into used;
+    if used then raise exception 'Preserve existing TEST history'; end if;
+  end loop;
+end $guard$;
+create schema gp_split_private;
+revoke all on schema gp_split_private from public;
+
+create table gp_split_private.bindings (
+  checkout uuid primary key references gp_split_test.authorizations(checkout),
+  handoff uuid unique not null,
+  approval_hash text unique not null check (approval_hash ~ '^[0-9a-f]{64}$'),
+  evidence uuid not null,
+  control_hash bytea not null,
+  issued_at timestamptz not null default clock_timestamp()
+);
+alter table gp_split_private.bindings enable row level security;
+revoke all on gp_split_private.bindings from public;
+create trigger immutable_binding before update or delete on gp_split_private.bindings
+  for each row execute function gp_split_test.immutable();
+
+-- Only the issuer can call this after verifying the supervisor signature.
+-- The receipt pins even a same-ID change to the independently observed controls.
+create function gp_split_private.issue(doc jsonb, proof text, ticket text, routes jsonb)
+returns boolean language plpgsql security definer
+set search_path=pg_catalog,pg_temp set timezone='UTC' as $$
+declare
+  c gp_split_test.controls%rowtype;
+  t timestamptz;
+  vf timestamptz:=to_timestamp((doc->>'fromMs')::bigint/1000.0);
+  vu timestamptz:=to_timestamp((doc->>'untilMs')::bigint/1000.0);
+  vs timestamptz:=to_timestamp((doc->>'statusUntilMs')::bigint/1000.0);
+  ids uuid[]:=array[(doc->>'checkout')::uuid,(doc->>'approval')::uuid,
+                   (doc->>'handoff')::uuid,(doc->>'evidence')::uuid];
+  line jsonb;
+  route jsonb;
+  destination text;
+  processor jsonb;
+  first_processor text;
+  codes text[]:='{}';
+begin
+  select * into strict c from gp_split_test.controls where merchant='1370202' for share;
+  t:=clock_timestamp();
+  if (doc->>'purpose',doc->>'project',doc->>'merchant',doc->>'mode',doc->>'currency')
+       is distinct from ('gp-acceptance-v1','https://rypmibgtfdynbxcrdtvc.supabase.co','1370202','test_only','USD')
+     or (select count(distinct id) from unnest(ids) id where gp_split_test.fresh(id::text))<>4
+     or c.evidence_id is distinct from ids[4]
+     or not (c.test_mode and c.step_zero and c.query_access and c.webhook_verified
+             and c.vault_create and c.dispatch_enabled)
+     or vf is null or vu is null or vf>t or vu<=t or vu>vf+interval '60 seconds'
+     or vs is null or vs<vu or vs>vf+interval '48 hours'
+     or c.observed_at>vf or c.observed_at<=t-interval '60 seconds'
+     or doc->>'privatePin' is not distinct from doc->>'publicPin'
+     or jsonb_typeof(doc->'lines') is distinct from 'array'
+     or jsonb_array_length(doc->'lines') not between 1 and 8
+     or jsonb_array_length(routes) is distinct from jsonb_array_length(doc->'lines')
+  then raise exception 'Authority unavailable'; end if;
+
+  for line,route in select v,routes->(n::int-1)
+    from jsonb_array_elements(doc->'lines') with ordinality as a(v,n)
+  loop
+    destination:=case when line->>'code' in ('1211','1212','1217') then 'Online'
+      when line->>'code' in ('21132','21131','4144') then 'SowGo'
+      when line->>'code'='1214' then 'Kids' when line->>'code'='1215' then 'Youth' end;
+    processor:=c.processors->destination;
+    if destination is null or line->>'code'=any(codes)
+       or line is distinct from jsonb_build_object('code',line->>'code','amount_minor',line->>'amount_minor')
+       or not coalesce(line->>'amount_minor' ~ '^[1-9][0-9]{2,5}$',false)
+       or route is distinct from jsonb_build_object('destination',destination,
+             'processor',processor->>'processor','mid',processor->>'mid')
+       or not coalesce(processor @> '{"active":true,"queryVerified":true,"currencies":["USD"]}'
+             and processor->>'processor' ~ '^[1-9][0-9]{6}$'
+             and processor->>'mid' ~ '^[1-9][0-9]{12}$'
+             and case when first_processor is null then processor @> '{"vaultCreate":true}'
+                      else processor->'reuseFrom' @> jsonb_build_array(first_processor) end,false)
+    then raise exception 'Route unavailable'; end if;
+    codes:=array_append(codes,line->>'code');
+    first_processor:=coalesce(first_processor,processor->>'processor');
+  end loop;
+  insert into gp_split_test.authorizations(checkout,session_sha256,approval,api_fingerprint,
+    widget_fingerprint,currency,lines,valid_from,valid_until,status_until)
+  values(ids[1],ticket,ids[2],doc->>'privatePin',doc->>'publicPin','USD',doc->'lines',vf,vu,vs);
+  insert into gp_split_private.bindings(checkout,handoff,approval_hash,evidence,control_hash)
+    values(ids[1],ids[3],proof,c.evidence_id,sha256(convert_to(to_jsonb(c)::text,'UTF8')));
+  return true;
+end $$;
+
+-- The runner may execute only this function. No direct execute privilege
+-- on the underlying checkout primitives, recovery, or the independent observer.
+create function gp_split_private.step(ticket text,proof text,op text,args jsonb)
+returns jsonb language plpgsql security definer
+set search_path=pg_catalog,pg_temp set timezone='UTC' as $$
+declare
+  k uuid;
+  oid uuid;
+  p jsonb;
+  n int:=jsonb_array_length(args);
+begin
+  select a.checkout into strict k
+    from gp_split_private.bindings b
+    join gp_split_test.authorizations a using(checkout)
+    join gp_split_test.controls c on c.merchant='1370202' and c.evidence_id=b.evidence
+   where a.session_sha256=ticket and b.approval_hash=proof
+     and b.control_hash=sha256(convert_to(to_jsonb(c)::text,'UTF8'))
+   for share of c for update of b;
+  p:=gp_split_test.permission(ticket);
+  if not coalesce(p @> '{"merchant":"1370202","currency":"USD","current":true,"dispatch":true}',false)
+     or p->>'checkout' is distinct from k::text
+  then raise exception 'Ticket held'; end if;
+  if op='permission' and n=0 then return p; end if;
+  if op='prepare' and n=2 and args->>0=k::text then
+    return to_jsonb(gp_split_test.prepare(ticket,k,args->>1));
+  end if;
+  if op='snapshot_by_checkout' and n=1 and args->>0=k::text then
+    return gp_split_test.snapshot_by_checkout(k);
+  end if;
+  select id into strict oid from gp_split_test.orders where checkout=k and id=(args->>0)::uuid;
+  if op='snapshot' and n=1 then return gp_split_test.snapshot(oid); end if;
+  if op='start_checkout' and n=2 then
+    return to_jsonb(gp_split_test.start_checkout(oid,args->>1));
+  end if;
+  if op='claim' and n=2 then
+    return to_jsonb(gp_split_test.claim(oid,(args->>1)::uuid));
+  end if;
+  if op='observe' and n=5 then
+    return to_jsonb(gp_split_test.observe(oid,(args->>1)::uuid,(args->>2)::uuid,args->>3,args->>4));
+  end if;
+  raise exception 'Operation held';
+end $$;
+
+-- Separate stop capability, no ability to issue or dispatch.
+create function gp_split_private.revoke_ticket(k uuid) returns boolean
+language plpgsql security definer set search_path=pg_catalog,pg_temp as $$
+begin
+  perform 1 from gp_split_private.bindings where checkout=k for update;
+  if not found then raise exception 'Unknown private ticket'; end if;
+  insert into gp_split_test.revocations(checkout) values(k) on conflict do nothing;
+  return true;
+end $$;
+revoke all on all functions in schema gp_split_private from public;
+commit;
