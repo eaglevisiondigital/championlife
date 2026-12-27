@@ -129,7 +129,7 @@
     grid.append(
       input('First name', 'first_name', data.first_name, {required: true, maxLength: 100, readOnly, autocomplete: own ? 'given-name' : 'off'}),
       input('Last name', 'last_name', data.last_name, {required: true, maxLength: 100, readOnly, autocomplete: own ? 'family-name' : 'off'}),
-      input(adult ? 'Email' : 'Email (optional)', 'email', data.email, {type: 'email', required: adult, maxLength: 320, readOnly: readOnly || own, autocomplete: own ? 'email' : 'off'}),
+      input(own ? 'Sign-in email' : adult ? 'Email' : 'Email (optional)', 'email', data.email, {type: 'email', required: adult, maxLength: 320, readOnly: readOnly || own, autocomplete: own ? 'email' : 'off'}),
       input('Phone (optional)', 'phone', data.phone, {type: 'tel', maxLength: 40, readOnly, autocomplete: own ? 'tel' : 'off'})
     );
     return grid;

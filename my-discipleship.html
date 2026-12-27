@@ -37,6 +37,7 @@
 </style>
 <link rel="stylesheet" href="assets/css/dream-track.css">
 <link rel="stylesheet" href="assets/css/member-courses.css">
+<link rel="stylesheet" href="assets/css/my-contact.css">
 </head>
 <body>
 <header class="site-header"><div class="container nav"><a class="brand" href="index.html"><img src="assets/images/logo-gold.png" alt="Champion Life Church"></a><button class="menu-btn" aria-label="Open Menu">☰</button><nav class="nav-links"><a href="index.html">Home</a><a href="about.html">About</a><a href="watch.html">Watch</a><a href="ministries.html">Ministries</a><a href="outreach.html">Outreach</a><a href="events.html">Events</a><a href="next-steps.html">Next Steps</a><a href="give.html">Give</a></nav></div></header>
@@ -87,11 +88,18 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="assets/js/supabase-config.js?v=20260923"></script>
 <script src="assets/js/champion-life-auth.js?v=20260923d"></script>
+<script src="assets/js/my-contact.js"></script>
 <script>
 (async () => {
   const auth=window.ChampionLifeAuth;
   const session=await auth?.getSession();
   if(!session){location.href='/discipleship-login.html?next=%2Fmy-discipleship.html';return}
+
+  if (window.MyContact) {
+    const edit=window.MyContact.button(session.user.id, window.CHAMPION_LIFE_SUPABASE?.tenantAccountSlug || 'champion-life');
+    edit.classList.add('btn', 'gold');
+    document.getElementById('dashEmail').after(edit);
+  }
 
   const lessons=[
     'How To Become A Christian',

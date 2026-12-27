@@ -97,7 +97,7 @@ try {
   await setActor(null, 'postgres');
   const firstVisit = await value("select id as value from private.guest_delivery_events where kind='first-visit'");
   const person = await value('select person_id as value from private.guest_flow_submissions where id=$1', [visit]);
-  assert.deepEqual((await targets(firstVisit)).map(item => item.recipient_key), rosterKey.slice(0, 6).sort());
+  assert.deepEqual((await targets(firstVisit)).map(item => item.recipient_key), [...rosterKey.slice(0, 6), 'guest'].sort());
   assert.deepEqual((await targets(prayer)).map(item => item.recipient_key), ['danielle-shaffer', 'roddy-shaffer', 'tania-deer']);
   assert.deepEqual((await targets(prayerTwo)).map(item => item.recipient_key), ['danielle-shaffer', 'roddy-shaffer', 'tania-deer']);
   const task = await row('select id, person_id, assigned_user_id, created_by, status from public.followup_tasks where guest_decision_event_id=$1', [decision]);
@@ -141,10 +141,11 @@ try {
   await setActor(null, 'postgres');
   assert.equal(transport.filter(item => item.text.includes('Connect Table')).length, 2);
   const guestMessages = transport.filter(item => item.to.some(to => ['guest@example.test', '+18505550198'].includes(to)));
-  assert.equal(guestMessages.length, 6);
+  assert.equal(guestMessages.length, 7);
+  assert.equal(guestMessages.filter(item => item.subject === 'Thanks for visiting Champion Life').length, 1);
   assert.equal(guestMessages.filter(item => item.channel === 'sms').length, 3);
   assert.ok(guestMessages.every(item => item.text.includes('https://champion-life.example.test/guest-dream-track.html')));
-  assert.equal(await value('select count(*)::int as value from private.guest_dream_track_invites where person_id=$1', [person]), 3);
+  assert.equal(await value('select count(*)::int as value from private.guest_dream_track_invites where person_id=$1', [person]), 4);
   const prayerMessages = transport.filter(item => item.text.includes('#prayer-requests'));
   assert.deepEqual(prayerMessages.map(item => item.to[0]).sort(), Array.from({ length: 2 }, () =>
     ['danielle-shaffer@example.test', 'roddy-shaffer@example.test', 'tania-deer@example.test']).flat().sort());
@@ -177,9 +178,8 @@ try {
   await setActor(null, 'service_role');
   for (let batch = 0; batch < 2; batch++) assert.equal((await invoke(config.invokeSecret)).status, 200);
   const giftMessages = transport.filter(item => item.to.some(to => ['service-gift@example.test', '+18505550197'].includes(to)));
-  assert.equal(giftMessages.length, 1);
-  assert.equal(giftMessages[0].channel, 'email');
-  assert.doesNotMatch(giftMessages[0].text, /Connect Table/);
+  assert.equal(giftMessages.length, 2);
+  assert.ok(giftMessages.every(item => item.channel === 'email' && !item.text.includes('Connect Table')));
 
   const sendFailure = guestDeliverySender(config, async () => { throw new Error('Synthetic network loss'); });
   assert.equal((await sendFailure({ channel: 'sms', destination: '+18505550198' }, { text: 'Test' })).state, 'held');
@@ -226,19 +226,28 @@ try {
   await setActor(null, 'postgres');
   assert.equal(await value('select count(*)::int as value from private.guest_registrations where person_id=$1',
     [firstCard.personId]), 1);
-  assert.deepEqual((await targets(firstCard.registrationId)).map(item => item.recipient_key), teamKeys);
+  assert.deepEqual((await targets(firstCard.registrationId)).map(item => item.recipient_key), [...teamKeys, 'guest'].sort());
   assert.deepEqual(await targets(firstCard.prayerRequestId),
     prayerKeys.map(recipient_key => ({ recipient_key, channel: 'email', state: 'pending' })));
   assert.deepEqual(transport.slice(start).map(item => item.to[0]).sort(),
-    teamKeys.filter(key => !prayerKeys.includes(key)).map(key => key + '@example.test'));
+    [...teamKeys.filter(key => !prayerKeys.includes(key)).map(key => key + '@example.test'), card.email].sort());
 
   // Exercise the same three synthetic identities on both sides of the single tag change.
   const cardDashboard = () => value('select public.guest_flow_dashboard($1) as value', [org]);
   const context = () => value('select public.guest_team_context() as value');
   for (const key of prayerKeys) {
     await setActor(roster.get(key));
-    assert.deepEqual(await context(), [], key);
-    await assert.rejects(cardDashboard, { code: '42501' }, key);
+    if (key === 'tania-deer') {
+      assert.deepEqual(await context(), [], key);
+      await assert.rejects(cardDashboard, { code: '42501' }, key);
+    } else {
+      // These two fixtures have the Full Platform Access role. Removing
+      // the notification tag never locks an administrator out of records.
+      assert.deepEqual((await context()).map(item => item.id), [org], key);
+      const board = await cardDashboard();
+      assert.ok(board.guests.some(item => item.person_id === firstCard.personId), key);
+      assert.ok(!board.notifications.some(item => item.id === firstCard.prayerRequestId), key);
+    }
   }
 
   // Re-enable through the same guarded update as staff. Pending work must become claimable.
@@ -257,7 +266,7 @@ try {
     assert.ok(board.prayers.some(item => item.id === firstCard.prayerRequestId && item.message === card.notes), key);
     assert.ok(board.notifications.some(item => item.id === firstCard.prayerRequestId && item.kind === 'prayer-request'), key);
   }
-  console.log('PASS Connect / Guest Team Access gates all three synthetic prayer staff dashboards and mock deliveries');
+  console.log('PASS guest roster gates notices and ordinary access while untagged administrators retain contact access');
 
   // A returning browser omits the unchanged prefilled fields, including the email.
   const returning = {
@@ -281,14 +290,15 @@ try {
   assert.deepEqual(await targets(secondCard.registrationId), [...teamKeys, 'guest'].sort()
     .map(recipient_key => ({ recipient_key, channel: 'email', state: 'accepted' })));
   assert.equal(await value('select count(*)::int as value from private.guest_dream_track_invites where person_id=$1',
-    [firstCard.personId]), 1);
+    [firstCard.personId]), 2);
   const cardMail = transport.slice(start);
   const recipients = subject => cardMail.filter(item => item.subject === subject).flatMap(item => item.to).sort();
-  assert.equal(cardMail.length, teamKeys.length * 2 + prayerKeys.length + 1);
+  assert.equal(cardMail.length, teamKeys.length * 2 + prayerKeys.length + 2);
   assert.ok(cardMail.every(item => item.channel === 'email' && !item.text.includes(card.notes)));
   assert.deepEqual(recipients('A prayer request was submitted'), prayerKeys.map(key => key + '@example.test'));
   assert.deepEqual(recipients('A first-time guest registered'), teamKeys.map(key => key + '@example.test'));
   assert.deepEqual(recipients('A second-time guest checked in'), teamKeys.map(key => key + '@example.test'));
+  assert.deepEqual(recipients('Thanks for visiting Champion Life'), [card.email]);
   assert.deepEqual(recipients('Your second-visit gift and Dream Track'), [card.email]);
   console.log('PASS guest workflow transactional notices, exact routing, mock email/SMS and Dream Track invitation delivery');
 } finally {

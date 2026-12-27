@@ -57,7 +57,7 @@
       return snapshot?.can_admin === true || snapshot?.teams?.some(row => row.can_schedule === true) ? org.id : null;
     }))).find(Boolean);
     const visible = {
-      people: has('people.read'),
+      people: has('people.read') || has('staff.manage'),
       classroom: organizationIds.length > 0,
       registration: populated(campaigns),
       volunteers: populated(applications),
@@ -69,7 +69,7 @@
     };
     return sections.filter(item => visible[item.id]).map(item => {
       if (item.id === 'people') {
-        const organizationIds = permitted('people.read');
+        const organizationIds = [...new Set([...permitted('people.read'), ...permitted('staff.manage')])];
         const sowgo = staff.organizations.find(org => org.slug === 'sowgo' && organizationIds.includes(org.id));
         return { ...item, organizationIds, sowgoId: sowgo?.id };
       }

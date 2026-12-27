@@ -122,7 +122,7 @@ async function open(t, {
       } }) },
     },
   };
-  for (const name of ['tenant-account-routing', 'staff-sections', 'tenant-account-home']) {
+  for (const name of ['tenant-account-routing', 'staff-sections', 'my-contact', 'tenant-account-home']) {
     window.eval(read('assets/js/' + name + '.js'));
   }
   await wait();
@@ -450,4 +450,74 @@ test('switching accounts clears private details before checking the new session'
   assert.deepEqual(b.calls.verify, [session.access_token, next.access_token]);
   assert.equal(b.el('account-dashboard').hidden, true);
   assert.equal(b.document.querySelector('[data-finance], #member-dock, #member-drawer'), null);
+});
+
+test('Profile edits only changed fields on the linked contact, keeping the sign-in identity', async t => {
+  const original = { id: 'reviewed-person', first_name: 'Lee', last_name: 'Example', version: 'A',
+    email: 'contact@example.test', phone: '+1 (850) 555-0101', birthday: '1988-05-12', notes: 'Private care notes' };
+  const b = await open(t, { query: '#profile', rpc: {
+    my_contact_record: { data: original },
+    my_contact_save: ({ p_changes }) => ({ data: { ...original, ...p_changes, version: 'B' } })
+  } });
+  const button = b.el('profile').querySelector('.my-contact-open');
+  button.click();
+  await wait();
+  const dialog = b.document.querySelector('dialog.my-contact');
+  assert.ok(dialog.open);
+  assert.equal(dialog.querySelector('[name=email]').value, original.email);
+  assert.equal(dialog.querySelector('[name=birthday]').value, original.birthday);
+  assert.equal(dialog.querySelector('[name=notes],[name=tag_ids],[name=id],[name=user_id]'), null);
+  assert.doesNotMatch(dialog.textContent, /Private care notes/);
+  dialog.querySelector('[name=email]').value = 'contact.updated@example.test';
+  dialog.querySelector('[name=phone]').value = '';
+  dialog.querySelector('[type=submit]').click();
+  await wait();
+  assert.deepEqual(b.calls.rpc.filter(([name]) => name.startsWith('my_contact_')), [
+    ['my_contact_record', { p_slug: 'fixture-church' }],
+    ['my_contact_save', { p_slug: 'fixture-church', p_changes: { email: 'contact.updated@example.test', phone: '' }, p_version: 'A' }]
+  ]);
+  assert.match(dialog.textContent, /information was saved/);
+  assert.match(b.el('profile').textContent, /home@example.test/);
+  dialog.querySelector('[name=city]').value = 'Austin';
+  dialog.querySelector('[type=submit]').click();
+  await wait();
+  assert.equal(b.calls.rpc.at(-1)[1].p_version, 'B');
+});
+
+test('linked guests and partners can open contact editing without a church dashboard or member actions', async t => {
+  for (const account of [{ error: { code: '42501' } }, { error: { code: 'PGRST202' } }, {
+    data: { organization_id: organization, dashboard_ids: ['connect-follow-up'], features: { sowgo_partner: true } }
+  }]) {
+    const b = await open(t, { ...account, rpc: { my_contact_record: { error: { code: '42501' } } } });
+    assert.equal(b.document.querySelector('a[href="/member-intake.html"]'), null);
+    b.el('account-contact').querySelector('button').click();
+    await wait();
+    assert.match(b.document.querySelector('dialog.my-contact').textContent, /check the link/);
+    assert.equal(b.document.querySelector('.my-contact input'), null);
+  }
+});
+
+test('a stale contact must reload before saving and a changed session cannot receive the response', async t => {
+  const pending = Promise.withResolvers();
+  let reads = 0;
+  const b = await open(t, { rpc: {
+    my_contact_record: () => reads++ ? pending.promise :
+      { data: { id: 'linked', first_name: 'Jo', last_name: 'Sample', version: 'V1' } },
+    my_contact_save: { error: { code: '40001' } }
+  } });
+  b.document.querySelector('.my-contact-open').click();
+  await wait();
+  const dialog = b.document.querySelector('dialog.my-contact');
+  dialog.querySelector('[name=state]').value = 'TX';
+  dialog.querySelector('[type=submit]').click();
+  await wait();
+  assert.ok(dialog.querySelector('[type=submit]').hidden);
+  assert.match(dialog.textContent, /changed elsewhere/);
+  dialog.querySelector('button[type=button]').click();
+  await wait();
+  b.setSession({ user: { id: 'different-user' } });
+  pending.resolve({ data: { id: 'linked', first_name: 'Old user', version: 'V2' } });
+  await wait();
+  assert.equal(dialog.open, false);
+  assert.equal(dialog.querySelector('[name=first_name]').value, 'Jo');
 });

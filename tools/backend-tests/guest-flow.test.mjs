@@ -107,13 +107,16 @@ try {
     where event_id = $1 order by recipient_key`, [event])).rows.map(row => row.recipient_key);
   const firstEvent = await value(`select event.id as value from private.guest_delivery_events event
     join private.guest_flow_visits visit on visit.id = event.id where event.kind = 'first-visit' and visit.person_id = $1`, [firstPerson]);
-  assert.deepEqual(await targets(firstEvent), [...keys].sort());
+  assert.deepEqual(await targets(firstEvent), [...keys, 'guest'].sort());
   assert.deepEqual(await targets(prayerRequest), ['danielle-shaffer', 'roddy-shaffer', 'tania-deer']);
   assert.deepEqual(await targets(decisionRequest), ['assigned-staff']);
   console.log('PASS native intake deduplicates visits, identifies CRM people, and queues each named recipient');
 
-  await as('authenticated', operator);
+  await as('authenticated', member);
   assert.equal(await value('select count(*)::int as value from public.followup_tasks where guest_decision_event_id = $1', [decisionRequest]), 0);
+  await as('authenticated', operator);
+  assert.equal(await value('select count(*)::int as value from public.followup_tasks where guest_decision_event_id = $1', [decisionRequest]), 1);
+  assert.ok((await dashboard()).guests.some(item => item.person_id === firstPerson), 'An untagged administrator can open guest records');
   await as('authenticated', guestStaff);
   let board = await dashboard();
   assert.deepEqual(board.guests.map(guest => guest.visit_classification), ['first', 'first']);
@@ -168,7 +171,7 @@ try {
   }
   assert.deepEqual(await value(`select array_agg(target.channel order by target.channel) as value
     from private.guest_delivery_targets target join private.guest_delivery_events event on event.id = target.event_id
-    where event.guest_person_id = $1 and target.recipient_key = 'guest'`, [handoffPerson]), ['email']);
+    where event.guest_person_id = $1 and target.recipient_key = 'guest'`, [handoffPerson]), ['email', 'email']);
   assert.equal(await value(`select count(*)::int as value from public.followup_tasks where guest_decision_event_id = $1`, [decisionRequest]), 1);
   console.log('PASS second-only gift reminders and consent-aware email/SMS delivery intents');
 

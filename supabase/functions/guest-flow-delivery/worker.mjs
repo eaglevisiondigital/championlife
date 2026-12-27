@@ -4,7 +4,7 @@ const PHONE = /^\+[1-9]\d{7,14}$/;
 const TWILIO_MESSAGE_ID = /^SM[0-9a-f]{32}$/i;
 const STAFF_HREF = /^\/staff-guests\.html#(?:first-time|second-time|decision-cards|prayer-requests)$/;
 const SIGNUP_PATH = '/guest-dream-track.html';
-const GUEST_KINDS = ['second-visit', 'third-visit', 'manual-follow-up'];
+const GUEST_KINDS = ['first-visit', 'second-visit', 'third-visit', 'manual-follow-up'];
 
 export function guestDeliveryConfig(env) {
   return {
@@ -70,6 +70,18 @@ export function guestDeliveryMessage(claim, siteOrigin) {
   const signupPath = claim.signup_path;
   if (signupPath !== SIGNUP_PATH) throw new Error('Dream Track link unavailable');
   const signupUrl = siteOrigin + signupPath;
+  if (claim.kind === 'first-visit') {
+    if (claim.channel !== 'email') throw new Error('Welcome email required');
+    return {
+      subject: 'Thanks for visiting Champion Life',
+      text: [
+        'We’re glad you joined us at Champion Life. We’d love to see you again!',
+        'Please come say hello next time you’re here. Our team would love to answer your questions.',
+        'You can also get to know our church through Dream Track, a seven-lesson course.',
+        `Learn more and sign up at ${signupUrl}`
+      ].join('\n\n')
+    };
+  }
   const manual = claim.kind === 'manual-follow-up';
   const gift = claim.kind === 'second-visit' && claim.gift_reminder === true;
   const reminder = 'Please stop by the Connect Table to pick up your second-visit gift.';

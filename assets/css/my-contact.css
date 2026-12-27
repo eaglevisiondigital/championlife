@@ -1,0 +1,45 @@
+.my-contact-open { display: block; cursor: pointer; margin-block: .5rem; }
+dialog.my-contact {
+  box-sizing: border-box;
+  width: min(40rem, 94vw);
+  max-height: 90dvh;
+  --contact-gutter: clamp(1.25rem, 4vw, 2rem);
+  padding: var(--contact-gutter);
+  margin: auto;
+  border: 0;
+  border-top: .3rem solid var(--portal-accent, #c6a253);
+  border-radius: 1rem;
+  background: #fff;
+  color: #18202c;
+  text-align: left;
+  font: 1rem/1.45 system-ui, sans-serif;
+  box-shadow: 0 1rem 4rem #10182038;
+}
+.my-contact::backdrop { background: #0d1627ad; }
+.my-contact h2 { font: 700 1.5rem/1.2 system-ui, sans-serif; margin: 0; letter-spacing: -.025em; }
+.my-contact p { margin: .75rem 0; color: #424b59; }
+.my-contact fieldset { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .85rem; margin: 1rem 0; padding: 0; border: 0; min-width: 0; }
+.my-contact label { display: grid; gap: .25rem; font-size: .9rem; font-weight: 600; }
+.my-contact label:has([name=street]) { grid-column: 1/-1; }
+.my-contact input, .my-contact button { padding: .55rem .75rem; border: 1px solid #8793a5; border-radius: .45rem; background: white; color: inherit; font: 1rem/1.4 system-ui, sans-serif; min-height: 44px; }
+.my-contact input { width: 100%; min-width: 0; box-sizing: border-box; }
+.my-contact input[type=date] { appearance: none; }
+.my-contact form > div { display: flex; flex-wrap: wrap; gap: .6rem; }
+.my-contact [role=status] { flex-basis: 100%; margin: 0; }
+.my-contact [role=status]:empty { display: none; }
+@media (max-width: 32rem), (max-height: 45rem) {
+  .my-contact form > div {
+    position: sticky;
+    bottom: calc(-1 * var(--contact-gutter));
+    padding-block: .75rem;
+    border-top: 1px solid #ccd4df;
+    background: #fff;
+    margin-bottom: calc(-1 * var(--contact-gutter));
+  }
+  .my-contact input { scroll-margin-bottom: 5rem; }
+}
+.my-contact button { font-weight: 650; cursor: pointer; }
+.my-contact button[type=submit] { background: #18202c; color: white; border-color: #18202c; }
+.my-contact button:disabled { cursor: wait; opacity: .7; }
+.my-contact :focus-visible { outline: 3px solid #2563ad; outline-offset: 2px; }
+@media (max-width: 32rem) { .my-contact fieldset { grid-template-columns: minmax(0, 1fr); } }

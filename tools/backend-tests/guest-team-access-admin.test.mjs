@@ -147,10 +147,10 @@ try {
   await actor(first.id);
   assert.deepEqual(await context(), []);
   await actor(owner);
-  assert.deepEqual(await context(), [], 'owner has no guest dashboard');
+  assert.equal((await context())[0].id, org, 'owner always has the guest dashboard');
   assert.deepEqual(await roster(), captured);
   await actor(admin);
-  assert.deepEqual(await context(), [], 'staff admin needs no guest tag');
+  assert.equal((await context())[0].id, org, 'staff admin needs no guest tag');
   assert.deepEqual(await roster(), captured, 'the candidate preserves every captured roster row and its order');
   assert.equal(await allowed(), true);
   const grant = await assign();

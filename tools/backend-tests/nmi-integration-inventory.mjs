@@ -27,6 +27,13 @@ export const peopleRound1CandidateBlobs=Object.freeze({
  'assets/js/outreach-people.js':'36acd268bc251428be526e02212ef249b0e85f87',
  'my-discipleship.html':'d96e484ff70be431707514fcb275b15ba054b823'
 });
+// Retain the prior course and staff workspace pins under the contact editor.
+export const contactBase='db094706402cda8ff2a8ccdd202c956172b4ee37';
+export const contactBlobs=Object.freeze({
+ 'assets/js/outreach-people.js':'2000885809619dcd4269bd365cc456ae67e32186',
+ 'staff-people.html':'a6dfd60a10131bf6b8f1ccc11770e5086bec82f0',
+ 'my-discipleship.html':'d6e7bb12abfa8054972008705193111301d38b72'
+});
 // Preserve the Round 1 and prior release pins beneath the reviewed Tenant 2 files.
 export const tenantPreviewBase='3513bf732a6cb32584fc2c0ec3d7f44435e5bdd8';
 export const tenantPreviewCandidateBlobs=Object.freeze({
@@ -199,7 +206,7 @@ export function readPreUnificationPublicManifest(root){
 export function readOutreachCoordinatorCandidate(read,{round1=true,tenantPreview=false,serveTeams=false}={}){
  return Object.fromEntries(Object.entries(outreachCoordinatorCandidateBlobs).map(([name,hash])=>{
   const content=read(name);
-  const expected=(serveTeams?(staffPortalCandidateBlobs[name]??guestAccessCandidateBlobs[name]??serveTeamsCandidateBlobs[name]):null)??(tenantPreview?tenantPreviewCandidateBlobs[name]:null)??(round1?peopleRound1CandidateBlobs[name]:null)??hash;
+  const expected=(serveTeams?(contactBlobs[name]??staffPortalCandidateBlobs[name]??guestAccessCandidateBlobs[name]??serveTeamsCandidateBlobs[name]):null)??(tenantPreview?tenantPreviewCandidateBlobs[name]:null)??(round1?peopleRound1CandidateBlobs[name]:null)??hash;
   assert.equal(blob(content),expected,'Outreach coordinator candidate file: '+name);
   return [name,content];
  }));
@@ -246,9 +253,13 @@ export function verifyIntegrationInventory({read,readRevision,files,nmiOrder,mig
  assert.deepEqual(files().sort(),expected,'Exact physical SQL inventory');
  // Combined compositions keep their own frozen Outreach pages and registration files.
  const staffPortal=currentMain&&!combined;
+ if(staffPortal)for(const [name,hash] of Object.entries(contactBlobs)){
+  assert.equal(blob(read(name)),hash,'Contact editor file: '+name);
+ }
+ const beforeContact=name=>staffPortal&&Object.hasOwn(contactBlobs,name)?readRevision(contactBase,name):read(name);
  if(currentMain)for(const [name,hash] of Object.entries(memberCourseBlobs)){
   assert(Object.hasOwn(protectedFiles.files,name),'Member course page must retain a historical pin: '+name);
-  assert.equal(blob(read(name)),hash,'Member course page: '+name);
+  assert.equal(blob(beforeContact(name)),hash,'Member course page: '+name);
  }
  const beforeCourses=name=>currentMain&&Object.hasOwn(memberCourseBlobs,name)?readRevision(memberCourseBase,name):read(name);
  const beforeStaffPortal=name=>staffPortal&&Object.hasOwn(staffPortalCandidateBlobs,name)
@@ -286,7 +297,7 @@ export function verifyIntegrationInventory({read,readRevision,files,nmiOrder,mig
   : beforeTenantPreview(name);
  if(staffPortal){
   const {path,blob:mergedBlob}=registrationStaffMerge;
-  const candidate=(name,parent)=>name===path?readRevision(parent,name):read(name);
+  const candidate=(name,parent)=>name===path?readRevision(parent,name):beforeContact(name);
   assert.equal(blob(read(path)),mergedBlob,'Merged registration staff file: '+path);
   // Both edits started from the SowGo editor. The SowGo loop checks householdRegistrationBase.
   assert.equal(blob(beforeStaffPortal(path)),sowgoAdvanceCandidateBlobs[path],'Registration staff before staff portal');

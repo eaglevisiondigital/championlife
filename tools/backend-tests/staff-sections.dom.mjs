@@ -104,7 +104,7 @@ test('an empty team schedule does not mask an authorized full calendar', async t
     staff_workspace_context: { organizations: [org], grants: [grant('staff.manage')] },
     team_serving_workspace: { teams: [] }, serve_teams_context: [org], serve_teams: { can_admin: true }
   });
-  assert.deepEqual(Array.from(await sections.available(), row => row.href), ['/serve-teams.html']);
+  assert.deepEqual(Array.from(await sections.available(), row => row.href), ['/staff-people.html', '/serve-teams.html']);
 });
 
 test('only administrators and scheduling leaders get a calendar tile from member discovery', async t => {
@@ -116,6 +116,9 @@ test('only administrators and scheduling leaders get a calendar tile from member
   assert.equal(state.calls.find(([name]) => name === 'serve_teams')[1].p_org, 'other');
   responses.staff_workspace_context = { organizations: [org], grants: [grant('staff.manage')] };
   responses.serve_teams.teams[0].can_schedule = false;
+  assert.deepEqual(Array.from(await sections.available(), row => row.id), ['people']);
+  assert.equal(await sections.landing(state.user, home), staffHome);
+  responses.staff_workspace_context.grants[0].department_ids = ['scoped'];
   assert.equal(await sections.landing(state.user, home), home);
 });
 

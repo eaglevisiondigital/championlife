@@ -19,6 +19,10 @@
   }
  };
  const can=k=>grants.some(g=>g.organization_id===org&&g.permission===k&&!g.department_ids);
+ // The server scopes department grants to matching people. A verified
+ // organization administrator can also reach contacts without a read grant.
+ const canOpenPeople=id=>grants.some(g=>g.organization_id===id&&
+  (g.permission==='people.read'||(g.permission==='staff.manage'&&!g.department_ids)));
  const login=()=>el('a','Sign In to Your Workspace',{href:'discipleship-login.html?next=%2Fstaff-people.html'});
  function renderOrganization(organization,configuration=null){
   if(!brand)return;
@@ -63,8 +67,7 @@
  const canReviewApplications=()=>!tenantPreview&&can('dream_team.application.read')&&can('dream_team.application.manage');
  const canReviewGuestAccess=organization=>!tenantPreview&&organization?.id===org&&
   organization.slug==='champion-life'&&['staff.manage','people.read','tags.read','tags.manage','portal.manage'].every(can);
- // Managers can assign access without being allowed to read guest or prayer data.
- // Only the roster decides who is eligible. People never writes a tag.
+ // Access tags stay on the dedicated roster, separate from ordinary contact tags.
  async function showGuestAccess(organization,personId=null){
   if(!canReviewGuestAccess(organization))return;
   const current=generation;
@@ -81,7 +84,7 @@
     if(matches.length!==1)return;
     panel.append(el('h3','Guest Team Access'),el('p',matches[0].active?'Assigned':'Not assigned'));
    }else{
-    panel.append(el('h2','Guest Team Access'),el('p','Review who can see guest details and prayer requests.'));
+    panel.append(el('h2','Guest Team Access'),el('p','Review guest team assignments. Owners and admins already have access.'));
    }
    panel.append(el('a','Manage Guest Team Access',{
     href:'staff-guests.html?'+new URLSearchParams({org})+'#guest-team-access',class:'campaign-button'
@@ -99,7 +102,7 @@
  async function refreshPermissions(){
   const currentGeneration=generation,currentOrganization=org;
   const ctx=await request(()=>auth.client.rpc('staff_workspace_context',{}));if(currentGeneration!==generation||currentOrganization!==org)return;
-  grants=ctx.grants;coordinatorContext=null;updateNavigation();if(!can('people.read')){fail(403);throw Error()}
+  grants=ctx.grants;coordinatorContext=null;updateNavigation();if(!canOpenPeople(org)){fail(403);throw Error()}
   const organization=ctx.organizations.find(o=>o.id===org);
   if(!canReviewGuestAccess(organization))content?.querySelector('article[aria-label="Guest Team Access"]')?.remove();
   renderOrganization(organization);
@@ -264,7 +267,21 @@
  async function detail(id){
   const g=++generation;content.replaceChildren();status.textContent='Loading…';const organization=await refreshPermissions();if(g!==generation)return;
   const data=await people('detail',{person_id:id});if(g!==generation)return;status.textContent='';const p=data.person;
-  content.append(button('Back to People',()=>list()),el('h2',p.first_name+' '+p.last_name),el('p',p.email||''),el('p',p.phone||''),el('h3','Organization Relationships'));
+  const heading=el('h2',p.first_name+' '+p.last_name);
+  const fallback=el('p',[p.email,p.phone].filter(Boolean).join(' · '));
+  const contact=el('section',null,{'aria-label':'Contact details'});
+  const tasksHost=el('section');
+  content.append(button('Back to People',()=>list()),heading,fallback,contact,el('h3','Organization Relationships'));
+  if(p.id===id&&window.StaffContactEditor){
+   window.StaffContactEditor.mount(contact,{
+    org,person:id,actor:user.id,onDenied:fail,
+    onRecord(record,first){
+     heading.textContent=record.first_name+' '+record.last_name;
+     fallback.remove();
+     if(!first&&tasksHost.isConnected)personTasks(g,id,tasksHost).catch(()=>{});
+    }
+   });
+  }
   for(const r of data.relationships||[])content.append(el('p',r.relationship+(r.active?'':' (inactive)')));
   if(!tenantPreview)content.append(personLink('staff-serving.html','Serving Schedule',id));
   if(canIntake()&&can('people.update'))content.append(personLink('staff-member-intake.html','Refresh Member Information',id));
@@ -274,21 +291,28 @@
   if(!tenantPreview&&can('dream_team.application.read'))await personApplications(g,id);
   if(g!==generation)return;
   if(!can('followup.read'))return;
-  const tasks=await request(()=>auth.client.from('followup_tasks').select('id,title,status,due_on,revision').eq('organization_id',org).eq('person_id',id).order('created_at',{ascending:false}).limit(100));if(g!==generation)return;
+  content.append(tasksHost);
+  await personTasks(g,id,tasksHost);
+ }
+ async function personTasks(g,id,host){
+  // A contact save can add a task while an earlier task read is still in flight.
+  const panel=el('div');
+  host.replaceChildren(panel);
+  const tasks=await request(()=>auth.client.from('followup_tasks').select('id,title,status,due_on,revision').eq('organization_id',org).eq('person_id',id).order('created_at',{ascending:false}).limit(100));if(g!==generation||!panel.isConnected)return;
   // RLS-filtered empty data is not proof of continuing authority.
-  await refreshPermissions();if(g!==generation)return;if(!can('followup.read')){fail(403);return}
-  content.append(el('h3','Follow-Up Tasks'));if(!tasks.length)content.append(el('p','No follow-up tasks.'));
+  await refreshPermissions();if(g!==generation||!panel.isConnected)return;if(!can('followup.read')){fail(403);return}
+  panel.append(el('h3','Follow-Up Tasks'));if(!tasks.length)panel.append(el('p','No follow-up tasks.'));
   for(const task of tasks){const card=el('article');card.append(el('h4',task.title),el('p',task.status+' · '+(task.due_on||'No Due Date')));
    if(can('followup.manage')){const label=el('label','Status'),select=el('select');for(const value of ['open','completed','canceled']){const option=el('option',value,{value});option.selected=task.status===value;select.append(option)}label.append(select);card.append(label,button('Save Task Status',async()=>{
     await refreshPermissions();if(g!==generation)return;if(!can('followup.manage')){fail(403);return}
     const saved=await request(()=>auth.client.from('followup_tasks').update({status:select.value}).eq('organization_id',org).eq('person_id',id).eq('id',task.id).eq('revision',task.revision).select('id').maybeSingle());
     if(g!==generation)return;if(!saved){await refreshPermissions();status.textContent='Task changed or access was removed. Refresh before retrying.';content.replaceChildren();return}await detail(id);
-   }))}content.append(card);
+   }))}panel.append(card);
   }
  }
  async function boot(){const g=++generation;grants=[];coordinatorContext=null;org=null;updateNavigation();renderOrganization(null);content?.replaceChildren();root.replaceChildren();try{user=await auth?.getUser();if(g!==generation)return;if(!user){root.append(login());return}
   status=el('p','Loading…',{role:'status',class:'staff-status'});content=el('div',null,{class:'staff-content'});root.append(status);const ctx=await request(()=>auth.client.rpc('staff_workspace_context',{}));if(g!==generation)return;grants=ctx.grants;updateNavigation();
-  const choices=ctx.organizations.filter(o=>grants.some(x=>x.organization_id===o.id&&x.permission==='people.read'&&!x.department_ids));if(!choices.length){fail(403);return}
+  const choices=ctx.organizations.filter(o=>canOpenPeople(o.id));if(!choices.length){fail(403);return}
   const select=el('select',null,{'aria-label':'Organization'}),params=new URLSearchParams(location.search);for(const o of choices)select.append(el('option',o.name,{value:o.id}));if(choices.some(o=>o.id===params.get('org')))select.value=params.get('org');org=select.value;updateNavigation();
   select.onchange=()=>{org=select.value;coordinatorContext=null;renderOrganization(null);updateNavigation();page=0;list().catch(()=>{})};const organizationField=el('label','Organization',{class:'staff-organization'});organizationField.append(select);root.append(organizationField,content);const person=params.get('person');if(person&&(!params.has('org')||params.get('org')===org)&&/^[a-f0-9-]{36}$/i.test(person))await detail(person);else await list();
  }catch{if(g===generation)root.replaceChildren(el('p','Workspace unavailable. Please refresh and try again.',{role:'alert'}))}}
