@@ -22,12 +22,15 @@ function requestLeg({order, reference, processor, amount_minor, currency}) {
   return {reference, processor, currency, amount:amount_minor.slice(0,-2)+'.'+amount_minor.slice(-2)};
 }
 
+function tokenFields(payment_token) {
+  check(matches(payment_token, /^[a-zA-Z0-9_-]{8,256}$/) && !/^\d{13,19}$/.test(payment_token));
+  return {payment_token};
+}
+
 function credential(method) {
   const fields = Object.keys(method).sort().join(',');
   if (fields === 'payment_token') {
-    const {payment_token} = method;
-    check(matches(payment_token, /^[a-zA-Z0-9_-]{8,256}$/) && !/^\d{13,19}$/.test(payment_token));
-    return {payment_token, customer_vault:'add_customer', stored_credential_indicator:'stored'};
+    return {...tokenFields(method.payment_token), customer_vault:'add_customer', stored_credential_indicator:'stored'};
   }
   check(fields === 'customer_vault_id,initial_transaction_id');
   const {customer_vault_id, initial_transaction_id} = method;
@@ -66,7 +69,7 @@ const amount = value => {
 // Reject repeated keys, contradictory route echoes and provider errors even
 // on HTTP 200. No gateway text or token appears in the projection or error.
 // The supervised profile needs the Classic orderid echo, a 100 approval
-// code and a Vault identifier on the initial sale. Merchant-specific field
+// code and a Vault identifier on the initial reusable sale. Merchant-specific field
 // availability and the duplicate window need real provider verification.
 function saleResult(raw, leg, method) {
   check(!/%(?![0-9a-fA-F]{2})/.test(raw));
@@ -84,9 +87,12 @@ function saleResult(raw, leg, method) {
   if ('amount' in r) check(amount(r.amount) === leg.amount);
   for (const key of ['test_mode','is_test_mode']) if (key in r) check(test(r[key]));
   check(!Object.keys(r).some(k => /^error|^subscription/.test(k)));
+  const once='payment_token' in method && !('customer_vault' in method);
+  if (once) check(!r.customer_vault_id && !r.customer_vault && !r.stored_credential_indicator);
   if (r.response === '2' && /^2\d\d$/.test(r.response_code) && !r.customer_vault_id)
     return {status:'declined'};
   check(r.response === '1' && r.response_code === '100' && id(r.transactionid));
+  if (once) return {status:'approved', transaction:r.transactionid};
   if ('payment_token' in method) {
     check(vault(r.customer_vault_id) && r.customer_vault_id !== method.payment_token);
     return {status:'approved', transaction:r.transactionid, vault:r.customer_vault_id};
@@ -171,16 +177,24 @@ export function createTransport({fetcher, readSecret}) {
     });
     return read(response,url);
   }
+  async function sendSale(line,source) {
+    const leg = requestLeg(line);
+    const raw = await request(transact, {
+      type:'sale', processor_id:leg.processor, orderid:leg.reference,
+      currency:leg.currency, amount:leg.amount, customer_receipt:'false',
+      dup_seconds:'1200', initiated_by:'customer', ...source,
+    });
+    return saleResult(raw,leg,source);
+  }
   return Object.freeze({
     async sale(line,method) {
+      try { return await sendSale(line,credential(method)); } catch { hold(); }
+    },
+    async saleOnce(line,token) {
       try {
-        const leg = requestLeg(line), source = credential(method);
-        const raw = await request(transact, {
-          type:'sale', processor_id:leg.processor, orderid:leg.reference,
-          currency:leg.currency, amount:leg.amount, customer_receipt:'false',
-          dup_seconds:'1200', initiated_by:'customer', ...source,
-        });
-        return saleResult(raw,leg,source);
+        check(line.code==='1211' && line.destination==='Online' &&
+          line.amount_minor==='500' && ['USD','CAD'].includes(line.currency));
+        return await sendSale(line,tokenFields(token));
       } catch { hold(); }
     },
     async lookup(line,transaction) {

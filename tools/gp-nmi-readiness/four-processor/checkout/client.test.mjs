@@ -79,6 +79,9 @@ try {
   }
   async function submit(page,n) {
     await fill(page,n);
+    await complete(page);
+  }
+  async function complete(page) {
     await page.evaluate(() => {
       const b=document.querySelector('#reserve');
       b.click(); b.click();
@@ -105,14 +108,61 @@ try {
     assert(!/synthetic-card-token|synthetic-do-not-copy/.test(await page.content()));
     assert.equal(await page.locator('iframe').count(),0);
   }
-  for (const gate of [{available:false},{merchant:'1376550'},{testMode:false}]) {
+  for (const gate of [{available:false},{merchant:'1376550'},{testMode:false},{saveCard:'false'},{saveCard:null},
+      {saveCard:false},{saveCard:false,currency:'EUR'},{saveCard:false,currency:'cad'}]) {
     const page = await pageFor({gate});
     await page.waitForSelector('[role=alert]');
     assert.equal(current.sdk,0);
     assert.equal(await page.locator('input').count(),0);
     await page.close();
   }
-  console.log('PASS held window, wrong merchant and wrong mode load no SDK or card fields');
+  console.log('PASS held window, wrong merchant, mode, storage policy or currency load no SDK or card fields');
+  for (const currency of ['USD','CAD']) {
+    const page = await pageFor({gate:{saveCard:false,currency}});
+    await page.setViewportSize({width:360,height:800});
+    assert.equal(await page.locator('#add, .line button').count(),0);
+    assert.equal(await page.locator('.fund').inputValue(),'1211');
+    assert.equal(await page.locator('.fund').isDisabled(),true);
+    assert.equal(await page.locator('#currency').inputValue(),currency);
+    assert.equal(await page.locator('#currency option').count(),1);
+    assert.equal(await page.locator('#currency').isDisabled(),true);
+    assert.equal(await page.locator('.amount').inputValue(),'5.00');
+    assert.equal(await page.locator('.amount').isEditable(),false);
+    assert.equal(await page.locator('.consent').textContent(),
+      `I authorize one ${currency} 5.00 TEST gift to General Offering. My card will not be saved for future use.`);
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    await page.click('#reserve');
+    assert.equal(current.requests.length,1);
+    assert.equal(current.created,0);
+    await page.check('#consent');
+    await complete(page);
+    assert.deepEqual(current.requests[1],{action:'reserve',currency,
+      lines:[{code:'1211',amount_minor:'500'}],consent:'checkout-once-v1'});
+    assert.match(await page.locator('[role=status]').textContent(),/settled/);
+    await page.close();
+  }
+  for (const edit of ['amount','fund','currency','line','currency-back']) {
+    const currency = edit==='currency-back' ? 'CAD' : 'USD';
+    const page = await pageFor({gate:{saveCard:false,currency}});
+    await page.check('#consent');
+    await page.evaluate(edit => {
+      const row = document.querySelector('.line');
+      if (edit==='amount') row.querySelector('.amount').value='5.01';
+      else if (edit==='line') row.after(row.cloneNode(true));
+      else {
+        const isFund = edit==='fund';
+        const input = document.querySelector(isFund ? '.fund' : '#currency');
+        const changedCurrency = edit==='currency-back' ? 'USD' : 'CAD';
+        input.add(new Option('Changed',isFund ? '1212' : changedCurrency,false,true));
+      }
+    },edit);
+    await page.click('#reserve');
+    await page.waitForSelector('[role=alert]');
+    assert.deepEqual(current.requests,[{action:'availability'}]);
+    assert.equal(current.created,0);
+    await page.close();
+  }
+  console.log('PASS USD and CAD 5.00 one-time TEST consent, one mocked token and submission per case, five modified plans held');
   {
     const page = await pageFor();
     await page.setViewportSize({width:360,height:800});

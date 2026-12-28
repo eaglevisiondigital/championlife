@@ -21,11 +21,17 @@ function allowed(permit,plan,purpose) {
   assert(permit?.merchant===merchant && id(permit.checkout) && permit.current===true &&
     permit[purpose]===true && Array.isArray(permit.lines) && permit.lines.length===plan.legs.length);
   const first=plan.legs[0].processor;
+  const once=permit.saveCard===false;
+  if (Object.hasOwn(permit,'saveCard')) {
+    assert(once && plan.legs.length===1 && ['USD','CAD'].includes(permit.currency) &&
+      plan.legs[0].code==='1211' && plan.legs[0].amount_minor==='500');
+  }
   for (const [i,leg] of plan.legs.entries()) {
     const line=permit.lines[i], p=permit.processors?.[leg.destination];
     assert(leg.currency===permit.currency && leg.code===line.code && leg.amount_minor===line.amount_minor);
     assert(p?.active===true && p.processor===leg.processor && p.mid===leg.mid &&
       p.queryVerified===true && Array.isArray(p.currencies) && p.currencies.includes(leg.currency));
+    if (once) continue;
     if (i===0) assert(p.vaultCreate===true);
     else assert(Array.isArray(p.reuseFrom) && p.reuseFrom.includes(first));
   }
@@ -63,19 +69,20 @@ function project(snapshot) {
 
 // The one-time token and Vault handle live only in this stack. Stop at the
 // first unconfirmed leg, regardless of whether the earlier ones succeeded.
-async function dispatch(store,transport,plan,token) {
+async function dispatch(store,transport,plan,token,once) {
   const {order}=plan;
+  assert(!once || plan.legs.length===1);
   await store.begin(order,await hash(token));
   let method={payment_token:token};
   for (const [i,leg] of plan.legs.entries()) {
     const nonce=await store.claim(order,leg.reference);
     let sale, result;
     try {
-      sale=await transport.sale(leg,method);
+      sale=once ? await transport.saleOnce(leg,token) : await transport.sale(leg,method);
       if (sale.status==='declined') result={status:'declined'};
       else {
         assert(sale.status==='approved');
-        if (i===0) method={customer_vault_id:sale.vault,initial_transaction_id:sale.transaction};
+        if (!once && i===0) method={customer_vault_id:sale.vault,initial_transaction_id:sale.transaction};
         result=await transport.lookup(leg,sale.transaction);
       }
     } catch {
@@ -151,10 +158,12 @@ export function createCheckout({routing,query,readSecret,fetcher}) {
         if (old) return reply({available:false,existing:project(old)});
         const plan=await authorizedPlan(map,permit,crypto.randomUUID());
         allowed(permit,plan,'dispatch');
-        return reply({available:true,merchant,testMode:true});
+        return reply({available:true,merchant,testMode:true,
+          ...(permit.saveCard===false?{saveCard:false,currency:permit.currency}:{})});
       }
       if (data.action==='reserve') {
-        assert(exact(data,['action','currency','consent','lines']) && data.consent===true);
+        assert(exact(data,['action','currency','consent','lines']) &&
+          data.consent===(permit.saveCard===false?'checkout-once-v1':true));
         const order=crypto.randomUUID();
         const plan=await checkoutPlan(map,order,data.lines,data.currency);
         allowed(permit,plan,'dispatch');
@@ -165,7 +174,8 @@ export function createCheckout({routing,query,readSecret,fetcher}) {
           [ticket,permit.checkout,JSON.stringify(plan)]);
         assert(r?.ok===true);
         const current=await permission();
-        assert(current.checkout===permit.checkout && current.publicPin===permit.publicPin);
+        assert(current.checkout===permit.checkout && current.publicPin===permit.publicPin &&
+          current.saveCard===permit.saveCard);
         allowed(current,plan,'dispatch');
         return reply({order,publicKey});
       }
@@ -181,12 +191,12 @@ export function createCheckout({routing,query,readSecret,fetcher}) {
       allowed(permit,row.plan,'dispatch');
       const io=gateway({readSecret,fetcher},async()=>{
         const current=await permission();
-        assert(current.checkout===row.checkout);
+        assert(current.checkout===row.checkout && current.saveCard===permit.saveCard);
         allowed(current,row.plan,'dispatch');
         return current;
       });
       try {
-        await dispatch(store,io,row.plan,token);
+        await dispatch(store,io,row.plan,token,permit.saveCard===false);
       } catch {
         // A concurrent submit may already own the claim. Only read its outcome.
       }

@@ -303,20 +303,28 @@ export async function mount({root, api, fields = secureFields}) {
     return review(saved);
   }
   if (phase !== 'checking' || gate?.available !== true || gate.merchant !== merchant ||
-      gate.testMode !== true) return hold();
+      gate.testMode !== true || (Object.hasOwn(gate,'saveCard') && typeof gate.saveCard !== 'boolean')) return hold();
+  // The signed one-time case has its own consent. Never infer it from a
+  // one-line selection in the legacy checkout or from a Vault failure.
+  const once = gate.saveCard === false;
+  if (once && !['USD','CAD'].includes(gate.currency)) return hold();
+  const fixed = {code:'1211', amount:'5.00', currency:gate.currency};
   phase = 'editing';
   const form = node('form');
   const toolbar = node('div', '', {class:'toolbar'});
   const unit = node('select', '', {id:'currency'});
-  for (const code of ['USD','CAD']) unit.add(new Option(code,code));
-  toolbar.append(node('h2','Choose your funds'), labelled('Currency',unit));
+  for (const code of once ? [fixed.currency] : ['USD','CAD']) unit.add(new Option(code,code));
+  unit.disabled = once;
+  toolbar.append(node('h2',once ? 'One-time TEST gift' : 'Choose your funds'), labelled('Currency',unit));
   const rows = node('div');
   const add = node('button','+ Add a fund',{type:'button',id:'add'});
   const sum = node('div', '', {class:'total'});
   const consent = node('input','',{id:'consent',type:'checkbox',required:''});
   const approval = node('label');
   approval.className = 'consent';
-  approval.append(consent, node('span','I authorize NMI to store the test payment method for this checkout and use it across processors for one transaction per selected fund. No future payments.'));
+  approval.append(consent, node('span',once
+    ? `I authorize one ${fixed.currency} ${fixed.amount} TEST gift to ${funds.get(fixed.code)}. My card will not be saved for future use.`
+    : 'I authorize NMI to store the test payment method for this checkout and use it across processors for one transaction per selected fund. No future payments.'));
   const error = alert('');
   const next = node('button','Continue to test card',{id:'reserve',class:'primary',type:'submit'});
   const selections = () => Array.from(rows.children, row => ({
@@ -333,19 +341,26 @@ export async function mount({root, api, fields = secureFields}) {
     error.textContent = '';
   }
   function addLine() {
-    if (phase !== 'editing' || rows.childElementCount >= funds.size) return;
+    if (phase !== 'editing' || rows.childElementCount >= (once ? 1 : funds.size)) return;
     const row = node('div', '', {class:'line'});
     const select = node('select', '', {class:'fund', required:''});
     const group = node('optgroup', '', {label:'Outreach'});
     for (const [code, name] of funds) {
+      if (once && code !== fixed.code) continue;
       if (outreach.has(code) && !group.parentElement) select.append(group);
       (outreach.has(code) ? group : select).append(new Option(name, code));
     }
-    select.value = '1211';
+    select.value = once ? fixed.code : '1211';
     const input = node('input', '', {class:'amount', inputmode:'decimal',required:'',maxlength:'7',placeholder:'0.00'});
+    if (once) {
+      select.disabled = true;
+      input.value = fixed.amount;
+      input.readOnly = true;
+    }
     const remove = node('button','Remove',{type:'button'});
     remove.onclick = () => { if (rows.childElementCount > 1) { row.remove(); update(); add.focus(); } };
-    row.append(labelled('Fund',select), labelled('Amount',input), remove);
+    row.append(labelled('Fund',select), labelled('Amount',input));
+    if (!once) row.append(remove);
     row.oninput = update;
     rows.append(row);
     update();
@@ -353,12 +368,16 @@ export async function mount({root, api, fields = secureFields}) {
   }
   add.onclick = addLine;
   unit.onchange = update;
-  form.append(toolbar, rows, add, sum, approval, error, next);
+  form.append(toolbar, rows);
+  if (!once) form.append(add);
+  form.append(sum, approval, error, next);
   form.onsubmit = async event => {
     event.preventDefault();
     if (phase !== 'editing' || !consent.checked) return;
     lines = selections();
     currency = unit.value;
+    if (once && (currency !== fixed.currency || lines.length !== 1 ||
+        lines[0].code !== fixed.code || lines[0].amount_minor !== amount(fixed.amount))) return hold();
     if (!['USD','CAD'].includes(currency) || !lines.length || lines.length > funds.size ||
         lines.some(x => !funds.has(x.code) || !x.amount_minor) ||
         new Set(lines.map(x => x.code)).size !== lines.length) {
@@ -368,7 +387,8 @@ export async function mount({root, api, fields = secureFields}) {
     phase = 'reserving';
     root.replaceChildren(node('p','Reserving your TEST order…',{role:'status'}));
     try {
-      const reply = await call({action:'reserve',lines:structuredClone(lines),currency,consent:true});
+      const reply = await call({action:'reserve',lines:structuredClone(lines),currency,
+        consent:once ? 'checkout-once-v1' : true});
       if (phase !== 'reserving') return;
       if (!validOrder(reply?.order) || typeof reply.publicKey !== 'string' ||
           !/^[A-Za-z0-9]{6}(-[A-Za-z0-9]{6}){3}$/.test(reply.publicKey)) return hold();

@@ -112,12 +112,16 @@ try {
   async function mock(url, { body }) {
     const p = Object.fromEntries(body);
     assert.equal(p.security_key, synthetic);
-    assert.equal(p.currency ?? 'USD', 'USD');
+    assert(['USD', 'CAD'].includes(p.currency ?? 'USD'));
     if (url.endsWith('/transact.php')) {
       assert.equal(p.type, 'sale');
       const tx = String(100000 + stats.sales.length);
       stats.sales.push({
         tx,
+        currency: p.currency,
+        storageFields: Object.keys(p).filter((k) =>
+          /vault|stored_credential|initial_transaction|recurring|subscription/.test(k)
+        ),
         processor: p.processor_id,
         amount: p.amount,
         ref: p.orderid,
@@ -132,7 +136,9 @@ try {
           response: '1',
           response_code: '100',
           transactionid: tx,
-          customer_vault_id: 'offline-only',
+          ...(p.customer_vault || p.customer_vault_id || fault === 'unexpected-storage'
+            ? { customer_vault_id: 'offline-only' }
+            : {}),
           orderid: p.orderid,
           processor_id: p.processor_id,
         })
@@ -150,17 +156,17 @@ try {
         '</order_id><merchant_id>1370202</merchant_id>' +
         '<test_mode>1</test_mode><processor_id>' +
         sale.processor +
-        '</processor_id><currency>USD</currency>' +
+        '</processor_id><currency>' + sale.currency + '</currency>' +
         '<condition>complete</condition><action><amount>' +
         sale.amount +
         '</amount>' +
         '<action_type>sale</action_type><success>1</success></action></transaction></nm_response>'
     );
   }
-  function scenario(lines = exampleLines(false), lifetime = 55000) {
+  function scenario(lines = exampleLines(false), lifetime = 55000, onceCurrency) {
     const fromMs = Date.now();
     const d = {
-      purpose: 'gp-acceptance-v1',
+      purpose: onceCurrency ? 'gp-acceptance-once-v1' : 'gp-acceptance-v1',
       project,
       merchant,
       mode: 'test_only',
@@ -169,7 +175,7 @@ try {
       approval: randomUUID(),
       evidence: randomUUID(),
       handoff: randomUUID(),
-      currency: 'USD',
+      currency: onceCurrency || 'USD',
       lines,
       fromMs,
       untilMs: fromMs + lifetime,
@@ -187,8 +193,8 @@ try {
       handoff: d.handoff,
       evidence: d.evidence,
       testMode: true,
-      vault: 'Active',
-      currency: 'USD',
+      ...(onceCurrency ? { storage: 'single-use-only' } : { vault: 'Active' }),
+      currency: d.currency,
       controlRevision: 1,
       checkoutOpen: false,
       disabled: pinned,
@@ -209,7 +215,7 @@ try {
         },
       });
     const runner = makeRunner(run);
-    const approve = { action: 'reserve', currency: 'USD', consent: true, lines };
+    const approve = { action: 'reserve', currency: d.currency, consent: onceCurrency ? 'checkout-once-v1' : true, lines };
     const envelope = sign(d);
     async function publish(routes = processors) {
       await query('delete from gp_split_test.controls');
@@ -414,6 +420,77 @@ try {
   assert.equal(await count('dispatches'), 6);
   assert.equal(await count('webhook_deliveries'), 0);
   assert.equal(await count('webhook_actions'), 0);
+  fault = undefined;
+  for (const currency of ['USD', 'CAD']) {
+    const lines = [{ code: '1211', amount_minor: '500' }];
+    const one = scenario(lines, 55000, currency);
+    const other = currency === 'USD' ? 'CAD' : 'USD';
+    const routes = structuredClone(processors);
+    for (const route of Object.values(routes)) {
+      route.vaultCreate = false;
+      route.reuseFrom = [];
+      route.currencies = [currency];
+    }
+    async function noStorage() {
+      await one.publish(routes);
+      await query('update gp_split_test.controls set vault_create=false');
+    }
+    await noStorage();
+    for (const change of [
+      { currency: other },
+      { purpose: 'gp-acceptance-v1' },
+      { lines: [...lines, { code: '1215', amount_minor: '100' }] },
+      { lines: [{ code: '1212', amount_minor: '500' }] },
+      { lines: [{ code: '1211', amount_minor: '501' }] },
+      { lines: [{ ...lines[0], frequency: 'monthly' }] },
+    ]) await deny(one.issuer.issue(sign({ ...one.d, ...change })));
+    for (const change of [
+      'test_mode=false', 'step_zero=false', 'query_access=false',
+      'webhook_verified=false', 'dispatch_enabled=false',
+      "processors=jsonb_set(processors,'{Online,queryVerified}','false')",
+      "processors=jsonb_set(processors,'{Online,currencies}','[]')",
+    ]) {
+      await query('update gp_split_test.controls set ' + change);
+      await deny(one.issuer.issue(one.envelope));
+      await noStorage();
+    }
+    const session = await grant(one);
+    assert.deepEqual(await (await one.handle(session, available)).json(),
+      { available: true, merchant, testMode: true, saveCard: false, currency });
+    await deny(one.handle(session, { ...one.approve, consent: true }));
+    await deny(one.handle(session, { ...one.approve, currency: other }));
+    const first = stats.sales.length, postings = await count('postings');
+    const payload = await reserve(one, session);
+    const [consent] = await query('select consent_version from gp_split_test.consents where oid=$1', [payload.order]);
+    assert.equal(consent.consent_version, 'checkout-once-v1');
+    const result = await (await one.handle(session, payload)).json();
+    assert.equal(result.status, 'settled');
+    assert.deepEqual(await (await one.handle(session, payload)).json(), result);
+    assert.equal(stats.sales.length, first + 1);
+    assert.equal(await count('postings'), postings + 1);
+    const sale = stats.sales[first];
+    assert.equal(sale.currency, currency);
+    assert.equal(sale.amount, '5.00');
+    assert.equal(sale.processor, routing.routes.Online.processor);
+    assert.equal(sale.token, true);
+    assert.deepEqual(sale.storageFields, []);
+    const [{ permit: readBack }] = await query(status, [payload.order]);
+    assert.equal(readBack.saveCard, false);
+    assert.equal(readBack.current, true);
+    await stop('select gp_split_private.revoke_ticket($1)', [one.d.checkout]);
+    await deny(one.handle(session, payload));
+    console.log('PASS', currency, 'signed 1211 single, no Vault permission or storage, one synthetic posting after replay, 16 refusals');
+  }
+  // A storage indication on a single-use response is ambiguous. Never retry it.
+  fault = 'unexpected-storage';
+  const mismatch = scenario([{code:'1211',amount_minor:'500'}], 55000, 'USD');
+  await mismatch.publish();
+  const last = await grant(mismatch), unexpected = await reserve(mismatch, last);
+  const beforeSales = stats.sales.length, beforePostings = await count('postings');
+  for (let i=0;i<2;i++) assert.equal((await (await mismatch.handle(last, unexpected)).json()).status, 'review');
+  assert.equal(stats.sales.length, beforeSales+1);
+  assert.equal(await count('postings'), beforePostings);
+  console.log('PASS unexpected storage response held, no second dispatch and no posting');
   assert.equal(external, 0);
   console.log(
     JSON.stringify({

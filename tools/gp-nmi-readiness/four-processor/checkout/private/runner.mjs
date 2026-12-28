@@ -48,7 +48,10 @@ export function createRunner(options) {
               permit.dispatch === true &&
               permit.privatePin === d.privatePin &&
               permit.publicPin === d.publicPin &&
-              permit.currency === 'USD' &&
+              (d.purpose === 'gp-acceptance-once-v1'
+                ? permit.saveCard === false
+                : !Object.hasOwn(permit, 'saveCard')) &&
+              permit.currency === d.currency &&
               same(permit.lines, d.lines)
           );
           return permit;
@@ -65,7 +68,9 @@ export function createRunner(options) {
             }
             if (op === 'prepare') {
               check(ticket === args[0] && d.checkout === args[1]);
-              return [{ ok: await step(op, args.slice(1)) }];
+              const values = args.slice(1);
+              if (d.purpose === 'gp-acceptance-once-v1') values.push('checkout-once-v1');
+              return [{ ok: await step(op, values) }];
             }
             return [{ answer: await step(op, args) }];
           },

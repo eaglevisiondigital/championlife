@@ -54,12 +54,12 @@ export function boundary({ routing, release, verifier, attest, query }, role) {
     check(
       JSON.stringify(d) === payload &&
         exact(d, fields) &&
-        d.purpose === 'gp-acceptance-v1' &&
+        (d.purpose === 'gp-acceptance-v1' || d.purpose === 'gp-acceptance-once-v1') &&
         d.project === project &&
         d.merchant === merchant &&
         d.mode === 'test_only' &&
         d.release === release &&
-        d.currency === 'USD'
+        (d.currency === 'USD' || (d.purpose === 'gp-acceptance-once-v1' && d.currency === 'CAD'))
     );
     const ids = [d.approval, d.checkout, d.handoff, d.evidence];
     check(ids.every(uniqueId) && new Set(ids).size === ids.length);
@@ -75,6 +75,10 @@ export function boundary({ routing, release, verifier, attest, query }, role) {
     );
     await verifyMap(map);
     const plan = await checkoutPlan(map, d.checkout, d.lines, d.currency);
+    // Storage is part of the signed case. Never infer it from a failed Vault
+    // call or a donor-supplied switch. This case has just one approved line.
+    const once = d.purpose === 'gp-acceptance-once-v1';
+    if (once) check(same(d.lines, [{ code: '1211', amount_minor: '500' }]));
     const proof = hash(payload);
     // This callback belongs to the trusted private host. None of these values
     // come from request headers, a browser, the issuer or the checkout role.
@@ -99,8 +103,8 @@ export function boundary({ routing, release, verifier, attest, query }, role) {
             handoff: d.handoff,
             evidence: d.evidence,
             testMode: true,
-            vault: 'Active',
-            currency: 'USD',
+            ...(once ? { storage: 'single-use-only' } : { vault: 'Active' }),
+            currency: d.currency,
             controlRevision: 1,
             checkoutOpen: false,
             disabled: Object.values(map.routes)
