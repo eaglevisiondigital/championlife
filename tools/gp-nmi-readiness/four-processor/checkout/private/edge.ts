@@ -47,11 +47,15 @@ async function database(sql?:string, values?:string[], mark:(s:string)=>void=()=
   mark("db_port");
   check(['', '5432','6543'].includes(dst.port));
   mark("db_options");
-  check(!dst.hash && (!dst.search || dst.search==='?sslmode=require'));
+  check(!dst.hash && dst.password);
+  // Pooler DSNs can include client-specific query options. Pass only the pinned
+  // destination and server-provided credentials. TLS and timeouts are fixed here.
   if(sql!==undefined)check(sql===statement && Array.isArray(values) &&
     values.length===(scope==='stop'?1:4) && values.every(x=>typeof x==='string'));
   mark("connect");
-  const client=postgres(addr!,{max:1,ssl:'require',prepare:false,connect_timeout:4,
+  const client=postgres({host:dst.hostname,port:Number(dst.port||5432),database:'postgres',
+    username:decodeURIComponent(dst.username),password:decodeURIComponent(dst.password),
+    max:1,ssl:'require',prepare:false,connect_timeout:4,
     idle_timeout:3,debug:false,onnotice:()=>{}});
   try {
     return await client.begin(async tx=>{
