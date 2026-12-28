@@ -41,7 +41,12 @@ async function verifyPreviewLogin(root, output, artifact) {
       const response = await fetch(`${origin}${route}?` + new URLSearchParams({ next: settings }));
       assert.equal(response.status, 200, route);
       assert.match(response.headers.get('x-robots-tag'), /noindex/);
-      assert.equal(await response.text(), await source(file), route);
+      const page = await response.text();
+      if (file === 'tenant-account-sign-in.html') {
+        const brandScript = '<script src="/assets/js/tenant-preview-brand.js"></script>\n';
+        assert(page.includes(brandScript));
+        assert.equal(page.replace(brandScript, ''), await source(file), route);
+      } else assert.equal(page, await source(file), route);
     }
     await assert.rejects(readFile(path.join(output, 'discipleship-login.html')), { code: 'ENOENT' });
 
@@ -104,6 +109,7 @@ try {
   assert.equal(artifact.window.CHAMPION_LIFE_SUPABASE.tenantPreview, true);
   assert.equal(artifact.window.CHAMPION_LIFE_SUPABASE.publishableKey, preview.TENANT_PREVIEW_SUPABASE_PUBLISHABLE_KEY);
   await verifyPreviewLogin(fixture, result.output, artifact);
+  assert.doesNotMatch(await readFile(path.join(result.output, 'staff-people.html'), 'utf8'), /serve-teams-staff-link/);
   const layout = await readFile(path.join(result.output, 'watch.html'), 'utf8');
   assert.match(layout, /id="worship-workspace"/);
   assert.match(layout, /id="gatherings"/);

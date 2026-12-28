@@ -23,7 +23,7 @@ async function deployed() {
     redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(12000),
   });
   if (!response.ok || await response.text() !== expected) return false;
-  for (const file of ['assets/js/tenant-partner-entry.js', 'assets/js/tenant-intake.js', 'assets/js/tenant-account-sign-in.js', 'assets/js/partner-platform.js']) {
+  for (const file of ['assets/js/tenant-preview-brand.js', 'assets/js/tenant-partner-entry.js', 'assets/js/tenant-intake.js', 'assets/js/tenant-account-sign-in.js', 'assets/js/partner-platform.js']) {
     const asset = await fetch(origin + '/' + file, { redirect: 'error', signal: AbortSignal.timeout(12000) });
     if (!asset.ok || await asset.text() !== await readFile(file, 'utf8')) return false;
   }
@@ -67,6 +67,12 @@ try {
     const entry = '/tenants/' + slug + '/partner-platform';
     await page.goto(origin + entry, { waitUntil: 'domcontentloaded' });
     await page.locator('#open-password-sign-in').waitFor();
+    const label = slug === 'lockliel' ? 'LOCKLIEL' : 'Remnant Nation';
+    await page.locator('.sign-in-header').getByText(label, { exact: true }).waitFor();
+    if (slug === 'lockliel') {
+      await page.locator('#sign-in-logo').evaluate(img => img.decode());
+      await page.screenshot({ path: join(dir, '01-scoped-login.png'), fullPage: true });
+    }
     const login = new URL(page.url());
     assert.equal(login.origin, origin);
     assert.equal(login.pathname, '/account/champion-life/sign-in');

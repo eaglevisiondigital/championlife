@@ -36,6 +36,7 @@
   "tenant-owner-invite.html",
   "partner-platform.html",
   "assets/js/tenant-partner-entry.js",
+  "assets/js/tenant-preview-brand.js",
   "assets/js/partner-platform-access.js",
   "assets/js/partner-platform.js",
   "assets/js/partner-courses.js",
