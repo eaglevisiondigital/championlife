@@ -28,7 +28,7 @@
   function allergyDot(onLabel = false, color = 'red') {
     if (!onLabel) {
       const dot = node('span', color.toUpperCase(), 'classroom-print-dot');
-      dot.style.color = careColorFill[color];
+      if (color !== 'red') dot.style.color = careColorFill[color];
       dot.setAttribute('aria-hidden', 'true');
       return dot;
     }
