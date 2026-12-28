@@ -30,7 +30,8 @@ const pubkey = (encoded:string) => {
 
 // The same connection policy as the TEST receiver. Transaction-local role,
 // pinned statement, no arbitrary caller SQL. Acknowledgments follow commit.
-async function database(sql?:string, values?:string[]) {
+async function database(sql?:string, values?:string[], mark:(s:string)=>void=()=>{}) {
+  mark("connection_scope");
   const addr = Deno.env.get('SUPABASE_DB_URL');
   check(addr && Deno.env.get('SUPABASE_URL')===project);
   const dst=new URL(addr!);
@@ -40,14 +41,17 @@ async function database(sql?:string, values?:string[]) {
     ['', '5432','6543'].includes(dst.port) && !dst.search && !dst.hash);
   if(sql!==undefined)check(sql===statement && Array.isArray(values) &&
     values.length===(scope==='stop'?1:4) && values.every(x=>typeof x==='string'));
+  mark("connect");
   const client=postgres(addr!,{max:1,ssl:'require',prepare:false,connect_timeout:4,
     idle_timeout:3,debug:false,onnotice:()=>{}});
   try {
     return await client.begin(async tx=>{
+      mark("role");
       if(sql===undefined) await tx.unsafe('set transaction read only');
       await tx.unsafe('set local role '+role);
       await tx.unsafe('set local search_path=pg_catalog,pg_temp');
       await tx.unsafe("set local statement_timeout='4s'");
+      mark("permissions");
       const [r]=await tx.unsafe(`select current_user as actor,
         has_schema_privilege(current_user,'gp_split_private','USAGE') and
         not has_schema_privilege(current_user,'gp_split_test','USAGE') and
@@ -55,6 +59,7 @@ async function database(sql?:string, values?:string[]) {
         (select count(*)=1 from pg_proc p where p.pronamespace='gp_split_private'::regnamespace
           and has_function_privilege(current_user,p.oid,'EXECUTE')) as isolated`,
         ['gp_split_private.'+operation]);
+      mark("isolation");
       check(r.actor===role && r.isolated===true);
       if(sql===undefined) return [{verified:true}];
       return Array.from(await tx.unsafe(statement,values!), row=>({...row}));
@@ -89,14 +94,17 @@ async function operator(req:Request,expected:string) {
 }
 
 Deno.serve(async(req:Request)=>{
+  let stage="service";
   try {
     check(Deno.env.get('SUPABASE_URL')===project && merchant==='1370202');
+    stage="path";
     const url=new URL(req.url);
     check(!url.search && ['/'+slug,'/functions/v1/'+slug].includes(url.pathname));
+    stage="mapping";
     await verifyMap(routing);
     if(req.method==='GET'){
       // Reports only readiness of this restricted role. No payment operation.
-      await database();
+      await database(undefined,undefined,s=>{stage=s;});
       let current=false;
       try { handoff(); current=true; } catch {}
       return Response.json({merchant,scope,release,role_verified:true,signed_handoff:current,
@@ -154,5 +162,9 @@ Deno.serve(async(req:Request)=>{
     const headers=new Headers({origin,'content-type':'application/json',cookie:req.headers.get('cookie')||''});
     return await runner.handle(h.envelope,new Request(origin+'/gp-split/checkout',
       {method:'POST',headers,body:req.body,duplex:'half'} as RequestInit));
-  }catch{return held()}
+  }catch(e){
+    if(req.method==="GET")return Response.json({available:false,retry_automatically:false,stage,
+      detail: e instanceof Error && /^[0-9A-Z]{5}$/.test((e as any).code) ? (e as any).code : undefined}, {status:403,headers:noCache});
+    return held();
+  }
 });
