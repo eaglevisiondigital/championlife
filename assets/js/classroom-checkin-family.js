@@ -193,6 +193,69 @@
     });
   }
 
+  function roomChoices(session, household, participant) {
+    const eligible = session.rooms.filter(room =>
+      room.eligible_people_by_household?.[household.id]?.includes(participant.id));
+    const assigned = eligible.filter(room => participant.assignedRooms.has(room.id));
+    return assigned.length ? assigned : eligible;
+  }
+
+  function promptFamily(household, session) {
+    const choices = [];
+    const panel = element('section', null, 'nearby-family');
+    panel.append(element('h3', household.name));
+    const confirm = element('button');
+    confirm.type = 'button';
+    const selected = () => choices.filter(item => item.check.checked);
+    const update = () => {
+      const count = selected().length;
+      confirm.textContent = 'Check in ' + count + (count === 1 ? ' kid' : ' kids');
+      confirm.disabled = !count;
+    };
+    const active = new Set(state.receipts.flatMap(receipt => receipt.participants
+      .filter(child => ['prechecked', 'checked_in'].includes(child.status)).map(child => child.participant_id)));
+    for (const child of household.participants) {
+      if (child.relationship !== 'child' || active.has(child.id)) continue;
+      const rooms = roomChoices(session, household, child);
+      if (rooms.length !== 1) continue;
+      const check = element('input');
+      check.type = 'checkbox';
+      check.checked = true;
+      check.addEventListener('change', update);
+      const row = element('label');
+      const name = element('strong', child.first_name + ' ' + child.last_name);
+      const detail = element('span');
+      detail.append(name, element('small', [profile.ageLabel(child.birth_date), rooms[0].name].filter(Boolean).join(' · ')));
+      row.append(detail, check);
+      panel.append(row);
+      choices.push({ child, check, room: rooms[0] });
+    }
+    if (!choices.length) return;
+    update();
+    confirm.addEventListener('click', () => {
+      const form = households.querySelector('[data-household-id="' + household.id + '"]');
+      if (pendingCheckIns.size) return;
+      if (!form || !Array.from(form.elements.session.options).some(option => option.value === session.id)) {
+        void load({ preferredSession: session.id, message: 'The service list changed. Choose your rooms again.' });
+        return;
+      }
+      form.elements.session.value = session.id;
+      form.elements.session.dispatchEvent(new Event('change'));
+      for (const field of form.querySelectorAll('select[name^="room-"]')) field.value = '';
+      for (const { child, room } of selected()) {
+        const field = form.elements.namedItem('room-' + child.id);
+        field.value = room.id;
+        if (field.value !== room.id || field.disabled) {
+          void load({ preferredSession: session.id, message: 'Room options changed. Choose your rooms again.' });
+          return;
+        }
+      }
+      form.requestSubmit();
+    });
+    panel.append(confirm);
+    nearby.append(panel);
+  }
+
   function checkinForm(household, sessions, previous, preferredSession) {
     const form = element('form', null, 'classroom-family-checkin');
     form.dataset.householdId = household.id;
@@ -222,12 +285,8 @@
         const rooms = element('select');
         rooms.id = `classroom-family-room-${household.id}-${participant.id}`;
         rooms.name = `room-${participant.id}`;
-        const eligibleRooms = selected.rooms.filter(room => {
-          const eligiblePeople = room.eligible_people_by_household?.[household.id];
-          return Array.isArray(eligiblePeople) && eligiblePeople.includes(participant.id);
-        });
-        const assignedRooms = eligibleRooms.filter(room => participant.assignedRooms?.has(room.id));
-        const availableRooms = assignedRooms.length ? assignedRooms : eligibleRooms;
+        const availableRooms = roomChoices(selected, household, participant);
+        const assignedRooms = availableRooms.filter(room => participant.assignedRooms.has(room.id));
         rooms.append(option('', availableRooms.length ? 'Skip this person' : 'No eligible rooms'));
         for (const room of availableRooms) rooms.append(option(room.id, room.name));
         if (!preserved && assignedRooms.length === 1) rooms.value = assignedRooms[0].id;
@@ -266,12 +325,17 @@
         const receipt = await checkIn;
         if (request !== generation) return;
         state.receipts.unshift(receipt);
+        nearby.hidden = true;
+        nearby.replaceChildren();
         renderReceipts(state.receipts);
         for (const { participant_id } of selection) form.elements.namedItem(`room-${participant_id}`).value = '';
         feedback.textContent = 'Pre-check-in is complete. Show your receipt when you arrive.';
         document.getElementById(`classroom-family-receipt-${receipt.id}`)?.focus();
       } catch (error) {
-        if (request === generation) feedback.textContent = statusMessage(error, 'Pre-check-in could not be completed.');
+        if (request === generation) {
+          feedback.textContent = statusMessage(error, 'Pre-check-in could not be completed.');
+          feedback.scrollIntoView({ block: 'center' });
+        }
       } finally {
         pendingCheckIns.delete(checkIn);
         submit.disabled = false;
@@ -280,15 +344,61 @@
     return form;
   }
 
+  function teacherNotes(receipt, children) {
+    const notes = element('details', null, 'classroom-family-profile');
+    notes.append(element('summary', 'Add a note for the teachers'));
+    for (const { id, participant_id, name, status } of receipt.participants) {
+      const child = children.get(participant_id);
+      if (!child?.can_edit || child.relationship !== 'child' || !['prechecked', 'checked_in'].includes(status)) continue;
+      const form = element('form', null, 'classroom-family-editor');
+      const input = element('textarea');
+      input.maxLength = 500;
+      input.value = child.notes?.[id] || '';
+      const save = element('button', 'Save note');
+      const feedback = element('p');
+      feedback.setAttribute('role', 'status');
+      form.append(label('For ' + name + ' this visit', input), save, feedback);
+      form.addEventListener('submit', async event => {
+        event.preventDefault();
+        save.disabled = true;
+        feedback.textContent = 'Saving…';
+        const note = input.value.trim();
+        try {
+          await rpc('teacher_note', { household_id: receipt.household_id, attendance_id: id, note });
+          child.notes ??= {};
+          child.notes[id] = note;
+          feedback.textContent = note ? 'Note saved for this visit.' : 'Note removed.';
+        } catch (error) {
+          feedback.textContent = statusMessage(error, 'Could not save the note. Try again.');
+        } finally {
+          save.disabled = false;
+        }
+      });
+      notes.append(form);
+    }
+    return notes;
+  }
+
   function receiptCard(receipt) {
     const panel = element('article', null, 'family-member classroom-family-receipt');
     panel.id = `classroom-family-receipt-${receipt.id}`;
     panel.tabIndex = -1;
     const detail = element('div');
     detail.append(element('h3', receipt.session_name || 'Check-in receipt'));
+    const family = state.households.find(item => item.id === receipt.household_id);
+    const children = new Map(family?.participants.map(person => [person.id, person]));
     const participantList = element('ul');
+    const ready = receipt.print_mode === 'immediate' && receipt.printed_at && receipt.state === 'prechecked';
+    if (ready) detail.append(element('strong', 'Your tags are waiting'));
+    if (receipt.print_mode === 'arrival' && receipt.state === 'prechecked') detail.append(element('strong', 'Scan when you arrive'));
     for (const participant of receipt.participants) {
-      participantList.append(element('li', `${participant.name} · ${participant.room_name} · ${statuses[participant.status]}`));
+      const row = element('li', [participant.name, participant.room_name, statuses[participant.status]].join(' · '));
+      if (ready && participant.status === 'prechecked') row.append(element('strong', ' · Label ready'));
+      const child = children.get(participant.participant_id);
+      if (child?.allergies?.length && ['prechecked', 'checked_in'].includes(participant.status)) {
+        row.append(element('p', 'Allergies on file: ' + child.allergies.join(', '), 'family-warning'));
+      }
+      participantList.append(row);
     }
     detail.append(participantList, element('p', dateTime.format(new Date(receipt.created_at))));
     if (receipt.state === 'prechecked') {
@@ -296,20 +406,76 @@
         receipt.printed_at ? 'Your labels are waiting at the station.' : 'Your labels are queued for staff review before printing.';
       detail.append(element('p', printStatus));
     }
+    if (ready) {
+      const labels = receipt.participants.length;
+      detail.append(element('p', labels + (labels === 1 ? ' label' : ' labels') +
+        ' · Printed ' + dateTime.format(new Date(receipt.printed_at))));
+    }
     panel.append(detail);
-    const credential = element('div');
+    const credential = element('div', null, 'family-security-tag');
+    credential.tabIndex = -1;
+    if (ready) {
+      const show = element('button', 'Show my code');
+      show.type = 'button';
+      show.setAttribute('aria-expanded', 'false');
+      show.addEventListener('click', () => {
+        const expanded = credential.classList.toggle('is-large');
+        show.textContent = expanded ? 'Close large code' : 'Show my code';
+        show.setAttribute('aria-expanded', String(expanded));
+        if (expanded) credential.focus();
+      });
+      detail.append(show);
+    }
     credential.append(element('p', 'Security code'), element('code', receipt.security_code));
     if (receipt.state === 'prechecked' || receipt.state === 'checked_in') {
       const qr = window.ClassroomCheckinQr?.image(receipt.scan_token);
       if (qr) credential.append(qr);
     }
     panel.append(credential);
+    if (['prechecked', 'checked_in'].includes(receipt.state)) {
+      panel.append(element('p', 'Keep this code for pickup. It must match the code on the labels.'));
+      const notes = teacherNotes(receipt, children);
+      if (notes.querySelector('form')) panel.append(notes);
+    }
     return panel;
   }
 
   function renderReceipts(items) {
     receipts.hidden = items.length === 0;
     receiptList.replaceChildren(...items.map(receiptCard));
+  }
+
+  // A queued label is ready only after the desk confirms that it printed.
+  let checkingPrints = false;
+  async function refreshQueuedPrints() {
+    if (checkingPrints || pageHidden || signingOut || !state?.organization || pendingCheckIns.size) return;
+    const pending = state.receipts.filter(item => item.print_mode === 'immediate' && item.state === 'prechecked' && !item.printed_at);
+    if (!pending.length) return;
+    const request = generation;
+    checkingPrints = true;
+    try {
+      const current = await rpc('context');
+      const session = await auth.getSession();
+      if (request !== generation || session?.user?.id !== userId) return;
+      for (const item of pending) {
+        const update = current.receipts.find(row => row.id === item.id);
+        const panel = byId('classroom-family-receipt-' + item.id);
+        if (!panel || panel.querySelector('details[open]')) continue;
+        if (!update) {
+          state.receipts = state.receipts.filter(row => row.id !== item.id);
+          panel.remove();
+          continue;
+        }
+        if (update.printed_at || update.state !== item.state) {
+          Object.assign(item, update);
+          panel.replaceWith(receiptCard(item));
+        }
+      }
+    } catch {
+      // Keep the last confirmed status. The parent can also use Refresh.
+    } finally {
+      checkingPrints = false;
+    }
   }
 
   function formState() {
@@ -402,8 +568,15 @@
       refreshButton.hidden = false;
       const data = await rpc('context');
       if (data.organization) {
-        let assignments = [];
+        let details = [];
         try {
+          const rows = await rpc('member_details', {}, data.organization.id);
+          if (Array.isArray(rows)) details = rows;
+        } catch {
+          // Keep the existing check-in form available during a preview upgrade.
+        }
+        let assignments = [];
+        if (!details.length) try {
           const result = await auth.client.rpc('classroom_walkthrough', {
             p_action: 'family_assignments', p: { organization_id: data.organization.id }
           });
@@ -412,7 +585,9 @@
           // Eligibility remains available when the optional assignment lookup is offline.
         }
         for (const household of data.households) for (const participant of household.participants) {
-          participant.assignedRooms = new Set(assignments
+          const detail = details.find(row => row.household_id === household.id && row.person_id === participant.id);
+          if (detail) Object.assign(participant, detail);
+          participant.assignedRooms = detail ? new Set(detail.rooms.map(room => room.id)) : new Set(assignments
             .filter(row => row.household_id === household.id && row.person_id === participant.id)
             .map(row => row.room_id));
         }
@@ -481,13 +656,24 @@
       const { session } = nearbySessions[0];
       const result = await rpc('geofence_prompt', { session_id: session.id }, organization.id);
       if (!result.prompt || request !== generation || pageHidden) return;
-      const button = element('button', 'Start check-in');
+      const button = element('button', 'Choose another session or room');
       button.type = 'button';
       button.addEventListener('click', async () => {
         await load({ preferredSession: session.id });
         households.querySelector('select[name=session]')?.focus();
       });
-      nearby.replaceChildren(element('p', `You're near ${organization.name}. Start check-in?`), button);
+      const when = new Intl.DateTimeFormat(undefined, { timeStyle: 'short', timeZone: session.campus.time_zone }).format(new Date(session.starts_at));
+      const minutes = Math.ceil((Date.parse(session.starts_at) - Date.now()) / 60000);
+      nearby.replaceChildren(element('h3', "You're near " + organization.name),
+        element('p', session.name + ' · ' + when + (minutes > 0 ? ' · Starts in ' + minutes + ' minutes' : ' · In progress')));
+      for (const household of state.households) promptFamily(household, session);
+      const dismiss = element('button', 'Not today');
+      dismiss.type = 'button';
+      dismiss.addEventListener('click', () => {
+        nearby.hidden = true;
+        nearby.replaceChildren();
+      });
+      nearby.append(button, dismiss);
       nearby.hidden = false;
     } catch {
       if (request === generation) {
@@ -557,6 +743,7 @@
     pageHidden = document.visibilityState === 'hidden';
     void load();
   });
+  setInterval(refreshQueuedPrints, 10000);
   setInterval(() => {
     if (locationEnabled && !pageHidden) void checkLocation({ refreshSessions: true });
   }, 60000);

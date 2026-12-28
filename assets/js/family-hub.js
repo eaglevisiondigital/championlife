@@ -84,12 +84,63 @@
   }
 
   function profileStatus(error, fallback) {
-    return ['22023', '23514', '40001', '42501'].includes(error?.code) && typeof error.message === 'string'
+    return ['22023', '23505', '23514', '40001', '42501'].includes(error?.code) && typeof error.message === 'string'
       ? error.message : fallback;
+  }
+
+  function addChild(household) {
+    const details = element('details', null, 'classroom-family-profile');
+    details.append(element('summary', 'Add a child'));
+    const form = element('form', null, 'classroom-family-editor');
+    for (const [caption, name] of [['First name','first_name'], ['Last name','last_name'], ['Date of birth','birth_date'], ['Grade','grade']]) {
+      const field = element('input');
+      field.name = name;
+      field.type = name === 'birth_date' ? 'date' : 'text';
+      field.required = name !== 'grade';
+      field.maxLength = name === 'grade' ? 40 : 100;
+      const label = element('label', caption);
+      label.append(field);
+      form.append(label);
+    }
+    const save = element('button', 'Save child');
+    const feedback = element('p');
+    feedback.setAttribute('role', 'status');
+    form.append(save, feedback);
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      const request = generation;
+      save.disabled = true;
+      feedback.textContent = 'Saving…';
+      try {
+        const { data, error } = await auth.client.rpc('classroom_checkin_family', {
+          p_action: 'add_child', p_organization: household.organization_id,
+          p_payload: { ...Object.fromEntries(new FormData(form)), household_id: household.id }
+        });
+        if (error) throw error;
+        if (request !== generation) return;
+        await refresh({ message: 'Child added. Review their allergies and pickup list.' });
+        document.getElementById('family-allergy-profile-' + household.id + '-' + data.id)?.querySelector('summary')?.focus();
+      } catch (error) {
+        feedback.textContent = profileStatus(error, 'Could not add the child. Please check with staff.');
+      } finally {
+        save.disabled = false;
+      }
+    });
+    details.append(form);
+    return details;
   }
 
   function childAllergyEditor(household, participant) {
     const container = element('div');
+    const info = participant.details;
+    if (info) {
+      const classrooms = info.rooms.map(room => room.name);
+      addDetails(container, [
+        ['Classroom', classrooms.join(', ') || 'Assigned by age or grade at check-in'],
+        ['Allergies', participant.allergies.join(', ') || (participant.allergy_confirmed_at ? 'No allergies' : 'None recorded')],
+        ['Authorized pickup', info.pickup?.join(', ') || 'Check with staff']
+      ]);
+    }
     const details = element('details', null, 'classroom-family-profile');
     details.id = `family-allergy-profile-${household.id}-${participant.id}`;
     details.dataset.allergyProfileId = participant.id;
@@ -146,7 +197,7 @@
     if (relationship) card.append(element('p', relationship));
     addDetails(card, [
       ['Email', member.email], ['Phone', member.phone], ['Date of birth', formatDate(member.birth_date)],
-      ['Age', member.age], ['Grade', member.grade]
+      ['Age', member.age ?? (profile?.ageLabel(member.birth_date).replace(/^Age /, '') || null)], ['Grade', member.grade]
     ]);
     if (allergyEditor) card.append(allergyEditor);
 
@@ -356,12 +407,23 @@
       const allergyHousehold = allergyHouseholds.find(item => item.id === household.id && item.organization_id === household.organization_id);
       for (const member of household.members) {
         const participant = allergyHousehold?.participants.find(item => item.id === member.id && item.can_edit);
-        members.append(memberCard(member, {
+        const card = memberCard(member, {
           allergyEditor: participant ? childAllergyEditor(allergyHousehold, participant) : null,
           hasCombinedSchedule: Array.isArray(household.upcoming_serving)
-        }));
+        });
+        if (profile && member.id && (member.is_viewer || participant)) {
+          card.append(profile.careEditor(member.first_name + ' ' + member.last_name, async (action, fields) => {
+            const { data, error } = await auth.client.rpc('classroom_walkthrough', {
+              p_action: action, p: { organization_id: household.organization_id, household_id: household.id, person_id: member.id, ...fields }
+            });
+            if (error) throw error;
+            return data;
+          }, member.relationship === 'child'));
+        }
+        members.append(card);
       }
       panel.append(members);
+      if (profile && household.id && household.is_family_manager) panel.append(addChild(household));
       fragment.append(panel);
     }
     // A direct calendar bookmark must meet the same rule as the account drawer.
@@ -454,6 +516,15 @@
           if (request !== generation) return;
           if (allergyResponse.error || !Array.isArray(allergyResponse.data?.households)) throw new Error('Allergy profiles unavailable');
           allergyHouseholds = allergyResponse.data.households;
+          const details = await auth.client.rpc('classroom_checkin_family', {
+            p_action: 'member_details', p_payload: {}, p_organization: response.data[0].organization_id
+          });
+          if (request !== generation || (await auth.getSession())?.user?.id !== session.user.id) return;
+          if (Array.isArray(details.data)) {
+            for (const home of allergyHouseholds) for (const child of home.participants) {
+              child.details = details.data.find(row => row.household_id === home.id && row.person_id === child.id);
+            }
+          }
         } catch {
           message = 'Allergy profiles are temporarily unavailable. Refresh to try again.';
         }

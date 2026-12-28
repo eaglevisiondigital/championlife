@@ -97,7 +97,7 @@
 
   const careColors = {
     red: 'Severe allergy',
-    yellow: 'Milder allergy · avoid when possible',
+    yellow: 'Prefer to avoid',
     green: 'Snack preference',
     blue: 'Medical condition'
   };
@@ -134,9 +134,14 @@
     async function perform(operation) {
       if (busy) return;
       busy = true;
+      const fields = controls.querySelectorAll('button,input');
+      fields.forEach(field => { field.disabled = true; });
       try { await operation(); }
       catch (error) { feedback.textContent = error?.message || 'Profile update failed.'; }
-      finally { busy = false; }
+      finally {
+        busy = false;
+        fields.forEach(field => { field.disabled = false; });
+      }
     }
     function show(photoData) {
       photo.hidden = !photoData;
@@ -180,5 +185,14 @@
     return section;
   }
 
-  window.ClassroomCheckinProfile = { allergyFields, allergyPayload, openEditor, reviewPrompt, careEditor, careColors };
+  function ageLabel(birthday) {
+    if (!birthday) return '';
+    const [year, month, day] = birthday.split('-').map(Number);
+    const now = new Date();
+    const age = now.getFullYear() - year - Number(now.getMonth() + 1 < month ||
+      (now.getMonth() + 1 === month && now.getDate() < day));
+    return age >= 0 ? 'Age ' + age : '';
+  }
+
+  window.ClassroomCheckinProfile = { ageLabel, allergyFields, allergyPayload, openEditor, reviewPrompt, careEditor, careColors };
 })();
