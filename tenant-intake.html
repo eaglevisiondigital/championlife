@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="robots" content="noindex,nofollow">
   <meta name="referrer" content="no-referrer">
-  <title>Lead intake · Private preview</title>
+  <title>Contact intake · Private preview</title>
   <style>
     * { box-sizing: border-box }
     body { margin: 0; color: #13253d; background: #f4f7fb; font: 16px/1.55 system-ui, sans-serif; border-top: 5px solid #145bc4 }
@@ -17,13 +17,15 @@
     #tenant { font-weight: 700; color: #145bc4; margin: 0 }
     #identity, footer { font-size: .875rem; color: #536782; overflow-wrap: anywhere }
     label, dt { display: block; font-weight: 600; margin-top: .9rem }
-    input { display: block; width: 100%; margin-top: .2rem; font: inherit; border: 1px solid #a7b5c8; border-radius: .45rem; padding: .55rem .75rem }
+    input, select { display: block; width: 100%; margin-top: .2rem; font: inherit; border: 1px solid #a7b5c8; border-radius: .45rem; padding: .55rem .75rem }
     button, a { color: #145bc4; font: inherit; font-weight: 600; cursor: pointer }
     button { border: none; background: transparent }
     button[type=submit] { margin-top: 1.25rem; padding: .7rem 1.25rem; color: white; background: #145bc4; border-radius: .5rem }
     button:disabled { opacity: .65 }
     dd { margin: .15rem 0; overflow-wrap: anywhere }
     footer { margin-top: 1.75rem; border-top: 1px solid #dbe3ee; padding-top: 1rem }
+    #tenant[data-slug="lockliel"] { display: flex; align-items: center; gap: .7rem; color: #000 }
+    #tenant[data-slug="lockliel"]::before { content: ""; width: 2.75rem; height: 2.75rem; background: url("/assets/images/lockliel-powered-logo.webp") center / contain no-repeat }
     #status:empty { display: none }
   </style>
 </head>
@@ -37,6 +39,13 @@
     <a hidden id="login" href="/account/champion-life/sign-in?next=/tenant-intake">Sign in</a>
     <form hidden autocomplete="off">
       <p>Use a synthetic contact with an @example.test address.</p>
+      <label>Record type
+        <select name="mode">
+          <option value="lead">Lead</option>
+          <option value="one_time">One-time donor</option>
+        </select>
+      </label>
+      <p>Records only. Payments are disabled. No payment details are collected.</p>
       <label>First name<input required name="first" maxlength="100"></label>
       <label>Last name<input required name="last" maxlength="100"></label>
       <label>Email address<input required name="email" type="email" maxlength="76"></label>
