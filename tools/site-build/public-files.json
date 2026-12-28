@@ -233,6 +233,7 @@
   "assets/js/serve-teams.js",
   "assets/js/supabase-config.js",
   "assets/js/theme-song.js",
+  "assets/js/vendor/jsQR.js",
   "assets/js/vendor/qrcode-generator.js",
   "assets/js/watch-live-config.js",
   "assets/js/watch-live.js",

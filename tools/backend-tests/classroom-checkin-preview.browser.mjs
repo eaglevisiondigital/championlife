@@ -197,7 +197,7 @@ async function verifyHostedAssets(origin) {
     'assets/js/classroom-checkin-staff.js', 'assets/js/classroom-checkin-family.js',
     'assets/js/classroom-checkin-profile.js', 'assets/js/family-hub.js',
     'assets/js/classroom-checkin-import.js', 'assets/js/classroom-checkin-print.js', 'assets/js/classroom-checkin-qr.js',
-    roomConfigurationPath, 'assets/js/vendor/qrcode-generator.js',
+    roomConfigurationPath, 'assets/js/vendor/qrcode-generator.js', 'assets/js/vendor/jsQR.js',
     ...(tenantLogin ? ['assets/js/tenant-account-sign-in.js', 'assets/js/tenant-account-legacy.js', 'assets/js/tenant-account-password.js',
       'assets/js/tenant-account-routing.js'] : ['assets/js/staff-finish-signup.js']),
     'assets/js/staff-sections.js', 'assets/css/staff-sections.css',
@@ -260,18 +260,23 @@ async function open(profile, { signIn, geolocation, simulatedCamera = false } = 
     window.print = () => { window.kidsPrintCalls++; };
   });
   if (simulatedCamera) await context.addInitScript(() => {
-    // Supply a decoded QR to the real camera handler in headless Chromium.
-    // The fixture never connects to a camera or printer.
-    window.classroomTestScan = null;
-    window.BarcodeDetector = class {
-      async detect() {
-        const rawValue = window.classroomTestScan;
-        window.classroomTestScan = null;
-        return rawValue ? [{ rawValue }] : [];
-      }
+    // Simulate the lens only. The app must decode the printed pixels itself.
+    Object.defineProperty(window, 'BarcodeDetector', { value: undefined });
+    navigator.mediaDevices.getUserMedia = async () => {
+      const photo = new Image();
+      photo.src = window.classroomPrintedPage;
+      await photo.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = photo.width;
+      canvas.height = photo.height;
+      const stream = canvas.captureStream(10);
+      const paint = () => {
+        canvas.getContext('2d').drawImage(photo, 0, 0);
+        if (stream.active) requestAnimationFrame(paint);
+      };
+      paint();
+      return stream;
     };
-    navigator.mediaDevices.getUserMedia = async () => new MediaStream();
-    HTMLMediaElement.prototype.play = async () => {};
   });
   const user = users[profile] ?? null;
   // seedPeople inserts a confirmed email for each disposable account.
@@ -421,6 +426,7 @@ async function pdf(page, verify, { file, pageCount } = {}) {
       const environment = hosted ? 'hosted' : 'local';
       await writeFile(resolve(dirname(artifact), `classroom-${environment}-${file}`), printOutput);
     }
+    return printOutput;
   } finally {
     await page.emulateMedia({ media: 'screen' });
     await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
@@ -944,8 +950,7 @@ async function verifyFamilyCheckout() {
     starts_at: new Date(instant - 60_000).toISOString(), ends_at: new Date(instant + 3_600_000).toISOString(),
   });
   const station = at(stations.desk, session.id);
-  const desk = await open('volunteer', { simulatedCamera: true });
-  await launch(desk, selectedStation(stations.desk, session.id));
+  const desk = await open('volunteer', { simulatedCamera: true, signIn: selectedStation(stations.desk, session.id) });
   const checkout = desk.getByRole('region', { name: 'Family checkout' });
   const credential = checkout.getByLabel('Family security code or QR scan', { exact: true });
   const resultList = checkout.getByRole('list', { name: 'Family checkout results' });
@@ -971,7 +976,7 @@ async function verifyFamilyCheckout() {
   const eldest = scanHousehold.participants.find(entry => entry.name === 'Avery Checkout').id;
   const youngest = scanHousehold.participants.find(entry => entry.name === 'Robin Checkout').id;
 
-  await mark('Family scan checkout', 'The printed family tag carried one QR. A simulated tablet camera decode opened a pickup review. An authorized contact checked out both participants across two rooms, and listed each name and classroom. A duplicate scanner submission made no extra writes.', async () => {
+  await mark('Family scan checkout', 'The printed family tag carried one QR. The camera read pixels from the printed PDF and identified the guardian and both rooms. An authorized contact checked out both participants across two rooms, and listed each name and classroom. A duplicate scanner submission made no extra writes.', async () => {
     await desk.getByLabel(stationSearchLabel).fill(tagEmail);
     await desk.getByRole('button', { name: 'Search', exact: true }).click();
     const card = desk.locator(`article[data-household-id="${scanHousehold.household_id}"]`);
@@ -986,7 +991,7 @@ async function verifyFamilyCheckout() {
     await confirmCheckIn(desk);
     const receipt = await (await submitted).json();
     assert.equal(receipt?.participants.length, 2);
-    await pdf(desk, async surface => {
+    const pages = await pdf(desk, async surface => {
       const tag = surface.locator('.classroom-family-label');
       const labels = surface.locator('.classroom-participant-label');
       await labels.filter({ hasText: 'Avery Checkout' }).getByText('Elementary', { exact: true }).waitFor();
@@ -995,8 +1000,16 @@ async function verifyFamilyCheckout() {
       assert.equal(await tag.locator('.classroom-print-qr').count(), 1);
     }, { file: 'family-checkout-tag.pdf' });
 
+    const frame = execFileSync('pdftoppm', ['-png', '-singlefile', '-f', '3', '-r', '200', '-W', '850', '-H', '580', '-'], { input: pages });
+    await desk.evaluate(value => { window.classroomPrintedPage = value; }, 'data:image/png;base64,' + frame.toString('base64'));
     await checkout.getByRole('button', { name: 'Scan with camera', exact: true }).click();
-    await desk.evaluate(value => { window.classroomTestScan = value; }, receipt.scan_token);
+    await pickup.waitFor();
+    for (const [name, note] of [['Avery Checkout', 'Elementary'], ['Robin Checkout', 'Pre-K'], ['Guardian Checkout', 'Guardian on label']]) {
+      await pickup.locator('.classroom-pickup-people > div').filter({ hasText: name }).getByText(note, { exact: false }).waitFor();
+    }
+    assert.doesNotMatch(await pickup.innerText(), /Sky Separate/);
+    assert(await confirm.isDisabled());
+    if (artifact) await pickup.screenshot({ path: resolve(dirname(artifact), 'pickup-review.png') });
     await contact.selectOption(scanHousehold.checkin_contact_id);
     await confirm.click();
     await checkout.getByText('2 participants checked out.', { exact: true }).waitFor();
@@ -1022,8 +1035,6 @@ async function verifyFamilyCheckout() {
     assert.equal(records.find(row => row.participant_id === unrelatedId).status, 'checked_in');
     await credential.fill(receipt.security_code.toLowerCase());
     await credential.press('Enter');
-    await contact.selectOption(scanHousehold.checkin_contact_id);
-    await confirm.click();
     await checkout.getByText('This family has already checked out.', { exact: true }).waitFor();
     assert.deepEqual(await readBack(), records);
   });

@@ -837,8 +837,39 @@
     return actions;
   }
 
+  // Decode frames on the device when the browser cannot read QR codes itself.
+  async function cameraReader() {
+    if (window.BarcodeDetector) {
+      try {
+        const supported = await window.BarcodeDetector.getSupportedFormats?.();
+        if (!supported || supported.includes('qr_code')) {
+          const formats = supported ? ['qr_code', 'code_128', 'code_39'].filter(f => supported.includes(f)) : ['qr_code'];
+          const detector = new window.BarcodeDetector({ formats });
+          return async video => (await detector.detect(video))[0]?.rawValue;
+        }
+      } catch {
+        // Some devices expose the API without an available detector.
+      }
+    }
+    if (!window.jsQR) throw new Error('QR reader unavailable.');
+    const frame = document.createElement('canvas');
+    const context = frame.getContext('2d', { willReadFrequently: true });
+    return video => {
+      if (!video.videoWidth || !video.videoHeight) return;
+      const scale = Math.min(1, 1280 / Math.max(video.videoWidth, video.videoHeight));
+      const width = Math.round(video.videoWidth * scale);
+      const height = Math.round(video.videoHeight * scale);
+      if (frame.width !== width || frame.height !== height) {
+        frame.width = width;
+        frame.height = height;
+      }
+      context.drawImage(video, 0, 0, width, height);
+      return window.jsQR(context.getImageData(0, 0, width, height).data, width, height)?.data;
+    };
+  }
+
   function cameraControl(target, { onScan, capturedMessage = 'QR code captured. Verify the checkout contact before submitting.' } = {}) {
-    if (!window.BarcodeDetector || !navigator.mediaDevices?.getUserMedia) return null;
+    if (!(window.BarcodeDetector || window.jsQR) || !navigator.mediaDevices?.getUserMedia) return null;
     const wrapper = el('div', null, { class: 'classroom-scan full' });
     const video = el('video', null, { muted: true, playsinline: true, hidden: true });
     const message = feedback();
@@ -865,12 +896,9 @@
       control.textContent = 'Stop camera';
       const current = ++revision;
       try {
-        const supported = await window.BarcodeDetector.getSupportedFormats?.();
-        const formats = supported ? ['qr_code', 'code_128', 'code_39'].filter(format => supported.includes(format)) : ['qr_code'];
+        const readFrame = await cameraReader();
         if (revision !== current) return;
         if (!wrapper.isConnected) return stop();
-        if (!formats.length) throw new Error('No compatible camera barcode format.');
-        const detector = new window.BarcodeDetector({ formats });
         const result = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
         if (revision !== current || !wrapper.isConnected) {
           for (const track of result.getTracks()) track.stop();
@@ -880,13 +908,13 @@
         video.srcObject = stream;
         video.hidden = false;
         await video.play();
+        if (revision !== current) return;
         timer = setInterval(async () => {
           if (!wrapper.isConnected || document.hidden) return stop();
           if (reading) return;
           reading = true;
           try {
-            const [scan] = await detector.detect(video);
-            const credential = scan?.rawValue?.trim();
+            const credential = (await readFrame(video))?.trim();
             if (!credential || credential.length > 128 || current !== revision) return;
             stop();
             target.value = credential;
@@ -895,6 +923,7 @@
             message.textContent = capturedMessage;
             onScan?.(credential);
           } catch {
+            if (revision !== current) return;
             stop();
             message.textContent = 'Camera scan failed. Enter the security code or use a handheld scanner.';
           } finally {
@@ -937,18 +966,36 @@
       results.replaceChildren();
       try {
         const preview = await walkthrough('pickup_review', atStation({ credential: value }));
+        if (preview.state === 'already_checked_out') {
+          message.textContent = 'This family has already checked out.';
+          return;
+        }
+        if (preview.state === 'manual_required') {
+          message.textContent = 'This group is not all checked in. Review each child at the desk.';
+          return;
+        }
         const proceed = await new Promise(resolve => {
           let selected = null;
           review.replaceChildren(el('h3', 'Verify family pickup'));
-          const photos = el('div', null, { class: 'classroom-actions' });
+          const photos = el('div', null, { class: 'classroom-pickup-people' });
           const options = [];
           for (const person of preview.people) {
             const item = el('div');
             if (person.photo) item.append(el('img', null, { src: 'data:image/jpeg;base64,' + person.photo,
               alt: person.name + ' profile photo', class: 'classroom-pickup-photo' }));
-            item.append(el('p', person.name + (person.participant ? ' · Checking out' : person.authorized ? '' : ' · NOT AUTHORIZED')));
+            const adult = !person.participant && !person.is_child;
+            item.append(el('strong', person.name));
+            if (person.participant) item.append(el('p', 'Checking out · ' + (person.room_name || 'See roster')));
+            else if (person.is_child) item.append(el('p', 'Family member · Not on this tag'));
+            if (person.guardian) item.append(el('p', 'Guardian on label'));
+            if (person.dropoff) item.append(el('p', 'Checked the children in'));
+            if (adult) {
+              item.append(el('p', person.authorized ? 'Authorized for pickup' : 'NOT AUTHORIZED', {
+                class: person.authorized ? 'classroom-muted' : 'classroom-alert'
+              }));
+              options.push([person.id, person.name + (person.authorized ? '' : ' · NOT AUTHORIZED')]);
+            }
             photos.append(item);
-            if (!person.participant) options.push([person.id, person.name + (person.authorized ? '' : ' · NOT AUTHORIZED')]);
           }
           const picker = select(options, 'Choose the adult picking up');
           const warning = el('p', '', { role: 'alert', class: 'classroom-alert' });
@@ -958,11 +1005,11 @@
           }, { disabled: true, class: 'campaign-gold' });
           picker.addEventListener('change', () => {
             const person = preview.people.find(entry => entry.id === picker.value);
-            confirm.disabled = !person?.authorized;
+            confirm.disabled = !person?.authorized || person.is_child || person.participant;
             warning.textContent = person && !person.authorized ? `${person.name} is NOT AUTHORIZED to check out these children.` : '';
           });
           review.append(photos, field('Pickup contact', picker), warning, confirm, button('Cancel', () => review.close()));
-          review.addEventListener('close', () => resolve(selected), { once: true });
+          review.addEventListener('close', () => { review.replaceChildren(); resolve(selected); }, { once: true });
           review.showModal();
         });
         if (!proceed) return;
@@ -991,7 +1038,7 @@
         }
       }
     });
-    section.append(el('p', 'Verify the pickup contact’s identity and authorization before scanning the family receipt.'), form, results, review);
+    section.append(el('p', 'Scan the parent tag or enter the code. Check the photos and pickup permission before releasing anyone.'), form, results, review);
     return section;
   }
 

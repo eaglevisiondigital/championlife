@@ -156,3 +156,10 @@
   #attendance-board td:last-child { text-wrap: balance; }
   #attendance-board progress { display: block; width: 100%; }
 }
+
+.classroom-staff dialog[aria-label="Review family pickup"] { width: min(42rem, 94vw); max-height: 88dvh; padding: 1.2rem; border: 0; border-radius: 1rem; color: #142f38; }
+.classroom-staff dialog[aria-label="Review family pickup"]::backdrop { background: #102d3899; }
+.classroom-pickup-people { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: .65rem; margin: 1rem 0; }
+.classroom-pickup-people > div { padding: .8rem; background: #f1f7f8; border-radius: .6rem; overflow-wrap: anywhere; }
+.classroom-pickup-people img { display: block; margin-bottom: .5rem; }
+.classroom-pickup-people p { margin: .25rem 0; }
