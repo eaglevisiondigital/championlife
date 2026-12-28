@@ -45,8 +45,8 @@ export default async function stationWalk({
     await session.selectOption(sessions.service);
     await shot(page.locator('.classroom-daily'), '06-service');
   });
-  await mark('07', 'Last name, email and phone each found the household as typed. A miss left New Family available. The Search button also accepted a formatted phone number.', async () => {
-    for (const [mode, text] of [['Last name', 'Migr'], ['Email', users.parent.email.toUpperCase()], ['Phone', '5550101']]) {
+  await mark('07', 'Last name, email, three and seven phone digits each found the household as typed. A miss left New Family available. The Search button also accepted a formatted phone number.', async () => {
+    for (const [mode, text] of [['Last name', 'Migr'], ['Email', users.parent.email.toUpperCase()], ['Phone', '202'], ['Phone', '5550101']]) {
       await btn(mode).click();
       await query.fill(text);
       await card.waitFor();
@@ -92,7 +92,7 @@ export default async function stationWalk({
     await btn('Back', card).click();
     await continueHousehold(card);
     assert(await select('Sage Migration').isChecked());
-    await shot(today, '09-rooms');
+    await shot(card, '09-rooms');
     await btn('Check in selected participants', card).click();
     const review = page.getByRole('heading', { name: 'Review labels' }).locator('..');
     assert.match(await review.innerText(), /Drew Migration[\s\S]*Pre-K/);
@@ -147,6 +147,7 @@ export default async function stationWalk({
     }
     await btn('Save household').click();
     const row = page.locator('article[data-household-id]').filter({ hasText: 'River Finch' });
+    await row.getByText('New family today', { exact: true }).waitFor();
     await continueHousehold(row);
     assert.equal(await label('Room for River Finch', row).inputValue(), rooms.elementary);
     assert.match(await row.innerText(), /Peanut/);
@@ -174,6 +175,7 @@ export default async function stationWalk({
     await pdf(page, oneLabel, { file: '11-edited.pdf' });
     const receipt = page.getByRole('heading', { name: 'Check-in labels', exact: true }).locator('..');
     await larger(btn('Done / Next Family', receipt), btn('Reprint tags', receipt));
+    assert.match(await receipt.innerText(), /1 label · Security tag on phone · Code [A-F0-9]{8}/);
     await shot(receipt, '11-reprint');
     await btn('Reprint tags', receipt).click();
     await pdf(page, oneLabel);

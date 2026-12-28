@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 
-export default async function familyWalk({ open, parentPage, selectedStation, stations, sessions, mark, shot, household,
+export default async function familyWalk({ open, parentPage, selectedStation, stations, sessions, mark, shot, openProfile, household,
   rooms, people, organization, otherHousehold, dbFixture, staff, pdf, printReviewedLabels, roster }) {
   const { db, rpc } = dbFixture;
   const call = (p_action, p_payload = {}) => rpc('parent', 'classroom_checkin_family', { p_organization: organization, p_action, p_payload });
@@ -28,6 +28,7 @@ export default async function familyWalk({ open, parentPage, selectedStation, st
     }
     await nearby.getByRole('checkbox', { name: /Drew Migration/ }).check();
     await shot(parent, '01-nearby');
+    await shot(nearby, '01-prompt');
     await click(nearby, 'Check in 2 kids');
     await receipt.waitFor();
     assert.deepEqual((await latest()).participants.map(item => item.name).sort(), ['Drew Migration','Sage Migration']);
@@ -59,9 +60,10 @@ export default async function familyWalk({ open, parentPage, selectedStation, st
     await receipt.getByText('Add a note for the teachers').click();
     assert.match(await notes.locator('textarea').inputValue(), /blue backpack/);
     await shot(parent, '02-code-and-note');
+    await shot(receipt, '02-receipt');
     const room = await open('volunteer', { signIn: selectedStation(stations.classroom, sessions.service) });
     await roster(room, 'Sage Migration').getByText(/blue backpack/).waitFor();
-    await shot(room, '02-note-roster');
+    await shot(roster(room, 'Sage Migration'), '02-note-roster');
     const reserve = await db.query('select first_used_at from private.classroom_used_security_codes where organization_id=$1 and security_code=$2', [organization, current.security_code]);
     assert.equal(reserve.rows.length, 1);
     const reused = await db.query(`insert into private.classroom_receipts(organization_id,session_id,household_id,checkin_contact_id,dropoff_person_id,security_code,print_mode,created_by)
@@ -76,6 +78,7 @@ export default async function familyWalk({ open, parentPage, selectedStation, st
     const desk = await open('volunteer', { signIn: selectedStation(stations.desk, sessions.service), simulatedCamera: true });
     const frame = await receipt.getByRole('img', { name: 'Check-in security QR code' }).screenshot();
     await shot(parent, '03-arrival');
+    await shot(receipt, '03-phone');
     await desk.evaluate(value => { window.classroomPrintedPage = value; }, 'data:image/png;base64,' + frame.toString('base64'));
     const arrival = desk.locator('form').filter({ hasText: 'Arrival security code or QR scan' });
     await click(arrival, 'Scan with camera');
@@ -110,6 +113,7 @@ export default async function familyWalk({ open, parentPage, selectedStation, st
     await click(receipt, 'Show my code');
     assert.equal(await receipt.locator('.is-large code').innerText(), current.security_code);
     await shot(parent, '04-ready');
+    await shot(receipt, '04-receipt');
     await click(receipt, 'Close large code');
     assert.equal(await receipt.locator('.is-large').count(), 0);
     await click(parent, 'Refresh');
@@ -144,7 +148,7 @@ export default async function familyWalk({ open, parentPage, selectedStation, st
     const photo = { name: 'synthetic.png', mimeType: 'image/png', buffer: await parent.locator('h1').screenshot() };
     for (const [name, control] of [['Sage Migration','Upload photo'], ['Avery Migration','Take photo']]) {
       const card = member(name);
-      await card.getByText('Photo and care · ' + name).click();
+      await openProfile(card.getByText('Photo and care · ' + name));
       await card.getByLabel(control).setInputFiles(photo);
       await card.getByText('Photo saved.').waitFor();
       await card.getByRole('img').waitFor();
@@ -153,6 +157,7 @@ export default async function familyWalk({ open, parentPage, selectedStation, st
     await click(sage, 'Save care colors');
     await sage.getByText('Care colors saved.').waitFor();
     await shot(parent, '05-hub');
+    await shot(sage, '05-profile');
     await parent.getByText('Add a child', { exact: true }).click();
     const add = parent.locator('form').filter({ hasText: 'Save child' });
     await add.getByLabel('First name').fill('River');
@@ -163,6 +168,7 @@ export default async function familyWalk({ open, parentPage, selectedStation, st
     await member('River Migration').waitFor();
     await assert.rejects(() => call('add_child', { household_id: otherHousehold, first_name: 'TEST', last_name: 'Blocked', birth_date: '2020-06-01' }), { code: '42501' });
     await shot(parent, '05-child-added');
+    await shot(member('River Migration'), '05-river');
     await parent.getByRole('link', { name: 'Family calendar' }).click();
     const month = parent.locator('#family-month-name');
     await month.waitFor();

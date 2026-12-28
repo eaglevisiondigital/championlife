@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 
-export default async function ({ open, selectedStation, staff, roster, dbFixture, at, order, mark, pdf, shot, organization, household, otherHousehold, people, stations, sessions, rooms, stationSearchLabel, confirmCheckIn, continueHousehold }) {
+export default async function ({ open, selectedStation, staff, roster, dbFixture, at, order, mark, pdf, shot, openProfile, organization, household, otherHousehold, people, stations, sessions, rooms, stationSearchLabel, confirmCheckIn, continueHousehold }) {
   const { db, rpc } = dbFixture;
   const session = sessions.service;
   const desk = at(stations.desk, session);
@@ -12,9 +12,14 @@ export default async function ({ open, selectedStation, staff, roster, dbFixture
   await rpc('parent', 'classroom_walkthrough', { p_action: 'colors', p: {
     organization_id: organization, household_id: household, person_id: people.sibling, colors: ['yellow', 'green'],
   } });
+  await rpc('parent', 'classroom_walkthrough', { p_action: 'colors', p: {
+    organization_id: organization, household_id: household, person_id: people.child, colors: ['green'],
+  } });
   const receipt = await staff('volunteer', 'check_in', {
     ...desk, household_id: household, checkin_contact_id: people.parent, participants: order([people.child, people.sibling], rooms.elementary),
   });
+  const marked = receipt.participants.find(child => child.participant_id === people.child);
+  assert.deepEqual(marked.colors.slice().sort(), ['blue', 'green', 'red']);
   await staff('volunteer', 'check_in', {
     ...desk, household_id: otherHousehold, checkin_contact_id: people.eventGuardian, participants: order([people.allergyC], rooms.preK),
   });
@@ -58,7 +63,7 @@ export default async function ({ open, selectedStation, staff, roster, dbFixture
     assert(!(await child.innerText()).includes(receipt.security_code));
     for (const name of ['Avery Migration', 'Sage Migration']) {
       const editor = child.locator('details').filter({ hasText: 'Photo and care · ' + name });
-      await editor.locator('summary').click();
+      await openProfile(editor.locator('summary'));
       const upload = editor.locator('input[type=file]');
       const image = await room.evaluate(() => document.createElement('canvas').toDataURL().split(',')[1]);
       for (const index of [0,1]) {

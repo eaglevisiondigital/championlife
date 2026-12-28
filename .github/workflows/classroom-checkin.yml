@@ -130,6 +130,7 @@ jobs:
             ${{ runner.temp }}/classroom-*.json
             ${{ runner.temp }}/classroom-*.pdf
             ${{ runner.temp }}/classroom-*.png
+            ${{ runner.temp }}/classroom-*.csv
       - name: Require the local browser run to pass
         if: always() && steps.local-browser.outcome == 'failure'
         run: exit 1

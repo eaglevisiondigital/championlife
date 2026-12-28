@@ -15,8 +15,14 @@
     green: 'Snack preference', blue: 'Medical condition' };
 
   function careColors(participant) {
-    if (participant.colors?.length) return participant.colors;
-    return [...(participant.allergies?.length ? ['red'] : []), ...(participant.medical_notes ? ['blue'] : [])];
+    const colors = new Set(participant.colors || []);
+    if (participant.allergies?.length && !colors.has('yellow')) colors.add('red');
+    if (participant.medical_notes?.trim()) colors.add('blue');
+    return [...colors];
+  }
+
+  function allergyColor(person) {
+    return careColors(person).includes('red') ? 'red' : 'yellow';
   }
 
   function allergyDot(onLabel = false, color = 'red') {
@@ -57,7 +63,9 @@
     const allergies = allergiesText(participant);
     if (allergies) {
       const line = node('p', null, printed ? 'classroom-print-allergies' : 'classroom-alert');
-      if (showMarker) line.append(allergyDot());
+      const color = allergyColor(participant);
+      if (printed) line.style.setProperty('--allergy-color', careColorFill[color]);
+      if (showMarker) line.append(allergyDot(false, color));
       line.append(allergies);
       fragment.append(line);
     }
@@ -189,7 +197,7 @@
         const name = row.insertCell();
         name.className = 'classroom-print-roster-name';
         const { allergies, ...care } = participant;
-        if (allergies?.length) name.append(allergyDot(false, careColors(participant).includes('yellow') && !careColors(participant).includes('red') ? 'yellow' : 'red'));
+        if (allergies?.length) name.append(allergyDot(false, allergyColor(participant)));
         name.append(document.createTextNode(participant.name));
         if (allergies?.length) name.append(node('span', ` · ${allergiesText(participant)}`, 'classroom-print-inline-allergies'));
         row.insertCell().textContent = participant.age ?? '';
@@ -216,7 +224,7 @@
 
   function careDetail(person, color) {
     if (color === 'blue') return person.medical_notes || careMeaning.blue;
-    if (color === 'green') return person.teacher_note || careMeaning.green;
+    if (color === 'green') return careMeaning.green;
     return person.allergies?.join(', ') || careMeaning[color];
   }
 

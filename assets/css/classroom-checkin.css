@@ -67,8 +67,8 @@
   .classroom-print-surface .classroom-print-label-dot { position: absolute; top: .12in; left: .12in; width: .36in; height: .36in; margin: 0; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
   .classroom-print-surface .classroom-print-label-dot + .classroom-print-label-heading { min-height: .36in; padding-left: .46in; }
   .classroom-print-surface .classroom-print-room-logo { width: .6in; height: .42in; flex: none; object-fit: contain; filter: grayscale(1); print-color-adjust: exact; -webkit-print-color-adjust: exact; }
-  .classroom-print-surface .classroom-print-dot { color: #b00020 !important; font-size: 26pt; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
-  .classroom-print-surface .classroom-print-allergies { color: #900020 !important; font-weight: 800; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .classroom-print-surface .classroom-print-dot { font-size: 26pt; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .classroom-print-surface .classroom-print-allergies { color: var(--allergy-color, #900020) !important; font-weight: 800; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
   .classroom-print-surface .classroom-print-security { font: 800 22pt/1.25 Arial, sans-serif; letter-spacing: .08em; }
   .classroom-print-surface .classroom-print-qr { display: block; width: .85in; height: .85in; image-rendering: pixelated; margin-top: .06in; }
   @page classroom-tag { size: 4in 2.25in; margin: 0; }

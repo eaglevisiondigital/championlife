@@ -125,7 +125,9 @@
       const save = element('button', 'Save care colors');
       save.type = 'button';
       save.addEventListener('click', () => void perform(async () => {
-        await call('colors', { colors: [...squares].filter(([, check]) => check.checked).map(([color]) => color) });
+        const colors = [...squares].filter(([, check]) => check.checked).map(([color]) => color);
+        await call('colors', { colors });
+        section.dispatchEvent(new CustomEvent('care-saved', { detail: colors }));
         feedback.textContent = 'Care colors saved.';
       }));
       controls.append(save);

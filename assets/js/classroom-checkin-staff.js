@@ -1284,7 +1284,14 @@
         if (!labels) throw new Error('Another station is handling these labels.');
         acquired = needsClaim;
         const settings = await walkthrough('settings');
-        await printer.print(printer.labels(labels, state.organization.slug, settings.print_enabled));
+        const sheet = printer.labels(labels, state.organization.slug, settings.print_enabled);
+        const summary = receipts.querySelector('[data-print-summary]');
+        if (summary?.dataset.printSummary === labels.id) {
+          const count = sheet.querySelectorAll('.classroom-print-label').length;
+          const tag = sheet.querySelector('.classroom-family-label') ? 'Includes a security tag' : 'Security tag on phone';
+          summary.textContent = count + (count === 1 ? ' label' : ' labels') + ' · ' + tag + ' · Code ' + labels.security_code;
+        }
+        await printer.print(sheet);
         if (scope === state.scope && acquired) {
           state.offeredPrints.add(receipt.id);
           for (const region of [queueList, arrivalResults]) {
@@ -1327,7 +1334,7 @@
       reviewPending = false;
       const directions = receipt.participants.map(person => person.name + ' goes to ' + person.room_name + '.');
       receipts.replaceChildren(heading, el('p', 'Checked in · ' + time.format(new Date(receipt.created_at))),
-        labelSummary(receipt.participants), el('p', directions.join(' ') + ' Keep your security tag for pickup.'), actions, message);
+        el('p', '', { 'data-print-summary': receipt.id }), labelSummary(receipt.participants), el('p', directions.join(' ') + ' Keep your security tag for pickup.'), actions, message);
     }
 
     function presentArrival(receipt, credential) {
@@ -1617,6 +1624,8 @@
     if (arrival) {
       const status = arrival.status === 'checked_in' ? 'Checked in' : arrival.printed_at ? 'Labels waiting' : 'Pre-checked in';
       card.append(el('p', status + ' · ' + time.format(new Date(arrival.created_at)), { class: 'classroom-status-chip' }));
+    } else if (household.new_today) {
+      card.append(el('p', 'New family today', { class: 'classroom-status-chip' }));
     }
     const children = household.participants.filter(person => person.relationship === 'child');
     const summary = el('div', null, { class: 'classroom-child-summary' });
@@ -1661,7 +1670,10 @@
     const updateChoices = () => {
       for (const choice of choices.children) choice.setAttribute('aria-pressed', String(choice.value === contact.value));
     };
-    contact.addEventListener('change', updateChoices);
+    contact.addEventListener('change', () => {
+      contactStatus.textContent = '';
+      updateChoices();
+    });
     card.insertBefore(el('strong', 'Tap which parent is checking them in', { class: 'classroom-parent-prompt' }), summary);
     card.insertBefore(choices, summary);
     form.append(field('Check-in contact', contact), contactStatus, today);
@@ -1705,7 +1717,8 @@
       }
       updateChoices();
       contactStatus.textContent = selected.length > 1 && !allowed.length ?
-        'These participants have no shared authorized contact. Check them in separately.' : '';
+        'These participants have no shared authorized contact. Check them in separately.' :
+        previous && previous !== contact.value ? 'The previous contact cannot check in this group. Check the selected name.' : '';
     }
 
     for (const participant of household.participants) {
@@ -1734,7 +1747,15 @@
       const description = [participant.age == null ? '' : `Age ${participant.age}`, participant.birthday ? 'Birthday ' + participant.birthday : '', participant.grade == null ? '' : gradeName(participant.grade), participant.registered ? 'Registered for this event' : ''].filter(Boolean);
       if (description.length) section.append(el('p', description.join(' · '), { class: 'classroom-muted' }));
       if (!available.length) section.append(el('p', 'No eligible rooms for this participant in this session.', { class: 'classroom-alert' }));
-      section.append(printer.safetyDetails(participant), careEditor(household.household_id, participant.id, participant.name, participant.relationship === 'child'));
+      const details = el('div');
+      details.append(printer.safetyDetails(participant));
+      const editor = careEditor(household.household_id, participant.id, participant.name, participant.relationship === 'child');
+      editor.addEventListener('care-saved', event => {
+        participant.colors = event.detail;
+        details.replaceChildren(printer.safetyDetails(participant));
+        form.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+      section.append(details, editor);
       if (staleAllergies(participant)) section.append(el('p', 'Confirm the allergy information with the participant or household contact.', { class: 'classroom-muted' }));
       if (participant.registered && available.length) {
         const actions = el('div', null, { class: 'classroom-actions' });

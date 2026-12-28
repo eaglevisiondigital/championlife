@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 
 export default async function auditPrint({
   open, staffPage, selectedStation, stationSearchLabel, roster, staff, dbFixture, at, order, mark, pdf,
-  continueHousehold, confirmCheckIn, shot, organization, household, people, users, stations, sessions, rooms,
+  continueHousehold, confirmCheckIn, shot, openProfile, saveDownload, organization, household, people, users, stations, sessions, rooms,
 }) {
   const button = (page, name) => page.getByRole('button', { name, exact: true });
   const admin = await open('administrator', { signIn: staffPage });
@@ -81,12 +81,18 @@ export default async function auditPrint({
   });
   for (const name of ['Sage Migration','Avery Migration']) {
     const summary = card.getByText('Photo and care · ' + name, { exact: true }).first();
-    await summary.click();
+    await openProfile(summary);
     const profile = summary.locator('..');
     await profile.getByLabel('Upload photo').setInputFiles({ name: 'TEST.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(jpeg, 'base64') });
     await profile.getByText('Photo saved.', { exact: true }).waitFor();
     if (name === 'Sage Migration') {
-      for (const color of ['RED','YELLOW','GREEN','BLUE']) await profile.getByLabel(new RegExp(color)).check();
+      const pick = color => profile.getByLabel(new RegExp(color));
+      await pick('YELLOW').check();
+      await button(profile, 'Save care colors').click();
+      await card.locator('.classroom-print-dot').filter({ hasText: 'YELLOW' }).waitFor();
+      await pick('RED').check();
+      await pick('GREEN').check();
+      await pick('BLUE').check();
       await button(profile, 'Save care colors').click();
       await profile.getByText('Care colors saved.').waitFor();
     }
@@ -106,6 +112,7 @@ export default async function auditPrint({
     assert.doesNotMatch(await tag.innerText(), /Sage|Avery|Migration|Peanut/);
     assert.equal(await tag.locator('img.classroom-print-qr').count(), 1);
   }, { file: '15-16-labels.pdf' });
+  assert.match(await desk.locator('[data-print-summary]').innerText(), /2 labels · Includes a security tag · Code [A-F0-9]{12}/);
   await mark('15-16', 'Printed one four-color child label and one nameless parent tag. Verified both pages.', async () => {
     const info = execFileSync('pdfinfo', ['-'], { input: pages, encoding: 'utf8' });
     assert.match(info, /Pages:\s+2\b/);
@@ -123,7 +130,9 @@ export default async function auditPrint({
     await button(report, 'Export CSV').click();
     const file = await download;
     const csv = await readFile(await file.path(), 'utf8');
-    assert.match(csv, /"Classroom","Elementary","1"/);
+    await saveDownload(file, '20-attendance.csv');
+    assert.match(csv, /"Total","All services","1","","","","1","1","0"/);
+    assert.match(csv, /"Service","Synthetic Sunday Service","1"/);
     await shot(report, '20-report');
     assert.match(await report.innerText(), /1 first-time famil/);
     assert.match(await report.innerText(), /Elementary.+reached capacity/);

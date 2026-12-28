@@ -4,6 +4,9 @@ create or replace function private.classroom_household_view(p_org uuid,p_househo
 returns jsonb language sql stable set search_path = '' as $$
   select jsonb_build_object('household_id',h.id,'household_name',h.name,'checkin_contact_id',g.id,
     'checkin_contact_name',concat_ws(' ',g.first_name,g.last_name),'checkin_contact_phone',g.phone,
+    'new_today',private.classroom_campus_local_date(p_org,s.campus_id,h.created_at)=campus.local_date
+      and not exists(select 1 from private.classroom_attendance a
+        where (a.organization_id,a.household_id)=(p_org,h.id) and a.checked_in_at is not null),
     'arrival',(
       select jsonb_build_object('status',a.status,'created_at',r.created_at,'printed_at',r.printed_at)
       from private.classroom_receipts r
@@ -22,7 +25,7 @@ returns jsonb language sql stable set search_path = '' as $$
         'relationship',m.relationship,
         'birthday',case when m.relationship='child' then to_char(d.birth_date,'Mon FMDD') end,
         'age',coalesce(extract(year from age(coalesce(campus.local_date,current_date),d.birth_date))::integer,d.age),
-        'grade',d.grade,'allergies',coalesce(k.allergies,'{}'::text[]),'emergency_note',k.emergency_note,
+        'grade',d.grade,'colors',coalesce(care.colors,'{}'::text[]),'allergies',coalesce(k.allergies,'{}'::text[]),'emergency_note',k.emergency_note,
         'medical_notes',k.medical_notes,'own_treats',coalesce(k.own_treats,false),'allergy_confirmed_at',k.allergy_confirmed_at,
         'registered',exists(select 1 from private.classroom_session_registered_participants e where
           (e.organization_id,e.session_id,e.household_id,e.participant_id)=(p_org,p_session,h.id,c.id)),
@@ -34,6 +37,7 @@ returns jsonb language sql stable set search_path = '' as $$
       from public.household_members m join public.organization_people c
         on (c.organization_id,c.id)=(m.organization_id,m.person_id)
       left join private.member_intake_person_details d on (d.organization_id,d.person_id)=(c.organization_id,c.id)
+      left join private.classroom_person_care care on (care.organization_id,care.person_id)=(c.organization_id,c.id)
       left join private.classroom_participant_profiles k on (k.organization_id,k.person_id)=(c.organization_id,c.id)
       where (m.organization_id,m.household_id)=(p_org,h.id) and m.active
     ))

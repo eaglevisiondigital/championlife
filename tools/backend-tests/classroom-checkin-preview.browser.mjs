@@ -1685,9 +1685,19 @@ async function closePages() {
 }
 
 async function verifyMockups() {
+  const prefix = hosted ? 'classroom-hosted-' : 'classroom-local-';
+  const openProfile = async summary => {
+    const load = summary.page().waitForResponse(response => response.url().endsWith('/classroom_walkthrough') &&
+      response.request().postDataJSON()?.p_action === 'profile');
+    await summary.click();
+    assert((await load).ok());
+    await summary.locator('..').locator('input[type=file]:enabled').first().waitFor();
+  };
+  const saveDownload = async (file, name) => {
+    if (artifact) await file.saveAs(resolve(dirname(artifact), prefix + name));
+  };
   const shot = async (page, name) => {
     if (!artifact) return;
-    const prefix = hosted ? 'classroom-hosted-' : 'classroom-local-';
     await page.screenshot({ path: resolve(dirname(artifact), prefix + name + '.png'),
       ...(page.goto ? { fullPage: true } : {}) });
   };
@@ -1701,7 +1711,7 @@ async function verifyMockups() {
     await walk.default({
       open, launch, path, staffPage, parentPage, selectedStation, stationSearchLabel,
       staff, roster, dbFixture, at, order, parentOrder, mark, pdf, continueHousehold, confirmCheckIn,
-      printReviewedLabels, shot, organization, otherOrganization, household, otherHousehold,
+      printReviewedLabels, shot, openProfile, saveDownload, organization, otherOrganization, household, otherHousehold,
       people, users, campuses, stations, sessions, rooms, origin,
     });
     assert(outputs.length > before, 'Missing signed-in controls for ' + group);

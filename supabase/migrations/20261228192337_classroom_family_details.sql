@@ -87,9 +87,9 @@ language sql stable set search_path = '' as $$
     'room_id',r.id,'room_name',r.name,'status',a.status,
     'allergies',coalesce(m.allergies,'{}'::text[]),'emergency_note',m.emergency_note,'medical_notes',m.medical_notes,
     'teacher_note',a.teacher_note,
-    'colors',case when cardinality(care.colors)>0 then care.colors else array_remove(array[
-      case when cardinality(m.allergies)>0 then 'red' end,
-      case when nullif(btrim(m.medical_notes),'') is not null then 'blue' end],null) end,
+    'colors',coalesce(care.colors,'{}'::text[]) || array_remove(array[
+      case when cardinality(m.allergies)>0 and not coalesce(care.colors && array['red','yellow'],false) then 'red' end,
+      case when nullif(btrim(m.medical_notes),'') is not null and not coalesce('blue'=any(care.colors),false) then 'blue' end],null),
     'own_treats',coalesce(m.own_treats,false),'allergy_confirmed_at',m.allergy_confirmed_at,
     'checked_in_at',a.checked_in_at,'checked_in_by',a.checked_in_by,
     'checked_in_by_name',coalesce(ci.display_name,case when a.checked_in_by is not null then 'Parent' end),
