@@ -126,6 +126,10 @@ function secureFields({container, publicKey, currency, onToken, onHold}) {
             !validToken(info.token)) throw Error();
         issued = info.token;
         initialization = {body: options.body, response: response.clone()};
+      } else {
+        const info = await response.clone().json();
+        if (info?.testMode !== true || String(info.merchantId) !== merchant ||
+            (info.token !== undefined && info.token !== issued)) throw Error();
       }
       return response;
     } catch {

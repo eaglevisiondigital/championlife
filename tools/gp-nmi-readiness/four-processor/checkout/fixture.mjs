@@ -56,7 +56,7 @@ export async function fixture(path) {
         sales.push({transaction,...fields});
         await flags.onSale?.(index);
         if (flags.lost===index) throw Error('Simulated lost response');
-        const identity={orderid:fields.orderid,processor_id:fields.processor_id};
+        const identity={test_mode:'1',orderid:fields.orderid,processor_id:fields.processor_id};
         if (flags.decline===index)
           return new Response(new URLSearchParams({...identity,response:'2',response_code:'200'}));
         const result={...identity,response:'1',response_code:'100',transactionid:transaction};

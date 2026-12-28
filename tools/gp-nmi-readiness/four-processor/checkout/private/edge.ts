@@ -1,0 +1,158 @@
+// Private TEST service. One fixed operation per deployment. No role selection,
+// credentials, approvals, keys or control claims come from donor input.
+import postgres from 'npm:postgres@3.4.7';
+import { createPublicKey, verify } from 'node:crypto';
+import { Buffer } from 'node:buffer';
+import { createRunner } from './runner.mjs';
+import { createIssuer, held, assertPrivateScope as check } from './authority.mjs';
+import { merchant, origin, project, verifyMap } from '../../plan.mjs';
+import { privateName, publicName } from '../../stage.mjs';
+import { routing, scope, release } from './pins.mjs';
+
+const ref = 'rypmibgtfdynbxcrdtvc';
+const config = {
+  issuer: ['gp-1370202-acceptance-issuer','gp_split_test_1370202_issuer',
+    'select gp_split_private.issue($1::jsonb,$2,$3,$4::jsonb) as issued','issue(jsonb,text,text,jsonb)'],
+  runner: ['gp-1370202-acceptance-checkout','gp_split_test_1370202_runner',
+    'select gp_split_private.step($1,$2,$3,$4::jsonb) as result','step(text,text,text,jsonb)'],
+  stop: ['gp-1370202-acceptance-stop','gp_split_test_1370202_stop',
+    'select gp_split_private.revoke_ticket($1::uuid) as stopped','revoke_ticket(uuid)'],
+} as const;
+const [slug, role, statement, operation] = config[scope as keyof typeof config];
+const noCache = {'cache-control':'no-store','x-content-type-options':'nosniff'};
+const pin = (suffix:string) => Deno.env.get('GP_GIVING_1370202_TEST_' + suffix);
+const pubkey = (encoded:string) => {
+  check(/^[a-zA-Z0-9_-]{43}$/.test(encoded));
+  const raw=Buffer.from(encoded,'base64url');
+  check(raw.length===32 && raw.toString('base64url')===encoded);
+  return createPublicKey({key:Buffer.concat([Buffer.from('302a300506032b6570032100','hex'),raw]),type:'spki',format:'der'});
+};
+
+// The same connection policy as the TEST receiver. Transaction-local role,
+// pinned statement, no arbitrary caller SQL. Acknowledgments follow commit.
+async function database(sql?:string, values?:string[]) {
+  const addr = Deno.env.get('SUPABASE_DB_URL');
+  check(addr && Deno.env.get('SUPABASE_URL')===project);
+  const dst=new URL(addr!);
+  check((dst.hostname==='db.'+ref+'.supabase.co' && dst.username==='postgres' ||
+      dst.hostname.endsWith('.pooler.supabase.com') && dst.username==='postgres.'+ref) &&
+    ['postgres:','postgresql:'].includes(dst.protocol) && dst.pathname==='/postgres' &&
+    ['', '5432','6543'].includes(dst.port) && !dst.search && !dst.hash);
+  if(sql!==undefined)check(sql===statement && Array.isArray(values) &&
+    values.length===(scope==='stop'?1:4) && values.every(x=>typeof x==='string'));
+  const client=postgres(addr!,{max:1,ssl:'require',prepare:false,connect_timeout:4,
+    idle_timeout:3,debug:false,onnotice:()=>{}});
+  try {
+    return await client.begin(async tx=>{
+      if(sql===undefined) await tx.unsafe('set transaction read only');
+      await tx.unsafe('set local role '+role);
+      await tx.unsafe('set local search_path=pg_catalog,pg_temp');
+      await tx.unsafe("set local statement_timeout='4s'");
+      const [r]=await tx.unsafe(`select current_user as actor,
+        has_schema_privilege(current_user,'gp_split_private','USAGE') and
+        not has_schema_privilege(current_user,'gp_split_test','USAGE') and
+        has_function_privilege(current_user,$1::text,'EXECUTE') and
+        (select count(*)=1 from pg_proc p where p.pronamespace='gp_split_private'::regnamespace
+          and has_function_privilege(current_user,p.oid,'EXECUTE')) as isolated`,
+        ['gp_split_private.'+operation]);
+      check(r.actor===role && r.isolated===true);
+      if(sql===undefined) return [{verified:true}];
+      return Array.from(await tx.unsafe(statement,values!), row=>({...row}));
+    });
+  } finally {await client.end({timeout:1})}
+}
+
+// Signed off-request handoff from the independent supervisor and observer.
+// The two verification keys are public. Neither signing key belongs on this host.
+function handoff() {
+  const supervisor=pin('SUPERVISOR_VERIFY'), observer=pin('OBSERVER_VERIFY');
+  check(supervisor && observer && supervisor!==observer);
+  const verifier=pubkey(supervisor!), other=pubkey(observer!);
+  const packet=JSON.parse(pin(scope.toUpperCase()+'_HANDOFF')||'null');
+  check(packet && typeof packet.payload==='string' && packet.payload.length<=16384 &&
+    /^[A-Za-z0-9_-]{86}$/.test(packet.signature) &&
+    verify(null,Buffer.from(packet.payload),other,Buffer.from(packet.signature,'base64url')));
+  const h=JSON.parse(packet.payload);
+  check(JSON.stringify(h)===packet.payload && h.release===release && h.role===scope &&
+    h.project===project && h.merchant===merchant && h.untilMs>Date.now() &&
+    Number.isSafeInteger(h.untilMs) && Number.isSafeInteger(h.fromMs) &&
+    h.fromMs<=Date.now() && h.untilMs-h.fromMs<=60000);
+  return {verifier,h};
+}
+async function operator(req:Request,expected:string) {
+  check(/^[0-9a-f-]{36}$/.test(expected));
+  const auth=req.headers.get('authorization'), anon=Deno.env.get('SUPABASE_ANON_KEY');
+  check(auth && anon);
+  const r=await fetch(project+'/auth/v1/user',{headers:{Authorization:auth!,apikey:anon!},
+    cache:'no-store',redirect:'error',signal:AbortSignal.timeout(4000)});
+  check(r.ok && (await r.json())?.id===expected);
+}
+
+Deno.serve(async(req:Request)=>{
+  try {
+    check(Deno.env.get('SUPABASE_URL')===project && merchant==='1370202');
+    const url=new URL(req.url);
+    check(!url.search && ['/'+slug,'/functions/v1/'+slug].includes(url.pathname));
+    await verifyMap(routing);
+    if(req.method==='GET'){
+      // Reports only readiness of this restricted role. No payment operation.
+      await database();
+      let current=false;
+      try { handoff(); current=true; } catch {}
+      return Response.json({merchant,scope,release,role_verified:true,signed_handoff:current,
+        retry_automatically:false},{headers:noCache});
+    }
+    check(req.method==='POST' && req.headers.get('origin')===origin &&
+      req.headers.get('content-type')==='application/json');
+    const {verifier,h}=handoff();
+    await operator(req,h.subject);
+    check(h.untilMs>Date.now());
+    if(scope==='stop'){
+      const {payload,signature}=h.envelope;
+      check(verify(null,Buffer.from(payload),verifier,Buffer.from(signature,'base64url')));
+      const d=JSON.parse(payload);
+      check(d.project===project && d.merchant===merchant && d.release===release &&
+        d.mode==='test_only' && d.purpose==='gp-revoke-only-v1' && d.untilMs===h.untilMs &&
+        d.checkout===h.checkout && /^[a-f0-9-]{36}$/.test(d.checkout));
+      const [r]=await database(statement,[d.checkout]);check(r.stopped===true);
+      return new Response(null,{status:204,headers:noCache});
+    }
+    const d=JSON.parse(h.envelope.payload);
+    check(d.untilMs===h.untilMs && d.fromMs===h.fromMs && d.checkout===h.checkout);
+    const deps={routing,release,verifier,query:database,attest:async()=> {
+      check(Date.now()<h.untilMs);return h.attestation;
+    }};
+    // Reject a case whose worst-case wire wait would exceed its authorization.
+    check(Array.isArray(d.lines) && d.lines.length>0 && 30000*d.lines.length<h.untilMs-Date.now());
+    if(scope==='issuer') return await createIssuer(deps).issue(h.envelope);
+    check(scope==='runner');
+    const readSecret=(name:string)=> {
+      check(name===publicName || name===privateName);
+      return Deno.env.get(name);
+    };
+    const runner=createRunner({...deps,readSecret,fetcher:async(target:string,opts:RequestInit,recheck:()=>Promise<unknown>)=>{
+      // No off-host requests or retries. A merchant recheck immediately precedes every handoff.
+      const form=opts.body;
+      check(opts.method==='POST' && opts.redirect==='error' && form instanceof URLSearchParams);
+      const sale=target==='https://secure.nmi.com/api/transact.php';
+      check(sale || target==='https://secure.nmi.com/api/query.php');
+      check(!sale || ((form as URLSearchParams).get('type')==='sale' &&
+        (form as URLSearchParams).get('customer_receipt')==='false'));
+      check(Date.now()+(sale?30000:16000)<h.untilMs);
+      const publicKey=readSecret(publicName);check(publicKey);
+      const mode=await fetch('https://secure.nmi.com/token/api/create',{
+        method:'POST',body:new URLSearchParams({tokenizationKey:publicKey!,source:'14',version:'1.1.1'}),
+        redirect:'error',cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(4500)});
+      check(mode.ok);
+      const info=await mode.json();
+      check(info.testMode===true && String(info.merchantId)===merchant && info.token &&
+        Array.isArray(info.currencies) && info.currencies.includes(d.currency));
+      await recheck();
+      check(Date.now()+(sale?25000:12000)<h.untilMs && !opts.signal?.aborted);
+      return await fetch(target,opts);
+    }});
+    const headers=new Headers({origin,'content-type':'application/json',cookie:req.headers.get('cookie')||''});
+    return await runner.handle(h.envelope,new Request(origin+'/gp-split/checkout',
+      {method:'POST',headers,body:req.body,duplex:'half'} as RequestInit));
+  }catch{return held()}
+});

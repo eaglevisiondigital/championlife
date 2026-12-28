@@ -85,6 +85,9 @@ function saleResult(raw, leg, method) {
     order_id:leg.reference, transaction_id:r.transactionid,
   })) if (key in r) check(r[key] === expected);
   if ('amount' in r) check(amount(r.amount) === leg.amount);
+  // A positive initialization or HTTP 200 cannot vouch for this sale.
+  // Missing/contradictory mode on approval OR decline ends dispatch before Query.
+  check(test(r.test_mode ?? r.is_test_mode));
   for (const key of ['test_mode','is_test_mode']) if (key in r) check(test(r[key]));
   check(!Object.keys(r).some(k => /^error|^subscription/.test(k)));
   const once='payment_token' in method && !('customer_vault' in method);

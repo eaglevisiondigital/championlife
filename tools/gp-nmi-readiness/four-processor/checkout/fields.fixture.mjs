@@ -31,7 +31,7 @@ export function fieldsFixture(route,current,key,token) {
       if (pathname === '/token/api/lookup' && req.method()==='POST') {
         assert.equal(JSON.parse(req.postData()).tokenId,token);
         current.lookups++;
-        return reply({card:{number:'synthetic-do-not-copy'}});
+        return reply({merchantId:'1370202',testMode:true,card:{number:'synthetic-do-not-copy'},...current.lookup});
       }
     throw Error('Unrecognized secure field fixture');
 }

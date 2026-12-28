@@ -134,6 +134,7 @@ try {
       return new Response(
         new URLSearchParams({
           response: '1',
+          test_mode: '1',
           response_code: '100',
           transactionid: tx,
           ...(p.customer_vault || p.customer_vault_id || fault === 'unexpected-storage'

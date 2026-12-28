@@ -12,7 +12,7 @@ const leg = {
 };
 const next = {...leg,reference:crypto.randomUUID(),processor:'9000002',code:'1214',destination:'Kids'};
 const approval = (line,id,vault='') => new URLSearchParams({
-  response:'1',response_code:'100',transactionid:id,orderid:line.reference,
+  response:'1',test_mode:'1',response_code:'100',transactionid:id,orderid:line.reference,
   processor_id:line.processor,customer_vault_id:vault,
 }).toString();
 const confirmed = approval(leg,initial,stored.customer_vault_id);
@@ -68,7 +68,7 @@ assert.deepEqual(body(calls,1),{...common,...stored,orderid:next.reference,proce
 const read={security_key:key,processor_id:leg.processor,result_limit:'2',page_number:'0'};
 assert.deepEqual(body(calls,2),{...read,transaction_id:initial});
 assert.deepEqual(body(calls,3),{...read,order_id:leg.reference});
-assert.deepEqual(await fixture('response=2&response_code=200&orderid='+leg.reference).adapter.sale(leg,token),
+assert.deepEqual(await fixture('response=2&is_test_mode=true&response_code=200&orderid='+leg.reference).adapter.sale(leg,token),
   {status:'declined'});
 const canadian={...leg,currency:'CAD',amount_minor:'101'};
 const ca=fixture(confirmed,xml.replace('USD','CAD').replace('3.75','1.01').replace('complete','pendingsettlement'));
@@ -115,7 +115,11 @@ async function rejectOnce(reply,call) {
   guarded++;
 }
 for (const bad of [
-  'response=2&response_code=100&orderid='+leg.reference,
+  confirmed.replace('&test_mode=1',''),confirmed.replace('test_mode=1','test_mode=false'),
+  confirmed+'&is_test_mode=0',
+  'response=2&response_code=200&orderid='+leg.reference,
+  'response=2&test_mode=0&response_code=200&orderid='+leg.reference,
+  'response=2&test_mode=1&response_code=100&orderid='+leg.reference,
   confirmed.replace('response=1','response=3'),confirmed.replace('code=100','code=300'),
   confirmed.replace(leg.processor,'9000003'),confirmed.replace(leg.reference,leg.order),
   confirmed.replace(initial,'0'+initial),confirmed.replace(initial,'a'), confirmed.replace('fixture-vault',''),

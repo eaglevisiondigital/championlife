@@ -84,7 +84,7 @@ export function createRunner(options) {
             // claimed leg. Verify the private handoff again at the wire boundary.
             await permission();
             await guard();
-            return fetcher(url, init);
+            return fetcher(url, init, permission);
           },
         });
         return await handle(request);
