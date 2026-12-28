@@ -1009,7 +1009,8 @@ async function verifyFamilyCheckout() {
     }
     assert.doesNotMatch(await pickup.innerText(), /Sky Separate/);
     assert(await confirm.isDisabled());
-    if (artifact) await pickup.screenshot({ path: resolve(dirname(artifact), 'pickup-review.png') });
+    if (artifact) await pickup.screenshot({ path: resolve(dirname(artifact),
+      hosted ? 'classroom-hosted-pickup-review.png' : 'classroom-local-pickup-review.png') });
     await contact.selectOption(scanHousehold.checkin_contact_id);
     await confirm.click();
     await checkout.getByText('2 participants checked out.', { exact: true }).waitFor();
@@ -1673,6 +1674,40 @@ async function verifyAllergyRound() {
   });
 }
 
+async function closePages() {
+  // Drain requests before disposing the context used by route.fetch.
+  await Promise.all([...contexts].map(async context => {
+    await Promise.all(context.pages().map(page => page.close()));
+    await context.unrouteAll({ behavior: 'wait' });
+    await context.close();
+  }));
+  contexts.clear();
+}
+
+async function verifyMockups() {
+  const shot = async (page, name) => {
+    if (!artifact) return;
+    const prefix = hosted ? 'classroom-hosted-' : 'classroom-local-';
+    await page.screenshot({ path: resolve(dirname(artifact), prefix + name + '.png'),
+      ...(page.goto ? { fullPage: true } : {}) });
+  };
+  // Each walk starts with the same unmodified families and an empty roster.
+  for (const group of ['family', 'station', 'print', 'roster']) {
+    await closePages();
+    await dbFixture.close();
+    dbFixture = await createClassroomPreviewFixture({ staffNavigation: true });
+    const walk = await import('./classroom-audit-' + group + '.mjs');
+    const before = outputs.length;
+    await walk.default({
+      open, launch, path, staffPage, parentPage, selectedStation, stationSearchLabel,
+      staff, roster, dbFixture, at, order, parentOrder, mark, pdf, continueHousehold, confirmCheckIn,
+      printReviewedLabels, shot, organization, otherOrganization, household, otherHousehold,
+      people, users, campuses, stations, sessions, rooms, origin,
+    });
+    assert(outputs.length > before, 'Missing signed-in controls for ' + group);
+  }
+}
+
 try {
   if (!hosted) {
     const listening = once(server, 'listening');
@@ -1685,32 +1720,35 @@ try {
   await mark('25 disposable migration replay', 'Reproduced the old branch’s missing automatic RLS prerequisite, then verified the canonical bootstrap clears the first historical migration error.', verifyPreviewMigrationPrerequisite);
   dbFixture = await createClassroomPreviewFixture({ staffNavigation: true });
   browser = await chromium.launch(process.env.TEST_CHROMIUM_BIN ? { executablePath: process.env.TEST_CHROMIUM_BIN } : {});
-  await verifyDailyClassroom();
-  await verifyStaffAndParents();
-  await verifyRoomAssignments();
-  await verifyApprovedClassroomArtwork();
-  await verifyTenantClassrooms();
-  await verifyLinkedEvent();
-  await verifyImport();
-  await verifyAllergyRound();
-  await verifyFamilyCheckout();
-  await mark('regressions', 'Synthetic Connection Card submit, Watch reader, sermon booklet navigation and public outreach pages ran on this build.', regressions);
+  if (process.argv.includes('--mockups')) {
+    await dbFixture.rpc('administrator', 'classroom_walkthrough', {
+      p_action: 'settings', p: { organization_id: organization, print_enabled: true }
+    });
+    await verifyFamilyCheckout();
+    assert(!outputs.some(item => item.verdict === 'DEFECT'), 'Fix the printed scan before testing the mockups.');
+    await verifyMockups();
+  } else {
+    await verifyDailyClassroom();
+    await verifyStaffAndParents();
+    await verifyRoomAssignments();
+    await verifyApprovedClassroomArtwork();
+    await verifyTenantClassrooms();
+    await verifyLinkedEvent();
+    await verifyImport();
+    await verifyAllergyRound();
+    await verifyFamilyCheckout();
+    await mark('regressions', 'Synthetic Connection Card submit, Watch reader, sermon booklet navigation and public outreach pages ran on this build.', regressions);
+    block(23, 'Real named staff grants and sign-in are separate from this synthetic test. Synthetic station, parent and import access exercised.');
+    block(25, 'The application project migration status is separate from the clean disposable replay. This test never contacts remote Supabase.');
+    block(10, 'External email delivery was not exercised. See the synthetic notice and email queue result.');
+    block('background geofence push', 'Foreground geofence tested with a simulated location. App-store build and background push unavailable to this harness.');
+  }
   assert.deepEqual(apiErrors.filter(error => error.code === 'PGRST202'), [], 'Every browser RPC has a matching SQL fixture');
-  block(23, 'Real named staff grants and sign-in are separate from this synthetic test. Synthetic station, parent and import access exercised.');
-  block(25, 'The application project migration status is separate from the clean disposable replay. This test never contacts remote Supabase.');
-  block(10, 'External email delivery was not exercised. See the synthetic notice and email queue result.');
-  block('background geofence push', 'Foreground geofence tested with a simulated location. App-store build and background push unavailable to this harness.');
 } catch (error) {
   proofError = error.message;
   console.error(error.stack || proofError);
 } finally {
-  // Stop page activity before draining intercepted requests. Closing a context
-  // with route.fetch in flight disposes its request client and masks the result.
-  await Promise.all([...contexts].map(async context => {
-    await Promise.all(context.pages().map(page => page.close()));
-    await context.unrouteAll({ behavior: 'wait' });
-    await context.close();
-  }));
+  await closePages();
   await browser?.close();
   if (server.listening) await new Promise(done => server.close(done));
   await dbFixture?.close();

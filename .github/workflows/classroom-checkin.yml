@@ -38,7 +38,7 @@ jobs:
       - name: Install PostgreSQL 17 for the release rehearsal
         run: |
           sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
-          sudo apt-get install -y --no-install-recommends postgresql-17 postgresql-client-17
+          sudo apt-get install -y --no-install-recommends postgresql-17 postgresql-client-17 poppler-utils
       - name: Rehearse the Classroom pack on a disposable Unix socket
         run: |
           TEST_POSTGRES_BIN=/usr/lib/postgresql/17/bin node tools/backend-tests/classroom-release.test.mjs
@@ -113,6 +113,14 @@ jobs:
           CLASSROOM_PROOF_OUTPUT: ${{ runner.temp }}/classroom-hosted.json
           CLASSROOM_PROOF_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: node tools/backend-tests/classroom-checkin-preview.browser.mjs
+      - name: Scan the printed tag and walk the mockups on the draft preview
+        if: always() && steps.preview.outputs.url != ''
+        env:
+          CLASSROOM_PREVIEW_URL: ${{ steps.preview.outputs.url }}
+          CLASSROOM_PREVIEW_ALIAS: ${{ steps.preview.outputs.alias }}
+          CLASSROOM_PROOF_OUTPUT: ${{ runner.temp }}/classroom-mockups.json
+          CLASSROOM_PROOF_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: node tools/backend-tests/classroom-checkin-preview.browser.mjs --mockups
       - name: Save per-item evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -121,6 +129,7 @@ jobs:
           path: |
             ${{ runner.temp }}/classroom-*.json
             ${{ runner.temp }}/classroom-*.pdf
+            ${{ runner.temp }}/classroom-*.png
       - name: Require the local browser run to pass
         if: always() && steps.local-browser.outcome == 'failure'
         run: exit 1
