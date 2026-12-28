@@ -82,19 +82,34 @@ async function database(sql?:string, values?:string[], mark:(s:string)=>void=()=
 
 // Signed off-request handoff from the independent supervisor and observer.
 // The two verification keys are public. Neither signing key belongs on this host.
-function handoff() {
+// Only fixed readiness labels may leave the function. Keep the payload, key
+// material, identities and signature errors out of both logs and responses.
+function handoff(mark:(s:string)=>void=()=>{}) {
   const supervisor=pin('SUPERVISOR_VERIFY'), observer=pin('OBSERVER_VERIFY');
+  mark(!supervisor && !observer ? 'verifiers_absent' : !supervisor ? 'supervisor_absent'
+    : !observer ? 'observer_absent' : 'verifiers_invalid');
   check(supervisor && observer && supervisor!==observer);
   const verifier=pubkey(supervisor!), other=pubkey(observer!);
-  const packet=JSON.parse(pin(scope.toUpperCase()+'_HANDOFF')||'null');
+  const raw=pin(scope.toUpperCase()+'_HANDOFF');
+  mark('handoff_absent');
+  check(raw);
+  mark('handoff_invalid');
+  const packet=JSON.parse(raw!);
   check(packet && typeof packet.payload==='string' && packet.payload.length<=16384 &&
     /^[A-Za-z0-9_-]{86}$/.test(packet.signature) &&
     verify(null,Buffer.from(packet.payload),other,Buffer.from(packet.signature,'base64url')));
   const h=JSON.parse(packet.payload);
+  mark('handoff_scope');
   check(JSON.stringify(h)===packet.payload && h.release===release && h.role===scope &&
-    h.project===project && h.merchant===merchant && h.untilMs>Date.now() &&
-    Number.isSafeInteger(h.untilMs) && Number.isSafeInteger(h.fromMs) &&
-    h.fromMs<=Date.now() && h.untilMs-h.fromMs<=60000);
+    h.project===project && h.merchant===merchant);
+  mark('handoff_window');
+  check(Number.isSafeInteger(h.untilMs) && Number.isSafeInteger(h.fromMs) &&
+    h.untilMs-h.fromMs<=60000);
+  const now=Date.now();
+  mark('handoff_expired');
+  check(h.untilMs>now);
+  mark('handoff_not_current');
+  check(h.fromMs<=now);
   return {verifier,h};
 }
 async function operator(req:Request,expected:string) {
@@ -119,14 +134,17 @@ Deno.serve(async(req:Request)=>{
       // Reports only readiness of this restricted role. No payment operation.
       await database(undefined,undefined,s=>{stage=s;});
       let current=false;
-      try { handoff(); current=true; } catch {}
+      try { handoff(s=>{stage=s;}); current=true; } catch {}
       return Response.json({merchant,scope,release,role_verified:true,signed_handoff:current,
-        retry_automatically:false},{headers:noCache});
+        stage:current?'handoff_current':stage,retry_automatically:false},{headers:noCache});
     }
     check(req.method==='POST' && req.headers.get('origin')===origin &&
       req.headers.get('content-type')==='application/json');
+    stage='handoff';
     const {verifier,h}=handoff();
+    stage='operator';
     await operator(req,h.subject);
+    stage='authorization';
     check(h.untilMs>Date.now());
     if(scope==='stop'){
       const {payload,signature}=h.envelope;
@@ -178,6 +196,8 @@ Deno.serve(async(req:Request)=>{
   }catch(e){
     if(req.method==="GET")return Response.json({available:false,retry_automatically:false,stage,
       detail: e instanceof Error && /^[0-9A-Z]{5}$/.test((e as any).code) ? (e as any).code : undefined}, {status:403,headers:noCache});
-    return held();
+    const denial=held();
+    if(stage==='handoff'||stage==='operator')denial.headers.set('X-GP-Held-At',stage);
+    return denial;
   }
 });
