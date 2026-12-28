@@ -446,7 +446,7 @@ async function confirmCheckIn(page) {
 }
 
 async function printReviewedLabels(page) {
-  const print = page.getByRole('button', { name: 'Print labels', exact: true });
+  const print = page.getByRole('button', { name: 'Print ticket', exact: true });
   await print.waitFor();
   assert.equal(await page.locator('.classroom-print-surface').count(), 0);
   assert(await page.getByRole('button', { name: 'Done / Next Family', exact: true }).isDisabled());
@@ -887,7 +887,7 @@ async function verifyStaffAndParents() {
         const competingClaim = { receipt_id: current.id, claim_token: randomUUID() };
         assert.equal(await staff('volunteer', 'print_claim', at(stations.desk, session, competingClaim)), null);
         await assert.rejects(() => staff('volunteer', 'print_ack', at(stations.desk, session, competingClaim)), /no longer holds/i);
-        await queued.getByRole('button', { name: 'Mark labels printed', exact: true }).click();
+        await earlyDesk.getByRole('button', { name: 'Mark labels printed', exact: true }).click();
         await roster(earlyDesk, childName).getByText(/labels waiting/i).first().waitFor();
       }
       const scan = current.print_mode === 'arrival' ? current.scan_token : current.security_code;
@@ -895,6 +895,7 @@ async function verifyStaffAndParents() {
       if (current.print_mode === 'arrival') {
         await printReviewedLabels(arrivalDesk);
         await pdf(arrivalDesk, async surface => assert.match(await surface.innerText(), new RegExp(childName)), { file: 'reviewed-arrival-tags.pdf' });
+        await arrivalDesk.getByRole('button', { name: 'Mark labels printed', exact: true }).click();
       } else await arrivalDesk.getByRole('button', { name: 'Review arrival', exact: true }).click();
       assert.equal((await parent('context')).receipts.find(item => item.id === current.id).state, 'prechecked');
       await arrivalDesk.getByRole('button', { name: 'Done / Next Family', exact: true }).click();
@@ -1487,6 +1488,7 @@ async function verifyAllergyRound() {
         assert.doesNotMatch(await familyLabel.innerText(), /allerg|food dye|oranges/i);
       }, { file: 'allergy-labels.pdf', pageCount: 3 });
     } finally {
+      await desk.getByRole('button', { name: 'Mark labels printed', exact: true }).click();
       await desk.getByRole('button', { name: 'Done / Next Family', exact: true }).click();
     }
     await status(nameB).waitFor();
@@ -1684,7 +1686,7 @@ async function closePages() {
   contexts.clear();
 }
 
-async function verifyMockups() {
+async function verifyMockups(followOn = false) {
   const prefix = hosted ? 'classroom-hosted-' : 'classroom-local-';
   const openProfile = async summary => {
     const load = summary.page().waitForResponse(response => response.url().endsWith('/classroom_walkthrough') &&
@@ -1702,11 +1704,12 @@ async function verifyMockups() {
       ...(page.goto ? { fullPage: true } : {}) });
   };
   // Each walk starts with the same unmodified families and an empty roster.
-  for (const group of ['family', 'station', 'print', 'roster']) {
+  const groups = followOn ? ['ticket', 'room', 'parent', 'lessons'] : ['family', 'station', 'print', 'roster'];
+  for (const group of groups) {
     await closePages();
     await dbFixture.close();
     dbFixture = await createClassroomPreviewFixture({ staffNavigation: true });
-    const walk = await import('./classroom-audit-' + group + '.mjs');
+    const walk = await import('./classroom-' + (followOn ? 'follow-' : 'audit-') + group + '.mjs');
     const before = outputs.length;
     await walk.default({
       open, launch, path, staffPage, parentPage, selectedStation, stationSearchLabel,
@@ -1730,7 +1733,9 @@ try {
   await mark('25 disposable migration replay', 'Reproduced the old branch’s missing automatic RLS prerequisite, then verified the canonical bootstrap clears the first historical migration error.', verifyPreviewMigrationPrerequisite);
   dbFixture = await createClassroomPreviewFixture({ staffNavigation: true });
   browser = await chromium.launch(process.env.TEST_CHROMIUM_BIN ? { executablePath: process.env.TEST_CHROMIUM_BIN } : {});
-  if (process.argv.includes('--mockups')) {
+  if (process.argv.includes('--follow-on')) {
+    await verifyMockups(true);
+  } else if (process.argv.includes('--mockups')) {
     await dbFixture.rpc('administrator', 'classroom_walkthrough', {
       p_action: 'settings', p: { organization_id: organization, print_enabled: true }
     });

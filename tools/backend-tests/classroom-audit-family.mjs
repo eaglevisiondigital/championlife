@@ -88,6 +88,7 @@ export default async function familyWalk({ open, parentPage, selectedStation, st
       assert.equal(await labels.count(), 2);
       for (const child of current.participants) assert.ok((await labels.filter({ hasText: child.name }).innerText()).includes(current.security_code));
     }, { file: '03-arrival.pdf', pageCount: 2 });
+    await click(desk, 'Mark labels printed');
     await click(desk, 'Done / Next Family');
     await roster(desk, 'Sage Migration').locator('[data-state=checked_in]').waitFor();
   });
@@ -107,7 +108,7 @@ export default async function familyWalk({ open, parentPage, selectedStation, st
     await click(queued, 'Review labels');
     await printReviewedLabels(desk);
     await pdf(desk, async surface => assert.match(await surface.innerText(), /Sky Migration/), { file: '04-queued.pdf', pageCount: 1 });
-    await click(queued, 'Mark labels printed');
+    await click(desk, 'Mark labels printed');
     await roster(desk, 'Sky Migration').getByText(/labels waiting/i).first().waitFor();
     await receipt.getByText('Your tags are waiting').waitFor({ timeout: 22000 });
     await click(receipt, 'Show my code');
