@@ -140,7 +140,10 @@ export default async function ({ open, selectedStation, staff, roster, dbFixture
         const filter=care.getByLabel('Only participants with own treats');
         await filter.check();
         await treats.uncheck();
-        await list.getByText(/No one on this list/).waitFor();
+        await care.getByText('Own treats cleared for Synthetic Child B.').waitFor();
+        await treats.waitFor({ state: 'detached' });
+        // Sage also has a snack preference and still brings treats from home.
+        await list.getByText('Sage Migration', { exact: true }).waitFor();
         await filter.uncheck();
         await treats.waitFor();
       }
@@ -168,6 +171,7 @@ export default async function ({ open, selectedStation, staff, roster, dbFixture
     }));
     await care.getByRole('button',{name:/^RED/}).click();
     assert.doesNotMatch(await care.innerText(), /Drew Migration/);
+    await care.getByLabel('Only participants with own treats').uncheck();
     await care.getByLabel('Print all services on this date').check();
     await press(care,'Print selected care list');
     await pdf(deskPage,async surface=>{
