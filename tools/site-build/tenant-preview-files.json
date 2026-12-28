@@ -33,5 +33,15 @@
   "assets/js/tenant-courses.js",
   "assets/js/tenant-owner-invite.js",
   "staff-people.html",
-  "tenant-owner-invite.html"
+  "tenant-owner-invite.html",
+  "partner-platform.html",
+  "assets/js/tenant-partner-entry.js",
+  "assets/js/partner-platform-access.js",
+  "assets/js/partner-platform.js",
+  "assets/js/partner-courses.js",
+  "assets/js/grip-course.js",
+  "assets/css/partner-platform.css",
+  "watch.html",
+  "worship/watch.mjs",
+  "worship/public-bridge.mjs"
 ]

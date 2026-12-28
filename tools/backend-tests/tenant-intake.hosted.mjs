@@ -23,7 +23,7 @@ async function deployed() {
     redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(12000),
   });
   if (!response.ok || await response.text() !== expected) return false;
-  for (const file of ['assets/js/tenant-intake.js', 'assets/js/tenant-account-sign-in.js', 'assets/js/partner-platform.js']) {
+  for (const file of ['assets/js/tenant-partner-entry.js', 'assets/js/tenant-intake.js', 'assets/js/tenant-account-sign-in.js', 'assets/js/partner-platform.js']) {
     const asset = await fetch(origin + '/' + file, { redirect: 'error', signal: AbortSignal.timeout(12000) });
     if (!asset.ok || await asset.text() !== await readFile(file, 'utf8')) return false;
   }
@@ -62,6 +62,17 @@ try {
     if (u.origin === url && response.status() >= 400) console.log('Supabase HTTP', u.pathname, response.status());
   });
   page.setDefaultTimeout(20000);
+  // A scoped link must reach the real sign-in and retain the incoming tenant.
+  for (const slug of ['lockliel', 'remnant-nation']) {
+    const entry = '/tenants/' + slug + '/partner-platform';
+    await page.goto(origin + entry, { waitUntil: 'domcontentloaded' });
+    await page.locator('#open-password-sign-in').waitFor();
+    const login = new URL(page.url());
+    assert.equal(login.origin, origin);
+    assert.equal(login.pathname, '/account/champion-life/sign-in');
+    assert.equal(login.searchParams.get('next')?.replace(/\.html$/, ''), entry);
+  }
+  console.log('PASS Both scoped Partner links reached the sign-in form');
   const signIn = origin + '/account/champion-life/sign-in?next=/partner-platform';
   await page.goto(signIn, { waitUntil: 'domcontentloaded' });
   assert.equal(new URL(page.url()).origin, origin);

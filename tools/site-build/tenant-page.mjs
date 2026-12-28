@@ -50,7 +50,8 @@ export function renderTenantHome(tenant) {
   const links = [
     ['courses.html', 'Courses', 'Explore lessons and save your progress on this device.'],
     ['watch.html', 'Watch Live', 'Open the watch page, sermon notes, and Bible.'],
-    ['give.html', 'Quick Giving', 'Review suggested donation amounts. Payments are disabled in preview.']
+    ['give.html', 'Quick Giving', 'Review suggested donation amounts. Payments are disabled in preview.'],
+    ['partner-platform.html', 'Partner Platform', 'Sign in to open your partner area.']
   ];
   return renderTenantPage(tenant, {
     title: 'Home', active: 'home', content: `

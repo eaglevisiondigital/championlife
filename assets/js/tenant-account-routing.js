@@ -29,9 +29,10 @@
           isAuthPath(decodedPath) || /^\/tenant-account-[a-z-]+\.html$/i.test(decodedPath) || result.length > 2048 ||
           [...url.searchParams.keys(), ...new URLSearchParams(url.hash.slice(1)).keys()].some(key => urlFields.has(key)) ||
           /^\/outreach-(?:partner|giving)(?:\.html)?\/?$/i.test(decodedPath)) return homePath;
-      // Local multi-tenant preview serves these two pre-existing staff entry destinations.
+      // Only destinations actually served by the loopback tenant preview.
       if (window.CHAMPION_LIFE_SUPABASE?.tenantPreview &&
-          ![homePath, '/staff-people.html', '/tenant-owner-invite.html'].includes(decodedPath)) return homePath;
+          ![homePath, '/staff-people.html', '/tenant-owner-invite.html', '/partner-platform.html'].includes(decodedPath) &&
+          !/^\/tenants\/(?:remnant-nation|lockliel)\/partner-platform\.html$/.test(decodedPath)) return homePath;
       return result;
     } catch {
       return homePath;

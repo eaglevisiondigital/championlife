@@ -51,7 +51,14 @@ async function verifyPreviewLogin(root, output, artifact) {
     const { sanitizeNext } = artifact.window.ChampionLifeTenantAccount;
     assert.equal(sanitizeNext(settings), settings);
     assert.equal(sanitizeNext('/staff-people.html'), '/staff-people.html');
-    for (const unrelated of ['/staff-outreach-registration.html', 'https://foreign.invalid/']) {
+    for (const slug of ['remnant-nation', 'lockliel']) {
+      const entry = '/tenants/' + slug + '/partner-platform.html';
+      assert.equal(sanitizeNext(entry), entry);
+      const response = await fetch(origin + entry);
+      assert.equal(response.status, 200);
+      assert.match(await response.text(), /tenant-partner-entry\.js/);
+    }
+    for (const unrelated of ['/tenants/foreign/partner-platform.html', '/staff-outreach-registration.html', 'https://foreign.invalid/']) {
       assert.equal(sanitizeNext(unrelated), account + '/home');
     }
   } finally {
@@ -97,6 +104,10 @@ try {
   assert.equal(artifact.window.CHAMPION_LIFE_SUPABASE.tenantPreview, true);
   assert.equal(artifact.window.CHAMPION_LIFE_SUPABASE.publishableKey, preview.TENANT_PREVIEW_SUPABASE_PUBLISHABLE_KEY);
   await verifyPreviewLogin(fixture, result.output, artifact);
+  const layout = await readFile(path.join(result.output, 'watch.html'), 'utf8');
+  assert.match(layout, /id="worship-workspace"/);
+  assert.match(layout, /id="gatherings"/);
+  assert.doesNotMatch(layout, /<script|Champion Life Church/i);
   for (const route of ['checkout.html', 'give.html', 'giving-portal.html', 'staff-payment-providers.html', 'staff-outreach-registration.html']) {
     await assert.rejects(readFile(path.join(result.output, route)), { code: 'ENOENT' });
   }

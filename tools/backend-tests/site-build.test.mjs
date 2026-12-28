@@ -144,7 +144,12 @@ const partnerEnv = {
 };
 const partnerBuild = await buildSite({ root, env: partnerEnv });
 assert.equal(partnerBuild.backend, 'isolated-preview');
-for (const file of ['tenant-intake.html', 'assets/js/tenant-intake.js']) {
+for (const slug of ['remnant-nation', 'lockliel']) {
+  const entry = await readFile(path.join(root, 'dist', 'tenants', slug, 'partner-platform.html'), 'utf8');
+  assert.match(entry, /tenant-partner-entry\.js/);
+  assert.doesNotMatch(entry, /src="\/assets\/js\/partner-platform\.js"/);
+}
+for (const file of ['tenant-intake.html', 'assets/js/tenant-intake.js', 'assets/js/tenant-partner-entry.js']) {
   assert((await inventory(path.join(root, 'dist'))).includes(file));
 }
 const partnerConfig = await readFile(path.join(root, 'dist', configPath), 'utf8');
@@ -157,7 +162,9 @@ assert.equal(partnerConfig, previewScript({
 for (const override of [{ CONTEXT: 'branch-deploy' }, { NETLIFY: '' }, { HEAD: 'another-branch' }]) {
   const rejected = await buildSite({ root, env: { ...partnerEnv, ...override } });
   assert.equal(rejected.backend, 'blocked');
-  assert(!(await inventory(path.join(root, 'dist'))).includes('tenant-intake.html'));
+  const rejectedFiles = await inventory(path.join(root, 'dist'));
+  assert(!rejectedFiles.includes('tenant-intake.html'));
+  assert(!rejectedFiles.some(file => file.startsWith('tenants/') || file.endsWith('tenant-partner-entry.js')));
   assert.equal(await readFile(path.join(root, 'dist', configPath), 'utf8'), blocked);
 }
 

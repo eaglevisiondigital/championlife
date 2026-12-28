@@ -196,10 +196,11 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
     files.push('discipleship-login.html', 'staff-finish-signup.html', 'assets/js/staff-finish-signup.js');
   }
   // Keep the synthetic intake and readback off all other builds.
-  if (context === 'deploy-preview' && env.NETLIFY === 'true' &&
-      branch === 'codex/gp-partner-proof-20261216' &&
-      env.DEPLOY_PRIME_URL === 'https://deploy-preview-242--championlifechurch.netlify.app') {
-    files.push('tenant-intake.html', 'assets/js/tenant-intake.js');
+  const intakePreview = context === 'deploy-preview' && env.NETLIFY === 'true' &&
+    branch === 'codex/gp-partner-proof-20261216' &&
+    env.DEPLOY_PRIME_URL === 'https://deploy-preview-242--championlifechurch.netlify.app';
+  if (intakePreview) {
+    files.push('tenant-intake.html', 'assets/js/tenant-intake.js', 'assets/js/tenant-partner-entry.js');
   }
   if (isolated && branch === 'codex/r2-3-multi-fund-checkout-20261129') {
     const candidateFiles = JSON.parse(await readFile(path.join(root, 'tools/site-build/nmi-preview-files.json'), 'utf8'));
@@ -266,8 +267,15 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
   const nmi=nmiPreviewConfiguration(env,isolated,config);
   const givingModule=files.includes('assets/js/nmi-giving-config.js') ? await import(pathToFileURL(path.join(root,'supabase/functions/_shared/payments/acceptance-pin.mjs')).href) : undefined;
   const giving=givingPreviewConfiguration(env,isolated,config,givingModule);
-  const tenantSites = tenantPreview ? await import('./tenant-preview-sites.mjs') : null;
-  const tenantPages = tenantSites ? tenantSites.renderTenantPreviewSites(await tenantSites.readTenantPreviewSites(root)) : null;
+  const tenantSites = tenantPreview || intakePreview ? await import('./tenant-preview-sites.mjs') : null;
+  const sites = tenantSites && await tenantSites.readTenantPreviewSites(root);
+  const tenantPages = tenantPreview ? tenantSites.renderTenantPreviewSites(sites) : new Map();
+  if (sites) {
+    const partner = await readFile(path.join(root, 'partner-platform.html'), 'utf8');
+    const entry = partner.replace('src="/assets/js/partner-platform.js"', 'src="/assets/js/tenant-partner-entry.js"');
+    if (entry === partner) throw Error('Missing Partner entry module');
+    for (const slug of sites.keys()) tenantPages.set(`tenants/${slug}/partner-platform.html`, entry);
+  }
   await rm(output, { recursive: true, force: true });
   for (const file of files) {
     const destination = path.join(output, file);
@@ -290,6 +298,17 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
       await writeFile(destination, classroomPreviewLogin(await readFile(path.join(root, file), 'utf8')));
     }
     else if(nmi&&file==='assets/js/nmi-config.js')await writeFile(destination,'// Isolated sandbox public key only; never a REST credential.\nwindow.CHAMPION_NMI_SANDBOX = '+JSON.stringify(nmi)+';\n');
+    else if (tenantPreview && file === 'watch.html') {
+      // Partner Watch reads two inert layout fragments. Do not load the public player.
+      const watch = await readFile(path.join(root, file), 'utf8');
+      const start = watch.indexOf('<div id="worship-workspace"');
+      const end = watch.indexOf('</main>', start);
+      const layout = watch.slice(start, end);
+      if (start < 0 || end < 0 || !layout.includes('id="gatherings"') || /<script/i.test(layout)) {
+        throw Error('Invalid Partner Watch layout');
+      }
+      await writeFile(destination, '<!doctype html><meta name="robots" content="noindex,nofollow"><main hidden>' + layout + '</main>');
+    }
     else if ((isolated || tenantPreview) && file === configPath) await writeFile(destination, previewScript(config));
     else if (file === guestFlowConfigPath && guestSiteKey) {
       await writeFile(destination, '// Public Guest Flow challenge configuration.\nwindow.CHAMPION_LIFE_GUEST_FLOW = ' + JSON.stringify({ siteKey: guestSiteKey }) + ';\n');
@@ -302,7 +321,7 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
     else if(file===configPath && env.OUTREACH_PUBLIC_SITE_KEY && !/^[123]x0+/.test(env.OUTREACH_PUBLIC_SITE_KEY))await writeFile(destination,sourceConfig+'\nwindow.CHAMPION_LIFE_SUPABASE.outreachSiteKey='+JSON.stringify(env.OUTREACH_PUBLIC_SITE_KEY)+';\n');
     else await copyFile(path.join(root, file), destination);
   }
-  if (tenantPages) await tenantSites.writeTenantPreviewSites(output, tenantPages);
+  if (tenantSites) await tenantSites.writeTenantPreviewSites(output, tenantPages);
   if (context === 'deploy-preview' && branch === serveProofBranch && env.NETLIFY === 'true') {
     const origin = env.DEPLOY_PRIME_URL || '';
     if (!/^https:\/\/deploy-preview-[1-9]\d*--championlifechurch\.netlify\.app$/.test(origin)) {
