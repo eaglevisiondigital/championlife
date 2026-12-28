@@ -91,6 +91,10 @@
   }
 
   function errorMessage(error) {
+    if ((error?.code === '42501' && error.message === 'No incoming check-in matches that receipt') ||
+        (error?.code === '22023' && error.message === 'No receipt matches this code for the selected session')) {
+      return 'No tag found. Check the service and scan again or enter the security code.';
+    }
     if (!error?.code && error instanceof Error) return error.message;
     if (['22023', '23514', '42501', 'P0001', 'P0002'].includes(error?.code)) return error.message;
     if (error?.code === '23505' && /^(This (?:participant|person)|A person already matches)/.test(error.message)) return error.message;
@@ -513,6 +517,17 @@
     const report = panel('Sunday at a glance');
     if (!volunteer) {
       const [search] = work.panels;
+      const history = details('Classroom history');
+      const room = state.configuration.rooms.find(item => item.id === state.station.room_id);
+      const historyRequest = {
+        p_organization: state.organization.id, p_room: state.station.room_id,
+        p_station: state.station.id, p_session: state.session.id
+      };
+      history.addEventListener('toggle', () => {
+        history.querySelector('section')?.remove();
+        if (history.open) history.append(roomHistory(room?.name || state.station.name, historyRequest));
+      });
+      roster.append(history);
       const contacts = select([], 'Choose a child', { 'aria-label': 'Message parents for', hidden: true });
       contacts.addEventListener('change', () => {
         const selected = list.querySelector('[data-attendance-id="' + contacts.value + '"] [data-contact]');
@@ -1047,7 +1062,7 @@
     const message = feedback();
     const results = el('ul', null, { class: 'classroom-family-checkout-results', 'aria-label': 'Family checkout results', hidden: true });
     const review = el('dialog', null, { 'aria-label': 'Review family pickup' });
-    const scanner = cameraControl(credential, { onScan: () => form.requestSubmit(), capturedMessage: 'Receipt scanned.' });
+    const scanner = cameraControl(credential, { onScan: () => form.requestSubmit(), capturedMessage: '' });
     form.append(field('Family security code or QR scan', credential));
     if (scanner) form.append(scanner);
     credential.addEventListener('keydown', event => {
@@ -1292,13 +1307,11 @@
           summary.textContent = count + (count === 1 ? ' label' : ' labels') + ' · ' + tag + ' · Code ' + labels.security_code;
         }
         await printer.print(sheet);
-        if (scope === state.scope && acquired) {
-          state.offeredPrints.add(receipt.id);
-          for (const region of [queueList, arrivalResults]) {
-            for (const control of region.querySelectorAll('[data-ack-print]')) {
-              if (control.dataset.ackPrint === receipt.id) control.disabled = false;
-            }
-          }
+        // Closing the dialog can mean either print or cancel. Only staff can confirm the paper came out.
+        if (scope === state.scope && !labels.printed_at && (acquired || reviewedArrival?.id === labels.id)) {
+          state.offeredPrints.add(labels.id);
+          const control = arrivalResults.querySelector('[data-ack-print]');
+          if (control?.dataset.ackPrint === labels.id) control.disabled = false;
         }
       } catch (error) {
         if (scope === state.scope && acquired && !alreadyOffered) {
@@ -1313,10 +1326,11 @@
       }
     }
 
-    async function acknowledgePrint(receiptId) {
-      const updated = await staff('print_ack', atStation({ receipt_id: receiptId, claim_token: claimToken }));
-      state.offeredPrints.delete(receiptId);
-      if (reviewedArrival?.id === receiptId) presentArrival(updated, reviewedArrival.credential);
+    async function acknowledgePrint(receipt, credential) {
+      const proof = receipt.print_mode === 'immediate' ? { claim_token: claimToken } : { credential };
+      const updated = await staff('print_ack', atStation({ receipt_id: receipt.id, ...proof }));
+      state.offeredPrints.delete(receipt.id);
+      if (reviewedArrival?.id === receipt.id) presentArrival(updated, reviewedArrival.credential);
     }
 
     function showReceipt(receipt) {
@@ -1353,24 +1367,22 @@
         await refresh();
       }), { disabled: !printed, class: 'campaign-gold classroom-primary-action' });
       let acknowledge;
-      if (receipt.print_mode === 'immediate' && !printed) {
+      if (!printed) {
         acknowledge = button('Mark labels printed', () => void run(acknowledge, message, async () => {
-          await acknowledgePrint(receipt.id);
+          await acknowledgePrint(receipt, credential);
           await refresh();
         }), { disabled: !state.offeredPrints.has(receipt.id), 'data-ack-print': receipt.id });
       }
-      const reprint = button(printed ? 'Reprint tags' : 'Print labels', () => void run(reprint, message, async () => {
+      const reprint = button(printed ? 'Reprint tags' : 'Print ticket', () => void run(reprint, message, async () => {
         let current = await staff('arrival_lookup', atStation({ credential }));
         if (current.print_mode === 'immediate' && !current.printed_at && !state.offeredPrints.has(current.id)) {
           current = await reviewQueuedLabels(current);
         }
+        if (reviewedArrival?.id !== receipt.id) return;
+        if (current.printed_at && !printed) return presentArrival(current, credential);
         await print(current);
-        if (current.print_mode === 'arrival' && !current.printed_at) {
-          const updated = await staff('print_ack', atStation({ receipt_id: current.id, credential }));
-          presentArrival(updated, credential);
-          return;
-        }
         if (acknowledge) {
+          editor?.remove();
           message.textContent = 'Mark the labels printed after checking the printer.';
         } else {
           confirmation.disabled = false;
@@ -1435,20 +1447,20 @@
         for (const receipt of rows) {
           const row = el('article', null, { class: 'classroom-card', 'data-print-receipt': receipt.id });
           const actions = el('div', null, { class: 'classroom-actions' });
-          const confirmPrinted = button('Mark labels printed', () => void run(confirmPrinted, queueMessage, async () => {
-            await acknowledgePrint(receipt.id);
-            queueMessage.textContent = 'Labels are waiting for pickup.';
-            await refresh();
-          }), { disabled: !state.offeredPrints.has(receipt.id), 'data-ack-print': receipt.id });
           const review = button('Review labels', () => void run(review, queueMessage, async () => {
+            const revision = ++arrivalRevision;
+            lookupCredential = null;
             const latest = await rpc('classroom_read_queued_review', {
               p_org: state.organization.id, p_station: state.station.id, p_session: state.session.id, p_receipt: receipt.id
             });
+            if (revision !== arrivalRevision) return;
+            arrivalCredential.value = '';
+            arrivalMessage.textContent = '';
             presentArrival(latest, latest.scan_token);
             arrival.scrollIntoView({ block: 'nearest' });
           }), { class: 'campaign-gold classroom-primary-action' });
           row.append(el('h3', receipt.participants.map(participant => participant.name).join(', ')));
-          actions.append(review, confirmPrinted);
+          actions.append(review);
           row.append(actions);
           queueList.append(row);
         }
@@ -1523,7 +1535,11 @@
         arrivalMessage.textContent = '';
         presentArrival(receipt, credential);
       } catch (error) {
-        if (revision === arrivalRevision && scope === state.scope) arrivalMessage.textContent = errorMessage(error);
+        if (revision === arrivalRevision && scope === state.scope) {
+          arrivalMessage.textContent = errorMessage(error);
+          arrivalCredential.value = '';
+          arrivalCredential.focus();
+        }
       } finally {
         if (revision === arrivalRevision) lookupCredential = null;
       }
@@ -1532,7 +1548,7 @@
     const arrivalForm = el('form', null, { class: 'campaign-form' });
     arrivalForm.append(field('Arrival security code or QR scan', arrivalCredential));
     const scanner = cameraControl(arrivalCredential, {
-      onScan: () => void reviewArrival(), capturedMessage: 'Security tag scanned.'
+      onScan: () => void reviewArrival(), capturedMessage: ''
     });
     if (scanner) arrivalForm.append(scanner);
     arrivalCredential.addEventListener('input', () => {
@@ -1642,6 +1658,7 @@
       form.hidden = false;
       summary.hidden = true;
       proceed.hidden = true;
+      reprint.hidden = true;
       form.querySelector('select')?.focus();
     }, { class: 'campaign-gold classroom-primary-action' });
     const reprintStatus = feedback();
@@ -1651,6 +1668,7 @@
       form.hidden = true;
       summary.hidden = false;
       proceed.hidden = false;
+      reprint.hidden = false;
       form.dispatchEvent(new Event('change', { bubbles: true }));
       proceed.focus();
     });
@@ -2385,6 +2403,40 @@
     } else workspace.append(el('p', 'This classroom is unavailable to your account.'));
   }
 
+  function roomHistory(name, request) {
+    const section = el('section', null, { 'aria-label': 'Check-in history' });
+    const message = feedback();
+    const records = el('div');
+    const actions = el('div', null, { class: 'classroom-actions' });
+    section.append(el('h3', name + ' · Check-in history'), message, records, actions);
+
+    function load(page) {
+      actions.replaceChildren();
+      records.replaceChildren();
+      void run(null, message, async () => {
+        const result = await rpc('classroom_room_history', { ...request, p_page: page });
+        const stamp = new Intl.DateTimeFormat(undefined, {
+          timeZone: result.time_zone, dateStyle: 'medium', timeStyle: 'short'
+        });
+        if (result.visits.length) {
+          records.append(el('p', 'All services · ' + result.time_zone, { class: 'classroom-muted' }));
+          for (const visit of result.visits) {
+            const row = el('article', null, { class: 'classroom-card' });
+            row.append(el('h4', visit.name), el('p', visit.service),
+              el('p', 'Checked in ' + stamp.format(new Date(visit.checked_in_at))),
+              el('p', visit.checked_out_at ? 'Picked up ' + stamp.format(new Date(visit.checked_out_at)) : 'No pickup recorded'));
+            records.append(row);
+          }
+        } else records.append(el('p', 'No check-ins recorded for this classroom.'));
+        if (page > 0) actions.append(button('Newer check-ins', () => load(page - 1)));
+        if (result.more) actions.append(button('Older check-ins', () => load(page + 1)));
+      });
+    }
+
+    load(0);
+    return section;
+  }
+
   function classResourceTabs(room, options = {}) {
     const section = panel(room.name);
     if (options.roster) withRoomLogo(section.querySelector('h2'), room.name, options.slug);
@@ -2398,7 +2450,7 @@
     const base = { organization_id: room.organization_id, room_id: room.id };
     let revision = 0;
     let selected = options.roster ? 'roster' : 'lesson';
-    const labels = options.roster ? [['roster', 'Roster'], ...resourceCategories] : resourceCategories;
+    const labels = [...(options.roster ? [['roster', 'Roster']] : []), ...resourceCategories, ['history', 'History']];
     const controls = new Map(labels.map(([key, label]) => [key, button(label, () => void render(key))]));
     if (controls.has(options.tab)) selected = options.tab;
     for (const control of controls.values()) tabs.append(control);
@@ -2411,7 +2463,9 @@
     date.addEventListener('change', () => void render(selected));
 
     section.append(tabs);
-    if (!fixed) section.append(field('Service', service), field('Service date', date));
+    const serviceField = field('Service', service);
+    const dateField = field('Service date', date);
+    if (!fixed) section.append(serviceField, dateField);
     section.append(message, content);
 
     async function render(key) {
@@ -2420,6 +2474,11 @@
       for (const [name, control] of controls) control.setAttribute('aria-pressed', String(key === name));
       content.replaceChildren();
       message.textContent = '';
+      serviceField.hidden = dateField.hidden = key === 'history';
+      if (key === 'history') {
+        content.append(roomHistory(room.name, { p_organization: room.organization_id, p_room: room.id }));
+        return;
+      }
       const payload = { ...base, ...(fixed ? { session_id: options.session.id } : { service_date: date.value }) };
       try {
         if (key === 'roster') {

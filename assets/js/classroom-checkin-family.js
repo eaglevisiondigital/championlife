@@ -18,6 +18,11 @@
   const households = byId('classroom-family-households');
   const receipts = byId('classroom-family-receipts');
   const receiptList = byId('classroom-family-receipt-list');
+  const pickupHistory = element('section');
+  pickupHistory.id = 'classroom-family-history';
+  pickupHistory.setAttribute('aria-labelledby', 'classroom-family-history-heading');
+  pickupHistory.hidden = true;
+  receipts.after(pickupHistory);
   const notices = byId('classroom-family-notices');
   const noticeList = byId('classroom-family-notice-list');
   const dateTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
@@ -90,6 +95,8 @@
     state = null;
     households.replaceChildren();
     receiptList.replaceChildren();
+    pickupHistory.replaceChildren();
+    pickupHistory.hidden = true;
     noticeList.replaceChildren();
     nearby.replaceChildren();
     locationStatus.textContent = '';
@@ -392,6 +399,7 @@
     if (ready) detail.append(element('strong', 'Your tags are waiting'));
     if (receipt.print_mode === 'arrival' && receipt.state === 'prechecked') detail.append(element('strong', 'Scan when you arrive'));
     for (const participant of receipt.participants) {
+      if (participant.status === 'checked_out') continue;
       const row = element('li', [participant.name, participant.room_name, statuses[participant.status]].join(' · '));
       if (ready && participant.status === 'prechecked') row.append(element('strong', ' · Label ready'));
       const child = children.get(participant.participant_id);
@@ -412,6 +420,7 @@
         ' · Printed ' + dateTime.format(new Date(receipt.printed_at))));
     }
     panel.append(detail);
+    if (!activeReceipt(receipt)) return panel;
     const credential = element('div', null, 'family-security-tag');
     credential.tabIndex = -1;
     if (ready) {
@@ -427,54 +436,90 @@
       detail.append(show);
     }
     credential.append(element('p', 'Security code'), element('code', receipt.security_code));
-    if (receipt.state === 'prechecked' || receipt.state === 'checked_in') {
-      const qr = window.ClassroomCheckinQr?.image(receipt.scan_token);
-      if (qr) credential.append(qr);
-    }
-    panel.append(credential);
-    if (['prechecked', 'checked_in'].includes(receipt.state)) {
-      panel.append(element('p', 'Keep this code for pickup. It must match the code on the labels.'));
-      const notes = teacherNotes(receipt, children);
-      if (notes.querySelector('form')) panel.append(notes);
-    }
+    const qr = window.ClassroomCheckinQr?.image(receipt.scan_token);
+    if (qr) credential.append(qr);
+    panel.append(credential, element('p', 'Keep this code for pickup. It must match the code on the labels.'));
+    const notes = teacherNotes(receipt, children);
+    if (notes.querySelector('form')) panel.append(notes);
     return panel;
   }
 
-  function renderReceipts(items) {
-    receipts.hidden = items.length === 0;
-    receiptList.replaceChildren(...items.map(receiptCard));
+  function activeReceipt(receipt) {
+    return receipt.state === 'prechecked' || receipt.state === 'checked_in';
   }
 
-  // A queued label is ready only after the desk confirms that it printed.
-  let checkingPrints = false;
-  async function refreshQueuedPrints() {
-    if (checkingPrints || pageHidden || signingOut || !state?.organization || pendingCheckIns.size) return;
-    const pending = state.receipts.filter(item => item.print_mode === 'immediate' && item.state === 'prechecked' && !item.printed_at);
+  function renderPickupHistory(items) {
+    const visits = items.flatMap(item => item.participants
+      .filter(person => person.status === 'checked_out')
+      .map(person => ({ person, service: item.session_name })));
+    visits.sort((a, b) => Date.parse(b.person.checked_out_at) - Date.parse(a.person.checked_out_at));
+    const heading = element('h2', 'Pickup history');
+    heading.id = 'classroom-family-history-heading';
+    const list = element('div');
+    list.setAttribute('aria-live', 'polite');
+    if (!visits.length) list.append(element('p', 'No recent pickups.'));
+    for (const { person, service } of visits) {
+      const entry = element('article', null, 'family-member');
+      const pickup = element('p', 'Picked up');
+      if (person.checked_out_at) {
+        const stamp = element('time', dateTime.format(new Date(person.checked_out_at)));
+        stamp.dateTime = person.checked_out_at;
+        pickup.append(' · ', stamp);
+      }
+      entry.append(element('h3', person.name),
+        element('p', [person.room_name, service].filter(Boolean).join(' · ')), pickup);
+      list.append(entry);
+    }
+    pickupHistory.replaceChildren(heading, element('p', 'From your last 30 receipts in the past 30 days.'), list);
+    pickupHistory.hidden = false;
+  }
+
+  function renderReceipts(items) {
+    const current = items.filter(item => item.state !== 'checked_out');
+    receipts.hidden = current.length === 0;
+    receiptList.replaceChildren(...current.map(receiptCard));
+    renderPickupHistory(items);
+  }
+
+  // One pickup can close just part of a receipt while other children are still here.
+  let checkingReceipts = false;
+  async function refreshReceiptStatus() {
+    if (checkingReceipts || pageHidden || signingOut || !state?.organization || pendingCheckIns.size) return;
+    const pending = state.receipts.filter(activeReceipt);
     if (!pending.length) return;
     const request = generation;
-    checkingPrints = true;
+    checkingReceipts = true;
     try {
       const current = await rpc('context');
       const session = await auth.getSession();
       if (request !== generation || session?.user?.id !== userId) return;
+      let changed = false;
       for (const item of pending) {
         const update = current.receipts.find(row => row.id === item.id);
         const panel = byId('classroom-family-receipt-' + item.id);
-        if (!panel || panel.querySelector('details[open]')) continue;
+        if (!panel) continue;
+        if (update && update.state === item.state && update.printed_at === item.printed_at &&
+            update.participants.length === item.participants.length && item.participants.every(person =>
+              update.participants.some(row => row.id === person.id && row.status === person.status))) continue;
+        if (update && activeReceipt(update) && panel.querySelector('details[open]')) continue;
+        changed = true;
         if (!update) {
           state.receipts = state.receipts.filter(row => row.id !== item.id);
           panel.remove();
           continue;
         }
-        if (update.printed_at || update.state !== item.state) {
-          Object.assign(item, update);
-          panel.replaceWith(receiptCard(item));
-        }
+        state.receipts[state.receipts.indexOf(item)] = update;
+        if (update.state === 'checked_out') panel.remove();
+        else panel.replaceWith(receiptCard(update));
+      }
+      if (changed) {
+        receipts.hidden = receiptList.childElementCount === 0;
+        renderPickupHistory(state.receipts);
       }
     } catch {
       // Keep the last confirmed status. The parent can also use Refresh.
     } finally {
-      checkingPrints = false;
+      checkingReceipts = false;
     }
   }
 
@@ -743,7 +788,7 @@
     pageHidden = document.visibilityState === 'hidden';
     void load();
   });
-  setInterval(refreshQueuedPrints, 10000);
+  setInterval(refreshReceiptStatus, 10000);
   setInterval(() => {
     if (locationEnabled && !pageHidden) void checkLocation({ refreshSessions: true });
   }, 60000);

@@ -119,9 +119,18 @@
 }
 
 #classroom-family-receipts,
+#classroom-family-history,
 #classroom-family-notices {
   margin-top: 1.75rem;
 }
+
+#classroom-family-history .family-member {
+  border-inline-start: .3rem solid var(--kids-teal, var(--family-gold));
+  margin-block: .75rem;
+}
+
+#classroom-family-history .family-member p { margin-block: .25rem; }
+#classroom-family-history time { font-weight: 650; }
 
 .classroom-family-receipt {
   display: grid;

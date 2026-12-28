@@ -108,7 +108,9 @@ export const classroomCheckinMigrationOrder=[
   '20261228192337_classroom_family_details.sql',
   '20261228192356_classroom_labels_and_report.sql',
   '20261228192459_classroom_roster_and_volunteers.sql',
-  '20261228192502_classroom_station_summary.sql'
+  '20261228192502_classroom_station_summary.sql',
+  '20261228211010_classroom_room_history.sql',
+  '20261228211020_classroom_family_history.sql'
 ];
 export const serveTeamsMigrationOrder=[
   '20261206100000_global_propel_serve_teams.sql',

@@ -12,7 +12,7 @@ const allowedRpcs = new Set([
   'claim_minden_registration', 'team_serving_workspace', 'serve_teams_context', 'serve_teams', 'outreach_registration_workspace', 'outreach_volunteer_workspace',
   'family_hub', 'serve_member_context', 'guest_team_context', 'partner_platform_context', 'staff_workspace_context', 'shared_platform_context',
   'classroom_contact_household', 'classroom_account_notices', 'classroom_planning_center_import',
-  'classroom_teacher_resources', 'classroom_walkthrough', 'classroom_attendance_summary',
+  'classroom_room_history', 'classroom_teacher_resources', 'classroom_walkthrough', 'classroom_attendance_summary',
   'classroom_edit_unprinted_arrival', 'classroom_read_queued_review', 'classroom_review_queued_labels',
   'guest_intake_prefill', 'record_guest_intake', 'platform_events',
 ]);
