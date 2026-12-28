@@ -110,6 +110,7 @@ try {
       'staff-test-routing.html','assets/js/four-processor.js','assets/css/four-processor.css',
       'assets/js/held-giving.js','assets/css/held-giving.css',
       'giving-care/index.html','giving-care/care.css','giving-care/care.js',
+      'giving-care/1370202/index.html','giving-care/1370202/donor.js','giving-care/1376550/index.html',
       ...['online','sowgo','kids','youth'].map(route=>'giving-test/'+route+'/index.html')];
     assert.deepEqual(files.sort(),[...expected,...(enabled?['assets/css/donor.css',partnerLogo,...partnerPaths.map(pageFile),...reports]:[])].sort());
     if(enabled){
@@ -220,6 +221,24 @@ async function offlineBrowser(enabled,files,headers) {
     await page.goto(origin+'/');
     if (enabled) {
       assert.equal(await page.getByRole('navigation',{name:'Partner pages'}).getByRole('link').count(),2);
+      await page.getByRole('link',{name:'Manage recurring gifts · TEST 1370202'}).click();
+      assert.equal(page.url(),origin+'/giving-care/');
+      assert.ok(await page.getByRole('button',{name:'Sign in'}).isEnabled());
+      assert.equal(await page.locator('.test').innerText(),'TEST · 1370202');
+      assert.equal(await page.locator('iframe,article').count(),0);
+      await page.goto(origin+'/giving-care/#staff');
+      await page.waitForURL(origin+'/giving-care/1376550/#staff');
+      await page.getByRole('heading',{name:'Staff sign-in'}).waitFor();
+      assert.match(await page.locator('#feedback').innerText(),/Sign-in and card changes are on hold/);
+      await page.goto(origin+'/giving-care/1376550/');
+      await page.getByRole('heading',{name:'Donor sign-in'}).waitFor();
+      assert.equal(await page.locator('input:visible,iframe,button:visible').count(),0);
+      await page.getByRole('link',{name:'Manage gifts on TEST 1370202'}).click();
+      assert.equal(page.url(),origin+'/giving-care/1370202/');
+      assert.ok(await page.getByRole('button',{name:'Sign in'}).isEnabled());
+      await page.goto(alternate+'/giving-care/1370202/');
+      assert.ok(await page.getByRole('button',{name:'Sign in'}).isDisabled());
+      await page.goto(origin+'/');
       await page.getByRole('link',{name:'Check test availability'}).click();
       assert.equal(page.url(),origin+checkout);
       assert.equal(await page.locator('#donor-fund').inputValue(),general);

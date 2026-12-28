@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="referrer" content="no-referrer">
+  <title>Manage my gifts · Champion Life TEST</title>
+  <link rel="stylesheet" href="/giving-care/care.css">
+  <script src="/assets/js/supabase-config.js" defer></script>
+  <script src="/giving-care/1370202/donor.js" defer></script>
+</head>
+<body>
+  <header>
+    <div class="wrap row">
+      <img src="/assets/images/logo-gold.png" alt="Champion Life Church" width="2049" height="400">
+      <span class="test">TEST · 1370202</span>
+    </div>
+  </header>
+  <main class="wrap">
+    <section id="login">
+      <p class="label">Donor sign-in</p>
+      <h1>Manage my gifts</h1>
+      <p>Sign in with your TEST account to review your recurring gifts and change the card, amount or frequency for an eligible gift.</p>
+      <form id="signin" method="post">
+        <label for="email">TEST email</label>
+        <input id="email" type="email" autocomplete="username" autocapitalize="none" spellcheck="false" required disabled>
+        <label for="password">Password</label>
+        <input id="password" type="password" autocomplete="current-password" required disabled>
+        <button disabled>Sign in</button>
+      </form>
+      <p>Use TEST details only. This page cannot start a new payment.</p>
+    </section>
+    <section id="dashboard" hidden>
+      <p class="label">My giving</p>
+      <div class="row">
+        <h1 id="heading" tabindex="-1">Recurring gifts</h1>
+        <div class="actions">
+          <button id="refresh" class="secondary">Refresh gifts</button>
+          <button id="logout" class="secondary">Sign out</button>
+        </div>
+      </div>
+      <p>Changes apply to future payments on the selected gift only.</p>
+    </section>
+    <p id="feedback" role="status">Sign-in requires the authorized TEST preview and JavaScript.</p>
+    <section id="gifts" aria-label="Recurring gifts"></section>
+    <footer class="row"><a href="/">Return to the TEST preview</a><span>Champion Life · Donor care</span></footer>
+  </main>
+  <dialog aria-labelledby="question" aria-describedby="summary">
+    <h2 id="question"></h2>
+    <p id="summary"></p>
+    <form id="change" method="dialog">
+      <label id="amount-label" hidden>New amount <span id="currency"></span>
+        <input id="amount" type="text" inputmode="decimal" autocomplete="off" maxlength="7" placeholder="25.00">
+      </label>
+      <label id="frequency-label" hidden>New frequency
+        <select id="frequency">
+          <option value="weekly">Weekly</option>
+          <option value="biweekly">Every two weeks</option>
+          <option value="monthly">Monthly</option>
+        </select>
+      </label>
+      <div id="fields"></div>
+      <p id="review" role="status"></p>
+      <label><input type="checkbox" id="agree" required disabled> I authorize the saved TEST card and recurring terms shown above for this gift only.</label>
+      <div class="actions">
+        <button type="submit" id="confirm" disabled>Confirm change</button>
+        <button type="button" id="back" class="secondary" autofocus>Go back</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>

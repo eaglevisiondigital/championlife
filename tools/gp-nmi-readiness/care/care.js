@@ -87,7 +87,7 @@
     el('title').textContent = 'Staff sign-in';
     el('intro').textContent = 'Use your TEST staff account to review recurring gifts and follow up with donors.';
     el('switch').textContent = 'Donor sign-in';
-    el('switch').href = '/giving-care/';
+    el('switch').href = location.pathname;
     el('heading').textContent = 'Recurring gift follow-up';
     el('filters').hidden = false;
   }
