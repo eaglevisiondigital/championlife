@@ -34,11 +34,20 @@ async function database(sql?:string, values?:string[], mark:(s:string)=>void=()=
   mark("connection_scope");
   const addr = Deno.env.get('SUPABASE_DB_URL');
   check(addr && Deno.env.get('SUPABASE_URL')===project);
+  mark("scoped_dsn");
   const dst=new URL(addr!);
-  check((dst.hostname==='db.'+ref+'.supabase.co' && dst.username==='postgres' ||
-      dst.hostname.endsWith('.pooler.supabase.com') && dst.username==='postgres.'+ref) &&
-    ['postgres:','postgresql:'].includes(dst.protocol) && dst.pathname==='/postgres' &&
-    ['', '5432','6543'].includes(dst.port) && !dst.search && !dst.hash);
+  mark("target");
+  const direct=dst.hostname==='db.'+ref+'.supabase.co';
+  const pool=dst.hostname.endsWith('.pooler.supabase.com');
+  check(direct || pool);
+  mark("db_role");
+  check(direct && dst.username==='postgres' || pool && dst.username==='postgres.'+ref);
+  mark("db_path");
+  check(['postgres:','postgresql:'].includes(dst.protocol) && dst.pathname==='/postgres');
+  mark("db_port");
+  check(['', '5432','6543'].includes(dst.port));
+  mark("db_options");
+  check(!dst.hash && (!dst.search || dst.search==='?sslmode=require'));
   if(sql!==undefined)check(sql===statement && Array.isArray(values) &&
     values.length===(scope==='stop'?1:4) && values.every(x=>typeof x==='string'));
   mark("connect");
