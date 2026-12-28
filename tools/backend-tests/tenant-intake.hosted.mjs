@@ -109,17 +109,31 @@ try {
       r.request().method() === 'POST');
     await page.locator('#password-sign-in button[type=submit]').click();
     assert.equal((await signedIn).status(), 200, 'Hosted password sign-in failed');
-    await page.locator('[data-tenant-slug="remnant-nation"]').waitFor();
-    await page.getByRole('heading', { name: 'Remnant Nation proof course' }).waitFor();
+    const header = page.locator('.partner-header[data-tenant-slug]');
+    await header.waitFor();
+    const own = await header.getAttribute('data-tenant-slug');
+    const sites = new Map([['lockliel', 'LOCKLIEL'], ['remnant-nation', 'Remnant Nation']]);
+    assert(sites.has(own), 'Expected an isolated Partner account');
+    const other = [...sites.keys()].find(slug => slug !== own);
+    const course = sites.get(own) + ' proof course';
+    await page.goto(origin + '/tenants/' + own + '/partner-platform');
+    await page.getByRole('heading', { name: course, exact: true }).waitFor();
+    assert.equal(await header.getAttribute('data-tenant-slug'), own);
+    assert(!(await page.locator('main').innerText()).includes(sites.get(other)));
     await page.screenshot({ path: join(dir, '02-signed-in.png'), fullPage: true });
-    console.log('PASS Signed-in Partner Platform loaded the Remnant Nation course');
+    await page.goto(origin + '/tenants/' + other + '/partner-platform');
+    await page.getByRole('heading', { name: 'Page unavailable' }).waitFor();
+    assert.equal(await page.locator('.partner-header, .partner-section').count(), 0);
+    console.log('PASS Signed-in Partner direct link and foreign denial for tenant', own === 'lockliel' ? 3 : 2);
+    await page.goto(origin + '/tenants/' + own + '/partner-platform');
+    await page.getByRole('heading', { name: course, exact: true }).waitFor();
 
     // Fetch direct Edge JSON with the real session. No token enters the logs or evidence.
     // The Edge endpoint has no browser CORS support. Use a server-side request.
     const direct = await (async () => {
       const token = await page.evaluate(async () => (await window.ChampionLifeAuth.getSession()).access_token);
       const results = [];
-      for (const slug of ['remnant-nation', 'lockliel']) {
+      for (const slug of [own, other]) {
         const trace = crypto.randomUUID();
         const r = await fetch(url + '/functions/v1/gp-intake/tenants/' + slug + '/partner-platform.json', {
           redirect: 'error', cache: 'no-store',
@@ -134,35 +148,43 @@ try {
     })();
     const checkDirect = () => {
       assert.equal(direct[0].status, 200);
-      assert.equal(direct[0].slug, 'remnant-nation');
-      assert.equal(direct[0].course, 'Remnant Nation proof course');
+      assert.equal(direct[0].slug, own);
+      assert.equal(direct[0].course, course);
       assert.equal(direct[1].status, 403);
       assert.equal(direct[1].slug, undefined);
       assert(direct.every(r => r.correlated));
       console.log('PASS Direct Partner delivery 200, cross-tenant 403');
     };
 
-    const contact = 'preview-' + crypto.randomUUID() + '@example.test';
-    await page.goto(origin + '/tenant-intake');
-    await page.getByText('Signed in as ' + staff, { exact: true }).waitFor();
-    const request_id = await submitIntake(contact, 'remnant-nation', 'lead');
-    await page.getByRole('heading', { name: 'Lead delivered' }).waitFor();
-    assert.equal(new URL(page.url()).searchParams.get('request'), request_id);
-    await page.reload();
-    for (const value of ['Lead delivered', 'Avery Preview', contact, 'Lead', request_id]) {
-      await page.getByText(value, { exact: true }).waitFor();
+    const deliveries = [];
+    for (const mode of ['lead', 'one_time']) {
+      const contact = 'preview-' + crypto.randomUUID() + '@example.test';
+      const title = mode === 'lead' ? 'Lead delivered' : 'Donor record delivered';
+      const detail = mode === 'lead' ? 'Lead' : 'One-time donor';
+      await page.goto(origin + '/tenant-intake');
+      await page.getByText('Signed in as ' + staff, { exact: true }).waitFor();
+      const request_id = await submitIntake(contact, own, mode);
+      await page.getByRole('heading', { name: title }).waitFor();
+      assert.equal(new URL(page.url()).searchParams.get('request'), request_id);
+      await page.reload();
+      await page.getByRole('heading', { name: title }).waitFor();
+      const fields = await page.locator('dd').allTextContents();
+      assert(['Avery Preview', contact, detail, request_id].every(value => fields.includes(value)),
+        'Unexpected receipt fields');
+      await page.screenshot({ path: join(dir, '04-' + mode + '.png'), fullPage: true,
+        mask: [page.locator('#identity'), page.locator('dd')] });
+      deliveries.push({ request_id, mode, verifiedAfterReload: true });
+      console.log('PASS Scoped receipt after reload', mode);
     }
-    await page.screenshot({ path: join(dir, '04-delivered.png'), fullPage: true, mask: [page.locator('#identity')] });
-    console.log('PASS Persisted Lead read back after reload', request_id);
     await page.getByRole('button', { name: 'Sign out' }).click();
     await page.locator('#login').waitFor();
-    await page.goto(origin + '/tenant-intake?request=' + request_id);
-    await page.locator('#login').waitFor();
-    assert.equal(await page.locator('dd').count(), 0);
-    console.log('PASS Receipt inaccessible after sign-out');
-    await writeFile(join(dir, 'delivery.json'), JSON.stringify({
-      request_id, direct, organization: 'remnant-nation', mode: 'lead', tag: 'Lead', verifiedAfterReload: true,
-    }, null, 2));
+    for (const { request_id } of deliveries) {
+      await page.goto(origin + '/tenant-intake?request=' + request_id);
+      await page.locator('#login').waitFor();
+      assert.equal(await page.locator('dd').count(), 0);
+    }
+    console.log('PASS Receipts inaccessible after sign-out');
+    await writeFile(join(dir, 'delivery.json'), JSON.stringify({ deliveries, direct }, null, 2));
     checkDirect();
   } else if (process.env.GP_INTAKE_PUBLIC_PROOF === 'true') {
     const submissions = [];
