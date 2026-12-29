@@ -1,0 +1,46 @@
+name: Tenant intake preview
+on:
+  push:
+    branches: [codex/gp-partner-proof-20261216]
+    paths:
+      - .github/workflows/tenant-intake-preview.yml
+      - config/platform/acceptance-targets.json
+      - tools/site-build/build.mjs
+      - tools/backend-tests/tenant-intake.hosted.mjs
+      - tenant-intake.html
+      - assets/js/tenant-intake.js
+
+permissions:
+  contents: read
+
+jobs:
+  hosted:
+    if: github.repository == 'eaglevisiondigital/championlife' && github.ref == 'refs/heads/codex/gp-partner-proof-20261216'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts --prefix tools/backend-tests
+      - run: node tools/backend-tests/site-build.test.mjs
+      - run: tools/backend-tests/node_modules/.bin/playwright install --with-deps chromium
+      - name: Verify deployed binding and check intake when requested
+        run: node tools/backend-tests/tenant-intake.hosted.mjs
+        env:
+          EVIDENCE_DIR: ${{ runner.temp }}/tenant-intake
+          GP_INTAKE_PUBLIC_PROOF: ${{ contains(github.event.head_commit.message, '[public-intake-proof]') }}
+          GP_INTAKE_PROOF_EMAIL: ${{ contains(github.event.head_commit.message, '[signed-intake-proof]') && secrets.GP_INTAKE_PROOF_EMAIL || '' }}
+          GP_INTAKE_PROOF_PASSWORD: ${{ contains(github.event.head_commit.message, '[signed-intake-proof]') && secrets.GP_INTAKE_PROOF_PASSWORD || '' }}
+          GP_INTAKE_REQUIRE_SIGN_IN: ${{ contains(github.event.head_commit.message, '[signed-intake-proof]') }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tenant-intake-${{ github.sha }}
+          path: ${{ runner.temp }}/tenant-intake/
+          retention-days: 14
+          if-no-files-found: warn

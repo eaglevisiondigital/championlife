@@ -102,7 +102,51 @@ async function inventory(dir, prefix = '') {
   return result.sort();
 }
 assert.deepEqual(await inventory(path.join(root, 'dist')), [...manifest].sort());
+async function assertNoPartnerPreview() {
+  assert.doesNotMatch(await readFile(path.join(root, 'dist', configPath), 'utf8'), /partnerPreview/);
+  assert.doesNotMatch(await readFile(path.join(root, 'dist/tenant-account-sign-in.html'), 'utf8'), /tenant-preview-brand\.js/);
+}
+await assertNoPartnerPreview();
+// A tenant name or query string alone must never opt production into preview routing.
+for (const [file, script] of [['family-hub.html', 'partner-platform-navigation'], ['partner-platform.html', 'partner-platform']]) {
+  const { window } = new JSDOM(await readFile(path.join(root, 'dist', file), 'utf8'), {
+    url: 'https://example.test/' + file + '?view=giving&organization=own&partnerPreview=true',
+    runScripts: 'outside-only', pretendToBeVisual: true,
+  });
+  let calls = 0;
+  let notify;
+  window.ChampionLifeAuth = {
+    getSession: async () => ({ user: { id: 'participant' } }),
+    client: {
+      auth: { onAuthStateChange(listener) { notify = listener; } },
+      rpc: async () => {
+        calls++;
+        return { data: [{ id: 'own', slug: 'lockliel', name: 'Test tenant', accent: '#123456' }] };
+      },
+    },
+  };
+  for (const module of ['supabase-config', 'partner-platform-access', script]) {
+    window.eval(await readFile(path.join(root, 'dist/assets/js', module + '.js'), 'utf8'));
+  }
+  await new Promise(resolve => setTimeout(resolve, 0));
+  const doc = window.document;
+  if (file === 'family-hub.html') {
+    assert.equal(doc.querySelector('[data-partner-navigation] a').getAttribute('href'), '/partner-platform.html');
+    doc.getElementById('family-refresh').click();
+  } else {
+    assert.equal(doc.querySelector('main').style.getPropertyValue('--tenant-accent'), '#123456');
+    assert.equal(doc.querySelector('.partner-header').hasAttribute('data-tenant-slug'), false);
+    assert.equal(doc.querySelector('nav a').getAttribute('href'), '/partner-platform.html?view=courses');
+    notify('TOKEN_REFRESHED');
+    notify('SIGNED_IN', { user: { id: 'participant' } });
+  }
+  doc.dispatchEvent(new window.Event('visibilitychange'));
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(calls, 1, file + ' should keep existing access checks');
+  window.close();
+}
 await buildSite({ root, env: { CONTEXT: 'deploy-preview' } });
+await assertNoPartnerPreview();
 assert.deepEqual(await inventory(path.join(root, 'dist')), [...manifest, '_headers', 'robots.txt'].sort());
 // Check the original color artwork in the published build, separate from thermal labels.
 const { screenLogos } = roomConfiguration.window.ClassroomCheckinTenantArtwork['champion-life'];
@@ -132,6 +176,7 @@ const kidsPreview = await buildSite({ root, env: {
   DEPLOY_PRIME_URL: 'https://deploy-preview-218--championlifechurch.netlify.app'
 } });
 assert.equal(kidsPreview.backend, 'isolated-preview');
+await assertNoPartnerPreview();
 assert.match(await readFile(path.join(root, 'dist', configPath), 'utf8'), /https:\/\/eoaewbocjejdiljemoht\.supabase\.co/);
 assert.deepEqual(await inventory(path.join(root, 'dist')), [
   ...manifest, '_headers', 'robots.txt', 'discipleship-login.html', 'staff-finish-signup.html', 'assets/js/staff-finish-signup.js',
@@ -147,17 +192,59 @@ const passwordHeaders = await readFile(path.join(root, 'dist/_headers'), 'utf8')
 assert.match(passwordHeaders, /\/staff-finish-signup\.html\n  Cache-Control: no-store\n  Referrer-Policy: no-referrer\n/);
 assert.match(passwordHeaders, /\/staff-finish-signup\n  Cache-Control: no-store\n  Referrer-Policy: no-referrer\n/);
 
-// The combined walkthrough uses intercepted requests and disposable local SQL.
-// Even a copied preview URL must not bind it to the #218 account project.
-const combined = await buildSite({ root, env: {
-  CONTEXT: 'deploy-preview', NETLIFY: 'true', HEAD: 'codex/gp-family-hub-combined-20261215',
-  DEPLOY_PRIME_URL: 'https://deploy-preview-218--championlifechurch.netlify.app',
-} });
-assert.equal(combined.backend, 'blocked');
-assert.equal(await readFile(path.join(root, 'dist', configPath), 'utf8'), blocked);
-assert.equal(await readFile(path.join(root, 'dist/_redirects'), 'utf8'), kidsRedirects);
-assert.equal(await readFile(path.join(root, 'dist/_headers'), 'utf8'), passwordHeaders);
-assert.equal(await readFile(path.join(root, 'dist/staff-classroom-check-in.html'), 'utf8'), checkInPreview);
+// The hosted Partner binding belongs to exactly one branch / Netlify origin pair.
+const partnerEnv = {
+  CONTEXT: 'deploy-preview', NETLIFY: 'true', HEAD: 'codex/gp-partner-proof-20261216',
+  DEPLOY_PRIME_URL: 'https://deploy-preview-242--championlifechurch.netlify.app',
+  COMMIT_REF: 'a'.repeat(40),
+};
+const partnerBuild = await buildSite({ root, env: partnerEnv });
+assert.equal(partnerBuild.backend, 'isolated-preview');
+for (const file of ['family-hub.html', 'partner-platform.html']) {
+  assert.deepEqual(await readFile(path.join(root, 'dist', file)), await readFile(path.join(root, file)), file);
+}
+for (const slug of ['remnant-nation', 'lockliel']) {
+  const entry = await readFile(path.join(root, 'dist', 'tenants', slug, 'partner-platform.html'), 'utf8');
+  assert.match(entry, /tenant-partner-entry\.js/);
+  assert.doesNotMatch(entry, /src="\/assets\/js\/partner-platform\.js"/);
+}
+for (const file of ['tenant-intake.html', 'assets/js/tenant-intake.js', 'assets/js/tenant-partner-entry.js', 'assets/js/tenant-preview-brand.js']) {
+  assert((await inventory(path.join(root, 'dist'))).includes(file));
+}
+const partnerConfig = await readFile(path.join(root, 'dist', configPath), 'utf8');
+const partnerTargets = JSON.parse(await readFile(path.join(root, 'config/platform/acceptance-targets.json'), 'utf8'));
+assert.equal(partnerConfig, previewScript({
+  url: 'https://nlntehumnadomoianqxx.supabase.co',
+  publishableKey: partnerTargets.previewBuilds[partnerEnv.HEAD].publishableKey,
+  outreachSiteKey: '1x00000000000000000000AA',
+  partnerPreview: {
+    accents: { 'remnant-nation': '#784434', lockliel: '#34564b' },
+    revision: partnerEnv.COMMIT_REF,
+  },
+}));
+for (const override of [{ CONTEXT: 'branch-deploy' }, { NETLIFY: '' }, { HEAD: 'another-branch' }]) {
+  const rejected = await buildSite({ root, env: { ...partnerEnv, ...override } });
+  assert.equal(rejected.backend, 'blocked');
+  await assertNoPartnerPreview();
+  const rejectedFiles = await inventory(path.join(root, 'dist'));
+  assert(!rejectedFiles.includes('tenant-intake.html'));
+  assert(!rejectedFiles.some(file => file.startsWith('tenants/') || file.endsWith('tenant-partner-entry.js') || file.endsWith('tenant-preview-brand.js')));
+  assert.equal(await readFile(path.join(root, 'dist', configPath), 'utf8'), blocked);
+}
+
+// Even a copied preview URL must not bind either to the #218 account project.
+for (const branch of ['codex/gp-family-hub-combined-20261215', 'codex/gp-partner-proof-20261216']) {
+  const walkthrough = await buildSite({ root, env: {
+    CONTEXT: 'deploy-preview', NETLIFY: 'true', HEAD: branch,
+    DEPLOY_PRIME_URL: 'https://deploy-preview-218--championlifechurch.netlify.app',
+  } });
+  assert.equal(walkthrough.backend, 'blocked');
+  await assertNoPartnerPreview();
+  assert.equal(await readFile(path.join(root, 'dist', configPath), 'utf8'), blocked);
+  assert.equal(await readFile(path.join(root, 'dist/_redirects'), 'utf8'), kidsRedirects);
+  assert.equal(await readFile(path.join(root, 'dist/_headers'), 'utf8'), passwordHeaders);
+  assert.equal(await readFile(path.join(root, 'dist/staff-classroom-check-in.html'), 'utf8'), checkInPreview);
+}
 
 // Hostile/unlisted files stay out, invalid manifests and symlinks cannot escape the root.
 const fixture = await mkdtemp(path.join(os.tmpdir(), 'champion-site-build-'));

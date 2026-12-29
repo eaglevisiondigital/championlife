@@ -44,7 +44,7 @@ const ids = {
 
 function authFixture({ identity, organization, catalog, ids }) {
   const user = ids[identity] ? { id: ids[identity] } : null;
-  let session = user ? { user } : null;
+  const session = user ? { user } : null;
   window.fixtureCalls = [];
   const denied = { error: { code: '42501' } };
   const client = {
@@ -70,10 +70,6 @@ function authFixture({ identity, organization, catalog, ids }) {
   window.ChampionLifeAuth = {
     getUser: async () => session?.user,
     getSession: async () => session,
-    async signOut() {
-      session = null;
-      window.fixtureAuthChanged?.('SIGNED_OUT', null);
-    },
     client,
   };
 }
@@ -154,8 +150,11 @@ try {
           const body = `(${authFixture.toString()})(${JSON.stringify({ identity, organization, catalog, ids })});`;
           return route.fulfill({ body, contentType: 'application/javascript' });
         }
-        if (url.pathname === '/assets/js/supabase-config.js') {
-          return route.fulfill({ body: '', contentType: 'application/javascript' });
+        if (!preview && url.pathname === '/getting-a-grip.html') {
+          // Exercise both the source links and Netlify's clean URLs on every local run.
+          const page = await readFile(join(dist, 'getting-a-grip.html'), 'utf8');
+          const body = page.replaceAll('href="getting-a-grip-1.html"', 'href="/getting-a-grip-1"');
+          return route.fulfill({ body, contentType: 'text/html' });
         }
         return route.continue();
       }
@@ -194,7 +193,9 @@ try {
     await page.getByText(course.title, { exact: true }).first().waitFor();
     assert.equal(await page.getByText(otherCourse.title, { exact: true }).count(), 0);
     await page.locator('a[data-partner-course]').first().click();
-    await page.locator('a[data-partner-course-lesson]').first().click();
+    await page.locator('a[data-partner-course-lesson="1"]').first().waitFor();
+    assert.equal(await page.locator('a[data-partner-course-lesson="12"]').count(), 0);
+    await page.locator('a[data-partner-course-lesson="1"]').first().click();
     await page.waitForFunction(() => window.fixtureCalls?.some(([name]) => name === 'partner_grip_lesson'));
     const requested = await page.evaluate(() => window.fixtureCalls.find(([name]) => name === 'partner_grip_lesson')[1]);
     assert.equal(requested.p_org, first.id);
@@ -213,6 +214,16 @@ try {
     assert(!embedPaths.includes('/embed/bravo123456'));
     await page.getByRole('button', { name: 'Next Chapter', exact: true }).click();
     await page.getByRole('heading', { name: 'John 2', exact: true }).waitFor();
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, 'share', {
+        value: async ({ url }) => { window.fixtureShareUrl = url; },
+      });
+    });
+    await page.locator('#share').click();
+    assert.equal(await page.evaluate(() => window.fixtureShareUrl),
+      origin + routePath + '?view=watch&organization=' + first.id);
+    assert.equal(await page.locator('[data-watch-giving]').getAttribute('href'),
+      routePath + '?view=giving&organization=' + first.id);
     log('shared Watch Live, tenant sermon notes and Bible open with the tenant video');
     if (evidence) await page.screenshot({ path: join(evidence, 'partner-platform-watch.png'), fullPage: true });
 
@@ -228,10 +239,10 @@ try {
     log('giving reaches the existing portal with the GiveHub form request blocked by the test');
 
     await goto(routePath + '?view=giving');
-    await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+    await page.evaluate(() => window.fixtureAuthChanged('SIGNED_OUT', null));
     await page.getByRole('heading', { name: 'Page unavailable', exact: true }).waitFor();
     assert.equal(await giving.count(), 0);
-    log('signing out removes protected content from the current browser page');
+    log('a simulated session-end notification removes protected content');
   });
 
   for (const identity of ['untagged', 'signed-out']) {

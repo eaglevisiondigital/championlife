@@ -5,12 +5,12 @@
   min-height: 100vh;
   display: flex;
   flex-direction: column;
-  background: #f7f6f1;
-  color: #211f1b;
+  background: #fff;
+  color: #000;
   font: 1rem/1.55 system-ui, sans-serif;
 }
 
-.tenant-site-header { background: #fff; border-bottom: 1px solid #dedbd2; }
+.tenant-site-header { background: #fff; border-bottom: 1px solid #a8a9ad; }
 
 .tenant-site-header-inner,
 .tenant-site-footer {
@@ -24,17 +24,22 @@
 }
 
 .tenant-wordmark {
-  color: #211f1b;
+  color: #000;
   font-weight: 750;
   padding-block: .8rem;
   text-decoration: none;
   overflow-wrap: anywhere;
 }
 
+.tenant-site[data-tenant-slug="lockliel"] .tenant-wordmark {
+  padding-left: 3.5rem;
+  background: url("/assets/images/lockliel-powered-logo.webp") left center / 2.75rem auto no-repeat;
+}
+
 .tenant-site-nav { display: flex; flex-wrap: wrap; gap: 0 1.1rem; }
 
 .tenant-site-nav a {
-  color: #37332e;
+  color: #000;
   padding-block: .7rem;
   font-size: .91rem;
   text-decoration: none;
@@ -42,9 +47,9 @@
 }
 
 .tenant-site-nav a[aria-current],
-.tenant-site-nav a:hover { border-color: var(--tenant-accent); color: #211f1b; }
+.tenant-site-nav a:hover { border-color: var(--tenant-accent); color: #000; }
 
-.tenant-site :focus-visible { outline: 2px solid #211f1b; outline-offset: 3px; }
+.tenant-site :focus-visible { outline: 2px solid #000; outline-offset: 3px; }
 
 .tenant-skip-link { position: absolute; left: 1rem; top: -7rem; padding: .5rem .8rem; background: #fff; z-index: 5; }
 .tenant-skip-link:focus { top: .5rem; }
@@ -68,7 +73,7 @@
   display: block;
   padding: 1.5rem;
   background: #fff;
-  border: 1px solid #dedbd2;
+  border: 1px solid #a8a9ad;
   border-radius: .6rem;
   color: inherit;
   text-decoration: none;
@@ -76,6 +81,6 @@
 
 .tenant-home-links a:hover { border-color: var(--tenant-accent); }
 .tenant-home-links h2 { display: flex; justify-content: space-between; gap: 1rem; font-size: 1.13rem; margin: 0 0 .45rem; }
-.tenant-home-links p { margin: 0; color: #554e45; }
+.tenant-home-links p { margin: 0; color: #383838; }
 
-.tenant-site-footer { margin-top: 2rem; padding-block: 1.5rem; border-top: 1px solid #dedbd2; font-size: .85rem; color: #554e45; }
+.tenant-site-footer { margin-top: 2rem; padding-block: 1.5rem; border-top: 1px solid #a8a9ad; font-size: .85rem; color: #383838; }

@@ -36,12 +36,19 @@ async function verifyPreviewLogin(root, output, artifact) {
       ['/outreach-login.html', 'tenant-account-legacy.html'],
       ['/staff-finish-signup.html', 'tenant-account-legacy.html']
     ];
+    const accents = { 'remnant-nation': '#784434', lockliel: '#34564b' };
     const settings = '/tenant-owner-invite.html?organization=22222222-2222-4222-8222-222222222222';
     for (const [route, file] of pages) {
       const response = await fetch(`${origin}${route}?` + new URLSearchParams({ next: settings }));
       assert.equal(response.status, 200, route);
       assert.match(response.headers.get('x-robots-tag'), /noindex/);
-      assert.equal(await response.text(), await source(file), route);
+      const page = await response.text();
+      if (file === 'tenant-account-sign-in.html') {
+        const brandScript = '<script src="/assets/js/tenant-preview-brand.js"></script>\n';
+        assert(page.includes(brandScript));
+        assert.deepEqual({ ...artifact.window.CHAMPION_LIFE_SUPABASE.partnerPreview.accents }, accents);
+        assert.equal(page.replace(brandScript, ''), await source(file), route);
+      } else assert.equal(page, await source(file), route);
     }
     await assert.rejects(readFile(path.join(output, 'discipleship-login.html')), { code: 'ENOENT' });
 
@@ -51,7 +58,29 @@ async function verifyPreviewLogin(root, output, artifact) {
     const { sanitizeNext } = artifact.window.ChampionLifeTenantAccount;
     assert.equal(sanitizeNext(settings), settings);
     assert.equal(sanitizeNext('/staff-people.html'), '/staff-people.html');
-    for (const unrelated of ['/staff-outreach-registration.html', 'https://foreign.invalid/']) {
+    const signIn = await readFile(path.join(output, 'tenant-account-sign-in.html'), 'utf8');
+    const brand = await readFile(path.join(output, 'assets/js/tenant-preview-brand.js'), 'utf8');
+    function signInAccent(next) {
+      const url = location + '?' + new URLSearchParams({ next });
+      const { window } = new JSDOM(signIn, { url, runScripts: 'outside-only' });
+      window.CHAMPION_LIFE_SUPABASE = artifact.window.CHAMPION_LIFE_SUPABASE;
+      window.eval(routing);
+      window.eval(brand);
+      const accent = window.document.body.style.getPropertyValue('--sign-in-accent');
+      window.close();
+      return accent;
+    }
+    assert.equal(signInAccent('/staff-people.html'), '#007bff');
+    assert.equal(signInAccent('/tenants/foreign/partner-platform.html'), '');
+    for (const [slug, accent] of Object.entries(accents)) {
+      const entry = '/tenants/' + slug + '/partner-platform.html';
+      assert.equal(sanitizeNext(entry), entry);
+      const response = await fetch(origin + entry);
+      assert.equal(response.status, 200);
+      assert.match(await response.text(), /tenant-partner-entry\.js/);
+      assert.equal(signInAccent(entry), accent, slug);
+    }
+    for (const unrelated of ['/tenants/foreign/partner-platform.html', '/staff-outreach-registration.html', 'https://foreign.invalid/']) {
       assert.equal(sanitizeNext(unrelated), account + '/home');
     }
   } finally {
@@ -97,6 +126,11 @@ try {
   assert.equal(artifact.window.CHAMPION_LIFE_SUPABASE.tenantPreview, true);
   assert.equal(artifact.window.CHAMPION_LIFE_SUPABASE.publishableKey, preview.TENANT_PREVIEW_SUPABASE_PUBLISHABLE_KEY);
   await verifyPreviewLogin(fixture, result.output, artifact);
+  assert.doesNotMatch(await readFile(path.join(result.output, 'staff-people.html'), 'utf8'), /serve-teams-staff-link/);
+  const layout = await readFile(path.join(result.output, 'watch.html'), 'utf8');
+  assert.match(layout, /id="worship-workspace"/);
+  assert.match(layout, /id="gatherings"/);
+  assert.doesNotMatch(layout, /<script|Champion Life Church/i);
   for (const route of ['checkout.html', 'give.html', 'giving-portal.html', 'staff-payment-providers.html', 'staff-outreach-registration.html']) {
     await assert.rejects(readFile(path.join(result.output, route)), { code: 'ENOENT' });
   }

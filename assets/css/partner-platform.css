@@ -44,3 +44,22 @@ body { margin: 0; background: #f5f7fa; color: #172232; font-family: inherit; }
 .partner-organizations li { margin-block: .55rem; }
 .partner-action { display: inline-block; background: #253e54; color: #fff; border-radius: .45rem; padding: .7rem 1rem; font-weight: 700; text-decoration: none; }
 .partner-action:focus-visible, .partner-header :focus-visible { outline: 2px solid #185488; outline-offset: 3px; }
+
+/* Use the authorized tenant identity. Silver separates the header from the
+   content, while text and focus indicators keep their full contrast. */
+.partner-header:is([data-tenant-slug="remnant-nation"], [data-tenant-slug="lockliel"]) {
+  color: #000;
+  border-bottom: 1px solid #a8a9ad;
+}
+.partner-header:is([data-tenant-slug="remnant-nation"], [data-tenant-slug="lockliel"]) nav a { color: #000; }
+.partner-header[data-tenant-slug="lockliel"] .partner-tenant {
+  display: flex;
+  gap: .65rem;
+  align-items: center;
+}
+.partner-header[data-tenant-slug="lockliel"] .partner-tenant::before {
+  content: "";
+  width: 2.75rem;
+  height: 2.75rem;
+  background: url("/assets/images/lockliel-powered-logo.webp") center / contain no-repeat;
+}
