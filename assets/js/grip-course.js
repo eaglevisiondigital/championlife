@@ -1,12 +1,25 @@
 
 (() => {
- function mount(root = document, { partner, signal } = {}) {
+ function mount(root = document, options = {}) {
+  const workspaces = [...root.querySelectorAll('.grip-workspace')];
+  if (workspaces.length < 2) return mountWorksheet(root, options);
+  for (const workspace of workspaces) mountWorksheet(workspace, options, workspaces);
+ }
+
+ function mountWorksheet(root, { partner, signal }, workspaces = [root]) {
   const form = root.querySelector('.grip-course-form');
   if (!form || signal?.aborted) return;
 
   const lesson = form.dataset.lesson || '1';
   const storageScope = partner ? `partner-${partner.scope}` : 'championlife';
-  const storageKey = storageScope + '-grip-lesson-' + lesson + '-draft-v1';
+  // Keep the original worksheet's draft and cloud question numbers, including
+  // lesson 12 where the existing worksheet is Part 2.
+  const offset = Number(form.dataset.answerOffset || 0);
+  const draftBase = storageScope + '-grip-lesson-' + lesson;
+  const storageKey = draftBase + (offset ? '-part-' + form.dataset.part : '') + '-draft-v1';
+  const lessonLabel = lesson + (form.dataset.part ? ', Part ' + form.dataset.part : '');
+  const otherPartsComplete = () => workspaces.every(section =>
+    section === root || section.querySelector('.grip-form-card.completed'));
   const progressKey = storageScope + '-grip-progress-v1';
   const learnerKey = storageScope + '-grip-learner-id-v1';
 
@@ -65,7 +78,7 @@
   function answerObject() {
     const out = {};
     questionInputs().forEach((input, idx) => {
-      out[idx + 1] = input.value.trim();
+      out[offset + idx + 1] = input.value.trim();
     });
     return out;
   }
@@ -121,11 +134,17 @@
       if (!raw) return;
       const payload = JSON.parse(raw);
       const values = payload.values || {};
+      // Preserve the retired prompts' draft separately. Questions 21–40 on
+      // lessons 8 and 9 belonged to different prompts than the new Part 2.
+      if (!offset && form.dataset.part && values.q21 !== undefined) {
+        localStorage.setItem(draftBase + '-legacy-40-draft-v1', raw);
+      }
       Object.entries(values).forEach(([name, value]) => {
         const el = form.elements.namedItem(name);
-        if (!el || el instanceof RadioNodeList) return;
+        if (!el || el instanceof RadioNodeList || (form.dataset.part && ['lesson-title', 'source-page'].includes(name))) return;
         el.value = value;
       });
+      if (form.dataset.part && values['completed-at']) card?.classList.add('completed');
       if (saveStatus && payload.savedAt) {
         const d = new Date(payload.savedAt);
         saveStatus.textContent = 'Draft restored · ' + d.toLocaleDateString() + ' ' +
@@ -189,11 +208,12 @@
     if (!auth || !cloudUser || signal?.aborted) return false;
     try {
       if (learnerField) learnerField.value = cloudUser.id;
+      const lessonComplete = completed && otherPartsComplete();
       await auth.saveLesson({
         lessonNumber:Number(lesson),
         answers:answerObject(),
-        status: completed ? 'completed' : 'in_progress',
-        completed,
+        status: lessonComplete ? 'completed' : 'in_progress',
+        completed: lessonComplete,
         profile:profileObject()
       });
       if (saveStatus) {
@@ -249,11 +269,12 @@
       });
 
       (data.answers || []).forEach(row => {
-        const input = form.querySelector('[name="q' + row.question_number + '"]');
+        const input = form.querySelector('[name="q' + (row.question_number - offset) + '"]');
         if (input && !input.value.trim()) input.value = row.answer || '';
       });
 
-      if (data.progress?.status === 'completed' && card) {
+      if (data.progress?.status === 'completed' && card &&
+          (!form.dataset.part || questionInputs().every(input => input.value.trim()))) {
         card.classList.add('completed');
       }
 
@@ -268,7 +289,7 @@
   function qaText() {
     const profile = fieldsToObject();
     const lines = [
-      'Getting a Grip on the Basics - Lesson ' + lesson,
+      'Getting a Grip on the Basics - Lesson ' + lessonLabel,
       '',
       'Name: ' + ((profile['first-name'] || '') + ' ' + (profile['last-name'] || '')).trim(),
       'Email: ' + (profile.email || ''),
@@ -303,7 +324,7 @@
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'getting-a-grip-lesson-' + lesson + '-answers.txt';
+    a.download = 'getting-a-grip-lesson-' + lessonLabel + '-answers.txt';
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -316,7 +337,7 @@
       setMessage('error', 'Enter your email address first so we can prepare your email copy.');
       return;
     }
-    const subject = encodeURIComponent('My Getting a Grip Lesson ' + lesson + ' Answers');
+    const subject = encodeURIComponent('My Getting a Grip Lesson ' + lessonLabel + ' Answers');
     const text = qaText();
     if (text.length > 6500) {
       window.alert('This lesson is too long to open as a complete email. Use Download My Answers and attach the file instead.');
@@ -363,14 +384,15 @@
       }
 
       if (signal?.aborted) return;
-      updateCourseProgressLocal();
+      if (otherPartsComplete()) updateCourseProgressLocal();
       saveDraft();
       if (card) card.classList.add('completed');
 
       const where = partner ? 'your account' : cloudUser ? 'Champion Life and your discipleship account' : 'Champion Life and this device';
-      setMessage('success', 'Lesson ' + lesson + ' has been submitted and saved to ' + where + '.');
+      setMessage('success', 'Lesson ' + lessonLabel + ' has been submitted and saved to ' + where + '.');
       root.querySelector('.grip-complete')?.scrollIntoView({behavior:'smooth', block:'center'});
     } catch (err) {
+      if (completedAt) completedAt.value = '';
       setMessage('error', 'We could not submit the lesson right now. Your answers are still saved on this device. Please try again.');
     } finally {
       if (submit) {
@@ -424,7 +446,12 @@
     updateProgress();
   });
 
-  listen(printBtn, 'click', () => window.print());
+  listen(printBtn, 'click', () => {
+    const others = workspaces.filter(section => section !== root);
+    others.forEach(section => section.style.display = 'none');
+    try { window.print(); }
+    finally { others.forEach(section => section.style.removeProperty('display')); }
+  });
   listen(downloadBtn, 'click', downloadAnswers);
   listen(emailBtn, 'click', emailAnswers);
 

@@ -78,13 +78,12 @@ async function loadGripPage(course, lesson, signal) {
       link.href = courseUrl(course.id);
     } else if (href.startsWith('assets/downloads/grip/')) {
       link.href = `/${href}`;
-    } else if (!href.startsWith('https://www.youtube.com/watch?v=')) {
+    } else if (href !== '#part-2' && !href.startsWith('https://www.youtube.com/watch?v=')) {
       link.remove();
     }
   }
 
-  const form = content.querySelector('.grip-course-form');
-  if (form) {
+  for (const form of content.querySelectorAll('.grip-course-form')) {
     // Keep the shared worksheet, but use the scoped learner service for saves.
     form.method = 'dialog';
     form.removeAttribute('name');
@@ -97,7 +96,7 @@ async function loadGripPage(course, lesson, signal) {
       ['.grip-complete > p', 'Your course progress has been saved to your account.']
     ];
     for (const [selector, message] of copy) {
-      const text = content.querySelector(selector);
+      const text = form.closest('.grip-form-card')?.querySelector(selector);
       if (text) text.textContent = message;
     }
   }
