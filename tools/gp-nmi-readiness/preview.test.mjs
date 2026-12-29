@@ -136,6 +136,7 @@ try {
     assert.match(await read('robots.txt'),/Disallow: \//);
     for (const file of files) {
       const text = await read(file);
+      assert.doesNotMatch(text,/createCheckoutBridge|createSupervisedPreview|__Host-gp-(?:split|operator)|gp-1370202-acceptance-checkout|\/gp-split\/(?:boot|client)\.mjs/);
       assert(!text.includes(sentinel) && !text.includes('wrong.invalid'),file);
       if (!enabled) assert(!text.includes(site.NMI_GIVING_PUBLIC_SITE_KEY) &&
         !text.includes(pub.CHAMPION_PREVIEW_SUPABASE_PUBLISHABLE_KEY),file);
@@ -161,7 +162,8 @@ try {
       assert.equal(await read('nmi-giving.html'),online);
       assert.match(online,/TEST · 1370202/);
       assert.match(online,/data-form="gp-test-1370202-online"/);
-      assert.match(online,/connect-src 'none'/);
+      assert(online.includes('connect-src '+origin+'/gp-split/checkout"'));
+      assert.doesNotMatch(online,/Payments are off|gp-operator|gp-1370202-acceptance|<iframe/i);
       assert.match(online,/form-action 'none'/);
       for (const path of ['nmi-giving.html','assets/js/held-giving.js',...partnerPaths.map(pageFile)]) {
         assert.doesNotMatch(await read(path),/1376550|7fd20a07-|nmi-public-giving|nmi-component|nmi-giving-(?:client|config)|functions\/v1|secure\.nmi\.com/i);
@@ -285,7 +287,7 @@ async function offlineBrowser(enabled,files,headers) {
 async function assertHeldRoute(page,route,fund,frequency) {
   assert.equal(await page.locator('main').getAttribute('data-form'),'gp-test-1370202-'+route);
   assert.equal(await page.locator('header strong').innerText(),'TEST · 1370202');
-  assert.match(await page.locator('main').innerText(),/Payments are off\./);
+  assert.match(await page.locator('main').innerText(),/Review only\./);
   assert(await page.locator('form').isVisible());
   assert.equal(await page.locator('.fund').inputValue(),fund);
   assert.equal(await page.locator('.fund option:checked').textContent(),funds.find(row=>row.code===fund).label);

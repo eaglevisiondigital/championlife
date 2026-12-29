@@ -41,7 +41,7 @@ function request({url=path,method='POST',body=query,headers={},signal}={}) {
     cookie:hostCookie+'; irrelevant=discard; '+ticketCookie,...headers,
   }});
 }
-function fixture({unbound=false,patch={},reply}={}) {
+function fixture({unbound=false,patch={},reply,previewCommit}={}) {
   const row={
     sessionHash:sha(host),ticketHash:unbound?null:sha(ticket),active:true,supervised:true,
     ticketUntilMs:unbound?null:start+55000,
@@ -66,7 +66,7 @@ function fixture({unbound=false,patch={},reply}={}) {
       return true;
     },
   };
-  const bridge=createCheckoutBridge({sessions,now:()=>trace.clock,transport:async(url,options)=>{
+  const bridge=createCheckoutBridge({sessions,previewCommit,now:()=>trace.clock,transport:async(url,options)=>{
     trace.requests.push({url,options});
     return reply ? reply(row,trace) : response();
   }});
@@ -236,4 +236,79 @@ test('no inferred Fetch Metadata in the bridge',async()=>{
   r.headers.delete('sec-fetch-site');
   await denied(bridge.handle(r));
   assert.equal(trace.requests.length,0);
+});
+
+// Offline boundary checks. No runner, gateway, provider fields or payment methods.
+const previewCommit='c'.repeat(40);
+const fixed={action:'reserve',lines:[{code:'1211',amount_minor:'500'}],currency:'USD',consent:'checkout-once-v1'};
+function onlineFixture(reply) {
+  const f=fixture({previewCommit,reply});
+  const {row,sessions,trace}=f;
+  row.online={previewCommit,subject,checkout,exchangeId,ticketHash:row.ticketHash,untilMs:row.ticketUntilMs,
+    processor:'8494014',supervised:true,dispatch:true,singleUse:true,stopReady:true};
+  trace.claims=[];
+  sessions.bindOrder=()=>assert.fail('unexpected order binding');
+  sessions.claimOnce=claim=>{trace.claims.push(claim);return false;};
+  return f;
+}
+const getOnline=()=>new Request(origin+'/giving-test/online/',{headers:{cookie:hostCookie+'; '+ticketCookie}});
+for(const [field,wrong] of Object.entries({previewCommit:'e'.repeat(40),processor:'8494089',
+  untilMs:start+58000,subject:checkout,checkout:subject,exchangeId:subject,ticketHash:sha(host),
+  supervised:false,dispatch:false,singleUse:false,stopReady:false,override:true})){
+  test('hold private Online with incorrect '+field,async()=>{
+    const {bridge,row,trace}=onlineFixture();
+    row.online[field]=wrong;
+    assert.equal(await bridge.supervisedView(getOnline()),false);
+    await denied(bridge.handle(request()));
+    assert.equal(trace.requests.length,0);
+  });
+}
+test('no admission without an atomic host claim store',async()=>{
+  const {sessions,bridge,trace}=onlineFixture();
+  delete sessions.claimOnce;
+  assert.equal(await bridge.supervisedView(getOnline()),false);
+  await denied(bridge.handle(request()));
+  assert.equal(trace.requests.length,0);
+});
+test('a prior availability-only session cannot reserve the one-time case',async()=>{
+  const {bridge,trace}=fixture();
+  await denied(bridge.handle(request({body:JSON.stringify(fixed)})));
+  assert.equal(trace.requests.length,0);
+});
+test('changes to amount, designation, consent, currency or operation never reach a claim',async()=>{
+  const {bridge,trace}=onlineFixture();
+  for(const changed of [{currency:'CAD'},{lines:[{code:'21131',amount_minor:'500'}]},
+    {lines:[{code:'1211',amount_minor:'501'}]},{lines:[...fixed.lines,...fixed.lines]},
+    {consent:true},{consent:false},{action:'issue'},{merchant:'1376550'},{payment_method:'saved'}]){
+    await denied(bridge.handle(request({body:JSON.stringify({...fixed,...changed})})));
+  }
+  assert.equal(trace.claims.length+trace.requests.length,0);
+});
+test('refusal, missing claim acknowledgment and revocation all stop before transport',async()=>{
+  for(const how of ['refuse','lost','revoked','stale']){
+    const {bridge,trace,sessions,row}=onlineFixture();
+    if(how==='lost') sessions.claimOnce=()=>{throw Error('offline lost acknowledgment');};
+    if(how==='revoked') sessions.claimOnce=()=>{row.active=false;return true;};
+    if(how==='stale') sessions.claimOnce=()=>{trace.clock+=30000;return true;};
+    await denied(bridge.handle(request({body:JSON.stringify(fixed)})));
+    assert.equal(trace.requests.length,0);
+  }
+});
+test('supervised availability checks authorization again before releasing the UI',async()=>{
+  const {bridge,trace}=onlineFixture(row=>{delete row.online;return response();});
+  await denied(bridge.handle(request()));
+  assert.equal(trace.requests.length,1);
+});
+test('a status read can finish inside the final 30 seconds, never past expiry',async()=>{
+  const order='00000000-0000-4000-8000-000000000009';
+  const body=JSON.stringify({action:'status',order});
+  const snapshot={order,status:'review',lines:[{code:'1211',amount_minor:'500',currency:'USD',status:'review'}]};
+  const {bridge,trace}=onlineFixture(()=>response(snapshot));
+  trace.clock=start+45000;
+  assert.deepEqual(await (await bridge.handle(request({body}))).json(),snapshot);
+  await denied(bridge.handle(request({body:JSON.stringify(fixed)})));
+  trace.clock=start+55000;
+  await denied(bridge.handle(request({body})));
+  assert.equal(trace.requests.length,1);
+  assert.equal(trace.claims.length,0);
 });

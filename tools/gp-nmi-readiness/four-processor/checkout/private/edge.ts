@@ -21,13 +21,6 @@ const config = {
 const [slug, role, statement, operation] = config[scope as keyof typeof config];
 const noCache = {'cache-control':'no-store','x-content-type-options':'nosniff'};
 const pin = (suffix:string) => Deno.env.get('GP_GIVING_1370202_TEST_' + suffix);
-const pubkey = (encoded:string) => {
-  check(/^[a-zA-Z0-9_-]{43}$/.test(encoded));
-  const raw=Buffer.from(encoded,'base64url');
-  check(raw.length===32 && raw.toString('base64url')===encoded);
-  return createPublicKey({key:Buffer.concat([Buffer.from('302a300506032b6570032100','hex'),raw]),type:'spki',format:'der'});
-};
-
 // The same connection policy as the TEST receiver. Transaction-local role,
 // pinned statement, no arbitrary caller SQL. Acknowledgments follow commit.
 async function database(sql?:string, values?:string[], mark:(s:string)=>void=()=>{}) {
@@ -80,31 +73,102 @@ async function database(sql?:string, values?:string[], mark:(s:string)=>void=()=
   } finally {await client.end({timeout:1})}
 }
 
+// Only these literal reasons may leave the outer readiness check. Do not
+// serialize exceptions, verifier values, packets, signatures or clock values.
+const handoffReasons = new Set([
+  'supervisor_read', 'observer_read', 'verifiers_absent', 'supervisor_absent',
+  'observer_absent', 'verifiers_identical',
+  'supervisor_format', 'supervisor_encoding', 'supervisor_import',
+  'observer_format', 'observer_encoding', 'observer_import',
+  'handoff_read', 'handoff_absent', 'packet_json', 'packet_object',
+  'payload_type', 'payload_size', 'signature_format', 'signature_verify_error',
+  'signature_invalid', 'payload_json', 'payload_object', 'payload_noncanonical',
+  'release_mismatch', 'role_mismatch', 'project_mismatch', 'merchant_mismatch',
+  'until_invalid', 'from_invalid', 'window_order', 'window_too_long',
+  'handoff_expired', 'handoff_not_current',
+]);
+type Mark = (reason:string)=>void;
+function handoffReadiness(validate:(mark:Mark)=>unknown) {
+  let stage='handoff_unclassified';
+  try {
+    validate(code=>{stage=handoffReasons.has(code) ? code : 'handoff_unclassified';});
+    return {signed_handoff:true,stage:'handoff_current'};
+  } catch {
+    return {signed_handoff:false,stage};
+  }
+}
+
+function pubkey(encoded:string, source:'supervisor'|'observer', mark:Mark) {
+  mark(source+'_format');
+  check(/^[a-zA-Z0-9_-]{43}$/.test(encoded));
+  mark(source+'_encoding');
+  const raw=Buffer.from(encoded,'base64url');
+  check(raw.length===32 && raw.toString('base64url')===encoded);
+  mark(source+'_import');
+  return createPublicKey({key:Buffer.concat([Buffer.from('302a300506032b6570032100','hex'),raw]),type:'spki',format:'der'});
+}
+
 // Signed off-request handoff from the independent supervisor and observer.
 // The two verification keys are public. Neither signing key belongs on this host.
-// Only fixed readiness labels may leave the function. Keep the payload, key
-// material, identities and signature errors out of both logs and responses.
-function handoff(mark:(s:string)=>void=()=>{}) {
-  const supervisor=pin('SUPERVISOR_VERIFY'), observer=pin('OBSERVER_VERIFY');
-  mark(!supervisor && !observer ? 'verifiers_absent' : !supervisor ? 'supervisor_absent'
-    : !observer ? 'observer_absent' : 'verifiers_invalid');
-  check(supervisor && observer && supervisor!==observer);
-  const verifier=pubkey(supervisor!), other=pubkey(observer!);
+// The marker is request-local and has no effect on authorization.
+function handoff(mark:Mark=()=>{}) {
+  mark('supervisor_read');
+  const supervisor=pin('SUPERVISOR_VERIFY');
+  mark('observer_read');
+  const observer=pin('OBSERVER_VERIFY');
+  mark('verifiers_absent');
+  check(supervisor || observer);
+  mark('supervisor_absent');
+  check(supervisor);
+  mark('observer_absent');
+  check(observer);
+  mark('verifiers_identical');
+  check(supervisor!==observer);
+  const verifier=pubkey(supervisor!, 'supervisor', mark);
+  const other=pubkey(observer!, 'observer', mark);
+
+  mark('handoff_read');
   const raw=pin(scope.toUpperCase()+'_HANDOFF');
   mark('handoff_absent');
   check(raw);
-  mark('handoff_invalid');
+  mark('packet_json');
   const packet=JSON.parse(raw!);
-  check(packet && typeof packet.payload==='string' && packet.payload.length<=16384 &&
-    /^[A-Za-z0-9_-]{86}$/.test(packet.signature) &&
-    verify(null,Buffer.from(packet.payload),other,Buffer.from(packet.signature,'base64url')));
+  mark('packet_object');
+  check(packet && typeof packet==='object' && !Array.isArray(packet));
+  mark('payload_type');
+  check(typeof packet.payload==='string');
+  mark('payload_size');
+  check(packet.payload.length<=16384);
+  mark('signature_format');
+  check(typeof packet.signature==='string' && /^[A-Za-z0-9_-]{86}$/.test(packet.signature));
+  mark('signature_verify_error');
+  const valid=verify(null,Buffer.from(packet.payload),other,Buffer.from(packet.signature,'base64url'));
+  mark('signature_invalid');
+  check(valid);
+
+  mark('payload_json');
   const h=JSON.parse(packet.payload);
-  mark('handoff_scope');
-  check(JSON.stringify(h)===packet.payload && h.release===release && h.role===scope &&
-    h.project===project && h.merchant===merchant);
-  mark('handoff_window');
-  check(Number.isSafeInteger(h.untilMs) && Number.isSafeInteger(h.fromMs) &&
-    h.untilMs-h.fromMs<=60000);
+  mark('payload_object');
+  check(h && typeof h==='object' && !Array.isArray(h));
+  mark('payload_noncanonical');
+  check(JSON.stringify(h)===packet.payload);
+  mark('release_mismatch');
+  check(h.release===release);
+  mark('role_mismatch');
+  check(h.role===scope);
+  mark('project_mismatch');
+  check(h.project===project);
+  mark('merchant_mismatch');
+  check(h.merchant===merchant);
+
+  mark('until_invalid');
+  check(Number.isSafeInteger(h.untilMs));
+  mark('from_invalid');
+  check(Number.isSafeInteger(h.fromMs));
+  mark('window_order');
+  check(h.fromMs<h.untilMs);
+  mark('window_too_long');
+  check(h.untilMs-h.fromMs<=60000);
   const now=Date.now();
   mark('handoff_expired');
   check(h.untilMs>now);
@@ -112,6 +176,7 @@ function handoff(mark:(s:string)=>void=()=>{}) {
   check(h.fromMs<=now);
   return {verifier,h};
 }
+
 async function operator(req:Request,expected:string) {
   check(/^[0-9a-f-]{36}$/.test(expected));
   const auth=req.headers.get('authorization'), anon=Deno.env.get('SUPABASE_ANON_KEY');
@@ -133,10 +198,9 @@ Deno.serve(async(req:Request)=>{
     if(req.method==='GET'){
       // Reports only readiness of this restricted role. No payment operation.
       await database(undefined,undefined,s=>{stage=s;});
-      let current=false;
-      try { handoff(s=>{stage=s;}); current=true; } catch {}
-      return Response.json({merchant,scope,release,role_verified:true,signed_handoff:current,
-        stage:current?'handoff_current':stage,retry_automatically:false},{headers:noCache});
+      const readiness=handoffReadiness(handoff);
+      return Response.json({merchant,scope,release,role_verified:true,...readiness,
+        retry_automatically:false},{headers:noCache});
     }
     check(req.method==='POST' && req.headers.get('origin')===origin &&
       req.headers.get('content-type')==='application/json');

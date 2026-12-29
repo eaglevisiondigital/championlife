@@ -57,15 +57,18 @@ try{
     const form=page.locator('main[data-form="gp-test-1370202-online"]');
     await form.locator('form:visible').waitFor();
     assert(await page.getByText('TEST · 1370202',{exact:true}).isVisible());
-    assert(await form.getByText('Payments are off.',{exact:true}).isVisible());
+    assert(await form.getByText('Review only.',{exact:true}).isVisible());
     assert.equal(await form.locator('.fund').inputValue(),'1211');
     assert.equal(await form.locator('.frequency').inputValue(),'monthly');
     assert.equal(await page.locator('iframe,form[action],script[src*="nmi-"],[autocomplete^="cc-"]').count(),0);
+    const policy=await page.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute('content');
+    assert(policy.includes("form-action 'none'"));
+    assert.equal(policy.split('; ').find(d=>d.startsWith('connect-src ')),'connect-src '+site+'/gp-split/checkout');
     const screenshot=alias?'checkout-alias.png':'checkout.png';
     await page.screenshot({path:output+'/'+screenshot,fullPage:true});
     const proof={commit:sha,at:new Date().toISOString(),url:page.url(),status:response.status(),
       merchant:await page.locator('header strong').innerText(),form:await form.getAttribute('data-form'),
-      designation:await form.locator('.fund option:checked').innerText(),payable:false,
+      designation:await form.locator('.fund option:checked').innerText(),policy,payable:false,
       netlify:await response.headerValue('x-nf-request-id'),screenshot};
     target.checkouts.push(proof);
     console.log('Verified deployed donor form',JSON.stringify(proof));

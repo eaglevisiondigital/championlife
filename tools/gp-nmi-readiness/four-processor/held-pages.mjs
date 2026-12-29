@@ -1,6 +1,7 @@
 // A public subset of the held acceptance catalog. No database IDs or gateway settings.
 import {readFile, realpath} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
+import {origin} from './plan.mjs';
 
 async function source(file) {
   const path=fileURLToPath(new URL('./'+file,import.meta.url));
@@ -24,13 +25,16 @@ export async function heldPages(titles){
   };
   const allFunds=routes.flatMap(r=>r.funds);
   for(const [i,{slug,title,funds}] of routes.entries()){
+    // This static fallback never submits. Only Online can address the one
+    // same-origin bridge URL. The private host authorizes its own document.
+    const connect = routeNames[i]==='online' ? origin+'/gp-split/checkout' : "'none'";
     const links=routes.map((r,j)=>`<a href="/giving-test/${routeNames[j]}/"${i===j?' aria-current="page"':''}>${escape(r.title)}</a>`).join('');
     files['giving-test/'+routeNames[i]+'/index.html']=`<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'self'; script-src 'self'; form-action 'none'; base-uri 'none'; connect-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'self'; script-src 'self'; form-action 'none'; base-uri 'none'; connect-src ${connect}">
 <title>${escape(title)} giving · TEST</title>
 <link rel="stylesheet" href="/assets/css/held-giving.css">
 <script src="/assets/js/held-giving.js" defer></script>
@@ -41,7 +45,7 @@ export async function heldPages(titles){
   <nav aria-label="Giving forms">${links}</nav>
   <p class="kicker">Giving preview</p>
   <h1>${escape(title)}</h1>
-  <p class="note"><strong>Payments are off.</strong> You can review your choices here. No money will move and no gifts will be scheduled.</p>
+  <p class="note"><strong>Review only.</strong> You can change your choices here. This page won’t charge your card or schedule a gift.</p>
   <section>
     <noscript>Turn on JavaScript to preview a gift.</noscript>
     <form hidden autocomplete="off" aria-label="Preview a gift">

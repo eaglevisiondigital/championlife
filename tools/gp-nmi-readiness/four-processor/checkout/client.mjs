@@ -320,7 +320,7 @@ export async function mount({root, api, fields = secureFields}) {
     phase = 'held';
     root.replaceChildren(node('h2','Test checkout review'),
       node('p',funds.get(fixed.code) + ' · USD ' + fixed.amount + ' · One time'),
-      node('p','Payments are off. No order was reserved or submitted.',{role:'status'}));
+      node('p','Review only. No order was reserved or submitted.',{role:'status'}));
     return;
   }
   phase = 'editing';

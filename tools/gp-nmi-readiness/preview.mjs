@@ -53,7 +53,7 @@ nav{display:flex;flex-wrap:wrap;gap:1rem;margin-top:1.5rem}nav a{background:none
 footer{margin-top:2rem;border-top:1px solid #bbcec8;padding-top:1rem;font-size:.85rem}</style></head>
 <body><main><small>GLOBAL PROPEL &nbsp; / &nbsp; GIVING</small><h1>${enabled?'NMI test checkout':'Test checkout on hold'}</h1>
 <p>Champion Life Giving TEST · Gateway ${merchant}</p>
-${enabled?'<p>Review a test gift. Payments are off.</p><a href="'+donor.replace('&','&amp;')+'">Check test availability</a>':'<p>Owner setup is pending. Payment entry is disabled. No donation can be made on this page.</p>'}
+${enabled?'<p>Review a test gift without submitting a payment.</p><a href="'+donor.replace('&','&amp;')+'">Check test availability</a>':'<p>Owner setup is pending. Payment entry is disabled. No donation can be made on this page.</p>'}
 ${enabled?'<nav aria-label="Partner pages"><a href="/give.html">Champion Life giving</a><a href="/outreach-partner.html">SowGo Outreach giving</a></nav>':''}
 <footer>Acceptance preview 237 &nbsp;·&nbsp; Build ${sha.slice(0,12)}
 ${enabled?'<p><a href="/staff-giving-reports.html">Staff giving reports</a> <a href="/staff-giving-sign-in.html">Staff sign-in</a> <a href="/staff-test-routing.html">Four-processor rehearsal</a></p><p><a href="/giving-test/online/">Preview the four giving forms</a> <a href="/giving-care/">Manage recurring gifts · TEST 1370202</a> <a href="/giving-care/1376550/">Legacy donor preview (held)</a> <a href="/giving-care/#staff">Recurring gift follow-up</a></p>':''}</footer></main></body></html>`;

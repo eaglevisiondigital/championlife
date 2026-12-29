@@ -121,11 +121,13 @@ export async function checkHeldForms(page,output) {
         assert.equal(response.status(),200);
         assert.equal(page.url(),url);
         const csp=await page.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute('content');
-        assert(csp.includes("form-action 'none'") && csp.includes("connect-src 'none'"));
+        assert(csp.includes("form-action 'none'"));
+        assert.equal(csp.split('; ').find(d=>d.startsWith('connect-src ')),
+          key==='online' ? 'connect-src '+site+'/gp-split/checkout' : "connect-src 'none'");
         const main=page.locator('main[data-form="gp-test-1370202-'+key+'"]');
         assert.equal((await main.locator('h1').innerText()).trim(),heading);
         const text=await page.locator('body').innerText();
-        for(const marker of ['TEST','1370202','Payments are off.'])assert(text.includes(marker),marker);
+        for(const marker of ['TEST','1370202','Review only.'])assert(text.includes(marker),marker);
         assert.equal(await lines.count(),1);
         assert.deepEqual(await radios.evaluateAll(list=>list.map(r=>r.value).sort()),[...currencies].sort());
         for(const currency of currencies){
