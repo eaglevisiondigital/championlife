@@ -1,0 +1,19 @@
+# Private TEST checkout bridge for PR #237
+
+This module has no listener, environment binding or default transport. No page in the public preview imports it. The only browser operation in the draft is an **availability check** for the supervised one-time General Offering case. The bridge cannot issue a ticket, create an order, tokenize a card or submit a payment.
+
+## Boundary
+
+* The trusted host owns operator authentication, revocation and the issuer exchange. It makes an opaque, random session available through a Secure, HttpOnly, SameSite=Strict, host-only `__Host-gp-operator` cookie on the preview origin. Session records stay server-side. The private runner also checks the bearer against its independently signed operator subject.
+* `createCheckoutBridge({sessions, transport})` expects a revocation-aware store and an authenticated server transport. Both are explicit dependencies. `sessions.read(sessionHash)` must authenticate the current operator session by its digest, including the actual Supabase identity and short-lived user access token. It returns the immutable case, role, release, evidence time, operator exchange ID and control snapshot checked in `active()`. It must fail closed on any change, expiry or revocation. No permission comes from the donor body or a browser-supplied bearer.
+* `acceptIssuedTicket` is an internal callback only. Its input belongs to the host handling the confirmed issuer exchange. A 204 response has no case identity. The trusted host must correlate the original response, request start time, exchange ID, checkout and intended runner session before calling it. The bridge validates the endpoint, response, cookie, session, time and identifiers. The host store's `bindOnce` must atomically compare that active session and case against the original unbound exchange and enforce durable uniqueness of the exchange, checkout and ticket digest across sessions and replicas. It stores the digest and ticket deadline. A conflict, lost acknowledgment or failed read-back returns no cookie. Never reissue on an ambiguous result.
+* `handle` expects only the exact same-origin POST to `/gp-split/checkout` from the isolated private client, with Fetch Metadata, JSON and the two host cookies. It rebuilds the request to the one acceptance runner from fixed fields and trusted operator state. Only the runner ticket is forwarded. The transport contract requires an unmodified Fetch response, bounded timeout, no credential logging, no redirection, no retries, and no alternate destination.
+* Only an exact positive USD 1370202 single-use availability result can reach the private display. The response also sets `reviewOnly:true`. Existing orders, expired tickets, revoked operators and unexpected responses are held. The private client exposes no consent, reserve, tokenization or payment control in this state. The bridge rejects every other action even if requested directly.
+
+## What remains external
+
+There is no connected session store, issuer exchange, listener, public checkout route or real operator in this draft. The host dependencies must never be populated from donor input. Independent evidence, current role packets, identity assignments, a supervised case and deployment authority are separate prerequisites. No diagnostic function or signer is included.
+
+## Offline evidence
+
+`bridge.test.mjs` checks the contract in-process with inert cookie strings and transport doubles. `bridge.browser.test.mjs` loads the private boot and client in offline Chromium. It intercepts the preview origin locally and models the Fetch Metadata header that Chromium adds after interception, after checking the frame URL and actual Origin. The test never fills or submits a form. An independent test verifies that the bridge refuses requests without that header. Neither test signs or executes a handoff.

@@ -313,6 +313,16 @@ export async function mount({root, api, fields = secureFields}) {
   const once = gate.saveCard === false;
   if (once && !['USD','CAD'].includes(gate.currency)) return hold();
   const fixed = {code:'1211', amount:'5.00', currency:gate.currency};
+  // The draft operator bridge only verifies availability. Never offer a
+  // reservation, payment component or consent form in that view.
+  if (Object.hasOwn(gate,'reviewOnly')) {
+    if (gate.reviewOnly !== true || !once || fixed.currency !== 'USD') return hold();
+    phase = 'held';
+    root.replaceChildren(node('h2','Test checkout review'),
+      node('p',funds.get(fixed.code) + ' · USD ' + fixed.amount + ' · One time'),
+      node('p','Payments are off. No order was reserved or submitted.',{role:'status'}));
+    return;
+  }
   phase = 'editing';
   const form = node('form');
   const toolbar = node('div', '', {class:'toolbar'});
