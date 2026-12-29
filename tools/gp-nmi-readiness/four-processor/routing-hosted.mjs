@@ -40,11 +40,36 @@ try{
   const plan=await destination('Four-processor rehearsal');
   // Netlify may remove the final .html from published links.
   assert.deepEqual([donor,plan].map(path=>path.replace(/\.html$/,'')),
-    ['/nmi-giving','/staff-test-routing']);
+    ['/giving-test/online/','/staff-test-routing']);
   await page.screenshot({path:output+'/merchant.png',fullPage:true});
   const target={commit:sha,at:new Date().toISOString(),label,donor,plan,
     netlify:await landing.headerValue('x-nf-request-id')};
   console.log('Verified preview target',label,donor,plan,target.netlify);
+  // Follow the donor link and check the compatibility URL on the deployed build.
+  // No checkout POST, payment field, third-party SDK or gateway request is permitted.
+  target.checkouts=[];
+  for(const alias of [false,true]){
+    const response=alias ? await page.goto(site+'/nmi-giving') : (await Promise.all([
+      page.waitForNavigation(),page.getByRole('link',{name:'Check test availability',exact:true}).click()
+    ]))[0];
+    assert.equal(response.status(),200);
+    assert.equal(page.url(),site+(alias?'/nmi-giving':before.checkout));
+    const form=page.locator('main[data-form="gp-test-1370202-online"]');
+    await form.locator('form:visible').waitFor();
+    assert(await page.getByText('TEST · 1370202',{exact:true}).isVisible());
+    assert(await form.getByText('Payments are off.',{exact:true}).isVisible());
+    assert.equal(await form.locator('.fund').inputValue(),'1211');
+    assert.equal(await form.locator('.frequency').inputValue(),'monthly');
+    assert.equal(await page.locator('iframe,form[action],script[src*="nmi-"],[autocomplete^="cc-"]').count(),0);
+    const screenshot=alias?'checkout-alias.png':'checkout.png';
+    await page.screenshot({path:output+'/'+screenshot,fullPage:true});
+    const proof={commit:sha,at:new Date().toISOString(),url:page.url(),status:response.status(),
+      merchant:await page.locator('header strong').innerText(),form:await form.getAttribute('data-form'),
+      designation:await form.locator('.fund option:checked').innerText(),payable:false,
+      netlify:await response.headerValue('x-nf-request-id'),screenshot};
+    target.checkouts.push(proof);
+    console.log('Verified deployed donor form',JSON.stringify(proof));
+  }
   const views=[];
   const sampleRequests=[];
   page.on('request',r=>{if(r.url()===route)sampleRequests.push(r.method())});

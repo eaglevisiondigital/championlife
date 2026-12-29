@@ -119,6 +119,27 @@
     form.hidden=false;
     list.querySelector('.fund').focus();
   });
+  if (location.origin!=='https://deploy-preview-237--championlifechurch.netlify.app' ||
+      window.top!==window.self) return;
+  const route=document.querySelector('main').dataset.form;
+  const params=new URLSearchParams(location.search);
+  const frequency=params.get('frequency');
+  const code=params.get('fund');
+  // No external overrides for merchant, amount, processor or saved method.
+  // Never silently convert a stale partner link into a different designation.
+  if (params.size || location.hash) {
+    const online=route==='gp-test-1370202-online' && code==='1211';
+    const outreach=route==='gp-test-1370202-sowgo' && code===(frequency==='monthly'?'21132':'21131');
+    if (location.hash || params.size!==2 || !['monthly','once'].includes(frequency) || !(online || outreach)) {
+      document.querySelector('.note').textContent='This link is no longer valid. Choose a giving form above to start again.';
+      return;
+    }
+  }
   add();
+  if (code) {
+    list.querySelector('.fund').value=code;
+    list.querySelector('.frequency').value=frequency;
+    update();
+  }
   form.hidden=false;
 })();

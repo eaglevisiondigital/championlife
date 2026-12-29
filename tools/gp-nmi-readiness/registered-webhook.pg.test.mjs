@@ -73,7 +73,15 @@ try {
   const invalid=await deliver(raw,registered,randomBytes(32));
   assert.equal(invalid.status,400);
   assert.equal(calls.length,0);
+  // Hold every other field constant, including the EPX processor, registered
+  // URL and signing material. A signature cannot override the account record.
+  const retired=structuredClone(event);
+  retired.event_body.merchant.id='1376550';
+  const otherMerchant=await deliver(JSON.stringify(retired));
+  assert.deepEqual(otherMerchant,{status:409,accepted:false});
+  assert.deepEqual(calls,['webhook_scope']);
   const first=await deliver(raw);
+  assert.deepEqual(calls,['webhook_scope','webhook_scope','webhook']);
   assert.deepEqual(first,{status:200,accepted:true,duplicate:false,disposition:'unmatched'},JSON.stringify({first,errors}));
   const replay=await deliver(raw),otherRoute=await deliver(raw,canonical);
   assert.deepEqual(replay,{status:200,accepted:true,duplicate:true});
@@ -90,7 +98,7 @@ try {
     assert.equal(zero[table],0);
   }
   console.log(JSON.stringify({source:process.argv[2]?'downloaded acceptance files':'local bundle',runtime:'local PGlite, in-process Fetch, synthetic signatures only',artifact:digest(deployment.files),verifiedFiles:deployment.files.length,networkCalls:0,
-    migrationFiles:nmiOrder.length,invalid,first,replay,otherRoute,conflict,records:rows,zero},null,2));
+    migrationFiles:nmiOrder.length,invalid,otherMerchant,first,replay,otherRoute,conflict,records:rows,zero},null,2));
 } finally {
   globalThis.fetch=fetchOriginal;
   delete globalThis.Deno;

@@ -11,9 +11,6 @@ const {chromium} = createRequire(new URL('../backend-tests/package.json', import
 const origin = 'https://deploy-preview-237--championlifechurch.netlify.app';
 const project = 'https://rypmibgtfdynbxcrdtvc.supabase.co';
 const routes = ['/give.html','/outreach-giving.html','/outreach-give/','/outreach-partner.html'];
-const general = '7777a1a0-d6b9-4d6c-91c4-7d50c2b2e432';
-const sowgo = ['a4de7e43-5ec3-4841-ba3d-0954fbb39f0f','c93bd4fe-a42c-4d37-bfa5-e98e3c32e9b1'];
-const checkout = '/nmi-giving.html?organization=7fd20a07-1839-40fb-a852-3a99dd2cbb10&form=7fd20a07-1839-40fb-a852-3a99dd2cbb11';
 const tidy = path => path.replace(/(?:\/index)?\.html$|\/$/,'');
 
 // Chrome pauses every request here, including each hop in a pretty-URL redirect.
@@ -26,7 +23,7 @@ export async function restrict(page,{routing=false,held=false}={}) {
     const url = new URL(request.url);
     const local = url.origin===origin && (held ? heldPaths.includes(url.pathname) :
       url.pathname==='/preview-status.json' || url.pathname==='/assets/images/logo-gold.png' || (routing
-        ? ['/','/staff-test-routing','/assets/css/four-processor.css','/assets/js/four-processor.js'].includes(url.pathname)
+        ? [...heldPaths,'/nmi-giving','/nmi-giving.html','/','/staff-test-routing','/assets/css/four-processor.css','/assets/js/four-processor.js'].includes(url.pathname)
         : routes.some(route=>tidy(route)===tidy(url.pathname)) || url.pathname==='/assets/images/sowgo-logo-light.png'));
     // Only the separate routing page may read the non-payable TEST plan.
     const sample = routing && !held && url.href===project+'/functions/v1/gp-test-four-routes';
@@ -71,10 +68,10 @@ export async function revision(page,sha,waitMs) {
     if (response.status()===200) {
       const status = await response.json();
       if (status.commit===sha) {
-        const {merchant,mode,publicConfiguration} = status;
-        assert.deepEqual([status.origin,status.project,merchant,mode,publicConfiguration],
-          [origin,project,'1376550','sandbox','ready']);
-        return {...evidence(response),commit:sha,origin,project,merchant,mode,publicConfiguration};
+        const {merchant,mode,publicConfiguration,checkout,payable} = status;
+        assert.deepEqual([status.origin,status.project,merchant,mode,publicConfiguration,checkout,payable],
+          [origin,project,'1370202','test','ready','/giving-test/online/',false]);
+        return {...evidence(response),commit:sha,origin,project,merchant,mode,publicConfiguration,checkout,payable};
       }
     }
     if (Date.now()>=deadline) throw Error('PR 237 preview does not serve the expected head '+sha);
@@ -116,12 +113,11 @@ async function inspect(page,path,width,output) {
     assert.equal(label,i===0?'Give monthly':'Make a one-time gift');
     assert.equal(await link.getAttribute('aria-describedby'),'details');
     const destination = await link.evaluate(a=>a.href);
-    // Netlify rewrites the local .html href on deploy. Keep scope, frequency,
-    // fund, origin and every other URL component exact in both forms.
-    const expected = origin+checkout+'&frequency='+frequency+'&fund='+(church?general:sowgo[i]);
-    assert([expected,expected.replace('/nmi-giving.html?', '/nmi-giving?')].includes(destination),
+    const code=church?'1211':['21132','21131'][i];
+    const route=church?'online':'sowgo';
+    assert.equal(destination,origin+'/giving-test/'+route+'/?frequency='+frequency+'&fund='+code,
       'Wrong checkout, frequency or designation on '+path);
-    choices.push({label,frequency,code:church?'1211':['21132','21131'][i],destination});
+    choices.push({label,frequency,code,destination});
   }
   const screenshot = tidy(path).slice(1)+'-'+width+'.png';
   await page.screenshot({path:join(output,screenshot),fullPage:true});

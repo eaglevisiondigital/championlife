@@ -43,7 +43,7 @@ export async function verifyIsolation({immutable,sha,manifest},request=fetch) {
     async function revision() {
       const status=await (await read('preview-status.json',200)).json();
       assert.deepEqual(status,{commit:sha,origin:alias,project:'https://rypmibgtfdynbxcrdtvc.supabase.co',
-        merchant:'1376550',mode:'sandbox',publicConfiguration:'ready'});
+        merchant:'1370202',mode:'test',checkout:'/giving-test/online/',payable:false,publicConfiguration:'ready'});
     }
     await revision();
     for (const name of paths) await (await read(name,404)).body?.cancel();

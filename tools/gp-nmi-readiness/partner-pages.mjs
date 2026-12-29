@@ -2,6 +2,7 @@
 // Where Most Needed is a historical record and has no mapping to 1211.
 const church = {
   name: 'Champion Life',
+  route: 'online',
   logo: 'logo-gold.png',
   codes: {monthly:'1211', once:'1211'},
   heading: 'Give to Champion Life',
@@ -11,6 +12,7 @@ const church = {
 };
 const outreach = {
   name: 'SowGo Outreach',
+  route: 'sowgo',
   logo: 'sowgo-logo-light.png',
   codes: {monthly:'21132', once:'21131'},
   heading: 'Partner with SowGo',
@@ -19,11 +21,11 @@ const outreach = {
   otherName: 'Champion Life'
 };
 
-function page(partner, checkout, funds) {
+function page(partner, titles) {
   const link = (frequency, label) => {
-    const fund = funds.find(row => row.code === partner.codes[frequency]);
-    if (!fund) throw Error('Missing TEST partner fund');
-    const path = checkout + '&frequency=' + frequency + '&fund=' + fund.id;
+    const code = partner.codes[frequency];
+    if (!titles.some(([key]) => key === code)) throw Error('Missing TEST partner fund');
+    const path = '/giving-test/' + partner.route + '/?frequency=' + frequency + '&fund=' + code;
     return `<a href="${path.replaceAll('&', '&amp;')}" aria-describedby="details">${label}<span aria-hidden="true">→</span></a>`;
   };
   return `<!doctype html>
@@ -61,7 +63,7 @@ function page(partner, checkout, funds) {
   <main>
     <h1>${partner.heading}</h1>
     <p>${partner.description}</p>
-    <p><strong>Sandbox preview.</strong> Use test details only. No real donation will be made.</p>
+    <p><strong>Test preview.</strong> Use test details only. No real donation will be made.</p>
     <nav aria-label="Giving frequency">
       ${link('monthly', 'Give monthly')}
       ${link('once', 'Make a one-time gift')}
@@ -77,10 +79,10 @@ function page(partner, checkout, funds) {
 `;
 }
 
-export function partnerPages(checkout, funds) {
-  const sowgo = page(outreach, checkout, funds);
+export function partnerPages(titles) {
+  const sowgo = page(outreach, titles);
   return {
-    'give.html': page(church, checkout, funds),
+    'give.html': page(church, titles),
     'outreach-giving.html': sowgo,
     'outreach-partner.html': sowgo,
     'outreach-give/index.html': sowgo

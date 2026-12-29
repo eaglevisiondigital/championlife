@@ -22,8 +22,10 @@ async function verifyHead(){
   assert.equal(status.commit,sha);
   assert.equal(status.origin,origin);
   assert.equal(status.project,'https://rypmibgtfdynbxcrdtvc.supabase.co');
-  assert.equal(status.merchant,'1376550');
-  assert.equal(status.mode,'sandbox');
+  assert.equal(status.merchant,'1370202');
+  assert.equal(status.mode,'test');
+  assert.equal(status.payable,false);
+  assert.equal(status.checkout,'/giving-test/online/');
   assert.equal(status.publicConfiguration,'ready');
 }
 await verifyHead();
