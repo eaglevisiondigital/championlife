@@ -110,6 +110,7 @@
   }
 
   function signedOut() {
+    resetArrival();
     userId = null;
     locationEnabled = false;
     clearPrivateContent();
@@ -649,11 +650,13 @@
         'Choose your organization to continue.' : 'Your account needs a verified link to an active household.');
       if (data.organization) {
         void loadNotices(request, data.organization.id);
-        if (!preferredSession) void enablePreviouslyGrantedLocation(request);
+        if (phone) void prepareArrival();
+        else if (!preferredSession) void enablePreviouslyGrantedLocation(request);
       }
     } catch (error) {
       if (request === generation) {
         status.textContent = statusMessage(error, 'Classroom Check-In is temporarily unavailable.');
+        if (error?.code === '42501') resetArrival();
         if (tenant && error?.code === '42501') {
           tenant = null;
           updateFamilyHubLink();
@@ -699,27 +702,7 @@
       }).sort((left, right) => left.distance - right.distance);
       if (!nearbySessions.length || !nearby.hidden) return;
       const { session } = nearbySessions[0];
-      const result = await rpc('geofence_prompt', { session_id: session.id }, organization.id);
-      if (!result.prompt || request !== generation || pageHidden) return;
-      const button = element('button', 'Choose another session or room');
-      button.type = 'button';
-      button.addEventListener('click', async () => {
-        await load({ preferredSession: session.id });
-        households.querySelector('select[name=session]')?.focus();
-      });
-      const when = new Intl.DateTimeFormat(undefined, { timeStyle: 'short', timeZone: session.campus.time_zone }).format(new Date(session.starts_at));
-      const minutes = Math.ceil((Date.parse(session.starts_at) - Date.now()) / 60000);
-      nearby.replaceChildren(element('h3', "You're near " + organization.name),
-        element('p', session.name + ' · ' + when + (minutes > 0 ? ' · Starts in ' + minutes + ' minutes' : ' · In progress')));
-      for (const household of state.households) promptFamily(household, session);
-      const dismiss = element('button', 'Not today');
-      dismiss.type = 'button';
-      dismiss.addEventListener('click', () => {
-        nearby.hidden = true;
-        nearby.replaceChildren();
-      });
-      nearby.append(button, dismiss);
-      nearby.hidden = false;
+      await showArrival(session, request);
     } catch {
       if (request === generation) {
         locationStatus.textContent = 'Location is unavailable. You can still start check-in here.';
@@ -730,6 +713,138 @@
       locationButton.disabled = false;
     }
   }
+
+  async function showArrival(session, request) {
+    const organization = state.organization;
+    const result = await rpc('geofence_prompt', { session_id: session.id }, organization.id);
+    if (!result.prompt || request !== generation || pageHidden) return;
+    const button = element('button', 'Choose another session or room');
+    button.type = 'button';
+    button.addEventListener('click', async () => {
+      await load({ preferredSession: session.id });
+      households.querySelector('select[name=session]')?.focus();
+    });
+    const when = new Intl.DateTimeFormat(undefined, { timeStyle: 'short', timeZone: session.campus.time_zone }).format(new Date(session.starts_at));
+    const minutes = Math.ceil((Date.parse(session.starts_at) - Date.now()) / 60000);
+    nearby.replaceChildren(element('h3', "You're near " + organization.name),
+      element('p', session.name + ' · ' + when + (minutes > 0 ? ' · Starts in ' + minutes + ' minutes' : ' · In progress')));
+    for (const household of state.households) promptFamily(household, session);
+    const dismiss = element('button', 'Not today');
+    dismiss.type = 'button';
+    dismiss.addEventListener('click', () => {
+      nearby.hidden = true;
+      nearby.replaceChildren();
+    });
+    nearby.append(button, dismiss);
+    nearby.hidden = false;
+    return true;
+  }
+
+  // Android transfers a private port to this page only. Never send household data or device coordinates.
+  const arrivalButton = byId('arrival-toggle');
+  const arrivalStatus = byId('arrival-status');
+  let phone;
+  let registration;
+  let openAlert;
+  let enabling = false;
+  let arrivalVersion = 0;
+
+  function post(type, plan) {
+    phone?.postMessage(JSON.stringify({ type, plan }));
+  }
+
+  function resetArrival() {
+    arrivalVersion++;
+    enabling = false;
+    openAlert = null;
+    registration = null;
+    arrivalStatus.textContent = '';
+    arrivalButton.disabled = false;
+    arrivalButton.textContent = 'Turn on arrival alerts';
+    post('clear');
+  }
+
+  function matchesFamily(item) {
+    return item && item.owner === userId && item.organization === state?.organization?.id;
+  }
+
+  async function prepareArrival() {
+    if (!state?.organization || !userId || pageHidden || signingOut) return;
+    locationPanel.hidden = false;
+    locationButton.hidden = true;
+    byId('nearby-browser').hidden = true;
+    byId('arrival-alerts').hidden = false;
+    if (!registration && !enabling) return;
+    if (registration && !matchesFamily(registration)) return resetArrival();
+    const request = generation;
+    const version = ++arrivalVersion;
+    const current = () => request === generation && version === arrivalVersion && !pageHidden && !signingOut;
+    const organization = state.organization.id;
+    try {
+      const { data: sessions, error } = await auth.client.rpc('classroom_checkin_arrival_plan', { p_organization: organization });
+      if (!current()) return;
+      if (error || !Array.isArray(sessions)) throw error || new Error('No check-in schedule');
+      if (openAlert) {
+        const target = openAlert;
+        openAlert = null;
+        post('opened');
+        const service = state.sessions.find(row => row.id === target.session);
+        const available = sessions.some(row => row.id === target.session);
+        if (service && available && matchesFamily(target) && await showArrival(service, request)) {
+          if (!current()) return;
+          nearby.scrollIntoView({ block: 'start' });
+        } else if (current()) {
+          locationStatus.textContent = 'This reminder is no longer available. Check the current services below.';
+        }
+      }
+      if (!current()) return;
+      post('sync', { owner: userId, organization, sessions });
+      arrivalStatus.textContent = sessions.length
+        ? 'Reminders cover scheduled services for the next 14 days. Open the app to refresh them.'
+        : 'No upcoming reminders. Open the app when services are scheduled.';
+    } catch (error) {
+      if (!current()) return;
+      if (error?.code === '42501') resetArrival();
+      arrivalButton.disabled = false;
+      arrivalStatus.textContent = 'Could not refresh reminders. Try again when connected.';
+    }
+  }
+
+  arrivalButton.addEventListener('click', () => {
+    if (registration) return resetArrival();
+    arrivalButton.disabled = true;
+    arrivalStatus.textContent = 'Checking permissions…';
+    post('enable');
+  });
+
+  window.addEventListener('message', event => {
+    if (event.source || event.data !== 'kids-arrival-1' || event.ports.length !== 1 || phone) return;
+    phone = event.ports[0];
+    phone.onmessage = message => {
+      const result = JSON.parse(message.data);
+      if (result.type === 'ready') {
+        registration = result.owner ? result : null;
+        openAlert = result.tap;
+        if (!userId && !signIn.hidden) resetArrival();
+        else void prepareArrival();
+      } else if (result.type === 'permitted') {
+        enabling = true;
+        void prepareArrival();
+      } else if (result.type === 'on') {
+        enabling = false;
+        registration = result;
+        arrivalButton.disabled = false;
+        arrivalButton.textContent = 'Turn off arrival alerts';
+      } else if (result.type === 'off' || result.type === 'error') {
+        enabling = false;
+        registration = null;
+        arrivalButton.disabled = false;
+        arrivalButton.textContent = 'Turn on arrival alerts';
+        arrivalStatus.textContent = result.detail || 'Arrival alerts are off.';
+      }
+    };
+    post('connect');
+  });
 
   async function enablePreviouslyGrantedLocation(request) {
     if (locationEnabled) {
@@ -745,6 +860,7 @@
   }
 
   tenantSelect.addEventListener('change', () => {
+    resetArrival();
     tenant = tenantSelect.value || null;
     updateFamilyHubLink();
     history.replaceState(null, '', location.pathname + (tenant ? '?' + new URLSearchParams({ organization: tenant }) : ''));
@@ -753,6 +869,7 @@
   refreshButton.addEventListener('click', () => void load());
   locationButton.addEventListener('click', () => void checkLocation({ interaction: true, refreshSessions: true }));
   signOut.addEventListener('click', async () => {
+    resetArrival();
     signingOut = true;
     clearPrivateContent();
     signOut.disabled = true;
@@ -770,6 +887,7 @@
   });
   auth?.client.auth.onAuthStateChange((event, session) => {
     if (signingOut || (event !== 'SIGNED_OUT' && (session?.user?.id ?? null) === userId)) return;
+    resetArrival();
     userId = null;
     clearPrivateContent();
     setTimeout(load, 0);
