@@ -50,13 +50,17 @@ The preview branch also passed an end-to-end check on disposable PostgreSQL, GoT
 From the repository root, install the backend-test dependencies as above, then run the following commands with Playwright Chromium installed or set `TEST_CHROMIUM_BIN` to a local Chromium executable.
 
 ```sh
-CONTEXT=deploy-preview node tools/site-build/build.mjs
+CONTEXT=deploy-preview NETLIFY=true HEAD=codex/gp-partner-proof-20261216 \
+  DEPLOY_PRIME_URL=https://deploy-preview-242--championlifechurch.netlify.app \
+  node tools/site-build/build.mjs
 node tools/backend-tests/partner-platform.browser.mjs
 node tools/backend-tests/partner-access.browser.mjs
 ```
 
 The first browser check uses synthetic RPC responses and exercises the shared lesson templates, including Netlify’s clean links. The second connects the actual Family Hub and Partner scripts to migrated in-memory PostgreSQL. Each test identity has four reviewed links and receives a Partner tag in one organization. The same session must lose access after revocation and a token refresh. The test checks both the tenant selected in Family Hub and direct course URLs. Set `EVIDENCE_DIR` to retain screenshots.
 
-By default the browser checks use local build files. With `PARTNER_PREVIEW_ORIGIN` set to a Champion Life Netlify Deploy Preview origin, the second check loads those assets and still uses disposable local PostgreSQL and synthetic Auth. It never signs in to a hosted tenant or provisions a real user.
+By default the browser checks use local build files. Set `PARTNER_PREVIEW_ORIGIN=https://deploy-preview-242--championlifechurch.netlify.app` to load the deployed pages. The Partner workflow checks the page revision and compares scripts, styles and the logo with the PR commit before and after the tests. Access checks use disposable local PostgreSQL and synthetic Auth. The tests never sign in to a hosted tenant or provision a real user.
 
-The two public preview sites use the [approved blue and silver palette](https://github.com/eaglevisiondigital/eaglevisiondigital/pull/6), with black text on white. Only LOCKLIEL receives the repository's LOCKLIEL mark. The two extra Partner test fixtures use the [Champion Life gold](../assets/css/styles-base-20260915.css) and [Dustin Courageous red](https://github.com/eaglevisiondigital/dustincourageous/blob/8ad84a1/assets/css/styles.css). The fourth fixture does not provision a Dustin Courageous site or assign access outside the test.
+Remnant Nation uses `#784434` and LOCKLIEL uses `#34564b`. Only LOCKLIEL receives the repository's LOCKLIEL mark. The test measures the sign-in border, Partner header and selected tab with both test database rows deliberately set to the old blue. The two extra Partner test fixtures use the [Champion Life gold](../assets/css/styles-base-20260915.css) and [Dustin Courageous red](https://github.com/eaglevisiondigital/dustincourageous/blob/8ad84a1/assets/css/styles.css).
+
+Only the exact #242 Netlify build and local tenant build add `data-partner-preview` to the relevant pages. The attribute carries the validated colors. It enables clean lesson links, tenant-specific navigation, Watch sharing and membership rechecks on those pages. Access still comes from the signed-in user's memberships. The production build omits this attribute, both tenant entry pages, the sign-in branding script and intake. Run `node tools/backend-tests/site-build.test.mjs` to check production defaults and rejected preview combinations.

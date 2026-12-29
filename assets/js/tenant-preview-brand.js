@@ -9,6 +9,9 @@
   const shared = /^\/(?:tenant-intake|staff-people)(?:\.html)?$/.test(next.pathname);
   if (!route && !shared) return;
 
+  const accents = JSON.parse(document.documentElement.dataset.partnerPreview || '{}');
+  const accent = shared ? '#007bff' : accents[route[1]];
+  if (!accent) return;
   const name = shared ? 'Global Propel' : route[1] === 'lockliel' ? 'LOCKLIEL' : 'Remnant Nation';
   const logo = document.getElementById('sign-in-logo');
   const header = document.querySelector('.sign-in-header');
@@ -26,7 +29,7 @@
   }
   header.style.backgroundColor = '#fff';
   header.style.color = '#000';
-  document.body.style.setProperty('--sign-in-accent', '#007bff');
+  document.body.style.setProperty('--sign-in-accent', accent);
   document.body.style.setProperty('--sign-in-background', '#f4f7fb');
   document.title = 'Sign in | ' + name;
 })();

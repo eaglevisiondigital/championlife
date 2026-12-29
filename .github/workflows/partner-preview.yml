@@ -6,10 +6,15 @@ on:
     paths:
       - '.github/workflows/partner-preview.yml'
       - 'assets/js/partner-*.js'
+      - 'assets/js/tenant-partner-entry.js'
+      - 'assets/js/tenant-preview-brand.js'
+      - 'assets/js/tenant-account-routing.js'
       - 'assets/css/partner-platform.css'
       - 'config/platform/tenant-preview-sites.json'
       - 'tools/backend-tests/partner-*.browser.mjs'
+      - 'tools/site-build/build.mjs'
       - 'partner-platform.html'
+      - 'family-hub.html'
 
 permissions:
   contents: read
@@ -20,7 +25,10 @@ concurrency:
 
 jobs:
   browser:
-    if: github.event.pull_request.head.repo.full_name == github.repository
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.number == 242 &&
+      github.event.pull_request.head.ref == 'codex/gp-partner-proof-20261216'
     runs-on: ubuntu-latest
     timeout-minutes: 12
     env:
@@ -43,7 +51,9 @@ jobs:
           set -euo pipefail
           check_assets() {
             local asset
-            for asset in assets/js/{partner-platform,partner-platform-navigation,partner-courses}.js assets/css/partner-platform.css assets/images/lockliel-powered-logo.webp; do
+            curl --proto '=https' -fsS --max-time 15 "$PARTNER_PREVIEW_ORIGIN/partner-platform?revision=$HEAD_SHA" -o "$RUNNER_TEMP/partner-page" || return 1
+            grep -Fq "data-partner-revision=\"$HEAD_SHA\"" "$RUNNER_TEMP/partner-page" || return 1
+            for asset in assets/js/{partner-platform,partner-platform-navigation,partner-courses,tenant-account-routing,tenant-partner-entry,tenant-preview-brand}.js assets/css/partner-platform.css assets/images/lockliel-powered-logo.webp; do
               curl --proto '=https' -fsS --max-time 15 "$PARTNER_PREVIEW_ORIGIN/$asset?revision=$HEAD_SHA" -o "$RUNNER_TEMP/partner-asset" || return 1
               cmp "$asset" "$RUNNER_TEMP/partner-asset" || return 1
             done
@@ -56,6 +66,7 @@ jobs:
           done
           export EVIDENCE_DIR="$RUNNER_TEMP/partner-evidence"
           mkdir -p "$EVIDENCE_DIR"
+          echo "$PARTNER_PREVIEW_ORIGIN $HEAD_SHA" > "$EVIDENCE_DIR/preview.txt"
           node tools/backend-tests/partner-access.browser.mjs | tee "$EVIDENCE_DIR/access.txt"
           node tools/backend-tests/partner-platform.browser.mjs | tee "$EVIDENCE_DIR/courses.txt"
           check_assets

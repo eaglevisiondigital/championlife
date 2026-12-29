@@ -169,7 +169,7 @@ try {
       assert.equal(logo.headers()['content-type'], 'image/webp');
     }
     const accent = await defaultPage.locator('.tenant-site-nav [aria-current]').evaluate(el => getComputedStyle(el).borderBottomColor);
-    assert.equal(accent, 'rgb(0, 123, 255)');
+    assert.equal(accent, own.slug === 'remnant-nation' ? 'rgb(120, 68, 52)' : 'rgb(52, 86, 75)');
     const trim = await defaultPage.locator('.tenant-site-header').evaluate(el => getComputedStyle(el).borderBottomColor);
     assert.equal(trim, 'rgb(168, 169, 173)');
     await go(defaultPage, `${origin}${own.route}watch.html`);

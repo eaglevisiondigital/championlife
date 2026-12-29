@@ -69,10 +69,11 @@ try {
     await page.locator('#open-password-sign-in').waitFor();
     const label = slug === 'lockliel' ? 'LOCKLIEL' : 'Remnant Nation';
     await page.locator('.sign-in-header').getByText(label, { exact: true }).waitFor();
-    if (slug === 'lockliel') {
-      await page.locator('#sign-in-logo').evaluate(img => img.decode());
-      await page.screenshot({ path: join(dir, '01-scoped-login.png'), fullPage: true });
-    }
+    if (slug === 'lockliel') await page.locator('#sign-in-logo').evaluate(img => img.decode());
+    const border = await page.locator('.account-sign-in').evaluate(el => getComputedStyle(el).borderTopColor);
+    assert.equal(border, slug === 'lockliel' ? 'rgb(52, 86, 75)' : 'rgb(120, 68, 52)');
+    console.log('PASS', label, 'hosted sign-in border', border);
+    await page.screenshot({ path: join(dir, slug + '-login.png'), fullPage: true });
     const login = new URL(page.url());
     assert.equal(login.origin, origin);
     assert.equal(login.pathname, '/account/champion-life/sign-in');

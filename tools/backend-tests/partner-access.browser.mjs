@@ -1,5 +1,5 @@
 // The only database is in-memory PostgreSQL. Auth identities are synthetic.
-// Build first with CONTEXT=deploy-preview node tools/site-build/build.mjs.
+// Build first with the isolated PR #242 deployment settings (see site-build.test.mjs).
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -12,8 +12,8 @@ import { nmiMigrationOrder } from './migration-order.mjs';
 const root = new URL('../../', import.meta.url);
 const read = file => readFileSync(new URL(file, root), 'utf8');
 const preview = process.env.PARTNER_PREVIEW_ORIGIN;
-if (preview && !/^https:\/\/deploy-preview-\d+--championlifechurch\.netlify\.app$/.test(preview)) {
-  throw Error('Use only an isolated Champion Life deploy preview');
+if (preview && preview !== 'https://deploy-preview-242--championlifechurch.netlify.app') {
+  throw Error('Use only the isolated Partner Platform deploy preview');
 }
 const origin = preview || 'http://127.0.0.1:4177';
 const evidence = process.env.EVIDENCE_DIR;
@@ -28,6 +28,31 @@ const tenants = [
   { slug: 'dustin-courageous', name: 'Dustin Courageous', kind: 'ministry', brandColor: '#c81e1e' },
 ].map(site => ({ ...site, actor: randomUUID() }));
 const admin = randomUUID();
+// Independent of both the database seed and the colors published in the HTML.
+const expectedAccents = { 'remnant-nation': '#784434', lockliel: '#34564b' };
+for (const [slug, hex] of Object.entries(expectedAccents)) {
+  assert.equal(tenants.find(t => t.slug === slug)?.brandColor, hex);
+}
+
+async function verifyBuild(page) {
+  assert.equal(new URL(page.url()).origin, origin);
+  const html = page.locator('html');
+  assert.deepEqual(JSON.parse(await html.getAttribute('data-partner-preview')), expectedAccents);
+  if (preview && process.env.HEAD_SHA) {
+    assert.equal(await html.getAttribute('data-partner-revision'), process.env.HEAD_SHA);
+  }
+}
+
+async function verifyBorder(locator, edge, hex) {
+  await locator.waitFor({ state: 'visible' });
+  const color = await locator.evaluate((el, edge) => {
+    const style = getComputedStyle(el);
+    if (parseFloat(style[edge + 'Width']) > 0) return style[edge + 'Color'];
+  }, edge);
+  const rgb = hex.slice(1).match(/../g).map(pair => parseInt(pair, 16));
+  assert.equal(color, 'rgb(' + rgb.join(', ') + ')', locator + ' ' + edge);
+  return color;
+}
 
 async function readOnly(actor, sql, params = []) {
   return db.transaction(async tx => {
@@ -55,8 +80,10 @@ async function seed() {
     const row = async (sql, values) => (await db.query(sql, values)).rows[0].id;
     t.id = await row(`insert into public.organizations(slug,name,kind) values ($1,$2,$3)
         on conflict (slug) do update set name=excluded.name returning id`, [t.slug, t.name, t.kind]);
-    if (t.brandColor) await db.query(`insert into private.tenant_configurations(organization_id,brand_color,giving_label)
-        values ($1,$2,'Give')`, [t.id, t.brandColor]);
+    // Simulate stale data for both brands so only the deployed preview map can correct it.
+    const storedColor = expectedAccents[t.slug] ? '#007bff' : t.brandColor;
+    if (storedColor) await db.query(`insert into private.tenant_configurations(organization_id,brand_color,giving_label)
+        values ($1,$2,'Give')`, [t.id, storedColor]);
     await db.query(`insert into public.organization_staff_directory(organization_id,user_id,display_name)
         values ($1,$2,'Test Manager')`, [t.id, admin]);
     await db.query(`insert into public.organization_staff_permissions(organization_id,user_id,permission)
@@ -108,7 +135,7 @@ async function rpc(actor, name, args) {
 }
 
 function fixture(actor) {
-  const session = { user: { id: actor } };
+  const session = actor ? { user: { id: actor } } : null;
   window.ChampionLifeAuth = {
     getSession: async () => session,
     client: {
@@ -120,22 +147,27 @@ function fixture(actor) {
 
 async function check(browser, t) {
   const context = await browser.newContext({ serviceWorkers: 'block', viewport: { width: 390, height: 844 } });
-  await context.exposeFunction('testPartnerRpc', (name, args) => rpc(t.actor, name, args));
+  const accent = expectedAccents[t.slug];
+  let actor = accent ? null : t.actor;
+  await context.exposeFunction('testPartnerRpc', (name, args) => rpc(actor, name, args));
   await context.route('**/*', async route => {
     const req = route.request();
     const { origin: target, pathname } = new URL(req.url());
     if (req.method() !== 'GET' || target !== origin || pathname.startsWith('/.netlify/')) return route.abort();
     if (pathname === '/assets/js/champion-life-auth.js') {
-      return route.fulfill({ contentType: 'application/javascript', body: '(' + fixture + ')(' + JSON.stringify(t.actor) + ');' });
+      return route.fulfill({ contentType: 'application/javascript', body: '(' + fixture + ')(' + JSON.stringify(actor) + ');' });
     }
     if (pathname === '/assets/js/supabase-config.js') return route.fulfill({ contentType: 'application/javascript', body: '' });
     if (preview) return route.continue();
-    return route.fulfill({ path: new URL('dist' + pathname, root).pathname });
+    const file = pathname === '/account/champion-life/sign-in' ? '/tenant-account-sign-in.html' : pathname;
+    return route.fulfill({ path: new URL('dist' + file, root).pathname });
   });
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
   const partner = origin + '/partner-platform.html';
+  const entry = '/tenants/' + t.slug + '/partner-platform.html';
+  const header = page.locator('.partner-header');
   const menu = page.locator('[data-partner-navigation] a');
   const unavailable = page.getByRole('heading', { name: 'Page unavailable' });
   const course = page.getByRole('heading', { name: t.name + ' proof course' });
@@ -143,8 +175,32 @@ async function check(browser, t) {
   const capture = async state => {
     if (evidence) await page.screenshot({ path: join(evidence, t.slug + '-' + state + '.png') });
   };
+  const checkView = async view => {
+    await verifyBuild(page);
+    const params = new URL(page.url()).searchParams;
+    assert.equal(params.get('organization'), t.id);
+    assert.equal(params.get('view') ?? 'courses', view);
+    assert.equal(await header.getAttribute('data-tenant-slug'), t.slug);
+    const top = await verifyBorder(header, 'borderTop', accent);
+    const underline = await verifyBorder(header.locator('nav [aria-current="page"]'), 'borderBottom', accent);
+    console.log('PASS', t.name, view, accent, 'header', top, 'active tab', underline, page.url());
+  };
   try {
+    if (accent) {
+      await page.goto(origin + entry, { waitUntil: 'commit' });
+      await page.locator('.sign-in-header').getByText(t.name, { exact: true }).waitFor();
+      await page.locator('#open-password-sign-in').waitFor();
+      await verifyBuild(page);
+      const signIn = new URL(page.url());
+      assert.equal(signIn.pathname, '/account/champion-life/sign-in');
+      assert.equal(signIn.searchParams.get('next')?.replace(/\.html$/, ''), entry.replace(/\.html$/, ''));
+      const color = await verifyBorder(page.locator('.account-sign-in'), 'borderTop', accent);
+      await capture('sign-in');
+      console.log('PASS', t.name, 'scoped sign-in', accent, color, page.url());
+      actor = t.actor; // Subsequent pages use a synthetic identity. No form is submitted.
+    }
     await goto(origin + '/family-hub.html?organization=' + t.slug);
+    await verifyBuild(page);
     await page.locator('#family-status').filter({ hasNotText: 'Checking your account' }).waitFor();
     assert.equal(await menu.count(), 0);
     await goto(partner);
@@ -160,12 +216,11 @@ async function check(browser, t) {
     assert.equal(await page.title(), t.name + ' · Partner Platform');
     assert.equal(await page.locator('main').evaluate(el => getComputedStyle(el).getPropertyValue('--tenant-accent').trim()),
       t.brandColor || '#526e87');
-    const header = page.locator('.partner-header');
     assert.equal(await header.getAttribute('data-tenant-slug'), t.slug);
     const marker = await page.locator('.partner-tenant').evaluate(el => getComputedStyle(el, '::before').backgroundImage);
     assert.equal(marker.includes('lockliel-powered-logo.webp'), t.slug === 'lockliel');
-    if (t.slug === 'remnant-nation' || t.slug === 'lockliel') {
-      assert.equal(t.brandColor, '#007bff');
+    if (accent) {
+      await checkView('courses');
       const colors = await header.evaluate(el => {
         const style = getComputedStyle(el);
         return [style.color, style.backgroundColor, style.borderBottomColor];
@@ -178,7 +233,32 @@ async function check(browser, t) {
     for (const href of links) assert.equal(new URL(href).searchParams.get('organization'), t.id);
     await capture('tagged');
     const visible = await page.locator('body').innerText();
-    assert.deepEqual((await rpc(t.actor, 'partner_platform_context')).data.map(org => org.id), [t.id]);
+    const { data: memberships } = await rpc(t.actor, 'partner_platform_context');
+    assert.deepEqual(memberships.map(org => org.id), [t.id]);
+    if (accent) {
+      assert.equal(memberships[0].accent, '#007bff');
+      await page.goto(origin + entry, { waitUntil: 'commit' });
+      await course.waitFor();
+      assert.equal(new URL(page.url()).searchParams.get('organization'), t.id);
+      await header.getByRole('link', { name: 'Watch Live' }).click();
+      await page.locator('#worship-workspace').waitFor();
+      await checkView('watch');
+      await capture('watch');
+      // Intercept the share intent in memory. Never open a share dialog or write to a clipboard.
+      await page.evaluate(() => Object.defineProperty(navigator, 'share', {
+        value: async ({ url }) => { window.sharedURL = url; },
+      }));
+      await page.locator('#share').click();
+      const shared = new URL(await page.evaluate(() => window.sharedURL));
+      assert.equal(shared.origin, origin);
+      assert.equal(shared.pathname, '/partner-platform.html');
+      assert.equal(shared.searchParams.get('view'), 'watch');
+      assert.equal(shared.searchParams.get('organization'), t.id);
+      await header.getByRole('link', { name: 'Give', exact: true }).click();
+      await page.getByText('Online giving is unavailable for this organization.').waitFor();
+      await checkView('giving');
+      await capture('giving');
+    }
     for (const foreign of tenants.filter(other => other !== t)) {
       assert(!visible.includes(foreign.name));
       assert.deepEqual((await rpc(t.actor, 'partner_course_catalog', { p_org: foreign.id })).data, []);
@@ -188,6 +268,10 @@ async function check(browser, t) {
       await goto(partner + '?organization=' + foreign.id);
       await unavailable.waitFor();
       assert.equal(await page.locator('.partner-tenant, .partner-section').count(), 0);
+      if (expectedAccents[foreign.slug]) {
+        await goto(origin + '/tenants/' + foreign.slug + '/partner-platform.html');
+        await unavailable.waitFor();
+      }
     }
     console.log('PASS', t.name, 'untagged → tagged, identity, color, mobile layout and three foreign denials');
     await goto(partner + '?organization=' + t.id);
@@ -201,8 +285,15 @@ async function check(browser, t) {
     await grant(t, true);
     await page.reload();
     await course.waitFor();
+    await grant(t, false);
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await unavailable.waitFor({ timeout: 8000 });
+    assert.equal(await course.count(), 0);
+    await grant(t, true);
+    await page.reload();
+    await course.waitFor();
     assert.deepEqual(errors, []);
-    console.log('PASS', t.name, 'revocation at session refresh, same-account restoration');
+    console.log('PASS', t.name, 'revocation at token refresh and tab return, same-account restoration');
   } finally {
     await context.close();
   }

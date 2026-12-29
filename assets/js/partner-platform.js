@@ -2,6 +2,8 @@ const main = document.querySelector('#account-workspace');
 const auth = window.ChampionLifeAuth;
 const access = window.PartnerPlatformAccess;
 const views = { courses: 'Courses', watch: 'Watch Live', giving: 'Give' };
+// The preview map only styles an organization returned by the access RPC.
+const previewAccents = JSON.parse(document.documentElement.dataset.partnerPreview || 'null');
 let activeRequest;
 let activeUser;
 let activeOrganization;
@@ -33,11 +35,12 @@ function chooseOrganization(organizations, view) {
 
 function renderWorkspace(organization, view, multiple) {
   document.title = `${organization.name} · Partner Platform`;
-  if (/^#[0-9a-f]{6}$/i.test(organization.accent || '')) {
-    main.style.setProperty('--tenant-accent', organization.accent);
+  const accent = previewAccents?.[organization.slug] ?? organization.accent;
+  if (/^#[0-9a-f]{6}$/i.test(accent || '')) {
+    main.style.setProperty('--tenant-accent', accent);
   }
   const nav = element('nav', '', { 'aria-label': 'Partner Platform' });
-  const orgId = organization.id;
+  const orgId = multiple || previewAccents ? organization.id : '';
   for (const [key, label] of Object.entries(views)) {
     const linkLabel = key === 'giving' ? organization.giving?.label || label : label;
     const link = element('a', linkLabel, { href: access.url(key, orgId) });
@@ -45,7 +48,7 @@ function renderWorkspace(organization, view, multiple) {
     nav.append(link);
   }
   const header = element('header', '', { class: 'partner-header' });
-  header.dataset.tenantSlug = organization.slug;
+  if (previewAccents) header.dataset.tenantSlug = organization.slug;
   const account = element('div', '', { class: 'partner-account' });
   account.append(element('p', organization.name, { class: 'partner-tenant' }));
   const signOut = element('button', 'Sign out', { type: 'button' });
@@ -95,14 +98,15 @@ async function update() {
     if (orgId === null && organizations.length > 1) return chooseOrganization(organizations, view);
     const organization = orgId === null ? organizations[0] : organizations.find(org => org.id === orgId);
     if (!organization) return unavailable();
-    activeOrganization = organization.id;
+    if (previewAccents) activeOrganization = organization.id;
     section = renderWorkspace(organization, view, organizations.length > 1);
     if (view === 'giving') {
       renderGiving(section, organization.giving);
     } else if (view === 'watch') {
       const { mountPartnerWatch } = await import('/worship/watch.mjs');
+      const watchOrg = previewAccents ? organization.id : orgId;
       if (!signal.aborted) await mountPartnerWatch(section, organization, {
-        shareURL: access.url('watch', organization.id), givingURL: organization.giving ? access.url('giving', organization.id) : '', signal
+        shareURL: access.url('watch', watchOrg), givingURL: organization.giving ? access.url('giving', watchOrg) : '', signal
       });
     } else {
       const { mountPartnerCourses } = await import('/assets/js/partner-courses.js');
@@ -138,13 +142,13 @@ auth?.client.auth.onAuthStateChange((event, session) => {
     activeRequest?.abort();
     main.replaceChildren(element('p', 'Checking access…', { role: 'status' }));
     setTimeout(update, 0);
-  } else if (event === 'TOKEN_REFRESHED' || event === 'SIGNED_IN') {
+  } else if (previewAccents && (event === 'TOKEN_REFRESHED' || event === 'SIGNED_IN')) {
     setTimeout(recheck, 0);
   } else if (event === 'USER_UPDATED') {
     setTimeout(update, 0);
   }
 });
-document.addEventListener('visibilitychange', () => { if (!document.hidden) void recheck(); });
+if (previewAccents) document.addEventListener('visibilitychange', () => { if (!document.hidden) void recheck(); });
 window.addEventListener('pagehide', () => {
   activeRequest?.abort();
   unavailable();

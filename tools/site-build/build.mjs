@@ -173,6 +173,16 @@ function classroomPreviewLogin(page) {
   }`);
 }
 
+// Only the isolated Partner builds supply this marker. Both slugs and hex
+// colors have already passed readTenantPreviewSites' strict validation.
+function partnerPreviewPage(page, sites, revision) {
+  const accents = Object.fromEntries([...sites].map(([slug, site]) => [slug, site.brandColor]));
+  const marker = ` data-partner-preview='${JSON.stringify(accents)}'`;
+  const commit = /^[a-f0-9]{40}$/.test(revision) ? ` data-partner-revision="${revision}"` : '';
+  if (!page.includes('<html lang="en">')) throw Error('Missing Partner preview page root');
+  return page.replace('<html lang="en">', `<html lang="en"${marker}${commit}>`);
+}
+
 export async function buildSite({ root = repository, env = process.env } = {}) {
   const context = env.CONTEXT || '';
   const tenantPreview = context === tenantPreviewContext;
@@ -298,9 +308,11 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
       await writeFile(destination, classroomPreviewLogin(await readFile(path.join(root, file), 'utf8')));
     }
     else if(nmi&&file==='assets/js/nmi-config.js')await writeFile(destination,'// Isolated sandbox public key only; never a REST credential.\nwindow.CHAMPION_NMI_SANDBOX = '+JSON.stringify(nmi)+';\n');
-    else if ((tenantPreview || intakePreview) && file === 'tenant-account-sign-in.html') {
-      const page = await readFile(path.join(root, file), 'utf8');
-      await writeFile(destination, page.replace('</body>', '<script src="/assets/js/tenant-preview-brand.js"></script>\n</body>'));
+    else if (sites && ['partner-platform.html', 'family-hub.html', 'tenant-account-sign-in.html'].includes(file)) {
+      const page = partnerPreviewPage(await readFile(path.join(root, file), 'utf8'), sites, intakePreview && env.COMMIT_REF);
+      await writeFile(destination, file === 'tenant-account-sign-in.html'
+        ? page.replace('</body>', '<script src="/assets/js/tenant-preview-brand.js"></script>\n</body>')
+        : page);
     }
     else if (tenantPreview && file === 'staff-people.html') {
       // Serve Teams is not in the loopback preview.

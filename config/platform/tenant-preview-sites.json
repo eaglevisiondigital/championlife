@@ -3,7 +3,7 @@
     "slug": "remnant-nation",
     "name": "Remnant Nation",
     "kind": "church",
-    "brandColor": "#007bff",
+    "brandColor": "#784434",
     "givingLabel": "Remnant Nation Quick Giving",
     "courseSlugs": ["discipleship-foundations"],
     "watch": {
@@ -24,7 +24,7 @@
     "slug": "lockliel",
     "name": "LOCKLIEL",
     "kind": "ministry",
-    "brandColor": "#007bff",
+    "brandColor": "#34564b",
     "givingLabel": "LOCKLIEL Quick Giving",
     "courseSlugs": ["discipleship-foundations"],
     "watch": {
