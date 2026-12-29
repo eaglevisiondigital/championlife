@@ -121,7 +121,10 @@ const december16ServiceNotesBlob='3490186c845300ae12c34659e6445ce5d8748d7f';
 export const memberCourseBase='da9d46a18a078ca7eddf20774f3431be972ef322';
 export const memberCourseBlobs=Object.freeze({
  'my-discipleship.html':'9bcfccda237368e95978096b02686bf73cf53c62',
- 'getting-a-grip.html':'80dcb3d92a9f36d124abee88fefb42e46acbca61',
+ 'getting-a-grip.html':'a9ad7fe9cad8aa9a661e16bab751ce8cc5ea33a4',
+ 'getting-a-grip-12.html':'6fef81369102b0a6ba095f7e53a0f0d184c3911a',
+ 'getting-a-grip-13.html':'a4a7fee9ffb08cfe072f78bcad14d4eabd35fdfd',
+ 'netlify-forms.html':'cc09a2dc153e1b171a8a4425d6744ace223084da',
  'dream-track.html':'2ec90997d6110fb0216a0b2b94a5049dcf56bd06',
  'dream-track-access.html':'c2eb686dd9d0b3b16cc7a527b92c011b7716f4fb',
  'dream-track-1.html':'32f09cc35ee01b1697697613cb8a8df5ebed9c1d',
