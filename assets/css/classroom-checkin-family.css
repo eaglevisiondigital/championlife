@@ -272,3 +272,19 @@
   display: flex;
   gap: .35rem;
 }
+
+.family-lessons {
+  border-top: 1px solid var(--family-border);
+  margin-top: 1.25rem;
+  padding-block: 1rem .25rem;
+}
+.family-lessons section { margin-top: .75rem; }
+.family-lessons section > span { display: inline-block; margin: .25rem .75rem; }
+.family-lessons article { margin-top: .75rem; }
+.family-lessons article p { margin-block: .45rem; }
+.family-lessons button { margin: .25rem .35rem .25rem 0; }
+.family-lessons [role=status]:empty { display: none; }
+.lesson-preview { border-top: 1px solid var(--family-border); margin-top: .75rem; padding-top: .55rem; }
+.lesson-preview pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
+.lesson-preview img, .lesson-preview object { display: block; width: 100%; margin-top: .55rem; }
+.lesson-preview object { height: 65vh; }

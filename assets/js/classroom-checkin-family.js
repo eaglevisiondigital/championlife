@@ -31,6 +31,7 @@
     checked_out: 'Checked out', no_show: 'No-show'
   };
   const pendingCheckIns = new Set();
+  const lessonCleanup = new Set();
   const earthRadiusMiles = 3958.7613;
   const organizationFromUrl = new URLSearchParams(location.search).get('organization');
   let tenant = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(organizationFromUrl || '') ? organizationFromUrl.toLowerCase() : null;
@@ -93,6 +94,8 @@
   function clearPrivateContent() {
     generation++;
     state = null;
+    for (const cleanup of lessonCleanup) cleanup();
+    lessonCleanup.clear();
     households.replaceChildren();
     receiptList.replaceChildren();
     pickupHistory.replaceChildren();
@@ -524,6 +527,138 @@
     }
   }
 
+  // Each click reads the current file under the parent's current household permissions.
+  function classroomLessons(household) {
+    const assigned = new Map();
+    for (const child of household.participants) {
+      if (child.relationship !== 'child') continue;
+      for (const room of child.rooms || []) {
+        if (!assigned.has(room.id)) assigned.set(room.id, { ...room, children: [] });
+        assigned.get(room.id).children.push(child.first_name);
+      }
+    }
+    const lessons = element('section', null, 'family-lessons');
+    lessons.append(element('h3', 'Classroom lessons'));
+    if (!assigned.size) lessons.append(element('p', 'Lessons appear here when a child has an assigned classroom.'));
+    for (const room of assigned.values()) lessons.append(lessonRoom(household.id, room));
+    return lessons;
+  }
+
+  function lessonRoom(home, room) {
+    const panel = element('section');
+    const toggle = element('button', 'Lessons for ' + room.name);
+    toggle.type = 'button';
+    toggle.setAttribute('aria-expanded', 'false');
+    const content = element('div');
+    content.hidden = true;
+    const status = element('p');
+    status.setAttribute('role', 'status');
+    const list = element('div');
+    content.append(status, list);
+    panel.append(toggle, element('span', room.children.join(', ')), content);
+    const base = { p_organization: tenant, p_household: home, p_room: room.id };
+    const owner = userId;
+    const request = generation;
+    let revision = 0;
+    let previewUrl;
+    const clearPreview = () => {
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+      previewUrl = null;
+      for (const node of list.querySelectorAll('.lesson-preview')) node.remove();
+    };
+    lessonCleanup.add(clearPreview);
+
+    async function readLesson(row, download = false) {
+      const current = ++revision;
+      const active = () => current === revision && request === generation && !signingOut &&
+        !pageHidden && panel.isConnected && userId === owner;
+      status.textContent = 'Loading…';
+      clearPreview();
+      try {
+        const { data, error } = await auth.client.rpc('classroom_checkin_parent_lessons',
+          row ? { ...base, p_service_date: row.day } : base);
+        const session = await auth.getSession();
+        if (!active() || session?.user?.id !== owner) return;
+        if (error || !data) throw error;
+        status.textContent = '';
+        if (!row) {
+          if (!data.length) status.textContent = 'No lessons have been posted for this classroom yet.';
+          for (const item of data) list.append(lessonEntry(item));
+          return;
+        }
+        const bytes = Uint8Array.from(atob(data.contents), c => c.charCodeAt(0));
+        if (download) {
+          const link = element('a');
+          link.download = data.filename;
+          link.href = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
+          link.click();
+          setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+          return;
+        }
+        const preview = element('div', null, 'lesson-preview');
+        preview.tabIndex = -1;
+        const close = element('button', 'Close lesson');
+        close.type = 'button';
+        close.addEventListener('click', () => { clearPreview(); row.view.focus(); });
+        preview.append(close);
+        // Never interpret an uploaded document as an HTML page or send it to an outside viewer.
+        if (/\.(txt|md)$/i.test(data.filename)) {
+          preview.append(element('pre', new TextDecoder().decode(bytes)));
+        } else {
+          const starts = (...prefix) => prefix.every((byte, index) => bytes[index] === byte);
+          const type = starts(37, 80, 68, 70, 45) ? 'application/pdf' :
+            starts(137,80,78,71,13,10,26,10) ? 'image/png' : starts(255,216,255) ? 'image/jpeg' : '';
+          if (type) {
+            const pdf = type === 'application/pdf';
+            const viewer = element(pdf ? 'object' : 'img');
+            previewUrl = URL.createObjectURL(new Blob([bytes], { type }));
+            if (pdf) {
+              viewer.type = type;
+              viewer.data = previewUrl;
+              viewer.setAttribute('aria-label', data.filename);
+              viewer.append(element('p', 'Download the PDF to open it on this device.'));
+            } else {
+              viewer.src = previewUrl;
+              viewer.alt = data.filename;
+            }
+            preview.append(viewer);
+          } else preview.append(element('p', 'Download this file to open it in a compatible app.'));
+        }
+        row.article.append(preview);
+        preview.focus();
+      } catch (error) {
+        if (!active()) return;
+        if (error?.code === '42501') {
+          list.replaceChildren();
+          status.textContent = 'This lesson is unavailable.';
+        } else status.textContent = 'Could not load the lesson. Please try again.';
+      }
+    }
+
+    function lessonEntry(item) {
+      const article = element('article', null, 'family-member');
+      const day = item.service_date;
+      const label = new Date(day + 'T00:00:00Z').toLocaleDateString(undefined, { dateStyle: 'full', timeZone: 'UTC' });
+      const view = element('button', 'View lesson');
+      const download = element('button', 'Download lesson');
+      view.type = download.type = 'button';
+      view.addEventListener('click', () => void readLesson({ day, article, view }));
+      download.addEventListener('click', () => void readLesson({ day, article, view }, true));
+      article.append(element('h4', label), element('p', item.filename), view, download);
+      return article;
+    }
+
+    toggle.addEventListener('click', () => {
+      revision++;
+      clearPreview();
+      list.replaceChildren();
+      content.hidden = !content.hidden;
+      toggle.setAttribute('aria-expanded', String(!content.hidden));
+      if (!content.hidden) void readLesson();
+    });
+    return panel;
+  }
+
   function formState() {
     const saved = new Map();
     for (const form of households.querySelectorAll('[data-household-id]')) {
@@ -550,6 +685,7 @@
       panel.append(element('h2', household.name));
       if (data.sessions.length) panel.append(checkinForm(household, data.sessions, saved.get(household.id), preferredSession));
       else panel.append(element('p', 'There are no check-in sessions open right now.'));
+      panel.append(classroomLessons(household));
       const editableParticipants = household.participants.filter(participant => participant.can_edit);
       if (editableParticipants.length) {
         const profiles = element('div');
