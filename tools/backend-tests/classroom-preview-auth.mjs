@@ -10,7 +10,7 @@ const fixtures = fileURLToPath(new URL('./fixtures/', import.meta.url));
 
 function address(user) {
   if (typeof user?.email !== 'string' ||
-      !/^classroom-preview-(?:admin|volunteer|parent|uncleared|ordinary|migration|foreign-admin)@example\.test$/.test(user.email)) {
+      !/^classroom-preview-(?:admin|volunteer|parent|event-parent|uncleared|ordinary|migration|foreign-admin)@example\.test$/.test(user.email)) {
     throw new Error('Use a synthetic Classroom account.');
   }
   return user.email;

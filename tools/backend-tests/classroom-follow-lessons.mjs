@@ -3,7 +3,8 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 
 export default async function lessonWalk({
-  open, staffPage, dbFixture, mark, shot, saveDownload, organization, rooms,
+  open, staffPage, parentPage, staff, dbFixture, mark, shot, saveDownload, organization, otherOrganization,
+  rooms, campuses, household, otherHousehold, people,
 }) {
   const button = (root, name) => root.getByRole('button', { name, exact: true });
   const field = (root, name) => root.getByLabel(name, { exact: true });
@@ -25,9 +26,9 @@ export default async function lessonWalk({
   ].join('\n'));
   const otherName = 'pre-k-' + sunday + '.txt';
   const otherBytes = Buffer.from('TEST lesson | Pre-K | Sunday ' + sunday + '\nShare a toy.');
-  const downloadFile = async (page, filename, expected) => {
+  const downloadFile = async (page, filename, expected, action = 'Download ' + filename) => {
     const pending = page.waitForEvent('download');
-    await button(page, 'Download ' + filename).click();
+    await button(page, action).click();
     const file = await pending;
     assert.equal(file.suggestedFilename(), filename);
     const received = await readFile(await file.path());
@@ -120,5 +121,80 @@ export default async function lessonWalk({
         await assert.rejects(request(action, { room_id: rooms.preK }), { code: '42501' });
       }
       await assert.rejects(request('upload', { filename: name, contents: bytes.toString('base64') }), { code: '42501' });
+    });
+
+  const elementary = { room_id: rooms.elementary, household_id: household, participant_id: people.child };
+  const preK = { room_id: rooms.preK, household_id: otherHousehold, participant_id: people.allergyC };
+  let parent;
+  let otherParent;
+  await mark('Parent lesson view and download',
+    'Avery and Dakota signed in separately. Avery saw only Elementary and Dakota saw only Pre-K. ' +
+    'Each parent opened the lesson for ' + sunday + ' and downloaded the exact file the administrator uploaded. ' +
+    'Elementary matched all ' + bytes.length + ' bytes and Pre-K matched all ' + otherBytes.length + ' bytes.', async () => {
+      // Give each child a real classroom assignment. Age eligibility alone does not grant file access.
+      for (const [roomName, assignment] of [['Elementary', elementary], ['Pre-K', preK]]) {
+        await staff('administrator', 'save_room', {
+          id: assignment.room_id, campus_id: campuses.main, name: roomName, assignment_only: true,
+          requires_background_check: assignment.room_id === rooms.elementary,
+        });
+        await staff('administrator', 'assign_participant_to_room', assignment);
+      }
+      const verify = async (account, roomName, filename, expected, excluded, key) => {
+        const page = await open(account, { signIn: parentPage });
+        await page.setViewportSize({ width: 390, height: 844 });
+        await button(page, 'Lessons for ' + roomName).click();
+        await button(page, 'View lesson').waitFor();
+        assert.deepEqual(await page.getByRole('button', { name: /^Lessons for / }).allTextContents(), ['Lessons for ' + roomName]);
+        assert.equal(await button(page, 'Upload file').count(), 0);
+        assert.equal(await button(page, 'Download lesson').count(), 1);
+        assert.equal(await page.getByText(excluded, { exact: false }).count(), 0);
+        await button(page, 'View lesson').click();
+        const preview = page.locator('pre');
+        await preview.waitFor();
+        assert.equal(await preview.textContent(), expected.toString());
+        const lessons = page.locator('.family-lessons');
+        assert((await lessons.innerText()).includes(filename));
+        await shot(lessons, 'parent-lesson-' + key);
+        const { file } = await downloadFile(page, filename, expected, 'Download lesson');
+        await saveDownload(file, 'parent-lesson-' + key + '.txt');
+        return page;
+      };
+      parent = await verify('parent', 'Elementary', name, bytes, otherName, 'elementary');
+      otherParent = await verify('eventGuardian', 'Pre-K', otherName, otherBytes, name, 'pre-k');
+    });
+
+  await mark('Parent lesson household and classroom checks',
+    'The signed-in Pre-K parent could neither list nor download Elementary lessons using either household. ' +
+    'The Elementary parent could not read Pre-K or another church. Removing the Elementary assignment ' +
+    'blocked a new download on the open page and removed the room after refresh.', async () => {
+      const denied = async (page, home, roomId, org = organization) => {
+        for (const date of [null, sunday]) {
+          const result = await page.evaluate(args =>
+            window.ChampionLifeAuth.client.rpc('classroom_checkin_parent_lessons', args), {
+              p_organization: org, p_household: home, p_room: roomId, p_service_date: date,
+            });
+          assert.equal(result.error?.code, '42501');
+          assert.equal(result.data, null);
+        }
+      };
+      await denied(otherParent, household, rooms.elementary);
+      await denied(otherParent, otherHousehold, rooms.elementary);
+      await denied(parent, household, rooms.preK);
+      await denied(parent, household, rooms.elementary, otherOrganization);
+      await staff('administrator', 'revoke_participant_from_room', elementary);
+      const downloads = [];
+      parent.on('download', file => downloads.push(file.suggestedFilename()));
+      await button(parent, 'Download lesson').click();
+      const unavailable = parent.getByText('This lesson is unavailable.', { exact: true });
+      await unavailable.waitFor();
+      assert.equal(await button(parent, 'Download lesson').count(), 0);
+      assert.equal(await parent.locator('pre').count(), 0);
+      await shot(parent.locator('.family-lessons'), 'parent-lesson-revoked');
+      await denied(parent, household, rooms.elementary);
+      assert.deepEqual(downloads, []);
+      await parent.reload();
+      await parent.getByRole('heading', { name: 'Migration Household', exact: true }).waitFor();
+      assert.equal(await button(parent, 'Lessons for Elementary').count(), 0);
+      assert.equal(await parent.locator('pre').count(), 0);
     });
 }

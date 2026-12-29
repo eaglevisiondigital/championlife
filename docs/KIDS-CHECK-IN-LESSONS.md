@@ -26,3 +26,17 @@ The [classroom application pack](https://github.com/eaglevisiondigital/championl
 ## How the draft checks access
 
 The [signed-in lesson walk](../tools/backend-tests/classroom-follow-lessons.mjs) uses synthetic accounts and two different files for the same Sunday. The administrator uploads both and downloads Pre-K to confirm that file exists. The Elementary teacher downloads and opens the Elementary file. The check compares every byte with the upload. It also checks that the teacher cannot see the Pre-K filename, open that classroom, read or download its file, or replace the Elementary lesson.
+
+## For parents in the draft
+
+Sign in and open **Classroom Check-In**. Under your household, find **Classroom lessons**. Choose the child's room, find the service date and select **View lesson** or **Download lesson**. Text, PNG and JPEG files open on the page. PDF display depends on the browser. Download other file types to open them in a compatible app.
+
+The [family page](../assets/js/classroom-checkin-family.js) and [parent lesson query](../supabase/migrations/20261229131700_classroom_parent_lessons.sql) use the same file the administrator uploaded. The query checks the signed-in adult's verified link, active household, access to the child and current assignment to an active classroom for every request. The child must belong to that household. An age match or a visit alone does not give access. The page lists lesson files by service date. Staff notes and other resource categories stay private.
+
+The test signs in two families with children assigned to different rooms. Each parent sees and downloads their own room's file. Requests naming the other room, another household or another church are denied. A new download also fails when staff revoke the assignment after the parent opens the page.
+
+## Remote evidence on December 29
+
+A read-only Supabase check on [Kids Preview TEST](https://supabase.com/dashboard/project/eoaewbocjejdiljemoht/database/migrations) found **classroom_teacher_resources** at version **20261209173102**. Its single stored SQL statement and the [repository migration dated 20261209130000](../supabase/migrations/20261209130000_classroom_teacher_resources.sql) have the same SHA-256 digest, `8b9311ecd9fab7d2e32920056d4980a6c5ced324b56661ccfc3801b54ac44354`. The three tables and both public and private teacher functions were present. The new parent function was absent there.
+
+The [project mapping](../config/platform/acceptance-targets.json) assigns Kids Preview to PR #218. PR #270 tests the hosted draft using a separate disposable database. The test does not apply migrations to either site. No current production migration status was verified. The [December 16 adoption note](../supabase/release/classroom/ADOPTION.md) describes an earlier comparison.
