@@ -3,6 +3,7 @@ export const organization = '7fd20a07-1839-40fb-a852-3a99dd2cbb10';
 export const form = '7fd20a07-1839-40fb-a852-3a99dd2cbb11';
 export const gateway = '7fd20a07-1839-40fb-a852-3a99dd2cbb1f';
 export const merchant = '1376550';
+export const queryBinding = 'GP_GIVING_1376550_QUERY_SECURITY_KEY';
 const payment = 'PAYMENTS_7FD20A07183940FBA8523A99DD2CBB1F_SANDBOX_V1';
 const signature = 'PAYMENTS_7FD20A07183940FBA8523A99DD2CBB1F_SANDBOX_WEBHOOK_V1';
 const project = 'https://rypmibgtfdynbxcrdtvc.supabase.co';
@@ -34,7 +35,8 @@ export function runtime(env, webhook=false) {
   const signed = recovery && env.has(signature);
   const ready = signed && env.has('NMI_GIVING_TURNSTILE_SECRET') && env.has('NMI_GIVING_NETWORK_PEPPER');
   const active = webhook ? signed : ready;
-  const readSecret = name => correct && (name===payment || (webhook && name===signature)) ? get(name) : '';
+  const readSecret = name => correct &&
+    (name===payment || name===queryBinding || (webhook && name===signature)) ? get(name) : '';
   const config = {
     acceptance_pin:pin,project:get('SUPABASE_URL'),origins:pin.origins,
     enabled:active,recoveryEnabled:!webhook && recovery,

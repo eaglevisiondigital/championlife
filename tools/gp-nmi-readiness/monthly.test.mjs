@@ -104,6 +104,7 @@ async function edgeDue(mandate,initial,other) {
   const temp=await mkdtemp(join(process.cwd(),'.local-monthly-test-'));
   const staff='Bearer SYNTHETIC-AUTH-SUPERVISOR',viewer='Bearer SYNTHETIC-AUTH-VIEWER';
   const env=new Map([['SUPABASE_URL',pin.project]]);
+  env.set('GP_GIVING_1376550_QUERY_SECURITY_KEY',randomUUID());
   for (const key of ['SUPABASE_SERVICE_ROLE_KEY','SUPABASE_ANON_KEY','NMI_GIVING_TURNSTILE_SECRET',
     'NMI_GIVING_NETWORK_PEPPER','PAYMENTS_7FD20A07183940FBA8523A99DD2CBB1F_SANDBOX_V1',
     'PAYMENTS_7FD20A07183940FBA8523A99DD2CBB1F_SANDBOX_WEBHOOK_V1']) {

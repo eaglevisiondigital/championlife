@@ -123,11 +123,13 @@ function acceptanceGateway(source) {
 // Never let an HTTP 200 Classic error become an authenticated empty batch.
 export function acceptanceQuery(source,name) {
   const edits=[
+    ["import {credential,NmiFailure,reference,decimalMinor}", "import {NmiFailure,reference,decimalMinor}"],
+    ['const key=credential(config,scope,readSecret);let response;', 'let response;'],
     ['async function page(params,page){','async function page(params,page,adjustment=false){'],
     ['async transaction({transaction_reference,order_reference})','async transaction({transaction_reference,order_reference,adjustment=false})'],
     ['{order_id:reference(order_reference)},0);','{order_id:reference(order_reference)},0,adjustment);'],
     ["new URLSearchParams({security_key:key,...params,result_limit:'100',page_number:String(page)})",
-      "queryBody(config,scope,key,params,'100',String(page))"],
+      "queryBody(config,scope,readSecret,params,'100',String(page))"],
     ["return queryProjection(new TextDecoder().decode(bytes),scope);",
       `const xml=new TextDecoder('utf-8',{fatal:true}).decode(bytes).trim();
   if(queryError(xml))fail();

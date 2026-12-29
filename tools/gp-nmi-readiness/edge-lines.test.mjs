@@ -18,6 +18,7 @@ const lines=funds.map(({id},i)=>({fund_id:id,amount_minor:String(100+i),frequenc
 assert.equal(lines.length,9);
 const origin=pin.origins[0], prefix=organization.slice(0,-2);
 const env=new Map([['SUPABASE_URL',pin.project]]);
+env.set('GP_GIVING_1376550_QUERY_SECURITY_KEY',uuid());
 for (const name of ['SUPABASE_ANON_KEY','SUPABASE_SERVICE_ROLE_KEY','NMI_GIVING_NETWORK_PEPPER',
   'NMI_GIVING_TURNSTILE_SECRET','PAYMENTS_7FD20A07183940FBA8523A99DD2CBB1F_SANDBOX_V1',
   'PAYMENTS_7FD20A07183940FBA8523A99DD2CBB1F_SANDBOX_WEBHOOK_V1']) env.set(name,'SYNTHETIC_PLACEHOLDER_FOR_OFFLINE_TEST');

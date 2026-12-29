@@ -1,11 +1,11 @@
 import {provesSale} from './strict.mjs';
 // Dedicated acceptance only. No payment operations are available in this module.
 // Read-only NMI Query always uses the server-issued sale order or its transaction ID.
-import {credential,reference,decimalMinor} from '../_shared/payments/nmi.mjs';
+import {reference,decimalMinor} from '../_shared/payments/nmi.mjs';
 import {queryProjection} from '../_shared/payments/nmi-query.mjs';
 import {pin,gateway,merchant,organization} from './runtime.mjs';
 
-import {queryBody,queryError,testProcessor} from './query-auth.mjs';
+import {queryBody,queryError,accessDenied,testProcessor} from './query-auth.mjs';
 const reason = category => Object.assign(new Error('TEST confirmation unavailable'),{category});
 const uncertain = category => ({status:'review',authoritative:false,category});
 const sleep = ms => new Promise(resolve=>setTimeout(resolve,ms));
@@ -14,12 +14,10 @@ const maxBytes = 1048576;
 async function query({config,scope,readSecret,fetcher},params) {
   if(config.project!==pin.project || scope.organization_id!==organization || scope.gateway_id!==gateway ||
      scope.merchant_reference!==merchant || scope.secret_version!==1) throw reason('configuration_error');
-  const key = credential(config,scope,readSecret);
-  if(key!==key.trim())throw reason('configuration_error');
   const response=await fetcher('https://sandbox.nmi.com/api/query.php',{
     method:'POST',redirect:'error',signal:AbortSignal.timeout(4000),
     headers:{'Content-Type':'application/x-www-form-urlencoded',Accept:'application/xml'},
-    body:queryBody(config,scope,key,params,'2','0')
+    body:queryBody(config,scope,readSecret,params,'2','0')
   });
   if(!response.ok) throw reason([401,403].includes(response.status)?'query_access_denied':'query_http_error');
   const reader=response.body?.getReader();
@@ -36,10 +34,7 @@ async function query({config,scope,readSecret,fetcher},params) {
   const xml=(chunks.join('')+decoder.decode()).trim();
   // Classic API errors can arrive as HTTP 200. Never treat an error as an
   // authenticated empty report and never persist the raw message, key or XML.
-  if(queryError(xml)){
-    throw reason(/user not found|unauthori[sz]ed|invalid (?:security key|username)|access denied|permission denied/i.test(xml)?
-      'query_access_denied':'query_error');
-  }
+  if(queryError(xml))throw reason(accessDenied(xml)?'query_access_denied':'query_error');
   return xml;
 }
 
@@ -127,7 +122,8 @@ export async function confirmSale(transport,dispatch,providerId,wait=sleep) {
         ...(row.status==='failed'?{category:'declined'}:{})};
     } catch(error) {
       cause=safeReason(error);
-      if(['query_access_denied','configuration_error','query_error','routing_error'].includes(cause))break;
+      // Only a valid, non-final report can be polled again.
+      break;
     }
   }
   return uncertain(cause);

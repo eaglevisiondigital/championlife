@@ -1,23 +1,38 @@
-// Classic Query only, in the dedicated TEST bundles. This is the API-permission
-// private security key, never a portal user's password or a partner V4 key.
-import {pin,organization,gateway,merchant} from './runtime.mjs';
+// Classic Query only. This binding is independent of payment and signing keys.
+import {pin,organization,gateway,merchant,queryBinding} from './runtime.mjs';
 
-export function queryBody(config,scope,key,params,limit,page) {
-  // batch_scope omits merchant_reference. It still pins the verified route and gateway.
-  const batch=params.condition==='complete';
-  if(config.project!==pin.project || scope.organization_id!==organization ||
-     scope.gateway_id!==gateway || scope.provider!=='nmi' || scope.environment!=='sandbox' ||
-     scope.secret_version!==1 || key.trim()!==key ||
-     (scope.merchant_reference!==merchant &&
-      !(batch && scope.merchant_reference===undefined && scope.route_verified===true &&
-        [organization.slice(0,-2)+'21',organization.slice(0,-2)+'24'].includes(scope.route_id))) ||
-     !['order_id','transaction_id','condition,end_date,start_date'].includes(Object.keys(params).sort().join(',')))
-    throw Object.assign(new Error('Invalid TEST Query scope'),{category:'configuration_error'});
-  return new URLSearchParams({username:'api_key',password:key,...params,result_limit:limit,page_number:page});
+function invalid() {
+  throw Object.assign(new Error('TEST Query configuration unavailable'),{category:'configuration_error'});
+}
+
+export function queryBody(config,scope,readSecret,params,limit,page) {
+  const fields=Object.keys(params).sort().join(',');
+  const batch=fields==='condition,end_date,start_date' && params.condition==='complete';
+  // The server may omit the merchant only on an independently verified batch route.
+  const verifiedBatch=batch && scope.merchant_reference===undefined &&
+    scope.route_verified===true && routeProcessor(scope.route_id)===scope.processor_id &&
+    !!scope.processor_id;
+  if(config.project!==pin.project || config.acceptance_pin?.project!==pin.project ||
+     config.acceptance_pin?.name!==pin.name || config.enabled!==true ||
+     config.organization_id!==organization || config.gateway_id!==gateway ||
+     scope.organization_id!==organization || scope.gateway_id!==gateway ||
+     scope.provider!=='nmi' || scope.environment!=='sandbox' || scope.secret_version!==1 ||
+     (scope.merchant_reference!==merchant && !verifiedBatch) ||
+     (!batch && fields!=='order_id' && fields!=='transaction_id')) invalid();
+
+  let key;
+  try { key=readSecret(queryBinding); } catch { invalid(); }
+  if(typeof key!=='string' || key.length<12 || key.length>512 ||
+     key!==key.trim() || /[\x00-\x1f\x7f]/.test(key)) invalid();
+  return new URLSearchParams({...params,security_key:key,result_limit:limit,page_number:page});
+}
+
+export function accessDenied(xml) {
+  return /user\s+not\s+found|unauthori[sz]ed|invalid (?:security key|username|password|credentials)|(?:access|permission) denied|authentication failed/i.test(xml);
 }
 
 export function queryError(xml) {
-  return /<error(?:_response|_message)?[\s/>]/i.test(xml);
+  return accessDenied(xml) || /<error(?:_response|_message)?[\s/>]/i.test(xml);
 }
 
 // The TEST gateway can echo processor numbers instead of route aliases.

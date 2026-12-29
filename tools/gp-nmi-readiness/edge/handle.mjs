@@ -28,7 +28,8 @@ export async function observe({config,readSecret,fetcher,rpc,confirmSale},org,se
  if(dispatch.lease!==claim.lease)throw Error('Lost lease');
  const onlyRead=(url,init)=>{
    if(url!=='https://sandbox.nmi.com/api/query.php'||init.method!=='POST'||init.redirect!=='error'||
-      [...init.body.keys()].sort().join(',')!=='page_number,password,result_limit,transaction_id,username'||
+      [...init.body.keys()].sort().join(',')!=='page_number,result_limit,security_key,transaction_id'||
+      init.body.get('page_number')!=='0'||init.body.get('result_limit')!=='2'||
       init.body.get('transaction_id')!==tx||reads!==0)throw Error('Unexpected request');
    reads++;
    return fetcher(url,init);

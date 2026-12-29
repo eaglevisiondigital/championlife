@@ -19,6 +19,7 @@ const scalar = async (sql,args=[]) => Object.values((await db.query(sql,args)).r
 const origin = pin.origins[0];
 const routes = JSON.parse(read('owner-routes.template.json'));
 const env = new Map([['SUPABASE_URL',pin.project]]);
+env.set('GP_GIVING_1376550_QUERY_SECURITY_KEY',randomUUID());
 for (const key of ['SUPABASE_SERVICE_ROLE_KEY','SUPABASE_ANON_KEY','NMI_GIVING_TURNSTILE_SECRET',
   'NMI_GIVING_NETWORK_PEPPER','PAYMENTS_7FD20A07183940FBA8523A99DD2CBB1F_SANDBOX_V1',
   'PAYMENTS_7FD20A07183940FBA8523A99DD2CBB1F_SANDBOX_WEBHOOK_V1']) {

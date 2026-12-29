@@ -24,13 +24,13 @@ try{
     let task,fields,called=0;
     const test=async (label,params,fn)=>{
       task=label;
-      fields=['username','password','page_number','result_limit',...params].sort();
+      fields=['security_key','page_number','result_limit',...params].sort();
       called=0;
       await fn();
       assert.equal(called,1,task);
     };
     const transport={config,scope,readSecret:n=>{
-      assert.equal(n,'PAYMENTS_7FD20A07183940FBA8523A99DD2CBB1F_SANDBOX_V1');
+      assert.equal(n,'GP_GIVING_1376550_QUERY_SECURITY_KEY');
       return fixture;
     },fetcher:async(url,init)=>{
       assert.equal(url,'https://sandbox.nmi.com/api/query.php');
@@ -40,17 +40,49 @@ try{
       assert.ok(init.body instanceof URLSearchParams);
       assert.deepEqual([...init.body.keys()].sort(),fields);
       const decoded=new URLSearchParams(init.body.toString());
-      assert.equal(decoded.get('username'),'api_key');
-      assert.equal(decoded.get('password'),fixture);
-      assert.equal(decoded.has('security_key'),false);
+      assert.equal(decoded.get('security_key'),fixture);
+      assert.equal(decoded.has('username') || decoded.has('password') || decoded.has('api_key'),false);
       assert.equal(decoded.get('page_number'),'0');
       assert.equal(decoded.get('result_limit'),task==='readiness'?'2':'100');
       assert.equal(url.includes(fixture),false);
       called++;
-      audit.push({name,task,fields,username_sent:true,password_sent:true});
+      audit.push({name,task,fields});
       return new Response('<nm_response></nm_response>');
     }};
     const source=async file=>import(pathToFileURL(join(root,name,file)));
+    const {runtime,queryBinding}=await source(name+'/runtime.mjs');
+    const {queryBody}=await source(name+'/query-auth.mjs');
+    const {confirmSale}=await source(name+'/confirmation.mjs');
+    const env=new Map([['SUPABASE_URL',pin.project],[queryBinding,fixture]]);
+    assert.equal(runtime(env,name==='nmi-giving-webhook').readSecret(queryBinding),fixture);
+    env.set('SUPABASE_URL','https://other.invalid');
+    assert.equal(runtime(env,true).readSecret(queryBinding),'');
+    let reads=0;
+    const make=(patch,params)=>queryBody({...config,...patch},scope,()=>{reads++;return fixture},params,'2','0');
+    for(const patch of [{enabled:false},{project:'https://other.invalid'},{acceptance_pin:null},
+      {organization_id:gateway},{gateway_id:organization}])assert.throws(()=>make(patch,{order_id:'x'}));
+    for(const field of ['security_key','username','password','api_key','transaction_id,unexpected']){
+      assert.throws(()=>make({},{order_id:'x',[field]:'x'}));
+    }
+    assert.equal(reads,0);
+    let tried=0;
+    const dispatch={order_reference:randomUUID(),amount_minor:'100'};
+    for(const key of [undefined,'','short',' '+fixture,fixture+'\n',fixture+'\x00', 'x'.repeat(513)]){
+      const out=await confirmSale({...transport,readSecret:n=>n===queryBinding?key:fixture,
+        fetcher:async()=>{tried++;throw Error()}},dispatch);
+      assert.equal(out.category,'configuration_error');
+    }
+    assert.equal(tried,0);
+    for (const [status,body] of [[200,'User not found REFID:synthetic'],
+      [200,'<nm_response><error_response>Invalid security key</error_response></nm_response>'],
+      [401,''],[403,'']]) {
+      let attempts=0;
+      const out=await confirmSale({...transport,fetcher:async()=>{attempts++;return new Response(body,{status})}},
+        dispatch,undefined,async()=>assert.fail('denied request repeated'));
+      assert.equal(attempts,1);
+      assert.equal(out.category,'query_access_denied');
+      assert.equal(out.authoritative,false);
+    }
     if(name==='nmi-giving'){
       const {checkConfirmation}=await source('nmi-giving/confirmation.mjs');
       await test('readiness',['order_id'],async()=>assert.equal(await checkConfirmation(transport),true));
@@ -75,6 +107,11 @@ try{
     }
     const verified={merchant_reference:undefined,route_verified:true,route_id:organization.slice(0,-2)+'21'};
     assert.equal((await handler(verified).batch(batch)).items.length,0);
+    const before=requests;
+    await assert.rejects(handler({...verified,processor_id:'ccprocessorb'}).batch(batch));
+    assert.equal(requests,before);
+    assert.equal((await handler({...verified,processor_id:'ccprocessorb',
+      route_id:organization.slice(0,-2)+'24'}).batch(batch)).items.length,0);
     const r=randomUUID();
     const numeric='<nm_response><transaction><transaction_id>TEST_001</transaction_id><order_id>'+r+'</order_id>'+
       '<amount>5.00</amount><processor_id>8548094</processor_id><currency>USD</currency><condition>complete</condition>'+
@@ -83,8 +120,35 @@ try{
     assert.equal(row.processor_id,'ccprocessora');
     assert.equal(row.status,'settled');
     await assert.rejects(handler({},numeric.replace('8548094','8548095')).transaction({order_reference:r}));
+    // Exercise the assembled environment reader as well as the adapter. A valid
+    // payment binding must never make a missing Query binding usable.
+    const payment='PAYMENTS_7FD20A07183940FBA8523A99DD2CBB1F_SANDBOX_V1';
+    env.set('SUPABASE_URL',pin.project);
+    for(const key of [payment,payment.replace('_V1','_WEBHOOK_V1'),'NMI_GIVING_TURNSTILE_SECRET',
+      'NMI_GIVING_NETWORK_PEPPER','GP_GIVING_1376550_QUERY_USERNAME','GP_GIVING_1376550_QUERY_PASSWORD']){
+      env.set(key,randomUUID());
+    }
+    let sends=0;
+    const lookup=async()=>{
+      const rt=runtime(env,name==='nmi-giving-webhook');
+      const query=createNmiQuery({...rt,scope,
+        config:{...rt.config,organization_id:organization,gateway_id:gateway},
+        fetcher:async(url,init)=>{
+          sends++;
+          assert.equal(url,'https://sandbox.nmi.com/api/query.php');
+          assert.deepEqual([...init.body.keys()].sort(),['page_number','result_limit','security_key','transaction_id']);
+          assert.equal(init.body.get('transaction_id'),'TEST_001');
+          assert.equal(init.body.get('security_key'),fixture);
+          return new Response(numeric);
+        }});
+      return query.transaction({transaction_reference:'TEST_001'});
+    };
+    assert.equal((await lookup()).authoritative,true);
+    env.delete(queryBinding);
+    await assert.rejects(lookup());
+    assert.equal(sends,1);
     assert.throws(()=>acceptanceQuery('',name),/Review changed/);
   }
   assert.equal(audit.length,7);
-  console.log('PASS 7 TEST Query request shapes, encoded key via api_key, no security_key, pinned routes, numeric aliases, HTTP 200 errors denied. No network.');
+  console.log('PASS 7 TEST Query request shapes, dedicated security_key only, 20 scope/field and 14 key refusals, 8 authentication denials with no retry. No network.');
 }finally{await rm(root,{recursive:true,force:true})}
