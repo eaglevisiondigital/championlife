@@ -45,10 +45,9 @@ async function verifyPreviewLogin(root, output, artifact) {
       const page = await response.text();
       if (file === 'tenant-account-sign-in.html') {
         const brandScript = '<script src="/assets/js/tenant-preview-brand.js"></script>\n';
-        const brandData = ` data-partner-preview='${JSON.stringify(accents)}'`;
         assert(page.includes(brandScript));
-        assert(page.includes(brandData));
-        assert.equal(page.replace(brandScript, '').replace(brandData, ''), await source(file), route);
+        assert.deepEqual({ ...artifact.window.CHAMPION_LIFE_SUPABASE.partnerPreview.accents }, accents);
+        assert.equal(page.replace(brandScript, ''), await source(file), route);
       } else assert.equal(page, await source(file), route);
     }
     await assert.rejects(readFile(path.join(output, 'discipleship-login.html')), { code: 'ENOENT' });

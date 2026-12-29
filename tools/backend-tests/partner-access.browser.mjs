@@ -36,11 +36,10 @@ for (const [slug, hex] of Object.entries(expectedAccents)) {
 
 async function verifyBuild(page) {
   assert.equal(new URL(page.url()).origin, origin);
-  const html = page.locator('html');
-  assert.deepEqual(JSON.parse(await html.getAttribute('data-partner-preview')), expectedAccents);
-  if (preview && process.env.HEAD_SHA) {
-    assert.equal(await html.getAttribute('data-partner-revision'), process.env.HEAD_SHA);
-  }
+  const config = await page.evaluate(() => window.CHAMPION_LIFE_SUPABASE);
+  assert.equal(config.url, 'https://nlntehumnadomoianqxx.supabase.co');
+  assert.deepEqual(config.partnerPreview.accents, expectedAccents);
+  if (preview && process.env.HEAD_SHA) assert.equal(config.partnerPreview.revision, process.env.HEAD_SHA);
 }
 
 async function verifyBorder(locator, edge, hex) {
@@ -157,7 +156,6 @@ async function check(browser, t) {
     if (pathname === '/assets/js/champion-life-auth.js') {
       return route.fulfill({ contentType: 'application/javascript', body: '(' + fixture + ')(' + JSON.stringify(actor) + ');' });
     }
-    if (pathname === '/assets/js/supabase-config.js') return route.fulfill({ contentType: 'application/javascript', body: '' });
     if (preview) return route.continue();
     const file = pathname === '/account/champion-life/sign-in' ? '/tenant-account-sign-in.html' : pathname;
     return route.fulfill({ path: new URL('dist' + file, root).pathname });

@@ -14,7 +14,13 @@ const { publishableKey } = targets.previewBuilds[branch];
 assert.equal(targets.previewBuilds[branch].origin, origin);
 assert.equal(targets.branches[branch], 'nlntehumnadomoianqxx');
 assert.match(publishableKey, /^sb_publishable_[A-Za-z0-9_-]+$/);
-const config = { url, publishableKey, outreachSiteKey: '1x00000000000000000000AA' };
+const config = {
+  url, publishableKey, outreachSiteKey: '1x00000000000000000000AA',
+  partnerPreview: {
+    accents: { 'remnant-nation': '#784434', lockliel: '#34564b' },
+    revision: process.env.GITHUB_SHA,
+  },
+};
 const dir = process.env.EVIDENCE_DIR;
 await mkdir(dir, { recursive: true });
 const expected = previewScript(config);

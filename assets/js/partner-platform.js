@@ -3,7 +3,7 @@ const auth = window.ChampionLifeAuth;
 const access = window.PartnerPlatformAccess;
 const views = { courses: 'Courses', watch: 'Watch Live', giving: 'Give' };
 // The preview map only styles an organization returned by the access RPC.
-const previewAccents = JSON.parse(document.documentElement.dataset.partnerPreview || 'null');
+const previewAccents = window.CHAMPION_LIFE_SUPABASE?.partnerPreview?.accents;
 let activeRequest;
 let activeUser;
 let activeOrganization;

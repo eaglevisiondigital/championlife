@@ -3,7 +3,7 @@
   const auth = window.ChampionLifeAuth;
   const access = window.PartnerPlatformAccess;
   if (!nav || !auth || !access) return;
-  const preview = document.documentElement.hasAttribute('data-partner-preview');
+  const preview = window.CHAMPION_LIFE_SUPABASE?.partnerPreview;
 
   let revision = 0;
   function clear() {

@@ -2,7 +2,7 @@ import './grip-course.js';
 
 const gripPage = 'getting-a-grip';
 // Accept Netlify's root-relative clean links only in the Partner preview.
-const gripLink = document.documentElement.hasAttribute('data-partner-preview')
+const gripLink = window.CHAMPION_LIFE_SUPABASE?.partnerPreview
   ? /^\/?getting-a-grip(?:-([1-9]|1[0-3]))?(?:\.html)?$/
   : /^getting-a-grip(?:-([1-9]|1[0-3]))?\.html$/;
 

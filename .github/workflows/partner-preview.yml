@@ -51,8 +51,8 @@ jobs:
           set -euo pipefail
           check_assets() {
             local asset
-            curl --proto '=https' -fsS --max-time 15 "$PARTNER_PREVIEW_ORIGIN/partner-platform?revision=$HEAD_SHA" -o "$RUNNER_TEMP/partner-page" || return 1
-            grep -Fq "data-partner-revision=\"$HEAD_SHA\"" "$RUNNER_TEMP/partner-page" || return 1
+            curl --proto '=https' -fsS --max-time 15 "$PARTNER_PREVIEW_ORIGIN/assets/js/supabase-config.js?revision=$HEAD_SHA" -o "$RUNNER_TEMP/partner-config" || return 1
+            grep -Fq "\"revision\":\"$HEAD_SHA\"" "$RUNNER_TEMP/partner-config" || return 1
             for asset in assets/js/{partner-platform,partner-platform-navigation,partner-courses,tenant-account-routing,tenant-partner-entry,tenant-preview-brand}.js assets/css/partner-platform.css assets/images/lockliel-powered-logo.webp; do
               curl --proto '=https' -fsS --max-time 15 "$PARTNER_PREVIEW_ORIGIN/$asset?revision=$HEAD_SHA" -o "$RUNNER_TEMP/partner-asset" || return 1
               cmp "$asset" "$RUNNER_TEMP/partner-asset" || return 1

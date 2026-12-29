@@ -9,8 +9,8 @@
   const shared = /^\/(?:tenant-intake|staff-people)(?:\.html)?$/.test(next.pathname);
   if (!route && !shared) return;
 
-  const accents = JSON.parse(document.documentElement.dataset.partnerPreview || '{}');
-  const accent = shared ? '#007bff' : accents[route[1]];
+  const accents = window.CHAMPION_LIFE_SUPABASE?.partnerPreview?.accents;
+  const accent = shared ? '#007bff' : accents?.[route[1]];
   if (!accent) return;
   const name = shared ? 'Global Propel' : route[1] === 'lockliel' ? 'LOCKLIEL' : 'Remnant Nation';
   const logo = document.getElementById('sign-in-logo');

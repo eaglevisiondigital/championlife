@@ -150,9 +150,6 @@ try {
           const body = `(${authFixture.toString()})(${JSON.stringify({ identity, organization, catalog, ids })});`;
           return route.fulfill({ body, contentType: 'application/javascript' });
         }
-        if (url.pathname === '/assets/js/supabase-config.js') {
-          return route.fulfill({ body: '', contentType: 'application/javascript' });
-        }
         if (!preview && url.pathname === '/getting-a-grip.html') {
           // Exercise both the source links and Netlify's clean URLs on every local run.
           const page = await readFile(join(dist, 'getting-a-grip.html'), 'utf8');

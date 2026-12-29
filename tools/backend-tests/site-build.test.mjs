@@ -101,12 +101,9 @@ async function inventory(dir, prefix = '') {
   return result.sort();
 }
 assert.deepEqual(await inventory(path.join(root, 'dist')), [...manifest].sort());
-const partnerPages = ['partner-platform.html', 'family-hub.html', 'tenant-account-sign-in.html'];
 async function assertNoPartnerPreview() {
-  for (const file of partnerPages) {
-    const page = await readFile(path.join(root, 'dist', file), 'utf8');
-    assert.doesNotMatch(page, /data-partner-(preview|revision)|tenant-preview-brand\.js/, file);
-  }
+  assert.doesNotMatch(await readFile(path.join(root, 'dist', configPath), 'utf8'), /partnerPreview/);
+  assert.doesNotMatch(await readFile(path.join(root, 'dist/tenant-account-sign-in.html'), 'utf8'), /tenant-preview-brand\.js/);
 }
 await assertNoPartnerPreview();
 // A tenant name or query string alone must never opt production into preview routing.
@@ -127,7 +124,7 @@ for (const [file, script] of [['family-hub.html', 'partner-platform-navigation']
       },
     },
   };
-  for (const module of ['partner-platform-access', script]) {
+  for (const module of ['supabase-config', 'partner-platform-access', script]) {
     window.eval(await readFile(path.join(root, 'dist/assets/js', module + '.js'), 'utf8'));
   }
   await new Promise(resolve => setTimeout(resolve, 0));
@@ -193,12 +190,8 @@ const partnerEnv = {
 };
 const partnerBuild = await buildSite({ root, env: partnerEnv });
 assert.equal(partnerBuild.backend, 'isolated-preview');
-for (const file of partnerPages) {
-  const { window } = new JSDOM(await readFile(path.join(root, 'dist', file), 'utf8'));
-  const { partnerPreview, partnerRevision } = window.document.documentElement.dataset;
-  assert.deepEqual(JSON.parse(partnerPreview), { 'remnant-nation': '#784434', lockliel: '#34564b' });
-  assert.equal(partnerRevision, partnerEnv.COMMIT_REF);
-  window.close();
+for (const file of ['family-hub.html', 'partner-platform.html']) {
+  assert.deepEqual(await readFile(path.join(root, 'dist', file)), await readFile(path.join(root, file)), file);
 }
 for (const slug of ['remnant-nation', 'lockliel']) {
   const entry = await readFile(path.join(root, 'dist', 'tenants', slug, 'partner-platform.html'), 'utf8');
@@ -214,6 +207,10 @@ assert.equal(partnerConfig, previewScript({
   url: 'https://nlntehumnadomoianqxx.supabase.co',
   publishableKey: partnerTargets.previewBuilds[partnerEnv.HEAD].publishableKey,
   outreachSiteKey: '1x00000000000000000000AA',
+  partnerPreview: {
+    accents: { 'remnant-nation': '#784434', lockliel: '#34564b' },
+    revision: partnerEnv.COMMIT_REF,
+  },
 }));
 for (const override of [{ CONTEXT: 'branch-deploy' }, { NETLIFY: '' }, { HEAD: 'another-branch' }]) {
   const rejected = await buildSite({ root, env: { ...partnerEnv, ...override } });
