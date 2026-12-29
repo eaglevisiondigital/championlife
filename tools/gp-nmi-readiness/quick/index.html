@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Soul Fuel · SowGo Outreach · TEST</title>
+  <link rel="stylesheet" href="/q/quick.css">
+  <script defer src="/q/quick.js"></script>
+  <script defer src="/q/overlay.js"></script>
+</head>
+<body data-held="true">
+  <p id="invalid" hidden>This link doesn’t match a Soul Fuel stream. Please use the QR code shown on the stream.</p>
+  <noscript>Turn on JavaScript to preview Soul Fuel.</noscript>
+  <div id="page" hidden>
+    <header><div class="wrap">
+      <img src="/assets/images/logo-gold.png" width="2049" height="400" alt="Champion Life Church">
+      <span id="platform">WEB · TEST</span>
+    </div></header>
+    <main class="wrap">
+      <div class="player" aria-label="Livestream preview" role="region">
+        <div class="picture" role="img" aria-label="People gathered at a SowGo outreach event"></div>
+        <span class="state">Stream preview</span>
+        <div class="caption">
+          <span>SowGo Outreach</span>
+          <strong id="show"></strong>
+        </div>
+        <a id="scan"><img id="qr" alt="Soul Fuel giving QR code" width="147" height="147"><span>TEST QR code</span></a>
+        <div data-soul-fuel-alert-panel role="status" aria-live="polite"></div>
+      </div>
+      <div id="soul-fuel-slot" data-soul-fuel-slot="held">
+        <section data-soul-fuel-quick-giving aria-labelledby="title">
+          <div class="top">
+            <h1 id="title">Soul Fuel</h1>
+            <span class="hold">TEST · Checkout held</span>
+          </div>
+          <p id="destination"></p>
+          <div class="row">
+            <div role="group" aria-label="Quick gift amount" id="amounts">
+              <button type="button" data-cents="200">$2</button>
+              <button type="button" data-cents="500">$5</button>
+              <button type="button" data-cents="5000">$50</button>
+              <button id="other" type="button" aria-expanded="false" aria-controls="custom">Other</button>
+            </div>
+            <select id="currency" aria-label="Currency"><option>USD</option><option>CAD</option></select>
+          </div>
+          <div id="custom" hidden>
+            <label for="amount">Your amount</label>
+            <div class="row">
+              <input id="amount" type="text" inputmode="decimal" autocomplete="off" aria-describedby="note">
+              <button type="button" id="choose">Preview gift</button>
+            </div>
+          </div>
+          <p id="note" role="status"></p>
+          <fieldset>
+            <legend>Payment method</legend>
+            <div class="choices">
+              <label><input type="radio" name="method" value="saved" checked><span>Saved card</span></label>
+              <label><input type="radio" name="method" value="apple"><span>Apple Pay</span></label>
+              <label><input type="radio" name="method" value="google"><span>Google Pay</span></label>
+            </div>
+          </fieldset>
+          <p id="returning">Choose an amount to preview a one-tap gift with a saved card.</p>
+          <label class="consent" id="vault" hidden><input id="save" type="checkbox">Save this wallet’s payment method for future gifts. My card number stays with the payment provider.</label>
+          <label class="consent" id="ongoing" hidden><input id="monthly" type="checkbox">I authorize the amount I choose each month until I cancel.</label>
+          <div class="privacy">
+            <label for="recognition">On-screen thanks</label>
+            <select id="recognition">
+              <option value="off">Off · Keep my gift private</option>
+              <option value="anonymous">Thank me anonymously</option>
+              <option value="first_name">Show my first name</option>
+            </select>
+          </div>
+          <p>Staff review each thank-you before it appears. Gift amounts stay private.</p>
+        </section>
+      </div>
+      <footer>
+        <div><a id="share">Open this stream’s giving link</a><a id="qrLink">View QR code</a></div>
+        <p>Eligible gifts are tax-deductible to the extent allowed by law. Test gifts have no tax value.</p>
+        <p>Preview hosted by Living Faith Christian Center INC DBA Champion Life.</p>
+      </footer>
+    </main>
+  </div>
+</body>
+</html>

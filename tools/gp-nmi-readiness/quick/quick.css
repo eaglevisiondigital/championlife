@@ -1,0 +1,107 @@
+:root {--ink:#191815;--gold:#edc775;--muted:#625b52;--line:#d6d0c4;
+  background:#f8f6f0;color:var(--ink);font:16px/1.45 system-ui,sans-serif}
+* {box-sizing:border-box}
+[hidden] {display:none!important}
+body,h1,p,legend,fieldset {margin:0;padding:0}
+a {color:#734e02;text-underline-offset:3px}
+.wrap {margin:auto;width:min(96%,740px)}
+header {background:#0e0e0e;border-bottom:2px solid var(--gold)}
+header .wrap,.row,.top,.privacy,footer div {display:flex;justify-content:space-between;align-items:center;gap:10px}
+header .wrap {height:68px;padding-inline:12px}
+header img {width:min(49%,180px);height:auto}
+header span,.state,.caption span,.hold {font-size:.72rem;letter-spacing:.09em;font-weight:730;text-transform:uppercase}
+header span,.caption span {color:var(--gold)}
+#invalid {margin:32px auto;max-width:32rem;padding:20px}
+main {padding:20px 0 30px}
+.player {position:relative;isolation:isolate;background:#121211;aspect-ratio:16/9;overflow:hidden;color:white;border-radius:16px 16px 0 0}
+.picture {position:absolute;inset:0;z-index:-1;
+  background:linear-gradient(0deg,#0b0907e8,transparent 72%),url('/assets/images/outreach-crowd.webp') center/cover}
+.state,.caption,#scan,[data-soul-fuel-alert-panel] {position:absolute;left:4%}
+.state {top:7%;background:#17130fec;border-radius:6px;padding:5px 9px;letter-spacing:.05em}
+.caption {bottom:8%;max-width:min(60%,calc(92% - 170px))}
+.caption strong {display:block;font:normal clamp(1.55rem,5.2vw,2.5rem)/1.08 Georgia,serif;letter-spacing:-.04em;margin-top:4px}
+#scan {left:auto;right:4%;bottom:8%;background:white;border-radius:8px;padding:5px;color:var(--ink);text-align:center;
+  text-decoration:none;font-size:.74rem;font-weight:660}
+#scan img {width:147px;height:auto;display:block}
+[data-soul-fuel-alert-panel]:not(:empty) {top:29%;max-width:58%;font-size:.92rem;line-height:1.15;background:#181410ee;color:var(--gold);
+  border-radius:6px;padding:8px;overflow-wrap:anywhere}
+#soul-fuel-slot {background:#fff;border:1px solid #e3dfd6;border-top:3px solid var(--gold);border-radius:0 0 16px 16px;
+  padding:clamp(16px,3.8vw,26px);box-shadow:0 6px 24px #39260008}
+.top {flex-wrap:wrap;gap:6px}
+h1 {font:normal clamp(2rem,6vw,2.5rem)/1 Georgia,serif;letter-spacing:-.04em}
+.hold {font-size:.67rem;background:#fbf0ce;color:#684806;padding:5px 9px;border-radius:6px;letter-spacing:.03em}
+p {font-size:.88rem;color:var(--muted);margin-top:6px}
+#destination {margin:8px 0 16px;color:#453e33;font-weight:600}
+button,select,input,.choices span {color:inherit;min-height:46px;min-width:0;background:white;border:1px solid var(--line);
+  font:inherit;border-radius:8px;padding:9px}
+button,select,.choices input, .consent {cursor:pointer}
+button {background:var(--gold);border:1px solid transparent;font-weight:700}
+button:hover {background:#f7dc9e}
+input[type=checkbox] {width:19px;height:19px;min-height:0;accent-color:var(--ink);margin:0;flex-shrink:0}
+#amounts,.choices {display:grid;gap:8px;grid-template-columns:repeat(4,minmax(0,1fr));flex:1}
+#amounts button {font-size:1.13rem;min-height:50px;padding:4px}
+#amounts #other {background:white;border:1px solid var(--line);font-size:.98rem}
+#amounts button.selected,#amounts #other.selected {color:white;background:var(--ink)}
+#currency {padding-inline:6px}
+#custom {margin-top:16px}
+#custom label {display:block;margin-bottom:6px;font-weight:590}
+#amount {flex:1}
+#note:not(:empty) {padding:10px 14px;border-left:3px solid #a37317;background:#fff5da;color:#644401;margin-top:16px}
+fieldset {min-width:0;border:none;margin-top:18px}
+legend,.privacy label {font-weight:640;font-size:.9rem}
+legend {margin-bottom:8px}
+.choices {grid-template-columns:repeat(3,minmax(0,1fr))}
+.choices label {position:relative;display:flex;min-width:0}
+.choices input {position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0}
+.choices span {display:grid;place-items:center;text-align:center;font-size:.94rem;padding:6px;line-height:1.2;font-weight:590;flex:1}
+.choices input:checked+span {background:var(--ink);color:white;border-color:var(--ink)}
+:focus-visible,.choices input:focus-visible+span {outline:3px solid #986912;outline-offset:3px}
+.consent {display:flex;gap:10px;align-items:flex-start;margin-top:14px;font-size:.9rem}
+.privacy {margin-top:18px;border-top:1px solid #eae7df;padding-top:14px;flex-wrap:wrap;gap:6px}
+#recognition {max-width:100%}
+footer {padding:20px 10px}
+footer div {flex-wrap:wrap;margin-bottom:14px}
+footer p {font-size:.8rem}
+[data-view=app] .wrap {max-width:480px;width:100%}
+[data-view=app] main,[data-view=embed] main {padding:0}
+[data-view=app] .player {border-radius:0}
+[data-view=app] header .wrap {height:56px}
+[data-view=embed] :is(header,.player,footer) {display:none}
+[data-view=embed] .wrap {width:100%;max-width:none}
+[data-view=embed] #soul-fuel-slot {border-radius:0;box-shadow:none}
+@media(max-width:540px) {
+  .wrap {width:100%}
+  header .wrap {height:56px;padding-inline:15px}
+  main {padding-top:0}
+  .player {border-radius:0}
+  .choices,.row,#amounts {gap:5px}
+  .choices span {padding-inline:2px;font-size:.87rem}
+  #amounts button {font-size:1.04rem}
+  #amounts #other {font-size:.84rem}
+  .privacy {display:grid}
+  footer {font-size:.85rem;padding:16px}
+  [data-soul-fuel-alert-panel]:not(:empty) {font-size:.76rem;top:27%;padding:4px 8px}
+}
+@media(max-width:374px) {
+  #soul-fuel-slot {padding:12px}
+  #currency {padding:2px}
+  .caption strong {font-size:1.3rem}
+  header span,.state,.caption span {font-size:.62rem}
+}
+@media(min-width:680px) {
+  [data-view=web] #scan img {width:196px}
+}
+@media(max-width:374px) {
+  .caption {max-width:calc(92% - 124px)}
+  #scan {padding:4px}
+  #scan img {width:98px}
+}
+#example {background:#141414;color:var(--gold);padding:18px;border-radius:12px}
+#alerts article {margin:12px auto;padding:16px;background:white;border:1px solid var(--line);border-radius:12px}
+#alerts article div {display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+#alerts button {background:#191815;color:#f9e4b6;border:0;border-radius:8px;padding:12px}
+#alerts button:last-child {background:#f8f6f0;color:#191815}
+[data-soul-fuel-alert-panel] span {background:#111;color:#fff;padding:.4em .8em;border-radius:.6em}
+main.moderation {padding:24px 16px 40px}
+.moderation .top {margin-bottom:12px}
+.moderation h2 {font-size:1.2rem;margin:24px 0 10px}

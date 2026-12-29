@@ -190,6 +190,11 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
   // Real deployments and any request for 237 still require all giving pins.
   const otherFixture = env.GITHUB_ACTIONS === 'true' && !env.COMMIT_REF && !env.REVIEW_ID &&
     /^https:\/\/deploy-preview-(?!237--)[1-9][0-9]*--championlifechurch\.netlify\.app$/.test(env.DEPLOY_PRIME_URL || '');
+  const classroomFixture = otherFixture && env.DEPLOY_PRIME_URL === 'https://deploy-preview-218--championlifechurch.netlify.app';
+  if (context === 'deploy-preview' && branch === 'codex/gp-quick-give-1376550-draft-20261226' && !classroomFixture) {
+    const { quickReview } = await import('../gp-nmi-readiness/quick/review.mjs');
+    return quickReview({root, output, env});
+  }
   if (context === 'deploy-preview' && branch === 'codex/gp-giving-hosted-prep-20261216' && !otherFixture) {
     const { buildGivingPreview } = await import('../gp-nmi-readiness/preview.mjs');
     return buildGivingPreview({root, env, output});
