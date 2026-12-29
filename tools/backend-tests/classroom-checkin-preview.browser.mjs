@@ -29,7 +29,7 @@ if (alias && (!hosted || !/^https:\/\/deploy-preview-[1-9][0-9]*--championlifech
 }
 const outputs = [];
 const syntheticBackend = 'https://classroom-checkin-proof.invalid';
-const otp = '624179';
+let testAuth;
 const redirectCodes = new Set([301, 302, 303, 307, 308]);
 const contentTypes = {
   '.css': 'text/css', '.html': 'text/html', '.js': 'application/javascript', '.mjs': 'application/javascript',
@@ -281,7 +281,7 @@ async function open(profile, { signIn, geolocation, simulatedCamera = false } = 
   const user = users[profile] ?? null;
   // seedPeople inserts a confirmed email for each disposable account.
   const session = user && { user: { ...user, email_confirmed_at: new Date().toISOString() }, access_token: 'synthetic-' + randomUUID(), refresh_token: randomUUID() };
-  let requestedOtp = false;
+  let otp;
   let verified = Boolean(user && !signIn);
   const headers = { 'Access-Control-Allow-Origin': origin };
   await context.route('**/*', async route => {
@@ -308,11 +308,12 @@ async function open(profile, { signIn, geolocation, simulatedCamera = false } = 
       if (request.method() !== 'POST') return route.abort();
       const payload = request.postDataJSON();
       if (target.pathname === '/auth/v1/otp' && signIn && !verified && payload.email === user.email) {
-        requestedOtp = true;
+        otp = testAuth ? await testAuth.begin(user) : '624179';
         return json({});
       }
-      if (target.pathname === '/auth/v1/verify' && requestedOtp && !verified &&
+      if (target.pathname === '/auth/v1/verify' && otp && !verified &&
           payload.email === user.email && payload.token === otp && payload.type === 'email') {
+        if (testAuth && !await testAuth.verify(user, payload.token)) throw new Error('TEST sign-in failed');
         verified = true;
         signIns.push(profile);
         return json({ session });
@@ -368,7 +369,9 @@ async function open(profile, { signIn, geolocation, simulatedCamera = false } = 
     if (tenantLogin) await page.locator('#open-email-sign-in').click();
     await page.getByRole('textbox', { name: /^Email address$/i }).fill(user.email);
     await page.getByRole('button', { name: tenantLogin ? 'Email me a sign-in code' : 'Send My Sign-In Code', exact: true }).click();
-    await page.getByRole('textbox', { name: /^Sign-in code$/i }).fill(otp);
+    const code = page.getByRole('textbox', { name: /^Sign-in code$/i });
+    await code.waitFor({ timeout: 30000 });
+    await code.fill(otp);
     await page.getByRole('button', { name: /^Sign in$/i }).click();
     await page.waitForURL(url.href);
     assert(verified);
@@ -1704,7 +1707,7 @@ async function verifyMockups(followOn = false) {
       ...(page.goto ? { fullPage: true } : {}) });
   };
   // Each walk starts with the same unmodified families and an empty roster.
-  const groups = followOn ? ['ticket', 'room', 'parent', 'lessons'] : ['family', 'station', 'print', 'roster'];
+  const groups = followOn ? ['ticket', 'room', 'parent', 'lessons', 'arrival'] : ['family', 'station', 'print', 'roster'];
   for (const group of groups) {
     await closePages();
     await dbFixture.close();
@@ -1734,6 +1737,8 @@ try {
   dbFixture = await createClassroomPreviewFixture({ staffNavigation: true });
   browser = await chromium.launch(process.env.TEST_CHROMIUM_BIN ? { executablePath: process.env.TEST_CHROMIUM_BIN } : {});
   if (process.argv.includes('--follow-on')) {
+    const { startTestAuth } = await import('./classroom-preview-auth.mjs');
+    testAuth = await startTestAuth();
     await verifyMockups(true);
   } else if (process.argv.includes('--mockups')) {
     await dbFixture.rpc('administrator', 'classroom_walkthrough', {
@@ -1756,7 +1761,7 @@ try {
     block(23, 'Real named staff grants and sign-in are separate from this synthetic test. Synthetic station, parent and import access exercised.');
     block(25, 'The application project migration status is separate from the clean disposable replay. This test never contacts remote Supabase.');
     block(10, 'External email delivery was not exercised. See the synthetic notice and email queue result.');
-    block('background geofence push', 'Foreground geofence tested with a simulated location. App-store build and background push unavailable to this harness.');
+    // The separate Android walk tests background arrival. This browser only supports foreground location.
   }
   assert.deepEqual(apiErrors.filter(error => error.code === 'PGRST202'), [], 'Every browser RPC has a matching SQL fixture');
 } catch (error) {
@@ -1767,8 +1772,10 @@ try {
   await browser?.close();
   if (server.listening) await new Promise(done => server.close(done));
   await dbFixture?.close();
+  await testAuth?.close();
   const report = JSON.stringify({ frontend: origin, immutableFrontend: hosted, regressionBase: base,
-    data: 'Disposable PGlite migration replay with synthetic Auth transport',
+    data: testAuth ? 'Disposable GoTrue OTP sign-in, local Mailpit and PGlite with synthetic email-to-role mapping' :
+      'Disposable PGlite migration replay with synthetic Auth transport',
     signIns, results: outputs, apiErrors, ...(proofError ? { proofError } : {}) }, null, 2) + '\n';
   if (artifact) await writeFile(artifact, report);
   process.stdout.write(report);

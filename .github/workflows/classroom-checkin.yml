@@ -16,6 +16,7 @@ on:
       - 'tools/backend-tests/*classroom*'
       - 'tools/backend-tests/fixtures/*classroom*'
       - 'tools/site-build/**'
+      - 'tools/kids-arrival/**'
 
 permissions:
   checks: read
@@ -84,28 +85,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: |
-          preview="https://deploy-preview-${PR_NUMBER}--championlifechurch.netlify.app"
-          for attempt in {1..45}; do
-            status=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${HEAD_SHA}/status" --jq \
-              '.statuses[] | select(.context == "netlify/championlifechurch/deploy-preview") | [.state, .target_url] | @tsv')
-            if [[ "$status" == success$'\t'"$preview" || "$status" == success$'\t'"$preview/"* ]]; then
-              deploy=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${HEAD_SHA}/check-runs" --jq \
-                '.check_runs[] | select(.app.slug == "netlify" and .name == "Header rules - championlifechurch" and .conclusion == "success") | .details_url' | head -1)
-              if [[ "$deploy" =~ ^https://app\.netlify\.com/projects/championlifechurch/deploys/([[:xdigit:]]{24})$ ]]; then
-                echo "url=https://${BASH_REMATCH[1]}--championlifechurch.netlify.app" >> "$GITHUB_OUTPUT"
-                echo "alias=$preview" >> "$GITHUB_OUTPUT"
-                exit 0
-              fi
-            fi
-            if [[ "$status" == failure$'\t'* || "$status" == error$'\t'* ]]; then
-              echo 'Netlify reported a failed Deploy Preview for this commit.' >&2
-              exit 1
-            fi
-            sleep 10
-          done
-          echo 'Netlify did not provide a ready Deploy Preview for this commit.' >&2
-          exit 1
+        run: bash tools/kids-arrival/preview.sh
       - name: Exercise the deployed pages with synthetic accounts and disposable SQL
         env:
           CLASSROOM_PREVIEW_URL: ${{ steps.preview.outputs.url }}
@@ -121,7 +101,7 @@ jobs:
           CLASSROOM_PROOF_OUTPUT: ${{ runner.temp }}/classroom-mockups.json
           CLASSROOM_PROOF_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: node tools/backend-tests/classroom-checkin-preview.browser.mjs --mockups
-      - name: Verify ticket printing, classroom history, parent pickup and teacher lesson access on the hosted draft
+      - name: Verify arrival, printing, both histories and lesson access with isolated GoTrue sign-ins
         if: always() && steps.preview.outputs.url != ''
         env:
           CLASSROOM_PREVIEW_URL: ${{ steps.preview.outputs.url }}
@@ -143,3 +123,39 @@ jobs:
       - name: Require the local browser run to pass
         if: always() && steps.local-browser.outcome == 'failure'
         run: exit 1
+
+  android-arrival:
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts --prefix tools/backend-tests
+      - name: Build the matching draft for comparison
+        env:
+          CONTEXT: deploy-preview
+          NETLIFY: 'true'
+          DEPLOY_PRIME_URL: https://deploy-preview-${{ github.event.pull_request.number }}--championlifechurch.netlify.app
+          HEAD: ${{ github.head_ref }}
+        run: node tools/site-build/build.mjs
+      - name: Resolve the immutable Netlify preview for this commit
+        id: preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: bash tools/kids-arrival/preview.sh
+      - name: Test real Android notifications with simulated location and the hosted parent page
+        env:
+          CLASSROOM_PREVIEW_URL: ${{ steps.preview.outputs.url }}
+        run: bash tools/kids-arrival/run-emulator.sh
+      - name: Save Android notification evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: classroom-android-proof-${{ github.event.pull_request.head.sha }}
+          path: ${{ runner.temp }}/kids-arrival/

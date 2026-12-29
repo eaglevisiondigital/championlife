@@ -1,0 +1,10 @@
+# Extend the disposable tenant email stack only for this synthetic walkthrough.
+# Empty host port fields let Docker reserve unique loopback ports for each run.
+services:
+  auth:
+    environment:
+      API_EXTERNAL_URL: 'http://127.0.0.1:9999'
+      GOTRUE_SMTP_MAX_FREQUENCY: '1s'
+      GOTRUE_MAILER_OTP_LENGTH: '6'
+      GOTRUE_MAILER_TEMPLATES_CONFIRMATION: http://templates/code.html
+      GOTRUE_MAILER_TEMPLATES_MAGIC_LINK: http://templates/code.html
