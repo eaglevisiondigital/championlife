@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Staff sign-in · Champion Life TEST</title>
+  <link rel="stylesheet" href="/giving-reports/reports.css">
+</head>
+<body class="staff-auth">
+  <header>
+    <div class="wrap top">
+      <img src="/assets/images/logo-gold.png" alt="Champion Life Church" width="208">
+      <span class="test">TEST · 1376550</span>
+    </div>
+  </header>
+  <main class="wrap">
+    <section class="sign-in" aria-labelledby="sign-in-title">
+      <p class="label">Giving reports</p>
+      <h1 id="sign-in-title">Staff sign-in</h1>
+      <p>Use your Champion Life TEST staff account. Finance access is required to view giving reports.</p>
+      <form id="staff-login" method="post">
+        <label for="staff-email">TEST staff email</label>
+        <input id="staff-email" type="email" autocomplete="username" autocapitalize="none" spellcheck="false" required disabled>
+        <label for="staff-password">Password</label>
+        <input id="staff-password" type="password" autocomplete="current-password" required disabled>
+        <button type="submit" disabled>Sign in to reports</button>
+      </form>
+      <p role="status" id="login-status">Sign-in requires the configured TEST preview and JavaScript.</p>
+      <a id="open-report" hidden href="/staff-giving-reports.html">Open giving reports</a>
+      <button type="button" id="staff-logout" hidden>Sign out</button>
+    </section>
+    <a class="return-link" href="/">Return to the TEST preview</a>
+  </main>
+  <!-- REPORT_SOURCE -->
+</body>
+</html>

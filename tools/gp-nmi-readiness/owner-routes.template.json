@@ -1,0 +1,18 @@
+{
+  "online": {
+    "processor_id": "ccprocessora",
+    "proof_reference": "DT-20261217-NMI-1376550-8548094"
+  },
+  "youth": {
+    "processor_id": "ccprocessora",
+    "proof_reference": "DT-20261217-NMI-1376550-8548094"
+  },
+  "kids": {
+    "processor_id": "ccprocessora",
+    "proof_reference": "DT-20261217-NMI-1376550-8548094"
+  },
+  "sowgo-outreach": {
+    "processor_id": "ccprocessorb",
+    "proof_reference": "DT-20261217-NMI-1376550-8548095"
+  }
+}

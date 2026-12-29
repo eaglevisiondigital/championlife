@@ -186,6 +186,14 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
     JSON.parse(await readFile(path.join(root, 'tools/site-build/public-files.json'), 'utf8'));
   const previewWatchAssets = tenantPreview ? (await import('./tenant-watch.mjs')).tenantWatchAssets : [];
   const branch = env.HEAD || env.BRANCH;
+  // A disposable CI build can use the PR head with another preview's URL.
+  // Real deployments and any request for 237 still require all giving pins.
+  const otherFixture = env.GITHUB_ACTIONS === 'true' && !env.COMMIT_REF && !env.REVIEW_ID &&
+    /^https:\/\/deploy-preview-(?!237--)[1-9][0-9]*--championlifechurch\.netlify\.app$/.test(env.DEPLOY_PRIME_URL || '');
+  if (context === 'deploy-preview' && branch === 'codex/gp-giving-hosted-prep-20261216' && !otherFixture) {
+    const { buildGivingPreview } = await import('../gp-nmi-readiness/preview.mjs');
+    return buildGivingPreview({root, env, output});
+  }
   // Both walkthroughs compare the same static routes. Only #218 has an Auth binding.
   const classroomPasswordPreview = context === 'deploy-preview' && [
     'codex/gp-kids-checkin-full-build-20261206',

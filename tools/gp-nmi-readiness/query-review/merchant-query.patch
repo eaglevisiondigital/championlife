@@ -1,0 +1,161 @@
+diff --git a/tools/gp-nmi-readiness/edge/runtime.mjs b/tools/gp-nmi-readiness/edge/runtime.mjs
+--- a/tools/gp-nmi-readiness/edge/runtime.mjs
++++ b/tools/gp-nmi-readiness/edge/runtime.mjs
+@@ -3,6 +3,9 @@
+ export const form = '7fd20a07-1839-40fb-a852-3a99dd2cbb11';
+ export const gateway = '7fd20a07-1839-40fb-a852-3a99dd2cbb1f';
+ export const merchant = '1376550';
++// Keep Query access separate from payment submission and webhook verification.
++export const queryUsername = 'GP_GIVING_1376550_QUERY_USERNAME';
++export const queryPassword = 'GP_GIVING_1376550_QUERY_PASSWORD';
+ const payment = 'PAYMENTS_7FD20A07183940FBA8523A99DD2CBB1F_SANDBOX_V1';
+ const signature = 'PAYMENTS_7FD20A07183940FBA8523A99DD2CBB1F_SANDBOX_WEBHOOK_V1';
+ const project = 'https://rypmibgtfdynbxcrdtvc.supabase.co';
+@@ -34,7 +37,10 @@
+   const signed = recovery && env.has(signature);
+   const ready = signed && env.has('NMI_GIVING_TURNSTILE_SECRET') && env.has('NMI_GIVING_NETWORK_PEPPER');
+   const active = webhook ? signed : ready;
+-  const readSecret = name => correct && (name===payment || (webhook && name===signature)) ? get(name) : '';
++  const readSecret = name => correct && (
++    name===payment || (webhook && name===signature) ||
++    name===queryUsername || name===queryPassword
++  ) ? get(name) : '';
+   const config = {
+     acceptance_pin:pin,project:get('SUPABASE_URL'),origins:pin.origins,
+     enabled:active,recoveryEnabled:!webhook && recovery,
+diff --git a/tools/gp-nmi-readiness/edge/query-auth.mjs b/tools/gp-nmi-readiness/edge/query-auth.mjs
+--- a/tools/gp-nmi-readiness/edge/query-auth.mjs
++++ b/tools/gp-nmi-readiness/edge/query-auth.mjs
+@@ -1,23 +1,43 @@
+-// Classic Query only, in the dedicated TEST bundles. This is the API-permission
+-// private security key, never a portal user's password or a partner V4 key.
+-import {pin,organization,gateway,merchant} from './runtime.mjs';
++// Classic Query on the dedicated 1376550 TEST project only.
++import {dedicatedAcceptance} from '../_shared/payments/acceptance-pin.mjs';
++import {pin,organization,gateway,merchant,queryUsername,queryPassword} from './runtime.mjs';
+
+-export function queryBody(config,scope,key,params,limit,page) {
+-  // batch_scope omits merchant_reference. It still pins the verified route and gateway.
+-  const batch=params.condition==='complete';
+-  if(config.project!==pin.project || scope.organization_id!==organization ||
+-     scope.gateway_id!==gateway || scope.provider!=='nmi' || scope.environment!=='sandbox' ||
+-     scope.secret_version!==1 || key.trim()!==key ||
+-     (scope.merchant_reference!==merchant &&
+-      !(batch && scope.merchant_reference===undefined && scope.route_verified===true &&
+-        [organization.slice(0,-2)+'21',organization.slice(0,-2)+'24'].includes(scope.route_id))) ||
+-     !['order_id','transaction_id','condition,end_date,start_date'].includes(Object.keys(params).sort().join(',')))
+-    throw Object.assign(new Error('Invalid TEST Query scope'),{category:'configuration_error'});
+-  return new URLSearchParams({username:'api_key',password:key,...params,result_limit:limit,page_number:page});
++function invalid() {
++  throw Object.assign(new Error('TEST Query configuration unavailable'),{category:'configuration_error'});
++}
++
++export function queryBody(config,scope,readSecret,params,limit,page) {
++  const fields=Object.keys(params).sort().join(',');
++  const batch=fields==='condition,end_date,start_date' && params.condition==='complete';
++  // The server's batch_scope can omit merchant_reference on verified routes.
++  const verifiedBatch=batch && scope.merchant_reference===undefined &&
++    scope.route_verified===true && routeProcessor(scope.route_id)!==undefined;
++  if(!dedicatedAcceptance(config) || config.project!==pin.project || config.enabled!==true ||
++     config.organization_id!==organization || config.gateway_id!==gateway ||
++     scope.organization_id!==organization || scope.gateway_id!==gateway ||
++     scope.provider!=='nmi' || scope.environment!=='sandbox' || scope.secret_version!==1 ||
++     (scope.merchant_reference!==merchant && !verifiedBatch) ||
++     (!batch && fields!=='order_id' && fields!=='transaction_id')) invalid();
++
++  let username,password;
++  try {
++    username=readSecret(queryUsername);
++    password=readSecret(queryPassword);
++  } catch {
++    invalid();
++  }
++  if([username,password].some(v=>typeof v!=='string' || !v.trim() || /[\x00-\x1f\x7f]/.test(v)) ||
++     username!==username.trim() || /^api_key$/i.test(username)) invalid();
++  // Passwords are opaque. Preserve spaces and form-encode each field once.
++  return new URLSearchParams({...params,username,password,result_limit:limit,page_number:page});
++}
++
++export function accessDenied(xml) {
++  return /user\s+not\s+found|unauthori[sz]ed|invalid (?:security key|username|password|credentials)|(?:access|permission) denied|authentication failed/i.test(xml);
+ }
+
+ export function queryError(xml) {
+-  return /<error(?:_response|_message)?[\s/>]/i.test(xml);
++  return accessDenied(xml) || /<error(?:_response|_message)?[\s/>]/i.test(xml);
+ }
+
+ // The TEST gateway can echo processor numbers instead of route aliases.
+diff --git a/tools/gp-nmi-readiness/edge/confirmation.mjs b/tools/gp-nmi-readiness/edge/confirmation.mjs
+--- a/tools/gp-nmi-readiness/edge/confirmation.mjs
++++ b/tools/gp-nmi-readiness/edge/confirmation.mjs
+@@ -1,11 +1,11 @@
+ import {provesSale} from './strict.mjs';
+ // Dedicated acceptance only. No payment operations are available in this module.
+ // Read-only NMI Query always uses the server-issued sale order or its transaction ID.
+-import {credential,reference,decimalMinor} from '../_shared/payments/nmi.mjs';
++import {reference,decimalMinor} from '../_shared/payments/nmi.mjs';
+ import {queryProjection} from '../_shared/payments/nmi-query.mjs';
+ import {pin,gateway,merchant,organization} from './runtime.mjs';
+
+-import {queryBody,queryError,testProcessor} from './query-auth.mjs';
++import {queryBody,queryError,accessDenied,testProcessor} from './query-auth.mjs';
+ const reason = category => Object.assign(new Error('TEST confirmation unavailable'),{category});
+ const uncertain = category => ({status:'review',authoritative:false,category});
+ const sleep = ms => new Promise(resolve=>setTimeout(resolve,ms));
+@@ -14,12 +14,10 @@
+ async function query({config,scope,readSecret,fetcher},params) {
+   if(config.project!==pin.project || scope.organization_id!==organization || scope.gateway_id!==gateway ||
+      scope.merchant_reference!==merchant || scope.secret_version!==1) throw reason('configuration_error');
+-  const key = credential(config,scope,readSecret);
+-  if(key!==key.trim())throw reason('configuration_error');
+   const response=await fetcher('https://sandbox.nmi.com/api/query.php',{
+     method:'POST',redirect:'error',signal:AbortSignal.timeout(4000),
+     headers:{'Content-Type':'application/x-www-form-urlencoded',Accept:'application/xml'},
+-    body:queryBody(config,scope,key,params,'2','0')
++    body:queryBody(config,scope,readSecret,params,'2','0')
+   });
+   if(!response.ok) throw reason([401,403].includes(response.status)?'query_access_denied':'query_http_error');
+   const reader=response.body?.getReader();
+@@ -36,10 +34,9 @@
+   const xml=(chunks.join('')+decoder.decode()).trim();
+   // Classic API errors can arrive as HTTP 200. Never treat an error as an
+   // authenticated empty report and never persist the raw message, key or XML.
+-  if(queryError(xml)){
+-    throw reason(/user not found|unauthori[sz]ed|invalid (?:security key|username)|access denied|permission denied/i.test(xml)?
+-      'query_access_denied':'query_error');
+-  }
++  if(queryError(xml))throw reason(accessDenied(xml)?'query_access_denied':'query_error');
++  if(!/^(?:<\?xml[^?]*\?>\s*)?<nm_response(?:\s*\/>|>[\s\S]*<\/nm_response>)$/.test(xml))
++    throw reason('query_unexpected_reply');
+   return xml;
+ }
+
+@@ -127,7 +124,8 @@
+         ...(row.status==='failed'?{category:'declined'}:{})};
+     } catch(error) {
+       cause=safeReason(error);
+-      if(['query_access_denied','configuration_error','query_error','routing_error'].includes(cause))break;
++      // Poll only a valid, non-final report. Never retry a failed request.
++      break;
+     }
+   }
+   return uncertain(cause);
+diff --git a/tools/gp-nmi-readiness/edge-package.mjs b/tools/gp-nmi-readiness/edge-package.mjs
+--- a/tools/gp-nmi-readiness/edge-package.mjs
++++ b/tools/gp-nmi-readiness/edge-package.mjs
+@@ -123,11 +123,13 @@
+ // Never let an HTTP 200 Classic error become an authenticated empty batch.
+ export function acceptanceQuery(source,name) {
+   const edits=[
++    ["import {credential,NmiFailure,reference,decimalMinor}", "import {NmiFailure,reference,decimalMinor}"],
++    ['const key=credential(config,scope,readSecret);let response;', 'let response;'],
+     ['async function page(params,page){','async function page(params,page,adjustment=false){'],
+     ['async transaction({transaction_reference,order_reference})','async transaction({transaction_reference,order_reference,adjustment=false})'],
+     ['{order_id:reference(order_reference)},0);','{order_id:reference(order_reference)},0,adjustment);'],
+     ["new URLSearchParams({security_key:key,...params,result_limit:'100',page_number:String(page)})",
+-      "queryBody(config,scope,key,params,'100',String(page))"],
++      "queryBody(config,scope,readSecret,params,'100',String(page))"],
+     ["return queryProjection(new TextDecoder().decode(bytes),scope);",
+       `const xml=new TextDecoder('utf-8',{fatal:true}).decode(bytes).trim();
+   if(queryError(xml))fail();

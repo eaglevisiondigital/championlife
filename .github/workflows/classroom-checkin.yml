@@ -105,13 +105,22 @@ jobs:
           done
           echo 'Netlify did not provide a ready Deploy Preview for this commit.' >&2
           exit 1
-      - name: Exercise the deployed pages with synthetic accounts and disposable SQL
+      - name: Verify the deployed surface after the complete local classroom walk
         env:
           CLASSROOM_PREVIEW_URL: ${{ steps.preview.outputs.url }}
           CLASSROOM_PREVIEW_ALIAS: ${{ steps.preview.outputs.alias }}
           CLASSROOM_PROOF_OUTPUT: ${{ runner.temp }}/classroom-hosted.json
           CLASSROOM_PROOF_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: node tools/backend-tests/classroom-checkin-preview.browser.mjs
+          PREVIEW_SHA: ${{ github.event.pull_request.head.sha }}
+          PREVIEW_PR: ${{ github.event.pull_request.number }}
+        run: |
+          if [[ "$PREVIEW_PR" == 237 && "$GITHUB_HEAD_REF" == codex/gp-giving-hosted-prep-20261216 ]]; then
+            # Only the dedicated giving site is published here. Fail on any
+            # classroom change or exposure, including on the immutable URL.
+            node tools/gp-nmi-readiness/check-site-isolation.mjs
+          else
+            node tools/backend-tests/classroom-checkin-preview.browser.mjs
+          fi
       - name: Save per-item evidence
         if: always()
         uses: actions/upload-artifact@v4
