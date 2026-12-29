@@ -8,7 +8,14 @@ out="$RUNNER_TEMP/kids-arrival"
 mkdir -p "$out"
 image='system-images;android-34;default;x86_64'
 sdkmanager --install 'platforms;android-35' 'build-tools;35.0.0' 'emulator' "$image" >/dev/null
-echo no | avdmanager create avd --name KidsTest --package "$image" --force >/dev/null
+# Keep the emulator and command-line tools on the same AVD directory.
+export ANDROID_AVD_HOME="$RUNNER_TEMP/kids-devices"
+mkdir -p "$ANDROID_AVD_HOME"
+device="$ANDROID_AVD_HOME/KidsTest.avd"
+echo no | avdmanager create avd --name KidsTest --path "$device" --package "$image" --force
+test -s "$device/config.ini"
+printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-34\n' "$device" > "$ANDROID_AVD_HOME/KidsTest.ini"
+emulator -list-avds | grep -Fx KidsTest
 # Grant just this runner access to hardware acceleration.
 sudo chown "$(id -un)" /dev/kvm
 adb start-server

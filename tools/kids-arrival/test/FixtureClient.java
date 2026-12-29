@@ -1,8 +1,7 @@
 package org.championlife.kids;
 
 import android.content.Context;
-import android.net.LocalSocket;
-import android.net.LocalSocketAddress;
+import java.net.Socket;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
@@ -24,8 +23,7 @@ class FixtureClient extends WebViewClient {
         String type = path.endsWith(".html") ? "text/html" : path.endsWith(".css") ? "text/css"
             : path.endsWith(".js") ? "application/javascript" : "application/json";
         if (path.equals("/test-rpc") && query != null) path += "?" + query;
-        if (!path.isEmpty()) try (LocalSocket socket = new LocalSocket()) {
-            socket.connect(new LocalSocketAddress("kids-arrival"));
+        if (!path.isEmpty()) try (Socket socket = new Socket("127.0.0.1", 17659)) {
             socket.setSoTimeout(20000);
             socket.getOutputStream().write((path + "\n").getBytes(StandardCharsets.UTF_8));
             ByteArrayOutputStream response = new ByteArrayOutputStream();

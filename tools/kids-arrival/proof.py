@@ -71,7 +71,15 @@ def find(text):
 
 
 def locate(text):
-    return wait(text, lambda: find(text))
+    for attempt in range(12):
+        point = find(text)
+        if point:
+            return point
+        if attempt in (4, 8) and 'arrival alerts' in text:
+            shell('input', 'swipe', '350', '950', '350', '570', '400')
+        time.sleep(1)
+    raise RuntimeError('Missing on screen: ' + text)
+
 
 
 def process():
@@ -139,7 +147,11 @@ def run(closed):
            pid=before or None, alive=bool(before), shot=picture('outside'))
     entered = time.monotonic()
     move(True)
-    wait('Android to post the arrival notification', posted, 180)
+    def check_entry():
+        if not posted():
+            move(True)
+        return posted()
+    wait('Android to post the arrival notification', check_entry, 90)
     require(len(posted()) == 1, 'Expected exactly one alert')
     require(PACKAGE not in foreground(), 'App opened without tapping the alert')
     record('Android posted one alert after the simulated campus entry.',
@@ -172,6 +184,7 @@ def main():
         run(True)
         record('Both Android arrival walks passed.')
     except Exception as error:
+        print('Test app state', process(), 'foreground', PACKAGE in foreground(), flush=True)
         record('Test stopped.', reason=str(error), shot=picture('failure'))
         raise
     finally:

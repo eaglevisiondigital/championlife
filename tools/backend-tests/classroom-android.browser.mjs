@@ -38,7 +38,7 @@ assets.set('/assets/js/supabase-config.js', 'window.CHAMPION_LIFE_SUPABASE={url:
 function androidSdk(user) {
   const auth = {
     getSession: async () => ({data: {session: {user}}}),
-    onAuthStateChange: () => {},
+    onAuthStateChange: callback => queueMicrotask(() => callback('INITIAL_SESSION', {user})),
   };
   async function rpc(name, args) {
     const params = new URLSearchParams({name, args: JSON.stringify(args)});
@@ -97,7 +97,7 @@ try {
   events.push({account:'synthetic parent', verifiedBy:'GoTrue email code and user lookup'});
   relay.listen(0, '127.0.0.1');
   await once(relay, 'listening');
-  execFileSync('adb',['reverse','localabstract:kids-arrival','tcp:' + relay.address().port]);
+  execFileSync('adb',['reverse','tcp:17659','tcp:' + relay.address().port]);
   connected = true;
   const child = spawn('python3',['tools/kids-arrival/proof.py',resolve(process.argv[3]),output],{stdio:'inherit'});
   const [status] = await once(child,'exit');
@@ -107,7 +107,7 @@ try {
   events.push({attendance:0, result:'Both taps opened an authorized prompt. Neither checked in a child.'});
 } finally {
   await writeFile(resolve(output,'hosted-android.json'),JSON.stringify({host,files,events},null,2));
-  if (connected) execFileSync('adb',['reverse','--remove','localabstract:kids-arrival']);
+  if (connected) execFileSync('adb',['reverse','--remove','tcp:17659']);
   relay.close();
   await auth.close();
   await fixture.close();

@@ -652,6 +652,8 @@
         void loadNotices(request, data.organization.id);
         if (phone) void prepareArrival();
         else if (!preferredSession) void enablePreviouslyGrantedLocation(request);
+      } else if (!data.organizations.length || (registration && registration.owner !== userId)) {
+        resetArrival();
       }
     } catch (error) {
       if (request === generation) {
@@ -886,7 +888,8 @@
     }
   });
   auth?.client.auth.onAuthStateChange((event, session) => {
-    if (signingOut || (event !== 'SIGNED_OUT' && (session?.user?.id ?? null) === userId)) return;
+    // The initial load verifies the account, including a cold start from a notification.
+    if (event === 'INITIAL_SESSION' || signingOut || (event !== 'SIGNED_OUT' && (session?.user?.id ?? null) === userId)) return;
     resetArrival();
     userId = null;
     clearPrivateContent();
