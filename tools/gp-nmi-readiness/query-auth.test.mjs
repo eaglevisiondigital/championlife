@@ -5,7 +5,7 @@ import {mkdtemp,mkdir,writeFile,rm} from 'node:fs/promises';
 import {join,dirname} from 'node:path';
 import {tmpdir} from 'node:os';
 import {pathToFileURL} from 'node:url';
-import {bundle,acceptanceQuery} from './edge-package.mjs';
+import {historicalBundle as bundle,acceptanceQuery} from './edge-package.mjs';
 import {merchant,organization,gateway,pin} from './edge/runtime.mjs';
 const root=await mkdtemp(join(tmpdir(),'gp-237-wire-'));
 const audit=[];

@@ -5,7 +5,7 @@ import {mkdtemp,mkdir,readFile,writeFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,dirname} from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {names,bundle,acceptanceAdapter} from './edge-package.mjs';
+import {names,historicalBundle as bundle,acceptanceAdapter} from './edge-package.mjs';
 import {runtime,pin,form,gateway,organization,merchant,scoped} from './edge/runtime.mjs';
 const tmp=await mkdtemp(join(tmpdir(),'gp-edges-'));
 const url=pin.project+'/functions/v1/nmi-giving';

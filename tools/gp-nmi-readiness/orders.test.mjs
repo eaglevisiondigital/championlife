@@ -8,7 +8,7 @@ import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { nmiOrder } from '../backend-tests/migration-order.mjs';
-import { bundle } from './edge-package.mjs';
+import { historicalBundle as bundle } from './edge-package.mjs';
 import { pin, organization, form, merchant, gateway, runtime } from './edge/runtime.mjs';
 
 const {PGlite} = createRequire(new URL('../backend-tests/package.json',import.meta.url))('@electric-sql/pglite');

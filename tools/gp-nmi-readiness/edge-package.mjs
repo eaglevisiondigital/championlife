@@ -144,7 +144,28 @@ export function acceptanceQuery(source,name) {
   }
   return `import {history} from './adjustment.mjs';\nimport {queryBody,queryError,testProcessor} from '../../${name}/query-auth.mjs';\n`+source;
 }
+// The draft receiver has no payment executor, sandbox donor runtime or
+// dependency on the retired merchant's checkout keys. Use the same bounded
+// raw-body verifier as the four-processor receiver, with the giving RPC here.
 export function bundle(name) {
+  if(name!==names[1]) return historicalBundle(name);
+  const entrypoint_path=name+'/index.ts';
+  const envelope=edit(read('four-processor/webhook/envelope.mjs'),
+    '../../../../supabase/functions/_shared/', '../_shared/');
+  const files=[
+    {name:entrypoint_path,content:read('edge/registered.ts')},
+    {name:name+'/gateway.mjs',content:read('edge/registered.mjs')},
+    {name:name+'/envelope.mjs',content:envelope},
+    ...['nmi.mjs','providers.mjs','acceptance-pin.mjs'].map(file=>{
+      const path='_shared/payments/'+file;
+      return {name:path,content:read(functions+path)};
+    }),
+  ];
+  return {name,files,entrypoint_path,verify_jwt:false};
+}
+
+// Keep the old fixture assembler available for the historical offline suites.
+export function historicalBundle(name) {
   if(!names.includes(name)) throw Error('Unexpected acceptance function');
   const receiver=name===names[1];
   const gateway=receiver?read('edge/webhook.mjs'):acceptanceGateway(read(functions+name+'/gateway.mjs'));

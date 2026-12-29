@@ -8,7 +8,7 @@ import {dirname,join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {interrupt} from './four-processor/checkout/paired-fixture.mjs';
 import {withCluster} from './four-processor/checkout/recurring.cluster.mjs';
-import {bundle} from './edge-package.mjs';
+import {historicalBundle as bundle} from './edge-package.mjs';
 import {organization as org,form,gateway,merchant,pin} from './edge/runtime.mjs';
 
 const read=file=>readFileSync(new URL(file,import.meta.url),'utf8');
