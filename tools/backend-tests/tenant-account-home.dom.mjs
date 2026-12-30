@@ -232,6 +232,32 @@ test('a managed household with a child gets Family Hub and family check-in, with
   assert.equal(b.document.querySelector('a[href^="/staff-"]'), null);
 });
 
+test('a household-only Home opens Family Hub without a church or staff grant', async t => {
+  const data = {
+    organization_id: organization, dashboard_ids: ['family-hub', 'my-account'], initial_dashboard_id: null,
+    finance: { personal: false, household: true, staff: false }, groups: [], serving_teams: [], features: {},
+  };
+  const linked = { ...household, family_hub_eligible: true, members: [viewer, child] };
+  const b = await open(t, { data, query: '?view=family-hub', rpc: { family_hub: { data: [linked] } } });
+  assert.deepEqual(b.calls.rpc.filter(([name]) => name === 'family_hub'),
+    [['family_hub', { p_organization: organization }]]);
+  assert.equal(b.active(), 'family-hub');
+  assert.deepEqual(hrefs(b.content), ['/family-hub.html#household', '/family-hub.html#calendar',
+    '/family-hub.html#dream-team', '/family-hub.html']);
+  assert.equal(b.document.querySelector('a[href^="/staff-"], a[href="/watch.html"]'), null);
+  b.select('church');
+  assert.deepEqual(hrefs(b.content), ['#profile']);
+});
+
+test('a denied Family Hub deep link shows no household or dashboard links', async t => {
+  const b = await open(t, { data: null, error: { code: '42501' }, query: '?view=family-hub' });
+  assert.deepEqual(b.calls.rpc, [['tenant_account_home_access', { p_slug: 'fixture-church' }]]);
+  assert.equal(b.el('account-home-status').textContent, 'This account does not have any dashboard access.');
+  assert.equal(b.el('account-dashboard').hidden, true);
+  assert.equal(b.el('account-view-switcher').hidden, true);
+  assert.equal(b.document.querySelector('a[href*="family-hub.html"]'), null);
+});
+
 test('Family Hub uses the linked household result without requesting spouse contact details', async t => {
   const linked = { ...household, family_hub_eligible: true };
   for (const [description, home, allowed] of [
