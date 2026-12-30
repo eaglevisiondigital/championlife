@@ -9,6 +9,8 @@ on:
       - 'assets/js/my-serving.js'
       - 'family-hub.html'
       - 'supabase/migrations/**'
+      - 'supabase/release/serve-teams/**'
+      - 'supabase/release/family-hub-calendar-forward-candidate.sql'
       - 'tools/backend-tests/family-hub*'
       - 'tools/backend-tests/serve-teams*'
       - 'tools/backend-tests/migration-order.mjs'
@@ -35,7 +37,7 @@ jobs:
       - name: Exercise both features against the same family in disposable PostgreSQL
         run: |
           export TEST_NATIVE_PG=1 TEST_POSTGRES_BIN="$(pg_config --bindir)"
-          node --test tools/backend-tests/family-hub-classroom-serve.integration.mjs
+          node --test tools/backend-tests/family-hub-classroom-serve.integration.mjs tools/backend-tests/serve-teams-release.test.mjs
           node tools/backend-tests/family-hub.test.mjs
           node tools/backend-tests/family-hub.dom.mjs
           node --test tools/backend-tests/serve-teams.integration.mjs tools/backend-tests/serve-delivery.test.mjs

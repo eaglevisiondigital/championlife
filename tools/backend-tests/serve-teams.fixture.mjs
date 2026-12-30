@@ -32,7 +32,7 @@ export function scheduleMonth(now = new Date()) {
   return { start_date: iso(first), end_date: iso(last), sundays };
 }
 
-export async function openServeFixture({ setupSchedule = true, database = new PGlite() } = {}) {
+export async function openServeFixture({ setupSchedule = true, database = new PGlite(), excludeMigrations = [] } = {}) {
   const db = database;
   const org = randomUUID();
   const otherOrg = randomUUID();
@@ -66,6 +66,7 @@ export async function openServeFixture({ setupSchedule = true, database = new PG
     await db.exec(await readFile(new URL('tools/backend-tests/fixtures/supabase-test-bootstrap.sql', root), 'utf8'));
     await db.exec(await readFile(new URL('supabase/bootstrap/automatic-rls.sql', root), 'utf8'));
     for (const migration of (await readdir(migrations)).filter(file => file.endsWith('.sql')).sort()) {
+      if (excludeMigrations.includes(migration)) continue;
       try {
         await db.exec(await readFile(new URL(migration, migrations), 'utf8'));
       } catch (error) {
@@ -111,7 +112,7 @@ export async function openServeFixture({ setupSchedule = true, database = new PG
   }
 }
 
-async function configureSchedule({ members, month, serving }) {
+export async function configureSchedule({ members, month, serving }) {
   const admin = (action, payload) => serving(members.admin, action, payload);
   await admin('save_config', { label: 'Community Volunteers', time_zone: 'America/Chicago', week_reminder_days: 7, day_reminder_days: 1 });
   const teams = {

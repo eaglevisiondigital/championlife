@@ -204,7 +204,9 @@ for(const path of Object.keys(guestFlowCandidateBlobs)){
  });
 }
 for(const path of Object.keys(partnerPlatformCandidateBlobs)){
- reject({[path]:'changed Partner Platform file'},new RegExp('Partner Platform candidate file: '+path));
+ reject({[path]:'changed Partner Platform file'},path==='assets/js/grip-course.js'
+  ? error=>error.code==='ERR_ASSERTION' && /^(?:Partner Platform candidate file|Member course page): assets\/js\/grip-course\.js(?:\n|$)/.test(error.message)
+  : new RegExp('Partner Platform candidate file: '+path));
  if(!Object.hasOwn(basicsWorksheetCandidateBlobs,path)){
   reject({},new RegExp('Protected production file: '+path),{
    readRevision:(revision,name)=>revision===partnerPlatformBase&&name===path?Buffer.from('changed pre-Partner Platform file'):source.readRevision(revision,name)
