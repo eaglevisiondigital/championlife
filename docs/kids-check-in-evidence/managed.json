@@ -1,0 +1,142 @@
+{
+  "frontend": "http://127.0.0.1:44839",
+  "regressionBase": "review",
+  "data": "Disposable PGlite migration replay with synthetic Auth transport",
+  "signIns": [
+    "volunteer",
+    "parent",
+    "volunteer",
+    "volunteer",
+    "volunteer",
+    "volunteer",
+    "administrator",
+    "volunteer",
+    "volunteer",
+    "volunteer",
+    "volunteer",
+    "parent"
+  ],
+  "results": [
+    {
+      "item": "25 disposable migration replay",
+      "verdict": "PROVEN",
+      "evidence": "Reproduced the old branch’s missing automatic RLS prerequisite, then verified the canonical bootstrap clears the first historical migration error."
+    },
+    {
+      "item": "Family scan checkout",
+      "verdict": "PROVEN",
+      "evidence": "The printed family tag carried one QR. The camera read pixels from the printed PDF and identified the guardian and both rooms. An authorized contact checked out both participants across two rooms, and listed each name and classroom. A duplicate scanner submission made no extra writes."
+    },
+    {
+      "item": "Family scan checkout boundaries",
+      "verdict": "PROVEN",
+      "evidence": "Wrong credentials, a different station or session, and a missing staff grant were refused. A revoked pickup permission left the entire family checked in and added no checkout audit."
+    },
+    {
+      "item": 1,
+      "verdict": "PROVEN",
+      "evidence": "Geolocation prompted on the signed-in family page. Room assignment came first, without lookup. Deselected siblings, toggled Drew back on and checked in two. Not today dismissed the next prompt."
+    },
+    {
+      "item": 2,
+      "verdict": "PROVEN",
+      "evidence": "Checked the receipt against both children, rooms, allergy and 8-character code. Saved a visit note, refreshed and saw it on the classroom roster. An attempt to reissue the same code was refused."
+    },
+    {
+      "item": 3,
+      "verdict": "PROVEN",
+      "evidence": "Captured the parent QR pixels, scanned them with the desk camera control, reviewed the labels and printed a two-page PDF. Both names and the receipt code matched. Nothing printed on the phone."
+    },
+    {
+      "item": 4,
+      "verdict": "PROVEN",
+      "evidence": "Set immediate printing and pre-checked Sky. Queue review printed one child label. After desk acknowledgement, the phone automatically showed the print time and label-ready status. Show my code enlarged and closed the code."
+    },
+    {
+      "item": 5,
+      "verdict": "PROVEN",
+      "evidence": "Edited and confirmed Sage’s allergies, emergency plan, own treats, name, grade and medical note. Saved all four care colors, tested photo files on both upload and capture controls, checked authorized pickup and room names, and added a child. A different household was refused."
+    },
+    {
+      "item": "06",
+      "verdict": "PROVEN",
+      "evidence": "The signed-in volunteer chose Welcome Desk. The later service was locked with its opening time. Start check-in focused family search. Reload kept the service and switching campuses cleared it."
+    },
+    {
+      "item": "07",
+      "verdict": "PROVEN",
+      "evidence": "Last name, email, three and seven phone digits each found the household as typed. A miss left New Family available. The Search button also accepted a formatted phone number."
+    },
+    {
+      "item": "08",
+      "verdict": "PROVEN",
+      "evidence": "The family card showed the child, room and allergy. Tapping Riley selected trusted drop-off. Continue was larger than Reprint Tags. Back kept the choice. Reprint without a receipt showed a stop."
+    },
+    {
+      "item": "09",
+      "verdict": "PROVEN",
+      "evidence": "Sage and Drew showed Elementary and Pre-K only. Removing Drew removed Pre-K. The room picker blocked an ineligible room. Back and Continue kept the chosen kids. The review named both children and rooms."
+    },
+    {
+      "item": "10",
+      "verdict": "PROVEN",
+      "evidence": "New Family allowed cancel, contact-only mode, adding and removing a participant, and back navigation. The volunteer saved guardian, age, grade, room, allergy and emergency details. All three searches found the saved family."
+    },
+    {
+      "item": "11",
+      "verdict": "PROVEN",
+      "evidence": "Edit removed Drew before printing. Only Sage was checked in and printed. Reprint on both screens kept one label and one attendance record. Done cleared the search. An app pre-check showed its time and stopped reprint until arrival review."
+    },
+    {
+      "item": "19",
+      "verdict": "PROVEN",
+      "evidence": "Admin changed both print modes, checked the separate tag switch and read back the saved church policy."
+    },
+    {
+      "item": "15-16",
+      "verdict": "PROVEN",
+      "evidence": "Printed one four-color child label and one nameless parent tag. Verified both pages."
+    },
+    {
+      "item": "20",
+      "verdict": "PROVEN",
+      "evidence": "Opened Sunday at a glance, exported CSV, checked new family, allergy counts, peak occupancy and full room warning."
+    },
+    {
+      "item": "12",
+      "verdict": "PROVEN",
+      "evidence": "A manual code opened the right child, guardian and both photos. Denied pickup stayed blocked. Cancel kept attendance open, then an authorized pickup cleared the classroom."
+    },
+    {
+      "item": 14,
+      "verdict": "PROVEN",
+      "evidence": "Opened Attendance board. Verified 3 here and two first-time families, allergy counts for Elementary and Pre-K, 2 of 4 capacity, staff names, session-specific volunteer sign-in, refresh and sign-out."
+    },
+    {
+      "item": 13,
+      "verdict": "PROVEN",
+      "evidence": "Refreshed the roster, opened the child and parent photo tools, saved care colors, selected a child for a parent notice, verified the test inbox and checked out Sky. The board updated without reloading."
+    },
+    {
+      "item": 17,
+      "verdict": "PROVEN",
+      "evidence": "Printed one Elementary sheet with here, checked-out and expected children, allergy text, in/out fields, staff and a code ending. Pre-K was excluded."
+    },
+    {
+      "item": "13 walk-in",
+      "verdict": "PROVEN",
+      "evidence": "Add walk-in focused search. Found Synthetic Child B, chose Elementary, confirmed and printed a new label. The roster gained a child and the board returned to 3."
+    },
+    {
+      "item": 18,
+      "verdict": "PROVEN",
+      "evidence": "Opened all four care lists. Verified Blue displays medical notes, Red groups by classroom, toggled the own treats flag and filter, printed the selected lists and verified individual room copies."
+    },
+    {
+      "item": "18 all services",
+      "verdict": "PROVEN",
+      "evidence": "A second service added Drew to the same-day list only. Printing all services retained separate room copies and left the on-screen roster scoped to the selected service."
+    }
+  ],
+  "apiErrors": []
+}

@@ -1,0 +1,93 @@
+✔ Parent check-in header on Champion Life (336.948459ms)
+✔ Parent check-in header on another site (43.378139ms)
+✔ Parent check-in header on tenant preview (27.639283ms)
+✔ teacher request appears without a receipt, stays single and disappears on revocation (202.478353ms)
+✔ pending polls do not overlap or repopulate a hidden page (86.705763ms)
+✔ account switch discards messages from the prior session (51.653842ms)
+✔ temporary failure removes old notices and the next poll restores authorized messages (41.405666ms)
+✔ 19 byte-identical sources in reviewed order, deferred scheduler, adoption skips both CREATEs (12.189474ms)
+✔ mismatched project, host substitution and connection overrides fail closed (2.117231ms)
+✔ modified migration fails offline verification (25.675949ms)
+▶ fresh installation
+  ✔ psql refuses a wrong target in all three modes before any schema query (165.385781ms)
+  ✔ read-only precheck reports fresh mode and 0/19 (54.545426ms)
+  ✔ --expect-adoption refuses fresh mode before applying anything (89.097032ms)
+  ✔ refuses to switch from fresh to adoption while acquiring the ledger lock (194.326863ms)
+  ✔ rejects either object alone (107.206558ms)
+  ✔ rejects table, constraint, RLS, policy and function drift (908.972055ms)
+  ✔ rejects missing prerequisites, Serve Teams, Family Hub drift and history collisions (14.445597ms)
+  ✔ rejects untracked objects, including overloads and additional indexes (114.999903ms)
+  ✔ failed postcheck rolls back DDL, ledger and Family Hub and preserves the baseline (973.659662ms)
+  ✔ 19/19 applied, 28 private RLS tables, 18 public functions and three RPC ACLs before and after commit (758.139407ms)
+  ✔ --expect-adoption postcheck rejects fresh migration history (57.859517ms)
+  ✔ a repeat application fails before changes (80.281253ms)
+  ✔ postcheck catches missing classroom_checkin_family(text,jsonb,uuid) (48.417996ms)
+  ✔ postcheck catches missing classroom_checkin_staff(uuid,text,jsonb) (32.609189ms)
+  ✔ postcheck catches missing classroom_planning_center_import(uuid,jsonb,text) (28.130481ms)
+  ✔ postcheck catches a substituted final wrapper body (22.077651ms)
+  ✔ postcheck refuses privilege drift, direct reads, disabled RLS or altered history (406.67419ms)
+✔ fresh installation (8789.147276ms)
+ℹ PostgreSQL 17.12 (Debian 17.12-0+deb13u1)
+ℹ Before commit classroom_checkin_family(text,jsonb,uuid)|t|f|f|1f23166d03ebf3e23d555e5ca2787c295551641268a4227ad3f7a81b8a584181
+ℹ Before commit classroom_checkin_staff(uuid,text,jsonb)|t|f|f|8a76a22ef81ae9773c97fd262d85799531f6ffa2eac0c44c590c50e02c3066e6
+ℹ Before commit classroom_planning_center_import(uuid,jsonb,text)|t|f|f|82b75f8c3f5c89ad7f9bac8e491371492085e412c192536c6ee98f3858f863c9
+ℹ Before commit Verified 19/19 migrations, 28 private RLS tables and 18 public function grants|fresh mode
+ℹ Read-only postcheck classroom_checkin_family(text,jsonb,uuid)|t|f|f|1f23166d03ebf3e23d555e5ca2787c295551641268a4227ad3f7a81b8a584181
+ℹ Read-only postcheck classroom_checkin_staff(uuid,text,jsonb)|t|f|f|8a76a22ef81ae9773c97fd262d85799531f6ffa2eac0c44c590c50e02c3066e6
+ℹ Read-only postcheck classroom_planning_center_import(uuid,jsonb,text)|t|f|f|82b75f8c3f5c89ad7f9bac8e491371492085e412c192536c6ee98f3858f863c9
+ℹ Read-only postcheck Verified 19/19 migrations, 28 private RLS tables and 18 public function grants|fresh mode
+ℹ Migration 01 effective SQL SHA-256 72b29f3721b310c9b1b82477197fb28c2999e41d80a5be1d16fd2f5ab1ca76a8
+▶ adoption installation
+  ✔ psql refuses a wrong target in all three modes before any schema query (92.908981ms)
+  ✔ read-only precheck reports adoption mode and 0/19 (177.215482ms)
+  ✔ rejects missing prerequisites, Serve Teams, Family Hub drift and history collisions (28.606659ms)
+  ✔ rejects untracked objects, including overloads and additional indexes (201.724175ms)
+  ✔ rejects privilege drift on either existing object (108.870634ms)
+  ✔ failed postcheck rolls back DDL, ledger and Family Hub and preserves the baseline (520.508278ms)
+  ✔ 19/19 applied, 28 private RLS tables, 18 public functions and three RPC ACLs before and after commit (791.524462ms)
+  ✔ a repeat application fails before changes (143.363181ms)
+  ✔ postcheck catches missing classroom_checkin_family(text,jsonb,uuid) (103.275963ms)
+  ✔ postcheck catches missing classroom_checkin_staff(uuid,text,jsonb) (45.975445ms)
+  ✔ postcheck catches missing classroom_planning_center_import(uuid,jsonb,text) (36.135861ms)
+  ✔ postcheck catches a substituted final wrapper body (33.252669ms)
+  ✔ postcheck refuses privilege drift, direct reads, disabled RLS or altered history (425.904026ms)
+✔ adoption installation (8918.312396ms)
+ℹ PostgreSQL 17.12 (Debian 17.12-0+deb13u1)
+ℹ Before commit classroom_checkin_family(text,jsonb,uuid)|t|f|f|1f23166d03ebf3e23d555e5ca2787c295551641268a4227ad3f7a81b8a584181
+ℹ Before commit classroom_checkin_staff(uuid,text,jsonb)|t|f|f|8a76a22ef81ae9773c97fd262d85799531f6ffa2eac0c44c590c50e02c3066e6
+ℹ Before commit classroom_planning_center_import(uuid,jsonb,text)|t|f|f|82b75f8c3f5c89ad7f9bac8e491371492085e412c192536c6ee98f3858f863c9
+ℹ Before commit Verified 19/19 migrations, 28 private RLS tables and 18 public function grants|adoption mode
+ℹ Read-only postcheck classroom_checkin_family(text,jsonb,uuid)|t|f|f|1f23166d03ebf3e23d555e5ca2787c295551641268a4227ad3f7a81b8a584181
+ℹ Read-only postcheck classroom_checkin_staff(uuid,text,jsonb)|t|f|f|8a76a22ef81ae9773c97fd262d85799531f6ffa2eac0c44c590c50e02c3066e6
+ℹ Read-only postcheck classroom_planning_center_import(uuid,jsonb,text)|t|f|f|82b75f8c3f5c89ad7f9bac8e491371492085e412c192536c6ee98f3858f863c9
+ℹ Read-only postcheck Verified 19/19 migrations, 28 private RLS tables and 18 public function grants|adoption mode
+ℹ Migration 01 effective SQL SHA-256 c1f0fa40ac179bef469bdc16b802889927303118c00744af8484ffbd5f27faa4
+ℹ 5 active grants (4 admin, 1 station), OIDs and tuple identities unchanged. Binary SHA-256 before 44d8e7117c05c54b77eb2226ab88d1e5bbdc0346f1179e9bd0ba803698686a17 after 44d8e7117c05c54b77eb2226ab88d1e5bbdc0346f1179e9bd0ba803698686a17
+✔ assigned rooms keep their names and the selected room repeats its mark (223.903252ms)
+✔ station resources change with the selected organization (48.376292ms)
+✔ the selected classroom shows its own mark even before anyone checks in (67.619933ms)
+✔ foreign, ambiguous and preview assignments do not use Champion Kids branding (108.765721ms)
+✔ direct label selection survives station changes without following staff to a different desk (33.416115ms)
+✔ restrict launch to secure staff routes and simple printer names (1.87726ms)
+✔ managed station sends one two-page job and clears the private sheet (1454.457609ms)
+✔ disabled or rejecting queues never submit or silently fall back (1654.735922ms)
+✔ reject unknown queue, non-label content and navigation away from desk (2485.062234ms)
+✔ browser mode keeps the dialog even on a managed device (1335.607297ms)
+✔ guardian records expose pickup names only to the linked household (154.580421ms)
+✔ family manager can add a child once and another household cannot (153.641125ms)
+✔ assignment rejects a room on another campus (50.888988ms)
+✔ check-in requires station access and records the selected child once (248.598593ms)
+✔ label data has the room, pickup code and scan token for this receipt (10.875347ms)
+✔ teacher roster includes allergies, emergency, medical and parent visit notes (115.40285ms)
+✔ teacher contact queues email and one private notice even on retry (150.472696ms)
+✔ attendance is scoped to classrooms and counts a single arrival (36.043898ms)
+✔ blocked adult cannot release with a valid tag, trusted adult releases once (73.026268ms)
+✔ daily report retains peak, allergy and first visit totals after pickup (20.521446ms)
+ℹ tests 62
+ℹ suites 0
+ℹ pass 62
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 41946.230799
