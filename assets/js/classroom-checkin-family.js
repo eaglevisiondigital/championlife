@@ -101,6 +101,8 @@
     pickupHistory.replaceChildren();
     pickupHistory.hidden = true;
     noticeList.replaceChildren();
+    noticeSignature = null;
+    noticeAlert.replaceChildren();
     nearby.replaceChildren();
     locationStatus.textContent = '';
     tenantSelect.replaceChildren();
@@ -710,22 +712,47 @@
     renderReceipts(data.receipts);
   }
 
+  const noticeAlert = element('div');
+  noticeAlert.setAttribute('role', 'status');
+  status.after(noticeAlert);
+  let noticeSignature = null;
+  let loadingNotices = null;
   async function loadNotices(request, organization) {
+    if (pageHidden || signingOut || loadingNotices === request) return;
+    loadingNotices = request;
+    const current = () => request === generation && !signingOut && !pageHidden && state?.organization?.id === organization;
     try {
       const { data, error } = await auth.client.rpc('classroom_account_notices', { p_organization: organization });
-      if (request !== generation || signingOut) return;
+      if (!current()) return;
       if (error || !Array.isArray(data)) throw error || new Error('Messages unavailable');
-      notices.hidden = data.length === 0;
-      for (const item of data) {
+      const session = await auth.getSession();
+      if (!current()) return;
+      if (session?.user?.id !== userId) return signedOut();
+      const signature = JSON.stringify(data);
+      if (signature === noticeSignature) return;
+      const entries = data.map(item => {
         const panel = element('article', null, 'family-member');
         panel.append(element('h3', item.title), element('p', item.message), element('p', dateTime.format(new Date(item.created_at))));
-        noticeList.append(panel);
+        return panel;
+      });
+      notices.hidden = !entries.length;
+      noticeList.replaceChildren(...entries);
+      noticeAlert.replaceChildren();
+      if (entries.length) {
+        const link = element('a', 'Check-in messages · Latest ' + dateTime.format(new Date(data[0].created_at)));
+        link.href = '#' + notices.id;
+        noticeAlert.append(link);
       }
+      noticeSignature = signature;
     } catch {
-      if (request === generation) {
+      if (current()) {
+        noticeSignature = null;
+        noticeAlert.replaceChildren();
         notices.hidden = false;
         noticeList.replaceChildren(element('p', 'Check-in messages are temporarily unavailable.'));
       }
+    } finally {
+      if (loadingNotices === request) loadingNotices = null;
     }
   }
 
@@ -1046,6 +1073,9 @@
     void load();
   });
   setInterval(refreshReceiptStatus, 10000);
+  setInterval(() => {
+    if (state?.organization) void loadNotices(generation, state.organization.id);
+  }, 15000);
   setInterval(() => {
     if (locationEnabled && !pageHidden) void checkLocation({ refreshSessions: true });
   }, 60000);
