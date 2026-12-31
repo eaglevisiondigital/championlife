@@ -47,6 +47,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends postgresql-17 postgresql-client-17 poppler-utils
       - name: Rehearse the Classroom pack on a disposable Unix socket
         run: |
+          node supabase/release/classroom/extension/run.mjs verify
           TEST_POSTGRES_BIN=/usr/lib/postgresql/17/bin node tools/backend-tests/classroom-release.test.mjs
           node supabase/release/classroom/build.mjs "$RUNNER_TEMP/classroom-application-pack"
           node "$RUNNER_TEMP/classroom-application-pack/run.mjs" verify

@@ -1,10 +1,11 @@
 // Disposable Unix-socket clusters only. No production connection parameters accepted.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { appendFileSync, cpSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { extensionProgram, loadExtension } from '../../supabase/release/classroom/extension/run.mjs';
 import { localPostgres } from './local-postgres.mjs';
 import { nmiMigrationOrder, classroomCheckinMigrationOrder, serveTeamsMigrationOrder } from './migration-order.mjs';
 import { build, order } from '../../supabase/release/classroom/build.mjs';
@@ -233,6 +234,72 @@ async function rehearse(t, db, pack, mode) {
     await rejects("update supabase_migrations.schema_migrations set statements=array['changed'] where version='20261206000100'",
       pack.post, /History does not match/);
   });
+
+  const extension = loadExtension();
+  const local = { ...extension, pack: { ...extension.pack, target: '' } };
+  const render = (mode, bundle = local) => extensionProgram(bundle, mode, adoption);
+  const apply = 'apply-through-27-after-approval';
+  const history = async () => (await db.query('select count(*) n from supabase_migrations.schema_migrations')).rows[0].n;
+  const parent = extension.extra.at(-1);
+  const parentAbsent = async () => {
+    assert.equal(await history(), 27);
+    assert.equal((await db.query("select count(*) n from pg_proc where proname='classroom_checkin_parent_lessons'")).rows[0].n, 0);
+  };
+  await t.test('extension target and adoption history gates', () => {
+    for (const action of ['precheck',apply,'postcheck','postcheck-28']) {
+      assert.match(sql(extensionProgram(extension, action)).stderr, /target check failed/);
+    }
+    if (!adoption) assert.match(sql(extensionProgram(local, apply)).stderr, /Expected adoption history/);
+    assert.match(success(render('precheck')), /Verified Classroom stage 19/);
+  });
+  await t.test('preflight rejects reserved version collisions and schema drift', async () => {
+    await rejects("insert into supabase_migrations.schema_migrations(version,name) values ('20261229131700','other')",
+      extension.pre, /Incorrect Classroom history/);
+    await rejects('alter table private.classroom_attendance add column teacher_note text', extension.pre, /structure/);
+  });
+  await t.test('failed extension postcheck rolls back all eight files and ledger rows', async () => {
+    const bad = {...local, post27:'alter table private.classroom_volunteer_presence disable row level security;\n' + local.post27};
+    assert.match(sql(render(apply,bad)).stderr, /structure/);
+    assert.equal(await history(),19);
+    success(render('precheck'));
+  });
+  await t.test('commit through 27, verify independently, preserve staff and hold parent', async () => {
+    const input = render(apply);
+    assert(!input.includes(parent.sql));
+    assert.match(success(input), /COMMIT/);
+    assert.match(success(render('postcheck')), /Verified Classroom stage 27/);
+    await parentAbsent();
+    if (adoption) assert.deepEqual(await snapshot(db),before);
+  });
+  await t.test('reject replay and premature 28 postcheck', async () => {
+    assert.notEqual(sql(render(apply)).status,0);
+    assert.match(sql(render('postcheck-28')).stderr,/Incorrect Classroom history/);
+    await parentAbsent();
+  });
+  await t.test('reject drift in history, function, index, grants, RLS and triggers', async () => {
+    for (const [change,reason] of [
+      ["update supabase_migrations.schema_migrations set statements=array['changed'] where version='20261228171848'", /history/],
+      ['alter function private.classroom_walkthrough(text,jsonb) immutable', /Routine/],
+      ['drop index private.classroom_room_checkins', /structure/],
+      ['grant execute on function public.classroom_checkin_arrival_plan(uuid) to anon', /Routine/],
+      ['grant select (person_id) on private.classroom_volunteer_presence to authenticated', /direct/],
+      ['create policy unexpected on private.classroom_volunteer_presence using (true)', /policy/],
+      ['alter table private.classroom_volunteer_presence disable row level security', /structure/],
+      ['alter table public.organization_people disable trigger guard_person_write', /trigger/],
+    ]) await rejects(change, extension.post27, reason);
+  });
+  await t.test('parent migration only in a rolled-back local transaction, then recheck 27', async () => {
+    await db.exec('begin');
+    try {
+      await db.exec(parent.sql);
+      await db.query('insert into supabase_migrations.schema_migrations(version,name,statements) values ($1,$2,array[$3::text])',
+        [parent.version,parent.name,parent.sql]);
+      await db.exec(extension.post28);
+      await assert.rejects(db.exec('select public.classroom_checkin_parent_lessons(null,null,null)'), {code:'42501'});
+    } finally { await db.exec('rollback'); }
+    await parentAbsent();
+    success(render('postcheck'));
+  });
 }
 
 try {
@@ -270,6 +337,28 @@ try {
     build(damaged);
     appendFileSync(join(damaged, 'migrations', order.at(-1)), '\n');
     assert.throws(() => loadPack(damaged), /SHA-256 mismatch/);
+  });
+  await test('extension manifest matches the independent migration order and has no parent write mode', () => {
+    const bundle = loadExtension();
+    assert.deepEqual(bundle.extra.map(m => m.version + '_' + m.name + '.sql'), classroomCheckinMigrationOrder.slice(19));
+    for (const action of ['apply-after-approval','apply-through-28-after-approval','apply-parent']) {
+      assert.throws(() => extensionProgram(bundle, action), /Unknown extension mode/);
+    }
+    assert.doesNotMatch(extensionProgram(bundle, 'postcheck-28'), /create function|insert into|commit;/i);
+  });
+  await test('tampered manifest, postcheck and held SQL fail before any connection', () => {
+    const copy = join(tmp, 'release/classroom');
+    const extension = join(copy,'extension');
+    cpSync(new URL('supabase/release/classroom/',root), copy, {recursive:true});
+    for (const name of classroomCheckinMigrationOrder.slice(19)) {
+      cpSync(new URL('supabase/migrations/'+name,root), join(tmp,'migrations',name));
+    }
+    loadExtension(extension);
+    for (const path of [join(tmp,'migrations',classroomCheckinMigrationOrder.at(-1)),
+      join(extension,'postcheck.sql'), join(extension,'manifest.json')]) {
+      appendFileSync(path, '\n');
+      assert.throws(() => loadExtension(extension), /SHA-256 mismatch/);
+    }
   });
   for (const mode of ['fresh','adoption']) {
     await test(mode + ' installation', async t => {

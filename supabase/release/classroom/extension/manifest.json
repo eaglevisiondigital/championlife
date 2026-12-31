@@ -1,0 +1,77 @@
+{
+  "base": "3169c55fb36ce18109188a581ff0f008c01f6752788d6a2605d4a683473298d5",
+  "checks": {
+    "catalog.sql": "d047492ac58bb0816f2de4ce69c532bea6f10f35c0e90b89a9b7e7794f604ba9",
+    "postcheck.sql": "bc08f452f7078bf4bb4ad2dafa070d7c015f054018d9cd37fa6121811ccf09f6"
+  },
+  "stages": {
+    "19": {
+      "funcs": "c933b1656756a2a02d99a7c9004279c64866d7c3092a29b9f4d58dee2e225a62",
+      "schema_hash": "ec5aede120710aae0e499cf2791f1a5cd969e77984806ef80161ff42ccf28836"
+    },
+    "27": {
+      "funcs": "41be39682bce49098e2f2fe17357417378f3ed3e4966a0732ddcd389155ab6a2",
+      "schema_hash": "b0d97aa40c6e6d5cdbb4d6b9a2a5cd61a44b4535fab5e7d0f8da68131c454711"
+    },
+    "28": {
+      "funcs": "21077b539d6359e308657ad98494f60a4d99be1556127b5c53f424e0e3102476",
+      "schema_hash": "b0d97aa40c6e6d5cdbb4d6b9a2a5cd61a44b4535fab5e7d0f8da68131c454711"
+    }
+  },
+  "migrations": [
+    {
+      "position": 20,
+      "file": "20261228171848_classroom_pickup_receipt.sql",
+      "sha256": "e7d2414ca57056ac2b06a9e7f572982b60e1b3f2dc6e871e60c51dc8482483c7",
+      "status": "review"
+    },
+    {
+      "position": 21,
+      "file": "20261228192337_classroom_family_details.sql",
+      "sha256": "4d0e6d54e4fabbbd9dc18027ec3071fd8a8ac90d3f6b891b4710a54014ca7a79",
+      "status": "review"
+    },
+    {
+      "position": 22,
+      "file": "20261228192356_classroom_labels_and_report.sql",
+      "sha256": "7597322d4996984203372674b9e1c86f77dc558a40f90fc95634de9106ee31ec",
+      "status": "review"
+    },
+    {
+      "position": 23,
+      "file": "20261228192459_classroom_roster_and_volunteers.sql",
+      "sha256": "e3334855deeb4d720585e4cf579c1f53b189748588ba87a8dce45021040cfa94",
+      "status": "review"
+    },
+    {
+      "position": 24,
+      "file": "20261228192502_classroom_station_summary.sql",
+      "sha256": "6299e664b57e10d049cb8c967c4ddef4c49d21c2e0aac80287b1cc2663b797b1",
+      "status": "review"
+    },
+    {
+      "position": 25,
+      "file": "20261228211010_classroom_room_history.sql",
+      "sha256": "8a26b3e170665a5c198b963a0000d62287ddf7853caf8860ec542bebfa9d579d",
+      "status": "review"
+    },
+    {
+      "position": 26,
+      "file": "20261228211020_classroom_family_history.sql",
+      "sha256": "18fdc6f7ea70e840f1b6c2f0b7b5e0ddf21455919050e514b159ec88f3cbedaa",
+      "status": "review"
+    },
+    {
+      "position": 27,
+      "file": "20261229020000_classroom_arrival_alerts.sql",
+      "sha256": "6eda21a7ac4de534982405bd12a73f0907e0a004accd9721f357c333c96c2178",
+      "status": "review"
+    },
+    {
+      "position": 28,
+      "file": "20261229131700_classroom_parent_lessons.sql",
+      "sha256": "2be38f958d62e08fe9d89bf56487d9eb23857d05f3ffc70bc660aa4927f869e3",
+      "status": "held"
+    }
+  ]
+}
