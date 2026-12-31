@@ -4,10 +4,11 @@ import { execFileSync } from 'node:child_process';
 
 export default async function auditPrint({
   open, staffPage, selectedStation, stationSearchLabel, roster, staff, dbFixture, at, order, mark, pdf,
-  continueHousehold, confirmCheckIn, shot, openProfile, saveDownload, organization, household, people, users, stations, sessions, rooms,
+  continueHousehold, confirmCheckIn, shot, managed, openProfile, saveDownload, organization, household, people, users, stations, sessions, rooms,
 }) {
   const button = (page, name) => page.getByRole('button', { name, exact: true });
   const admin = await open('administrator', { signIn: staffPage });
+  const printer = managed && await managed(admin);
   await admin.getByRole('link', { name: 'Manage', exact: true }).click();
   await admin.getByText('Tag printing settings', { exact: true }).click();
   const mode = admin.getByLabel('Tag printing policy', { exact: true });
@@ -34,12 +35,22 @@ export default async function auditPrint({
     const lockedDot = admin.getByLabel('Mark severe allergies on labels (always on)');
     assert(await lockedDot.isChecked() && await lockedDot.isDisabled());
     await saveAndCheck('immediate', true);
+    if (printer) {
+      await printer.choose();
+      await admin.getByText('Preview test label', { exact: true }).click();
+      await admin.locator('.classroom-label-preview img').waitFor();
+    }
     await button(admin, 'Choose printer and print test label').click();
-    await pdf(admin, async surface => assert.match(await surface.innerText(), /Not valid for pickup/),
+    if (printer) {
+      await admin.getByText(/Test sent to TEST_Kids/).waitFor();
+      await printer.verify('19-test-label.pdf', /Not valid for pickup/);
+      await shot(mode.locator('xpath=ancestor::details[1]'), '19-printer');
+    } else await pdf(admin, async surface => assert.match(await surface.innerText(), /Not valid for pickup/),
       { file: '19-test-label.pdf', pageCount: 1 });
     await shot(admin, '19-settings');
     await admin.getByRole('link', { name: 'Back to daily check-in' }).click();
     await admin.getByLabel(stationSearchLabel).waitFor();
+    if (printer) await admin.getByText(/TEST_Kids · Queue accepting/).waitFor();
     assert.equal(await admin.getByLabel('Station', { exact: true }).inputValue(), stations.desk);
     assert.equal(await admin.getByLabel('Session', { exact: true }).inputValue(), sessions.service);
     await admin.getByRole('link', { name: 'Manage', exact: true }).click();

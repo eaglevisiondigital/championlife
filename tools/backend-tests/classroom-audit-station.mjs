@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 
 export default async function stationWalk({
-  open, staffPage, stationSearchLabel, staff, dbFixture, mark, shot, organization, household, people,
+  open, staffPage, stationSearchLabel, staff, dbFixture, mark, shot, managed, organization, household, people,
   users, campuses, stations, sessions, rooms, continueHousehold, confirmCheckIn, pdf, parentOrder
 }) {
   const late = await staff('administrator', 'save_session', {
@@ -9,6 +9,7 @@ export default async function stationWalk({
     ends_at: new Date(Date.now() + 10800000).toISOString(), opens_minutes_before: 30
   });
   const page = await open('volunteer', { signIn: staffPage });
+  const printer = managed && await managed(page);
   const label = (name, root = page) => root.getByLabel(name, { exact: true });
   const btn = (name, root = page) => root.getByRole('button', { name, exact: true });
   const station = label('Station'), session = label('Session');
@@ -43,7 +44,9 @@ export default async function stationWalk({
     assert.equal(await session.inputValue(), '');
     await station.selectOption(stations.desk);
     await session.selectOption(sessions.service);
+    if (printer) await printer.choose();
     await shot(page.locator('.classroom-daily'), '06-service');
+    if (printer) await printer.cycle();
   });
   await mark('07', 'Last name, email, three and seven phone digits each found the household as typed. A miss left New Family available. The Search button also accepted a formatted phone number.', async () => {
     for (const [mode, text] of [['Last name', 'Migr'], ['Email', users.parent.email.toUpperCase()], ['Phone', '202'], ['Phone', '5550101']]) {

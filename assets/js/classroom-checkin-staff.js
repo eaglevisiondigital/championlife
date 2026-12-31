@@ -239,20 +239,30 @@
     if (!station || !window.kidsPrinter) return box;
     const key = printerKey(station);
     const choice = select([], 'Use browser dialog');
-    const check = button('Check printer', refresh);
+    const check = button('Check printer', () => void refresh());
     let revision = 0;
-    async function refresh() {
+    let pendingStatus;
+    function poll() {
+      if (!box.isConnected || !choice.value) return;
+      if (document.hidden || !box.getClientRects().length) pendingStatus = setTimeout(poll, 10000);
+      else void refresh(true);
+    }
+    async function refresh(background = false) {
+      clearTimeout(pendingStatus);
       const current = ++revision;
       const name = choice.value;
       if (!name) {
         status.textContent = 'Browser printing · Choose a printer at print time.';
         return;
       }
-      status.textContent = 'Checking ' + name + '…';
+      if (!background) status.textContent = 'Checking ' + name + '…';
       const ready = await window.kidsPrinter('status', name).catch(() => false);
-      if (current === revision) status.textContent = name + (ready
+      if (current !== revision) return;
+      pendingStatus = setTimeout(poll, 10000);
+      const result = name + (ready
         ? ' · Queue accepting labels directly. Check paper before confirming.'
         : ' · Queue unavailable. Check the printer or select browser printing.');
+      if (status.textContent !== result) status.textContent = result;
     }
     choice.onchange = () => {
       try {
@@ -1482,6 +1492,7 @@
       arrivalResults.replaceChildren(
         el('h3', receipt.participants.map(participant => participant.name).join(', ')), el('p', instructions), actions, message
       );
+      if (!printed) arrivalResults.insertBefore(labelSummary(receipt.participants), actions);
       if (editor) arrivalResults.insertBefore(editor, actions);
     }
 
@@ -2352,28 +2363,44 @@
       mode.value = 'arrival';
       printTag.checked = false;
       codeLength.value = '8';
-      if (station.value && window.kidsPrinter) sessionStorage.removeItem(printerKey(station.value));
+      if (station.value && window.kidsPrinter) {
+        try { sessionStorage.removeItem(printerKey(station.value)); }
+        catch { message.textContent = 'Could not reset the printer. Check browser storage.'; return; }
+      }
       station.value = '';
       updatePrinter();
       loadServices();
       explain();
       message.textContent = 'Save to apply these defaults.';
     }, { disabled: true });
-    const testPrint = button('Choose printer and print test label', () => void run(testPrint, message, async () => {
+    function testLabel() {
       const test = el('section', null, { class: 'classroom-print-labels' });
       const tag = el('section', null, { class: 'classroom-print-label classroom-family-label' });
       tag.append(el('strong', 'TEST · 4 × 2¼ in · Not valid for pickup'));
       const code = window.ClassroomCheckinQr.image('TEST-PRINT-ONLY');
+      if (!code) throw new Error('QR preview unavailable. Reload the station before printing.');
       code.classList.add('classroom-print-qr');
       tag.append(code);
       test.append(tag);
-      await printer.print(test, selectedPrinter(station.value));
+      return test;
+    }
+    const preview = details('Preview test label');
+    preview.classList.add('classroom-label-preview', 'full');
+    preview.addEventListener('toggle', () => {
+      if (!preview.open || preview.querySelector('.classroom-print-labels')) return;
+      try { preview.append(testLabel()); }
+      catch (error) { message.textContent = errorMessage(error); }
+    });
+    const testPrint = button('Choose printer and print test label', () => void run(testPrint, message, async () => {
+      const queue = selectedPrinter(station.value);
+      await printer.print(testLabel(), queue);
+      message.textContent = queue ? 'Test sent to ' + queue + '. Check the printed label.' : 'Check the test label at the printer.';
     }));
     form.append(field('Tag printing policy', mode), field('Print a separate security tag', printTag, 'classroom-inline'),
       description, field('This station', station), field('Default service', session),
       printers,
       field('Security code length', codeLength), field('Mark severe allergies on labels (always on)', allergyDot, 'classroom-inline'),
-      testPrint, defaults);
+      preview, testPrint, defaults);
     const save = bind(form, 'Save tag printing policy', message, async () => {
       const saved = await walkthrough('settings', {
         mode: mode.value, print_enabled: printTag.checked, code_length: Number(codeLength.value)
