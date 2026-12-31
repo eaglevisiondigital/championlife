@@ -57,6 +57,25 @@ export function guestDeliveryRpc(config, fetcher = fetch) {
   };
 }
 
+// Accept a team mailbox only. Normalize the display name for every guest email.
+function teamSender(value) {
+  const match = /^(?:[^<>\r\n]+<)?((?:connect|welcome|guests|hello|info|no-?reply)@(?:[a-z0-9-]+\.)*championlifefwb\.com)>?$/i.exec(value ?? '');
+  return match ? `Champion Life <${match[1]}>` : null;
+}
+
+function brandedEmail(subject, paragraphs, label, href) {
+  return {
+    subject,
+    text: [...paragraphs, `${label}: ${href}`].join('\n\n'),
+    html: `<div style="max-width:560px;margin:auto;font:16px/1.6 Arial,sans-serif;color:#14233a">
+      <div style="background:#14233a;color:white;padding:20px;font-size:22px;font-weight:bold">Champion Life</div>
+      <div style="padding:20px"><h1 style="font-size:24px">${subject}</h1>
+      ${paragraphs.map(line => `<p>${line}</p>`).join('')}
+      <a style="display:inline-block;padding:12px 18px;background:#145cc5;color:white" href="${href}">${label}</a>
+      </div></div>`
+  };
+}
+
 export function guestDeliveryMessage(claim, siteOrigin) {
   if (!origin(siteOrigin)) throw new Error('Guest delivery origin unavailable');
   if (claim.recipient === 'staff' && STAFF_HREF.test(claim.href) && claim.channel === 'email' &&
@@ -65,6 +84,12 @@ export function guestDeliveryMessage(claim, siteOrigin) {
       subject: claim.title,
       text: `${claim.title}. Sign in to the Guest Team dashboard to view the details.\n\n${siteOrigin}${claim.href}`
     };
+  }
+  if (claim.recipient === 'guest' && claim.kind === 'first-visit' && claim.channel === 'email') {
+    return brandedEmail('Welcome to Champion Life', [
+      'Thank you for visiting and filling out a Connection Card. We’re glad you joined us!',
+      'Our team would love to help you get connected. We hope to see you again soon.'
+    ], 'Explore Champion Life', siteOrigin);
   }
   if (claim.recipient !== 'guest' || !GUEST_KINDS.includes(claim.kind)) throw new Error('Guest delivery intent unavailable');
   const signupPath = claim.signup_path;
@@ -83,15 +108,11 @@ export function guestDeliveryMessage(claim, siteOrigin) {
       ].filter(Boolean).join(' ')
     };
   }
-  return {
-    subject: gift ? 'Your second-visit gift and Dream Track' : 'Your invitation to Dream Track',
-    text: [
-      manual ? 'Thank you for connecting with Champion Life!' : 'Thank you for coming back to Champion Life!',
-      ...(gift ? [reminder] : []),
-      'Dream Track is a seven-lesson course that helps you learn about Champion Life and take your next step toward serving.',
-      `Learn more and sign up: ${signupUrl}`
-    ].join('\n\n')
-  };
+  return brandedEmail(gift ? 'Your second-visit gift and Dream Track' : 'Your invitation to Dream Track', [
+    manual ? 'Thank you for connecting with Champion Life!' : 'Thank you for coming back to Champion Life!',
+    ...(gift ? [reminder] : []),
+    'Dream Track is a seven-lesson course that helps you learn about Champion Life and take your next step toward serving.'
+  ], 'Learn more and sign up', signupUrl);
 }
 
 function providerOutcome(response, body, channel) {
@@ -121,6 +142,7 @@ export function guestDeliverySender(config, fetcher = fetch) {
     if (email ? !EMAIL.test(claim.destination) : !PHONE.test(claim.destination)) {
       return { state: 'failed', code: 'recipient_invalid' };
     }
+    if (email && !teamSender(config.emailFrom)) return { state: 'held', code: 'sender_invalid' };
     const endpoint = email ? 'https://api.resend.com/emails'
       : `https://api.twilio.com/2010-04-01/Accounts/${config.twilioAccount}/Messages.json`;
     const headers = email ? {
@@ -132,7 +154,7 @@ export function guestDeliverySender(config, fetcher = fetch) {
       'Content-Type': 'application/x-www-form-urlencoded'
     };
     const body = email ? JSON.stringify({
-      from: config.emailFrom, to: [claim.destination], subject: message.subject, text: message.text
+      from: teamSender(config.emailFrom), html: message.html, to: [claim.destination], subject: message.subject, text: message.text
     }) : new URLSearchParams({
       To: claim.destination, MessagingServiceSid: config.twilioMessagingService, Body: message.text
     });
@@ -151,7 +173,7 @@ export function guestDeliverySender(config, fetcher = fetch) {
 export function createGuestDeliveryHandler(config, { fetcher = fetch, rpc, send } = {}) {
   const configReady = config.enabled && origin(config.supabaseUrl) && config.serviceKey &&
     origin(config.siteOrigin) && typeof config.invokeSecret === 'string' && config.invokeSecret.length >= 32;
-  const email = Boolean(config.resendKey && config.emailFrom);
+  const email = Boolean(config.resendKey && teamSender(config.emailFrom));
   const sms = /^AC[0-9a-f]{32}$/i.test(config.twilioAccount ?? '') && Boolean(config.twilioToken) &&
     /^MG[0-9a-f]{32}$/i.test(config.twilioMessagingService ?? '');
   const respond = (status, body) => new Response(JSON.stringify(body), {

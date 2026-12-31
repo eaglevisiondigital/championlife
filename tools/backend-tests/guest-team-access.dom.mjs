@@ -14,7 +14,7 @@ const rows = [makeRow('New', null, false), makeRow('Returning', 'old', false), m
 const adminKeys = ['staff.manage', 'people.read', 'tags.read', 'tags.manage', 'portal.manage'];
 
 async function open(t, { user = { id: 'manager' }, roster = rows, hash = '#guest-team-access',
-  keys = adminKeys, scoped, preview = false, guestContext = { data: [] } } = {}) {
+  dashboard, keys = adminKeys, scoped, preview = false, guestContext = { data: [] } } = {}) {
   const dom = new JSDOM(read('staff-guests.html'), {
     url: 'https://church.example/staff-guests.html?person=untrusted' + hash, runScripts: 'outside-only'
   });
@@ -29,6 +29,7 @@ async function open(t, { user = { id: 'manager' }, roster = rows, hash = '#guest
       auth: { onAuthStateChange: callback => { state.authChange = callback; } },
       rpc: async name => {
         state.calls.push(name);
+        if (name === 'guest_flow_dashboard') return { data: dashboard };
         if (name === 'guest_team_context') return guestContext;
         if (name === 'staff_workspace_context') return { data: {
           organizations: [{ id: 'church', slug: 'champion-life' }],
@@ -326,5 +327,19 @@ test('late roster responses cannot restore a link after sign-out or a tenant swi
     release(rows);
     await tick();
     assert.equal(page.link(), null);
+  }
+});
+
+test('Connection Card controls use the dashboard person and gate editing', async t => {
+  for (const canEdit of [true, false]) {
+    const page = await open(t, { hash: '', guestContext: { data: [{ id: 'church', name: 'Church' }] },
+      dashboard: { guests: [{ person_id: 'card-id', first_name: 'Test', last_name: 'Guest',
+        visit_classification: 'first', has_card: true, can_resend: true, can_edit_email: canEdit, email: 'guest@example.test' }],
+        decisions: [], prayers: [] } });
+    const buttons = page.buttons().map(b => b.textContent);
+    assert.equal(buttons.includes('Save email'), canEdit);
+    assert.ok(buttons.includes('Resend welcome email'));
+    assert.ok(buttons.includes('Send follow-up and Dream Track invite'));
+    assert.ok(page.app.querySelector('a[href="staff-people.html?org=church&person=card-id"]'));
   }
 });

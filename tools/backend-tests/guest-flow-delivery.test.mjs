@@ -18,7 +18,7 @@ const config = {
   invokeSecret: 'synthetic-invocation-key-for-test-only',
   siteOrigin: 'https://champion-life.example.test',
   resendKey: 'synthetic-email-key',
-  emailFrom: 'Connect Team <connect@example.test>',
+  emailFrom: 'Connect Team <connect@championlifefwb.com>',
   twilioAccount: 'AC' + 'a'.repeat(32),
   twilioToken: 'synthetic-sms-credential',
   twilioMessagingService: 'MG' + 'b'.repeat(32)
@@ -59,6 +59,7 @@ try {
   for (const file of readdirSync(new URL('supabase/migrations/', project)).filter(name => name.endsWith('.sql')).sort()) {
     await db.exec(read('supabase/migrations/' + file));
   }
+  await db.exec(read('supabase/release/guest-card-welcome-forward-candidate.sql'));
   const org = await value("select id as value from public.organizations where slug='champion-life'");
   const otherOrg = await value("select id as value from public.organizations where slug='sowgo'");
   const admin = randomUUID();
@@ -226,11 +227,24 @@ try {
   await setActor(null, 'postgres');
   assert.equal(await value('select count(*)::int as value from private.guest_registrations where person_id=$1',
     [firstCard.personId]), 1);
-  assert.deepEqual((await targets(firstCard.registrationId)).map(item => item.recipient_key), teamKeys);
+  assert.deepEqual((await targets(firstCard.registrationId)).map(item => item.recipient_key), [...teamKeys, 'guest'].sort());
+  assert.equal(await value(`select count(*)::int as value from public.followup_tasks t
+    join public.followup_task_events e on e.task_id=t.id and e.action='created'
+    where t.guest_decision_event_id=$1 and t.person_id=$2 and t.title='Follow up on a Connection Card'`,
+    [firstCard.registrationId, firstCard.personId]), 1);
+  const welcome = transport.slice(start).filter(item => item.to.includes(card.email));
+  assert.equal(welcome.length, 1);
+  assert.equal(welcome[0].subject, 'Welcome to Champion Life');
+  assert.equal(welcome[0].from, 'Champion Life <connect@championlifefwb.com>');
+  assert.ok(welcome[0].html.includes('Champion Life') && welcome[0].html.includes(config.siteOrigin));
+  assert.ok(!welcome[0].html.includes(card.notes));
+  const invalidSender = guestDeliverySender({ ...config, emailFrom: 'someone@gmail.com' }, fetcher);
+  assert.deepEqual(await invalidSender({ channel: 'email', destination: card.email }, welcome[0]),
+    { state: 'held', code: 'sender_invalid' });
   assert.deepEqual(await targets(firstCard.prayerRequestId),
     prayerKeys.map(recipient_key => ({ recipient_key, channel: 'email', state: 'pending' })));
   assert.deepEqual(transport.slice(start).map(item => item.to[0]).sort(),
-    teamKeys.filter(key => !prayerKeys.includes(key)).map(key => key + '@example.test'));
+    [card.email, ...teamKeys.filter(key => !prayerKeys.includes(key)).map(key => key + '@example.test')].sort());
 
   // Exercise the same three synthetic identities on both sides of the single tag change.
   const cardDashboard = () => value('select public.guest_flow_dashboard($1) as value', [org]);
@@ -284,12 +298,38 @@ try {
     [firstCard.personId]), 1);
   const cardMail = transport.slice(start);
   const recipients = subject => cardMail.filter(item => item.subject === subject).flatMap(item => item.to).sort();
-  assert.equal(cardMail.length, teamKeys.length * 2 + prayerKeys.length + 1);
+  assert.equal(cardMail.length, teamKeys.length * 2 + prayerKeys.length + 2);
   assert.ok(cardMail.every(item => item.channel === 'email' && !item.text.includes(card.notes)));
   assert.deepEqual(recipients('A prayer request was submitted'), prayerKeys.map(key => key + '@example.test'));
   assert.deepEqual(recipients('A first-time guest registered'), teamKeys.map(key => key + '@example.test'));
   assert.deepEqual(recipients('A second-time guest checked in'), teamKeys.map(key => key + '@example.test'));
   assert.deepEqual(recipients('Your second-visit gift and Dream Track'), [card.email]);
+  const actor = roster.get('tania-deer');
+  const edit = { previous: card.email, email: 'corrected@example.test' };
+  const cardAction = (kind, payload) => value('select public.guest_flow_action($1,$2,$3,$4) as value',
+    [org, firstCard.personId, kind, payload]);
+  await setActor(actor);
+  await assert.rejects(cardAction('email', edit), { code: '42501' });
+  await setActor(null, 'postgres');
+  await query("insert into public.organization_staff_permissions(organization_id,user_id,permission) values ($1,$2,'people.read'),($1,$2,'people.update')", [org, actor]);
+  await setActor(actor);
+  const contact = async () => (await cardDashboard()).guests.find(item => item.person_id === firstCard.personId);
+  assert.equal((await contact()).can_edit_email, true);
+  assert.equal((await contact()).has_card, true);
+  assert.equal((await contact()).can_resend, true);
+  assert.equal((await cardAction('email', edit)).saved, true);
+  assert.equal((await contact()).email, edit.email);
+  await assert.rejects(cardAction('email', edit), { code: '22023' });
+  const resend = { request_id: randomUUID(), email: edit.email };
+  await assert.rejects(cardAction('resend', { ...resend, email: card.email }), { code: '22023' });
+  for (let i = 0; i < 2; i++) assert.equal((await cardAction('resend', resend)).saved, true);
+  assert.equal((await cardAction('followup', { request_id: randomUUID() })).saved, true);
+  const before = transport.length;
+  await setActor(null, 'service_role');
+  assert.equal((await invoke(config.invokeSecret)).status, 200);
+  assert.deepEqual(transport.slice(before).map(m => m.subject).sort(),
+    ['Welcome to Champion Life', 'Your invitation to Dream Track']);
+  assert.ok(transport.slice(before).every(m => m.to[0] === edit.email && m.html.includes('Champion Life')));
   console.log('PASS guest workflow transactional notices, exact routing, mock email/SMS and Dream Track invitation delivery');
 } finally {
   await db.close();
