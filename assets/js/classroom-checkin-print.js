@@ -279,7 +279,7 @@
     if (pending) pending();
   }
 
-  async function print(content) {
+  async function print(content, queue = null) {
     if (pending) throw new Error('Finish the open print dialog first.');
     const surface = node('div', null, 'classroom-print-surface');
     surface.append(content);
@@ -292,7 +292,7 @@
         document.body.classList.remove('classroom-printing');
         resolve();
       };
-      window.addEventListener('afterprint', pending, { once: true });
+      if (!queue || !content.classList.contains('classroom-print-labels')) window.addEventListener('afterprint', pending, { once: true });
     });
     try {
       await Promise.allSettled([...content.querySelectorAll('img')]
@@ -306,6 +306,14 @@
         throw new Error('The QR code could not be printed. Try printing again.');
       }
       document.body.classList.add('classroom-printing');
+      if (queue && content.classList.contains('classroom-print-labels')) {
+        try {
+          if (await window.kidsPrinter('print', queue) !== true) throw new Error();
+        } catch {
+          throw new Error('Could not confirm submission. Check the printer queue before retrying.');
+        }
+        return;
+      }
       window.print();
       await completion;
     } finally {

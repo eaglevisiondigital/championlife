@@ -222,6 +222,59 @@
     } catch { /* Private browsing may disable storage. Check-in still works. */ }
   }
 
+  function printerKey(station) {
+    return deviceKey() + ':printer:' + state.organization.id + ':' + station;
+  }
+
+  function selectedPrinter(station) {
+    if (!station || !window.kidsPrinter) return null;
+    try { return sessionStorage.getItem(printerKey(station)); }
+    catch { return null; }
+  }
+
+  function printerControls(station) {
+    const box = el('div', null, { class: 'full' });
+    const status = el('p', 'Browser printing · Printer status unavailable', { role: 'status' });
+    box.append(status);
+    if (!station || !window.kidsPrinter) return box;
+    const key = printerKey(station);
+    const choice = select([], 'Use browser dialog');
+    const check = button('Check printer', refresh);
+    let revision = 0;
+    async function refresh() {
+      const current = ++revision;
+      const name = choice.value;
+      if (!name) {
+        status.textContent = 'Browser printing · Choose a printer at print time.';
+        return;
+      }
+      status.textContent = 'Checking ' + name + '…';
+      const ready = await window.kidsPrinter('status', name).catch(() => false);
+      if (current === revision) status.textContent = name + (ready
+        ? ' · Queue accepting labels directly. Check paper before confirming.'
+        : ' · Queue unavailable. Check the printer or select browser printing.');
+    }
+    choice.onchange = () => {
+      try {
+        if (choice.value) sessionStorage.setItem(key, choice.value);
+        else sessionStorage.removeItem(key);
+        void refresh();
+      } catch {
+        choice.value = selectedPrinter(station) || '';
+        status.textContent = 'Printer selection could not be saved.';
+      }
+    };
+    const saved = selectedPrinter(station);
+    window.kidsPrinter('list').then(names => {
+      for (const name of names) choice.append(el('option', name, { value: name }));
+      if (saved && !names.includes(saved)) choice.append(el('option', saved + ' (missing)', { value: saved }));
+      choice.value = saved || '';
+      box.prepend(field('Label printer for this tab', choice), check);
+      return refresh();
+    }).catch(() => { status.textContent = 'Cannot read station printers.'; });
+    return box;
+  }
+
   function renderShell() {
     const configuration = state.configuration;
     const org = state.organization.id;
@@ -268,7 +321,8 @@
     const start = button('Start check-in', () => {
       operation.querySelector('input[type="search"]')?.focus();
     }, { class: 'campaign-gold classroom-primary-action' });
-    controls.append(selectors, hint, start);
+    const printers = el('div');
+    controls.append(selectors, hint, printers, start);
     const opening = session => Date.parse(session.starts_at) - session.opens_minutes_before * 60_000;
     const resources = el('div', null, { class: 'classroom-resources', hidden: true });
     workspace.replaceChildren(controls, resources, operation);
@@ -316,11 +370,12 @@
         : 'Choose a station and a session to open the roster. This device remembers your choices.';
       hint.hidden = !configuration.stations.length || (state.station && sessions.options.length === 1);
       const desk = state.station?.mode === 'volunteer' && configuration.role !== 'allergy_roster';
+      printers.replaceChildren(...(desk ? [printerControls(state.station.id)] : []));
       start.hidden = !desk || !state.session || Date.parse(state.session.ends_at) <= Date.now();
       if (desk && state.session) {
         const available = configuration.rooms.filter(room => room.campus_id === state.station.campus_id && room.active);
         hint.textContent += start.hidden ? ' · Check-in closed. Pickup is available.' :
-          ' · Station open · ' + available.length + ' active classrooms · Choose your printer in the print window.';
+          ' · Station open · ' + available.length + ' active classrooms.';
       }
       if (administrator) manage.href = dailyLink() + '&view=manage';
       showResources();
@@ -1306,7 +1361,7 @@
           const tag = sheet.querySelector('.classroom-family-label') ? 'Includes a security tag' : 'Security tag on phone';
           summary.textContent = count + (count === 1 ? ' label' : ' labels') + ' · ' + tag + ' · Code ' + labels.security_code;
         }
-        await printer.print(sheet);
+        await printer.print(sheet, selectedPrinter(state.station.id));
         // Closing the dialog can mean either print or cancel. Only staff can confirm the paper came out.
         if (scope === state.scope && !labels.printed_at && (acquired || reviewedArrival?.id === labels.id)) {
           state.offeredPrints.add(labels.id);
@@ -2276,6 +2331,12 @@
       }
       session.disabled = !campus;
     }
+    const printers = el('div');
+    function updatePrinter() {
+      printers.replaceChildren(printerControls(station.value));
+    }
+    updatePrinter();
+    station.addEventListener('change', updatePrinter);
     station.addEventListener('change', loadServices);
     loadServices();
     if (state.session) session.value = state.session.id;
@@ -2291,7 +2352,9 @@
       mode.value = 'arrival';
       printTag.checked = false;
       codeLength.value = '8';
+      if (station.value && window.kidsPrinter) sessionStorage.removeItem(printerKey(station.value));
       station.value = '';
+      updatePrinter();
       loadServices();
       explain();
       message.textContent = 'Save to apply these defaults.';
@@ -2304,11 +2367,11 @@
       code.classList.add('classroom-print-qr');
       tag.append(code);
       test.append(tag);
-      await printer.print(test);
+      await printer.print(test, selectedPrinter(station.value));
     }));
     form.append(field('Tag printing policy', mode), field('Print a separate security tag', printTag, 'classroom-inline'),
       description, field('This station', station), field('Default service', session),
-      el('p', 'This device remembers the station and service. Choose the label printer in the print dialog.', { class: 'full' }),
+      printers,
       field('Security code length', codeLength), field('Mark severe allergies on labels (always on)', allergyDot, 'classroom-inline'),
       testPrint, defaults);
     const save = bind(form, 'Save tag printing policy', message, async () => {

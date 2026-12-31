@@ -14,12 +14,13 @@ const rooms = names.map((name, index) => ({
 const lion = '/brand-assets/champion-life/kids/champion-kids-logo-lion-color.jpg';
 const crown = '/brand-assets/champion-life/kids/champion-kids-logo-crown-color.jpg';
 
-async function open(t, { organizations = [], assigned = rooms, query = 'teacher=1', site = {} } = {}) {
+async function open(t, { organizations = [], assigned = rooms, query = 'teacher=1', site = {}, managed = false } = {}) {
   const { window } = new JSDOM(read('staff-classroom-check-in.html'), {
     url: 'https://example.test/staff-classroom-check-in.html?' + query, runScripts: 'outside-only'
   });
   t.after(() => window.close());
   window.CHAMPION_LIFE_SUPABASE = site;
+  if (managed) window.kidsPrinter = async action => action === 'list' ? ['KidsDesk'] : true;
   window.ChampionLifeAuth = {
     getUser: async () => ({ id: 'teacher', email: 'teacher@example.invalid' }),
     client: {
@@ -31,7 +32,7 @@ async function open(t, { organizations = [], assigned = rooms, query = 'teacher=
           return { data: {
             role: 'station', rooms, campuses: [{ id: 'main', name: 'Main', time_zone: 'America/Chicago' }],
             stations: rooms.map(room => ({
-              id: room.id, name: room.name, room_id: room.id, campus_id: 'main', mode: 'classroom'
+              id: room.id, name: room.name, room_id: managed ? null : room.id, campus_id: 'main', mode: managed ? 'volunteer' : 'classroom'
             })),
             sessions: [{ id: 'service', campus_id: 'main', name: 'Service', starts_at: '2027-01-03T16:00:00Z' }]
           } };
@@ -91,4 +92,21 @@ test('foreign, ambiguous and preview assignments do not use Champion Kids brandi
     assert.ok(root.querySelector('h3'));
     assert.equal(root.querySelector('img'), null);
   }
+});
+
+test('direct label selection survives station changes without following staff to a different desk', async t => {
+  const root = await open(t, { organizations: [church], assigned: [], query: 'station=0', managed: true });
+  const printer = () => root.querySelector('[aria-label="Label printer for this tab"]');
+  const station = root.querySelector('[aria-label="Station"]');
+  async function change(picker, value) {
+    picker.value = value;
+    picker.dispatchEvent(new picker.ownerDocument.defaultView.Event('change'));
+    await tick();
+  }
+  await change(printer(), 'KidsDesk');
+  assert.match(root.textContent, /Queue accepting labels/);
+  await change(station, '1');
+  assert.equal(printer().value, '');
+  await change(station, '0');
+  assert.equal(printer().value, 'KidsDesk');
 });
