@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 
-export default async function ({ open, selectedStation, staff, roster, dbFixture, at, order, mark, pdf, shot, openProfile, organization, household, otherHousehold, people, stations, sessions, rooms, stationSearchLabel, confirmCheckIn, continueHousehold }) {
+export default async function ({ open, managed, parentPage, selectedStation, staff, roster, dbFixture, at, order, mark, pdf, shot, openProfile, organization, household, otherHousehold, people, stations, sessions, rooms, stationSearchLabel, confirmCheckIn, continueHousehold }) {
   const { db, rpc } = dbFixture;
   const session = sessions.service;
   const desk = at(stations.desk, session);
@@ -81,12 +81,23 @@ export default async function ({ open, selectedStation, staff, roster, dbFixture
       }
       await editor.locator('summary').click();
     }
+    const parent = managed && await open('parent', { signIn: parentPage });
+    if (parent) {
+      await parent.locator('#classroom-family-refresh:enabled').waitFor();
+      assert.equal(await parent.locator('#classroom-family-notice-list article').count(), 0);
+    }
     await press(room, 'Message parents');
     await room.getByLabel('Message parents for').selectOption({label:'Sage Migration'});
     assert(await button(child,'Contact household').evaluate(node => node === document.activeElement));
     await press(child, 'Contact household');
     await child.getByText('Account notice created. Email queued.').waitFor();
     assert.match(JSON.stringify(await rpc('parent', 'classroom_account_notices', {p_organization:organization})), /requesting you/);
+    if (parent) {
+      const inbox = parent.locator('#classroom-family-notices');
+      await inbox.getByText(/room is requesting you/).waitFor({ timeout: 22000 });
+      assert.equal(await inbox.locator('article').count(), 1);
+      await shot(inbox, '13-parent-inbox');
+    }
     const sibling = roster(room,'Sky Migration');
     await sibling.getByText('Verify checkout', { exact:true }).click();
     await sibling.getByLabel('Checkout contact', {exact:true}).selectOption(people.parent);
