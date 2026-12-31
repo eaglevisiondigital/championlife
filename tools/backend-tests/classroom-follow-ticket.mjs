@@ -69,7 +69,8 @@ export default async function ticketWalk({
       const reviewed = desk.waitForResponse(response => response.url().endsWith('/classroom_read_queued_review'));
       await button(queue, 'Review labels').click();
       assert((await reviewed).ok());
-      await arrival.getByText('Sky Migration', { exact: true }).waitFor();
+      await arrival.getByRole('heading', { name: 'Sky Migration', exact: true }).waitFor();
+      await arrival.locator('.classroom-label-summary').getByText('Sky Migration', { exact: true }).waitFor();
       const actions = await desk.getByRole('button', { name: /^print ticket$/i }).allTextContents();
       assert.deepEqual(actions, ['Print ticket']);
       assert.equal(await confirm.count(), 1);
