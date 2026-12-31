@@ -227,6 +227,30 @@
     rowText(card, [guest.email, guest.phone].filter(Boolean).join(' · '));
     rowText(card, [visitLabels[guest.visit_classification], displayDate(guest.last_visit_on)].filter(Boolean).join(' · '));
     const { controls, message, action, followUp } = cardActions(card, name, guest.person_id, focusId);
+    if (guest.has_card) {
+      const params = new URLSearchParams({ org: organizationId, person: guest.person_id });
+      card.append(el('a', 'Open person and follow-up', { href: `staff-people.html?${params}` }));
+      const email = el('input', null, { type: 'email', required: '', maxlength: '254' });
+      email.value = guest.email || '';
+      if (guest.can_edit_email) {
+        const label = el('label', 'Guest email');
+        label.append(email);
+        controls.append(label, action('Save email', 'email', () => {
+          if (!email.reportValidity() || email.value === guest.email) return;
+          return { previous: guest.email, email: email.value };
+        }, 'Guest email saved.'));
+      }
+      let resendRequest;
+      if (guest.email && guest.can_resend) controls.append(action('Resend welcome email', 'resend', () => {
+        if (email.value !== guest.email) {
+          message.textContent = 'Save the email change before resending.';
+          return;
+        }
+        if (!window.confirm(`Send a welcome email to ${guest.email}?`)) return;
+        resendRequest ||= crypto.randomUUID();
+        return { request_id: resendRequest, email: guest.email };
+      }, 'Welcome email queued.'));
+    }
     const checkbox = el('input', null, { type: 'checkbox' });
     checkbox.checked = Boolean(guest.gift_received);
     const giftLabel = el('label', null, { class: 'guest-gift-field' });
