@@ -110,8 +110,9 @@ export const serveTeamsMigrationOrder=[
   '20261206100100_global_propel_serve_delivery.sql',
   '20261206102000_global_propel_serve_people.sql',
   '20261215170157_reconcile_classroom_and_serve_family_hub.sql',
-  '20261230100200_serve_swap.sql',
   '20261230100100_serve_rotation.sql',
+  '20261230100200_serve_swap.sql',
+  '20261230100300_serve_attendance.sql',
 ];
 export const nmiOrder=[...productionOrder,...givingOrder,...integrationOrder,...executionOrder,...gate0Order,...checkoutOrder];
 // NMI fixtures use the exact current-main and candidate inventories.

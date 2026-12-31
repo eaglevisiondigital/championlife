@@ -461,6 +461,71 @@
     return scroller;
   }
 
+  function attendancePanel(plan, visibleTeams) {
+    const body = container('div', 'serve-position');
+    const panel = editPanel('Volunteer check-in', body);
+    const org = organization.id;
+    const user = currentUser;
+    let busy = false;
+
+    async function refresh(action = 'list', payload = {}) {
+      if (busy || !panel.isConnected || org !== organization?.id || user !== currentUser) return;
+      busy = true;
+      body.setAttribute('aria-busy', 'true');
+      try {
+        const result = await auth.client.rpc('serve_attendance', {
+          p_org: org, p_payload: { action, plan_id: plan.id, ...payload }
+        });
+        if (!panel.isConnected || org !== organization?.id || user !== currentUser) return;
+        if (result.error) throw result.error;
+        const { open, roster, sessions, linked, can_link } = result.data;
+        const rows = roster.filter(row => visibleTeams.some(team => team.id === row.team_id));
+        const count = rows.filter(row => row.checked_in_at).length;
+        body.replaceChildren(container('div', 'serve-actions',
+          el('strong', `${count} of ${rows.length} confirmed volunteers checked in`, { role: 'status' }),
+          button('Refresh roster', () => refresh())));
+        if (!open) body.append(el('p', 'Check-in opens two hours before the service and closes four hours after it starts.'));
+        const list = container('ul', 'serve-roster-list');
+        for (const row of rows) {
+          const team = visibleTeams.find(t => t.id === row.team_id);
+          const item = container('li', 'serve-roster-item', el('span', `${row.name} · ${team.name} · ${row.position}`));
+          if (row.checked_in_at) item.append(el('time', 'Arrived ' + new Date(row.checked_in_at).toLocaleTimeString(
+            undefined, { timeZone: plan.time_zone, hour: 'numeric', minute: '2-digit' }), { datetime: row.checked_in_at }));
+          if (open) {
+            const label = row.checked_in_at ? 'Undo check-in' : 'Check in';
+            item.append(button(label, () => refresh(row.checked_in_at ? 'undo' : 'arrive', {
+              assignment_id: row.id, checked_in_at: row.checked_in_at
+            }), { 'aria-label': `${label} ${row.name} · ${row.position}` }));
+          }
+          list.append(item);
+        }
+        body.append(list);
+        if (can_link && sessions.length) {
+          const session = select('session', [['', 'No linked session'], ...sessions.map(s => [s.id, s.name])], linked || '');
+          body.append(container('div', 'serve-actions', field('Classroom session', session),
+            button('Save session link', () => refresh('link', { session_id: session.value }))));
+        }
+        const active = sessions.find(s => s.id === linked);
+        if (active) {
+          body.append(el('p', `Classroom Check-In · ${active.name}`));
+          for (const station of active.stations) {
+            const params = new URLSearchParams({ organization: org, station: station.id, session: linked });
+            body.append(el('p', null));
+            body.lastChild.append(el('a', 'Open ' + station.name, { href: '/staff-classroom-check-in.html?' + params }));
+          }
+        }
+      } catch (error) {
+        body.replaceChildren(el('p', saveError(action, error.code), { role: 'alert' }),
+          button('Refresh roster', () => refresh()));
+      } finally {
+        busy = false;
+        body.removeAttribute('aria-busy');
+      }
+    }
+    panel.addEventListener('toggle', () => { if (panel.open) void refresh(); });
+    return panel;
+  }
+
   function renderSchedule() {
     const { start, end, days } = period();
     const monthLabel = dateMonth.format(anchor);
@@ -498,6 +563,7 @@
       el('p', `${planTime(plan)} · ${plan.time_zone || data.config.time_zone}`, { class: 'serve-muted' }));
     if (data.can_admin) details.append(container('div', 'serve-actions',
       button('View combined roster', () => printRoster(plan, teams, true))));
+    if (visibleTeams.some(team => team.can_schedule)) details.append(attendancePanel(plan, visibleTeams));
     details.append(container('div', 'serve-team-grid', ...visibleTeams.map(team => teamRoster(plan, team))));
     return container('div', 'serve-layout', calendar, details);
   }
