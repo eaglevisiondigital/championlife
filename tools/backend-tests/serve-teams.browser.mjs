@@ -46,6 +46,7 @@ try {
   const toBase64 = value => Buffer.from(JSON.stringify(value)).toString('base64url');
   const rpc = {
     serve_teams: ['select public.serve_teams($1::uuid, $2::text, $3::jsonb) as result', ['p_org', 'p_action', 'p_payload']],
+    serve_rotation: ['select public.serve_rotation($1::uuid, $2::jsonb) as result', ['p_org', 'p_payload']],
     serve_teams_by_slug: ['select public.serve_teams_by_slug($1::text, $2::text, $3::jsonb) as result', ['p_organization', 'p_action', 'p_payload']],
     serve_teams_context: ['select public.serve_teams_context() as result', []],
     serve_member_context: ['select public.serve_member_context() as result', []],
@@ -219,6 +220,12 @@ try {
     assert.equal(combinedPdf.subarray(0, 5).toString(), '%PDF-');
     if (evidence) await page.screenshot({ path: join(evidence, 'serve-combined-roster.png'), fullPage: true });
     await print.getByRole('button', { name: 'Close' }).click();
+    const sound = page.locator('[data-team="Worship"] [data-position="Sound"]');
+    await sound.getByText('Rotate Sound', { exact: true }).click();
+    await sound.getByLabel('Rotate through').fill(plans[1].plan_date);
+    await sound.getByRole('button', { name: 'Send rotation requests' }).click();
+    await page.getByText('0 requests created. 1 opening remains.', { exact: true }).waitFor();
+    console.log('PASS rotation leaves an unmet requirement open');
     await page.getByRole('button', { name: 'Needs', exact: true }).click();
     await page.getByRole('heading', { name: 'Needs for the next 4 services' }).waitFor();
     assert.equal(await page.locator('.serve-needs').count(), 4);

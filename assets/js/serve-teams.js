@@ -224,7 +224,8 @@
       submit.disabled = true;
       updateStatus('Saving…');
       try {
-        const result = await rpc(action, payload(new FormData(form)));
+        const values = payload(new FormData(form));
+        const result = typeof action === 'function' ? await action(values) : await rpc(action, values);
         if (organization?.id !== organizationAtSubmit || currentUser !== userAtSubmit) return;
         if (warningHandler?.(result)) {
           if (form.isConnected) updateStatus('Review the scheduling warnings before assigning.');
@@ -369,6 +370,20 @@
       if (team.can_schedule && active.length) group.append(removeAssignment(active));
       if (team.can_schedule && openCount(position, entries)) {
         group.append(assignmentForm(plan, team, position, entries));
+      }
+      if (team.can_schedule && new Date(plan.starts_at) > new Date()) {
+        const through = input('through', 'date', isoDay(offsetDay(parseDay(plan.plan_date), 28)), {
+          min: plan.plan_date, max: isoDay(offsetDay(parseDay(plan.plan_date), 90)), required: ''
+        });
+        const form = container('form', 'serve-inline-form',
+          el('p', 'Request volunteers for every opening at this service and matching weekly plans. People who have waited longest go first. Conflicts and unmet requirements are skipped.'),
+          field('Rotate through', through));
+        group.append(editPanel('Rotate ' + position.name, mutation(form, 'Send rotation requests', async values => {
+          const result = await auth.client.rpc('serve_rotation', { p_org: organization.id, p_payload: values });
+          if (result.error) throw result.error;
+          return result.data;
+        }, values => ({ position_id: position.id, plan_id: plan.id, through: values.get('through') }),
+        result => `${result.requested} requests created. ${result.remaining} ${result.remaining === 1 ? 'opening remains' : 'openings remain'}.`)));
       }
       card.append(group);
     }
