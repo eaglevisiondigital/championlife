@@ -1,5 +1,23 @@
 # GP Kids Check-In completion audit
 
+## Final combined local walkthrough
+
+[20 screens with screenshots](kids-check-in-evidence/Walkthrough.pdf) · [Original screenshots, print jobs and CSV exports](kids-check-in-evidence/captures.zip)
+
+The combined changes in #276, #277 and #280 passed all 20 local workflows. These are the same screens exercised twice. The prior matrix below records the original TEST assessment.
+
+| Run | Passed | Failed | Evidence |
+|---|---:|---:|---|
+| Managed station with simulated CUPS | 24/24 | 0 | [Results](kids-check-in-evidence/managed.json) |
+| Browser print dialog | 24/24 | 0 | [Results](kids-check-in-evidence/dialog.json) |
+| Separate Node regressions | 62/62 | 0 | [Log](kids-check-in-evidence/regression.txt) |
+
+Each walk includes the paired label and tag, migration replay, two family pickup checks, walk-in admission and the all-services care list. The first run passed 23/24. Screen 18 now checks the saved value and restored checkbox after the filtered row disappears. A second run caught a screen 19 screenshot selector error. Both final runs completed without API errors. The 62 regressions include 35 disposable PostgreSQL checks. The earlier seven scripts and their 20 checkpoints are separate.
+
+These checks used synthetic accounts, simulated camera and location input and local SQL. Hardware, background phone delivery, external email and original artwork parity remain unproven. Staff review and confirmation remain required. See the combined tree’s docs/KIDS-STATION-PRINT.md for reproduction commands.
+
+## Original TEST baseline
+
 The reference build is [TEST draft #270](https://github.com/eaglevisiondigital/championlife/pull/270) at `1ec85550`. Main at `b65b5a4` lacks the December 28–29 classroom follow-ons, including the parent lesson migration. These results describe the draft and local tests. No remote database installation is inferred. David Fowler retains the production parent migration decision.
 
 ## Feature evidence
