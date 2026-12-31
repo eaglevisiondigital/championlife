@@ -1701,10 +1701,27 @@ async function verifyMockups(followOn = false) {
   const saveDownload = async (file, name) => {
     if (artifact) await file.saveAs(resolve(dirname(artifact), prefix + name));
   };
+  const managed = !hosted && process.argv.includes('--managed-station')
+    ? async page => (await import('./classroom-managed.fixture.mjs')).managedStation(page, artifact)
+    : null;
   const shot = async (page, name) => {
     if (!artifact) return;
-    await page.screenshot({ path: resolve(dirname(artifact), prefix + name + '.png'),
-      ...(page.goto ? { fullPage: true } : {}) });
+    // Keep fixed navigation outside the captured controls on long staff forms.
+    const tab = page.goto ? page : page.page();
+    const viewport = tab.viewportSize();
+    const tall = managed && tab.url().includes(staffPage);
+    try {
+      if (tall) {
+        const height = page.goto ? await tab.evaluate(() => document.documentElement.scrollHeight)
+          : Math.ceil(await page.evaluate(node => Math.max(node.scrollHeight, node.getBoundingClientRect().height))) + 300;
+        await tab.setViewportSize({ ...viewport, height: Math.max(viewport.height, height) });
+        if (!page.goto) await page.evaluate(node => node.scrollIntoView({ block: 'center', behavior: 'instant' }));
+      }
+      await page.screenshot({ path: resolve(dirname(artifact), prefix + name + '.png'),
+        ...(page.goto ? { fullPage: true } : {}) });
+    } finally {
+      if (tall) await tab.setViewportSize(viewport);
+    }
   };
   // Each walk starts with the same unmodified families and an empty roster.
   const groups = followOn ? ['ticket', 'room', 'parent', 'lessons', 'arrival'] : ['family', 'station', 'print', 'roster'];
@@ -1717,7 +1734,7 @@ async function verifyMockups(followOn = false) {
     await walk.default({
       open, launch, path, staffPage, parentPage, selectedStation, stationSearchLabel,
       staff, roster, dbFixture, at, order, parentOrder, mark, pdf, continueHousehold, confirmCheckIn,
-      printReviewedLabels, shot, openProfile, saveDownload, organization, otherOrganization, household, otherHousehold,
+      printReviewedLabels, shot, managed, openProfile, saveDownload, organization, otherOrganization, household, otherHousehold,
       people, users, campuses, stations, sessions, rooms, origin,
     });
     assert(outputs.length > before, 'Missing signed-in controls for ' + group);

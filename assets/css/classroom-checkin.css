@@ -222,3 +222,24 @@
   .classroom-print-full-roster td:is(:last-child, :nth-last-child(2)) { white-space: nowrap; }
   .classroom-print-surface .classroom-print-roster-room { margin-top: .18in; }
 }
+
+@media screen {
+  .classroom-label-preview .classroom-family-label {
+    box-sizing: border-box;
+    width: min(100%, 4in);
+    aspect-ratio: 16 / 9;
+    margin-top: .75rem;
+    padding: .5rem;
+    border: 1px solid #7e9093;
+    color: black;
+    background: white;
+    font: 10pt/1.25 Arial, sans-serif;
+    text-align: center;
+  }
+  .classroom-label-preview .classroom-print-qr {
+    display: block;
+    margin: 0 auto;
+    width: min(100%, 1.34in);
+    image-rendering: pixelated;
+  }
+}

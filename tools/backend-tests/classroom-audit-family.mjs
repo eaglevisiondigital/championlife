@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 
-export default async function familyWalk({ open, parentPage, selectedStation, stations, sessions, mark, shot, openProfile, household,
+export default async function familyWalk({ open, parentPage, selectedStation, stations, sessions, mark, shot, managed, openProfile, household,
   rooms, people, organization, otherHousehold, dbFixture, staff, pdf, printReviewedLabels, roster }) {
   const { db, rpc } = dbFixture;
   const call = (p_action, p_payload = {}) => rpc('parent', 'classroom_checkin_family', { p_organization: organization, p_action, p_payload });
@@ -82,6 +82,12 @@ export default async function familyWalk({ open, parentPage, selectedStation, st
     await desk.evaluate(value => { window.classroomPrintedPage = value; }, 'data:image/png;base64,' + frame.toString('base64'));
     const arrival = desk.locator('form').filter({ hasText: 'Arrival security code or QR scan' });
     await click(arrival, 'Scan with camera');
+    await desk.getByRole('button', { name: 'Print ticket', exact: true }).waitFor();
+    const labels = arrival.locator('..').locator('.classroom-label-summary');
+    assert.match(await labels.innerText(), /Elementary/);
+    assert.match(await labels.innerText(), /Pre-K/);
+    assert.match(await labels.innerText(), /Peanut/);
+    await shot(arrival.locator('..'), '03-scanned');
     await printReviewedLabels(desk);
     await pdf(desk, async surface => {
       const labels = surface.locator('.classroom-participant-label');
@@ -104,10 +110,17 @@ export default async function familyWalk({ open, parentPage, selectedStation, st
     assert.notEqual(current.security_code, (await latest()).security_code);
     assert.match(await receipt.innerText(), /queued/);
     const desk = await open('volunteer', { signIn: selectedStation(stations.desk, sessions.immediate) });
+    const printer = managed && await managed(desk);
+    if (printer) await printer.choose();
     const queued = desk.locator('[data-print-receipt="' + current.id + '"]');
     await click(queued, 'Review labels');
     await printReviewedLabels(desk);
-    await pdf(desk, async surface => assert.match(await surface.innerText(), /Sky Migration/), { file: '04-queued.pdf', pageCount: 1 });
+    if (printer) {
+      await desk.locator('[data-ack-print]:enabled').waitFor();
+      await printer.verify('04-queued.pdf', /Sky Migration/);
+      assert.equal((await currentReceipt(sessions.immediate)).printed_at, null);
+      await shot(desk.locator('[data-ack-print]').locator('xpath=../..'), '04-before-confirmation');
+    } else await pdf(desk, async surface => assert.match(await surface.innerText(), /Sky Migration/), { file: '04-queued.pdf', pageCount: 1 });
     await click(desk, 'Mark labels printed');
     await roster(desk, 'Sky Migration').getByText(/labels waiting/i).first().waitFor();
     await receipt.getByText('Your tags are waiting').waitFor({ timeout: 22000 });
