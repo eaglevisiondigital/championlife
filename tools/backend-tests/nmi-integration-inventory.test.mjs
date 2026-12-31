@@ -211,7 +211,7 @@ for(const path of Object.keys(guestFlowCandidateBlobs)){
  });
 }
 for(const path of Object.keys(partnerPlatformCandidateBlobs)){
- reject({[path]:'changed Partner Platform file'},new RegExp('Partner Platform candidate file: '+path));
+ rejectBeforeStaffPortal(path,new RegExp('Partner Platform candidate file: '+path));
  if(!Object.hasOwn(basicsWorksheetCandidateBlobs,path)){
   reject({},new RegExp('Protected production file: '+path),{
    readRevision:(revision,name)=>revision===partnerPlatformBase&&name===path?Buffer.from('changed pre-Partner Platform file'):source.readRevision(revision,name)
