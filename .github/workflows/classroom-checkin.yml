@@ -12,6 +12,7 @@ on:
       - 'assets/css/*classroom-checkin*'
       - 'supabase/migrations/*classroom*.sql'
       - 'supabase/release/classroom/**'
+      - 'supabase/release/family-hub-calendar-forward-candidate.sql'
       - 'supabase/functions/classroom-*/**'
       - 'tools/backend-tests/*classroom*'
       - 'tools/backend-tests/fixtures/*classroom*'
@@ -48,6 +49,7 @@ jobs:
       - name: Rehearse the Classroom pack on a disposable Unix socket
         run: |
           node supabase/release/classroom/extension/run.mjs verify
+          node supabase/release/classroom/extension/run.mjs verify --calendar
           TEST_POSTGRES_BIN=/usr/lib/postgresql/17/bin node tools/backend-tests/classroom-release.test.mjs
           node supabase/release/classroom/build.mjs "$RUNNER_TEMP/classroom-application-pack"
           node "$RUNNER_TEMP/classroom-application-pack/run.mjs" verify

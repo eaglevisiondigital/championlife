@@ -8,10 +8,19 @@ Use a clean, reviewed checkout with Node 22+ and PostgreSQL 17 client tools. The
 
 ```sh
 node supabase/release/classroom/extension/run.mjs verify
+node supabase/release/classroom/extension/run.mjs verify --calendar
 TEST_POSTGRES_BIN=/path/to/postgresql/17/bin node tools/backend-tests/classroom-release.test.mjs
 ```
 
-The first command checks the pinned manifest, 19-file base pack, both SQL checks and all nine migration files offline. The second uses the backend-test dependencies and disposable clusters on Unix sockets. It rehearses fresh and adoption histories, a failed postcheck, a successful 20–27 transaction and independent verification. Only this local test applies 28 inside a transaction, checks the resulting schema, rolls back and rechecks 27. It never connects to a project.
+Both verification commands check the pinned manifest, 19-file base pack, both SQL checks and all nine migration files offline. The test command uses the backend-test dependencies and disposable clusters on Unix sockets. It rehearses fresh and adoption histories, a failed postcheck, a successful 20–27 transaction and independent verification. Only this local test applies 28 inside a transaction, checks the resulting schema, rolls back and rechecks 27. It never connects to a project.
+
+## Reviewed Family Hub calendar variant
+
+Use the trailing `--calendar` option consistently for the reviewed calendar installation. Without it the runner requires the original Family Hub. There is no automatic fallback. Neither profile installs or replaces the calendar function.
+
+The December 31 baseline at #270 commit 835668c had the adoption history, the exact body from `supabase/release/family-hub-calendar-forward-candidate.sql` and neither Serve Teams dependency. A disposable PostgreSQL 17 adoption database reproduced its complete stage 19 routine and structure fingerprints. The stage 27 calendar fingerprint comes from applying only files 20–27 to that local variant. Both profiles share the original structure pins and complete ledger checks.
+
+The calendar option checks the calendar source file offline and changes only the expected Family Hub body in the in-memory copy of the base postcheck. It requires the corresponding routine fingerprints at 19 and 27 and rejects the Serve Teams table or upcoming helper at either stage. A mismatched calendar, role grant or unrelated routine still stops the operation. The calendar rehearsal checks the original function identity, tuple version, definition and privileges after the eight-file transaction and verifies the parent functions are absent. Calendar support ends at 27, including read-only verification. Migration 28 remains held for David Fowler.
 
 ## Stage boundaries
 
@@ -21,13 +30,13 @@ The first command checks the pinned manifest, 19-file base pack, both SQL checks
 | 27 | Files 20–27 recorded exactly, parent version and routines absent | 20 | 29 |
 | 28 | All nine recorded, including the parent lesson functions | 21 | 29 |
 
-Counts include Platform Events. The manifest orders files by version. Stage 23 supersedes the walkthrough from 20. Do not reorder or selectively replay files. The baseline requires the reviewed standalone Classroom context. Different Family Hub definitions, intervening migrations or alternate migration IDs need separate reconciliation.
+Counts include Platform Events. The manifest orders files by version. Stage 23 supersedes the walkthrough from 20. Do not reorder or selectively replay files. The baseline requires the reviewed standalone Classroom context. Unrecognized Family Hub definitions, intervening migrations or alternate migration IDs need separate reconciliation.
 
 Catalog fingerprints come from the disposable PostgreSQL 17 rehearsal of both histories. With the search path restricted to pg_catalog, catalog.sql hashes ordered function definitions, owners and effective execute privileges for anon, authenticated and service_role. It also hashes table ownership, RLS flags, columns, defaults, constraints and indexes. Review any discrepancy, including server formatting differences, before changing pins. Never regenerate them from an unverified target. The independent checks also enforce staff definitions, ledger contents, no direct role access or private Classroom policies and enabled person guard and audit triggers.
 
 ## Operator contract for a separately authorized release
 
-Only the offline commands above are in scope for this draft. Connected modes take the exact project reference as the sole argument after the mode. They reuse the original target proof, direct TLS verification, PostgreSQL password file and root certificate requirements described in the [base instructions](../README.md). The CLI requires the recorded adoption variant. Fresh history is supported only by local tests.
+Only the offline commands above are in scope for this draft. Connected modes take the exact project reference after the mode, followed by `--calendar` only for the verified calendar variant. They reuse the original target proof, direct TLS verification, PostgreSQL password file and root certificate requirements described in the [base instructions](../README.md). The CLI requires the recorded adoption variant. Fresh history is supported only by local tests.
 
 - **precheck** runs read-only verification of stage 19. Confirm the target, the reviewed commit, the current ledger, an independently recoverable backup and a quiet window for receipt validation and attendance indexing.
 - **apply-through-27-after-approval** requires separate operator authorization. It repeats the stage 19 proof under ledger and staff locks, verifies object identities, executes eight pinned sources and records their SQL in the same transaction. It uses a five-second lock timeout and a 120-second per-statement timeout. It verifies stage 27 before committing.

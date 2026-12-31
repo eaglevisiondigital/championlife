@@ -73,5 +73,13 @@
       "sha256": "2be38f958d62e08fe9d89bf56487d9eb23857d05f3ffc70bc660aa4927f869e3",
       "status": "held"
     }
-  ]
+  ],
+  "calendar": {
+    "source": "2632a9040e61e64156c4280dd85f5eb784329b481b05910ad63858c563db0853",
+    "body": "5032a5b08d506536e5f80e09aea68b2826734213cda7b97987d3477c6373cea6",
+    "routines": {
+      "19": "61f0dea269184b106b1f7a7ad78bd87d1f17d51081464f642d07f85eed1f9e43",
+      "27": "9f4d7d5b3f5bb2508fb224502ef2d6e5c1046697a422b36009e492bcf6514dfc"
+    }
+  }
 }
