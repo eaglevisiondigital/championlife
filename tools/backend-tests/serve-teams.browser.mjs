@@ -49,6 +49,7 @@ try {
     serve_rotation: ['select public.serve_rotation($1::uuid, $2::jsonb) as result', ['p_org', 'p_payload']],
     serve_teams_by_slug: ['select public.serve_teams_by_slug($1::text, $2::text, $3::jsonb) as result', ['p_organization', 'p_action', 'p_payload']],
     serve_teams_context: ['select public.serve_teams_context() as result', []],
+    serve_swap: ['select public.serve_swap($1::uuid, $2::jsonb) as result', ['p_org', 'p_payload']],
     serve_member_context: ['select public.serve_member_context() as result', []],
     serve_member: ['select public.serve_member($1::uuid, $2::uuid) as result', ['p_org', 'p_person']],
     serve_notice_read: ['select public.serve_notice_read($1::uuid, $2::uuid) as result', ['p_org', 'p_notice']],
@@ -286,6 +287,11 @@ try {
     await member.page.getByRole('button', { name: /^Accept / }).waitFor();
     assert.equal(await member.page.getByText('Ushers', { exact: true }).count(), 0);
     if (evidence) await member.page.screenshot({ path: join(evidence, 'serve-my-serving.png'), fullPage: true });
+    await member.page.getByRole('button', { name: 'Post swap request' }).click();
+    await member.page.getByText('Swap request posted.').waitFor();
+    await member.page.getByRole('button', { name: 'Cancel swap' }).click();
+    await member.page.getByText('Swap cancelled.').waitFor();
+    console.log('PASS confirmed volunteer posts and cancels a coverage request');
     await member.page.goto(`${origin + schedule}&team=${teams.ushers}`);
     await member.page.locator('[aria-label="Monthly schedule"]').waitFor();
     assert.equal(await member.page.locator('select[name="team"]').inputValue(), teams.worship);
