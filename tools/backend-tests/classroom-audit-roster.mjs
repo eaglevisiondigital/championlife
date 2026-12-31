@@ -150,13 +150,20 @@ export default async function ({ open, managed, parentPage, selectedStation, sta
         await care.getByText('Own treats marked for Synthetic Child B.').waitFor();
         const filter=care.getByLabel('Only participants with own treats');
         await filter.check();
-        await treats.uncheck();
+        // Saving removes the filtered row. A locator.uncheck() retries on
+        // detachment, so verify the actual update and restored row instead.
+        assert(await treats.isChecked());
+        const saved = deskPage.waitForResponse(r => r.url().endsWith('/classroom_checkin_staff') &&
+          r.request().postDataJSON()?.p_action === 'set_own_treats');
+        await treats.click();
+        assert.equal((await (await saved).json()).own_treats, false);
         await care.getByText('Own treats cleared for Synthetic Child B.').waitFor();
         await treats.waitFor({ state: 'detached' });
         // Sage also has a snack preference and still brings treats from home.
         await list.getByText('Sage Migration', { exact: true }).waitFor();
         await filter.uncheck();
         await treats.waitFor();
+        assert.equal(await treats.isChecked(), false);
       }
       await shot(care, '18-'+color.toLowerCase());
       await press(care, 'Print selected care list');

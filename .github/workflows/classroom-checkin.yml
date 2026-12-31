@@ -23,6 +23,11 @@ permissions:
   contents: read
   statuses: read
 
+# Drafts marked to skip Netlify still run the walkthrough, GoTrue and emulator
+# against the checked-out build. Other PRs must resolve the exact hosted SHA.
+env:
+  CLASSROOM_LOCAL_ONLY: ${{ contains(github.event.pull_request.title, '[skip netlify]') }}
+
 jobs:
   synthetic-check-in:
     runs-on: ubuntu-latest
@@ -81,20 +86,24 @@ jobs:
         run: git diff --check "${BASE_SHA}...${HEAD_SHA}"
       - name: Resolve the immutable Netlify preview for this commit
         id: preview
+        if: env.CLASSROOM_LOCAL_ONLY != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: bash tools/kids-arrival/preview.sh
       - name: Exercise the deployed pages with synthetic accounts and disposable SQL
+        if: env.CLASSROOM_LOCAL_ONLY != 'true'
         env:
           CLASSROOM_PREVIEW_URL: ${{ steps.preview.outputs.url }}
           CLASSROOM_PREVIEW_ALIAS: ${{ steps.preview.outputs.alias }}
           CLASSROOM_PROOF_OUTPUT: ${{ runner.temp }}/classroom-hosted.json
           CLASSROOM_PROOF_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: node tools/backend-tests/classroom-checkin-preview.browser.mjs
-      - name: Scan the printed tag and walk the mockups on the draft preview
-        if: always() && steps.preview.outputs.url != ''
+      - name: Scan the printed tag and walk the mockups on the candidate build
+        if: >-
+          !cancelled() && (steps.preview.outputs.url != '' ||
+          (env.CLASSROOM_LOCAL_ONLY == 'true' && steps.local-browser.outcome != 'skipped'))
         env:
           CLASSROOM_PREVIEW_URL: ${{ steps.preview.outputs.url }}
           CLASSROOM_PREVIEW_ALIAS: ${{ steps.preview.outputs.alias }}
@@ -102,7 +111,9 @@ jobs:
           CLASSROOM_PROOF_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: node tools/backend-tests/classroom-checkin-preview.browser.mjs --mockups
       - name: Verify arrival, printing, both histories and lesson access with isolated GoTrue sign-ins
-        if: always() && steps.preview.outputs.url != ''
+        if: >-
+          !cancelled() && (steps.preview.outputs.url != '' ||
+          (env.CLASSROOM_LOCAL_ONLY == 'true' && steps.local-browser.outcome != 'skipped'))
         env:
           CLASSROOM_PREVIEW_URL: ${{ steps.preview.outputs.url }}
           CLASSROOM_PREVIEW_ALIAS: ${{ steps.preview.outputs.alias }}
@@ -146,12 +157,13 @@ jobs:
         run: node tools/site-build/build.mjs
       - name: Resolve the immutable Netlify preview for this commit
         id: preview
+        if: env.CLASSROOM_LOCAL_ONLY != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: bash tools/kids-arrival/preview.sh
-      - name: Test real Android notifications with simulated location and the hosted parent page
+      - name: Test real Android notifications with simulated location and the candidate parent page
         env:
           CLASSROOM_PREVIEW_URL: ${{ steps.preview.outputs.url }}
         run: bash tools/kids-arrival/run-emulator.sh
