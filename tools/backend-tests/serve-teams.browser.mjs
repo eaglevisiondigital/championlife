@@ -48,6 +48,7 @@ try {
     serve_teams: ['select public.serve_teams($1::uuid, $2::text, $3::jsonb) as result', ['p_org', 'p_action', 'p_payload']],
     serve_rotation: ['select public.serve_rotation($1::uuid, $2::jsonb) as result', ['p_org', 'p_payload']],
     serve_teams_by_slug: ['select public.serve_teams_by_slug($1::text, $2::text, $3::jsonb) as result', ['p_organization', 'p_action', 'p_payload']],
+    serve_attendance: ['select public.serve_attendance($1::uuid, $2::jsonb) as result', ['p_org', 'p_payload']],
     serve_teams_context: ['select public.serve_teams_context() as result', []],
     serve_swap: ['select public.serve_swap($1::uuid, $2::jsonb) as result', ['p_org', 'p_payload']],
     serve_member_context: ['select public.serve_member_context() as result', []],
@@ -369,6 +370,20 @@ try {
     await family.context.close();
   }
   console.log('PASS household browser preserves both parents’ and child’s upcoming serving after a child allergy edit and UUID return');
+  await fixture.query('update private.serve_plans set starts_at=now() where id=$1', [plans[0].id]);
+  const desk = await signIn(members.worshipLeader, schedule);
+  try {
+    const page = desk.page;
+    await page.getByText('Volunteer check-in', { exact: true }).click();
+    const arrive = page.getByRole('button', { name: 'Check in Riley Arden · Keys' });
+    await arrive.click();
+    await page.getByRole('button', { name: 'Undo check-in Riley Arden · Keys' }).click();
+    await arrive.waitFor();
+    assert.equal(await page.getByRole('button', { name: /Check in Morgan/ }).count(), 0);
+    console.log('PASS leader marks and corrects volunteer attendance on their own service roster');
+  } finally {
+    await desk.context.close();
+  }
   console.log(remote ? 'Verified hosted UI with disposable local SQL and isolated synthetic auth.' : 'Verified local UI with disposable SQL and isolated synthetic auth.');
 } finally {
   await browser?.close();
