@@ -236,7 +236,9 @@ try {
   assert.equal(welcome.length, 1);
   assert.equal(welcome[0].subject, 'Welcome to Champion Life');
   assert.equal(welcome[0].from, 'Champion Life <connect@championlifefwb.com>');
-  assert.ok(welcome[0].html.includes('Champion Life') && welcome[0].html.includes(config.siteOrigin));
+  assert.ok(welcome[0].html.includes('Sunday at 10:30 AM'));
+  assert.ok(welcome[0].html.includes('https://maps.google.com/?q=650+Denton'));
+  assert.ok(welcome[0].html.includes('Get Directions'));
   assert.ok(!welcome[0].html.includes(card.notes));
   const invalidSender = guestDeliverySender({ ...config, emailFrom: 'someone@gmail.com' }, fetcher);
   assert.deepEqual(await invalidSender({ channel: 'email', destination: card.email }, welcome[0]),
@@ -330,6 +332,26 @@ try {
   assert.deepEqual(transport.slice(before).map(m => m.subject).sort(),
     ['Welcome to Champion Life', 'Your invitation to Dream Track']);
   assert.ok(transport.slice(before).every(m => m.to[0] === edit.email && m.html.includes('Champion Life')));
+  const emails = transport.filter(item => item.channel === 'email');
+  assert.ok(emails.some(item => item.subject === 'A first-time guest registered' &&
+    item.html.includes(config.siteOrigin + '/staff-guests.html#first-time')));
+  for (const email of emails) {
+    assert.equal(email.attachments.length, 2);
+    for (const {content_id, content, content_type} of email.attachments) {
+      assert.ok(email.html.includes('src="cid:' + content_id + '"'));
+      const bytes = Buffer.from(content, 'base64');
+      assert.ok(bytes.length > 1000);
+      assert.equal(bytes.readUInt16BE(), content_type === 'image/png' ? 0x8950 : 0xffd8);
+    }
+    assert.ok(email.html.includes('font-family:Inter,ui-sans-serif,system-ui'));
+    assert.ok(email.html.includes('background:#c8a54b;color:#111'));
+    assert.ok(email.html.includes('border-radius:999px'));
+    assert.ok(email.html.includes('650 Denton Blvd NW<br>Fort Walton Beach, FL 32547'));
+    assert.ok(!email.html.includes(card.notes));
+    assert.ok(!email.html.includes('Private synthetic prayer details'));
+    assert.ok(email.text.includes('Champion Life Church'));
+  }
+  console.log('PASS embedded logo and photo, site palette, typography, footer and private staff links');
   console.log('PASS guest workflow transactional notices, exact routing, mock email/SMS and Dream Track invitation delivery');
 } finally {
   await db.close();
