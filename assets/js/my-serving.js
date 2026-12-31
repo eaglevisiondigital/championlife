@@ -176,7 +176,39 @@
     return section;
   }
 
-  function render(data) {
+  function swapPanel(data, offers) {
+    const section = panel('Shift swaps');
+    if (!offers) {
+      section.append(node('p', 'Swaps are unavailable. Refresh to try again.'));
+      return section;
+    }
+    section.append(node('p', 'You remain scheduled until someone takes your shift. Swaps close two hours before either service.'));
+    const save = (control, payload, message) => mutate([control], organization =>
+      auth.client.rpc('serve_swap', { p_org: organization, p_payload: payload }), message);
+    const eligible = data.assignments.filter(a => a.state === 'confirmed' &&
+      Date.parse(a.starts_at) > Date.now() + 7200000 && !offers.some(o => o.own_assignment === a.id));
+    if (eligible.length) {
+      const shifts = select('assignment_id', eligible.map(a => [a.id,
+        `${a.team_name} · ${a.position_name} · ${a.service_name} · ${assignmentTime(a).textContent}`]));
+      const wanted = node('input', null, { type: 'date', name: 'wanted_date' });
+      section.append(dataForm('Request coverage or trade for the same service and time on another date', 'Post swap request',
+        [field('Your shift', shifts), field('Trade date (leave blank for coverage)', wanted)],
+        (values, group) => save(group, { action: 'offer', ...values }, 'Swap request posted.')));
+    }
+    list(section, offers, 'No open swaps for you.', offer => {
+      const item = node('li');
+      item.append(node('h3', `${offer.team_name} · ${offer.position_name} · ${offer.service_name}`), assignmentTime(offer));
+      const own = Boolean(offer.own_assignment);
+      item.append(node('p', offer.wanted_date ? 'Trade for ' + date(offer.wanted_date) : 'Coverage requested'));
+      const label = own ? 'Cancel swap' : offer.wanted_date ? 'Confirm trade' : 'Cover this shift';
+      item.append(actionButton(label, button => save(button, { action: own ? 'cancel' : 'accept', id: offer.id },
+        own ? 'Swap cancelled.' : 'Swap confirmed.')));
+      return item;
+    });
+    return section;
+  }
+
+  function render(data, offers) {
     const pending = panel('Pending requests');
     const upcoming = panel('Upcoming assignments');
     const teams = panel('My teams');
@@ -199,7 +231,7 @@
       if (!notice.read_at) item.append(actionButton('Mark as read', button => readNotice(button, notice.id), `Mark ${notice.title} as read`));
       return item;
     });
-    output.replaceChildren(pending, upcoming, teams, notices, blockoutPanel(data), availabilityPanel(data));
+    output.replaceChildren(pending, upcoming, swapPanel(data, offers), teams, notices, blockoutPanel(data), availabilityPanel(data));
     if (focusRequest && /^#request-[\da-f-]{36}$/i.test(location.hash)) {
       byId(location.hash.slice(1))?.scrollIntoView?.({ block: 'center' });
       focusRequest = false;
@@ -270,7 +302,9 @@
       orgName.textContent = `${organization.name} · ${organization.label}`;
       family.href = `/family-hub.html?${new URLSearchParams({ organization: organization.slug })}`;
       family.hidden = false;
-      render(response.data);
+      const swaps = await auth.client.rpc('serve_swap', { p_org: organization.id, p_payload: { action: 'list' } });
+      if (!(await currentViewer(request, sessionId))) return;
+      render(response.data, swaps.data);
       status.textContent = message;
     } catch {
       if (request === revision) {
@@ -294,8 +328,10 @@
       if (!(await currentViewer(request, actor))) return;
       if (response.error) throw response.error;
       await refresh(message);
-    } catch {
-      if (request === revision) status.textContent = 'The change could not be saved. Refresh and try again.';
+    } catch (error) {
+      if (request === revision) status.textContent = error.code === '22023' ? 'Check the date and service time.'
+        : error.code === '23514' ? 'Check qualifications and schedule conflicts before trying again.'
+        : 'The change could not be saved. Refresh and try again.';
     } finally {
       saving = false;
       for (const control of controls) control.disabled = false;
