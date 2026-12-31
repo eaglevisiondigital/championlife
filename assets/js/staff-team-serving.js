@@ -143,6 +143,40 @@
     return form;
   }
 
+  // Keep the scoped schedule usable on installations without the full calendar.
+  // Resolve grants separately and only for the organization currently displayed.
+  function planningLinks(team, isCurrent) {
+    const details = el('details', null, { class: 'campaign-panel', id: 'service-planning' });
+    const output = el('div', null, { role: 'status' });
+    details.append(el('summary', 'Service planning and My Serving'), output);
+    details.addEventListener('toggle', async () => {
+      if (!details.open || !isCurrent()) return;
+      output.textContent = 'Checking calendar access…';
+      try {
+        const org = team.organization_id;
+        const { data, error } = await auth.client.rpc('serve_teams', {
+          p_org: org, p_action: 'snapshot', p_payload: {}
+        });
+        if (!isCurrent() || !details.open) return;
+        if (error) throw error;
+        const query = new URLSearchParams({ org });
+        output.replaceChildren();
+        if (data.can_admin || data.teams.some(row => row.can_schedule)) {
+          output.append(el('a', 'Service calendar and volunteer check-in', {
+            class: 'campaign-button', href: '/serve-teams.html?' + query
+          }));
+        }
+        if (data.person_id) output.append(el('a', 'My Serving and shift swaps', {
+          class: 'campaign-button', href: '/my-serving.html?' + query
+        }));
+        if (!output.childElementCount) output.textContent = 'No calendar access for this organization.';
+      } catch {
+        if (isCurrent()) output.textContent = 'Service planning is unavailable for this account or organization.';
+      }
+    });
+    return details;
+  }
+
   function renderWorkspace(teams, isSignedIn) {
     const controls = el('div', null, { class: 'campaign-panel team-serving-controls' });
     const view = el('div');
@@ -213,6 +247,9 @@
           panel.append(next);
         }
         view.append(panel);
+        if (root.id === 'serve-workspace' && params.get('schedule') === 'team') {
+          view.append(planningLinks(team, isCurrent));
+        }
 
         if (team.can_manage) {
           const add = el('details', null, { class: 'campaign-panel' });

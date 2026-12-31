@@ -201,3 +201,28 @@ test('calendar saves use staff instructions even for recognized database errors'
     assert.equal(submit.disabled, false);
   }
 });
+
+for (const [role, response, expected] of [
+  ['admin', { data: { can_admin: true, person_id: 'linked' } }, ['serve-teams', 'my-serving']],
+  ['leader', { data: { teams: [{ can_schedule: true }], person_id: 'linked' } }, ['serve-teams', 'my-serving']],
+  ['member', { data: { teams: [{ can_schedule: false }], person_id: 'linked' } }, ['my-serving']],
+  ['scoped only', { error: { code: 'PGRST202' } }, []],
+  ['revoked', { error: { code: '42501' } }, []],
+]) {
+  test('scoped schedule keeps planning links within the selected organization for ' + role, async t => {
+    const { root, calls } = await serveTeams(t, (name, args) => {
+      if (name === 'serve_teams') return response;
+      if (args.p_action === 'context') return { data: { teams: [youth] } };
+      return { data: { items: [] } };
+    }, 'schedule=team');
+    const links = root.querySelector('#service-planning');
+    assert.equal(calls.length, 2);
+    links.open = true;
+    links.dispatchEvent(new links.ownerDocument.defaultView.Event('toggle'));
+    await wait();
+    assert.deepEqual(calls[2], ['serve_teams', 'snapshot', org, undefined]);
+    assert.deepEqual([...links.querySelectorAll('a')].map(a => a.getAttribute('href')),
+      expected.map(path => '/' + path + '.html?org=' + org));
+    assert.match(root.textContent, /Champion Youth assignments/);
+  });
+}
