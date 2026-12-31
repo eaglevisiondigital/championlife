@@ -722,12 +722,19 @@
     loadingNotices = request;
     const current = () => request === generation && !signingOut && !pageHidden && state?.organization?.id === organization;
     try {
-      const { data, error } = await auth.client.rpc('classroom_account_notices', { p_organization: organization });
+      // Even a failed poll may coincide with a change of account on a shared device.
+      let result;
+      try {
+        result = await auth.client.rpc('classroom_account_notices', { p_organization: organization });
+      } catch {
+        result = null;
+      }
       if (!current()) return;
-      if (error || !Array.isArray(data)) throw error || new Error('Messages unavailable');
-      const session = await auth.getSession();
+      const session = await auth.getSession().catch(() => null);
       if (!current()) return;
       if (session?.user?.id !== userId) return signedOut();
+      if (result?.error || !Array.isArray(result?.data)) throw new Error('Messages unavailable');
+      const { data } = result;
       const signature = JSON.stringify(data);
       if (signature === noticeSignature) return;
       const entries = data.map(item => {

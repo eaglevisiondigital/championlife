@@ -57,6 +57,11 @@ jobs:
           path: ${{ runner.temp }}/classroom-application-pack/
           if-no-files-found: error
       - run: tools/backend-tests/node_modules/.bin/playwright install --with-deps chromium
+      - name: Check family notices, station printing and the full visit
+        working-directory: tools/backend-tests
+        run: |
+          node --test classroom-visit.test.mjs classroom-station.test.mjs classroom-notices.dom.mjs \
+            classroom-room-logos.dom.mjs classroom-family-brand.dom.mjs
       - name: Build and verify migrations using disposable synthetic data
         env:
           CONTEXT: deploy-preview

@@ -89,3 +89,23 @@ test('temporary failure removes old notices and the next poll restores authorize
     assert.equal(app.list.textContent.includes('Please return'), !result.error);
   }
 });
+
+test('a failed notice request still clears family details after an account switch', async t => {
+  const app = await open(t);
+  const households = app.window.document.querySelector('#classroom-family-households');
+  households.textContent = 'Previous household';
+  app.user = 'other';
+  app.result = { error: true };
+  await app.poll();
+  assert.equal(households.textContent, '');
+  assert.equal(app.window.document.querySelector('#classroom-family-sign-in').hidden, false);
+});
+
+test('a network rejection during sign-out clears the previous account', async t => {
+  const app = await open(t);
+  app.user = null;
+  app.result = Promise.reject(new Error('Offline'));
+  await app.poll();
+  assert.equal(app.window.document.querySelector('#classroom-family-sign-in').hidden, false);
+  assert.equal(app.list.textContent, '');
+});

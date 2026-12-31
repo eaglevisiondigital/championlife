@@ -92,4 +92,4 @@ Seven additional baseline scripts ran successfully. They use grouped PASS output
 | classroom-platform-events.test.mjs | 1/1 |
 | classroom-staff-password.test.mjs | 1/1 |
 
-No deployment, publication, remote install, payment or giving change was performed. The three drafts target #270 independently. Use the combined changes for the full test list.
+No deployment, publication, remote install, payment or giving change was performed. The three child PRs are now consolidated into draft #270. The counts above refer to the archived walkthrough. The current CI workflow also runs two new notice regressions covering a failed response during an account change and a rejected request during sign-out.
