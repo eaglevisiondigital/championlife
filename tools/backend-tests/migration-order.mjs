@@ -103,7 +103,16 @@ export const classroomCheckinMigrationOrder=[
   '20261209140300_classroom_preprint_review.sql',
   '20261210110000_classroom_immediate_label_review.sql',
   '20261210110100_classroom_read_queued_review.sql',
-  '20261210121000_classroom_puppet_skits.sql'
+  '20261210121000_classroom_puppet_skits.sql',
+  '20261228171848_classroom_pickup_receipt.sql',
+  '20261228192337_classroom_family_details.sql',
+  '20261228192356_classroom_labels_and_report.sql',
+  '20261228192459_classroom_roster_and_volunteers.sql',
+  '20261228192502_classroom_station_summary.sql',
+  '20261228211010_classroom_room_history.sql',
+  '20261228211020_classroom_family_history.sql',
+  '20261229020000_classroom_arrival_alerts.sql',
+  '20261229131700_classroom_parent_lessons.sql'
 ];
 export const serveTeamsMigrationOrder=[
   '20261206100000_global_propel_serve_teams.sql',

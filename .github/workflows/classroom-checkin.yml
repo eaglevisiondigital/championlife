@@ -12,15 +12,22 @@ on:
       - 'assets/css/*classroom-checkin*'
       - 'supabase/migrations/*classroom*.sql'
       - 'supabase/release/classroom/**'
+      - 'supabase/release/family-hub-calendar-forward-candidate.sql'
       - 'supabase/functions/classroom-*/**'
       - 'tools/backend-tests/*classroom*'
       - 'tools/backend-tests/fixtures/*classroom*'
       - 'tools/site-build/**'
+      - 'tools/kids-arrival/**'
 
 permissions:
   checks: read
   contents: read
   statuses: read
+
+# Drafts marked to skip Netlify still run the walkthrough, GoTrue and emulator
+# against the checked-out build. Other PRs must resolve the exact hosted SHA.
+env:
+  CLASSROOM_LOCAL_ONLY: ${{ contains(github.event.pull_request.title, '[skip netlify]') }}
 
 jobs:
   synthetic-check-in:
@@ -38,9 +45,11 @@ jobs:
       - name: Install PostgreSQL 17 for the release rehearsal
         run: |
           sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
-          sudo apt-get install -y --no-install-recommends postgresql-17 postgresql-client-17
+          sudo apt-get install -y --no-install-recommends postgresql-17 postgresql-client-17 poppler-utils
       - name: Rehearse the Classroom pack on a disposable Unix socket
         run: |
+          node supabase/release/classroom/extension/run.mjs verify
+          node supabase/release/classroom/extension/run.mjs verify --calendar
           TEST_POSTGRES_BIN=/usr/lib/postgresql/17/bin node tools/backend-tests/classroom-release.test.mjs
           node supabase/release/classroom/build.mjs "$RUNNER_TEMP/classroom-application-pack"
           node "$RUNNER_TEMP/classroom-application-pack/run.mjs" verify
@@ -51,6 +60,11 @@ jobs:
           path: ${{ runner.temp }}/classroom-application-pack/
           if-no-files-found: error
       - run: tools/backend-tests/node_modules/.bin/playwright install --with-deps chromium
+      - name: Check family notices, station printing and the full visit
+        working-directory: tools/backend-tests
+        run: |
+          node --test classroom-visit.test.mjs classroom-station.test.mjs classroom-notices.dom.mjs \
+            classroom-room-logos.dom.mjs classroom-family-brand.dom.mjs
       - name: Build and verify migrations using disposable synthetic data
         env:
           CONTEXT: deploy-preview
@@ -62,6 +76,7 @@ jobs:
           node tools/backend-tests/classroom-staff-password.test.mjs
           node tools/backend-tests/classroom-checkin-family.test.mjs
           node tools/backend-tests/classroom-checkin-participant.test.mjs
+          node tools/backend-tests/classroom-pickup-receipt.test.mjs
           node tools/backend-tests/classroom-planning-center-import.test.mjs
           node tools/backend-tests/classroom-contact-email-worker.test.mjs
           node tools/backend-tests/classroom-platform-events.test.mjs
@@ -79,39 +94,40 @@ jobs:
         run: git diff --check "${BASE_SHA}...${HEAD_SHA}"
       - name: Resolve the immutable Netlify preview for this commit
         id: preview
+        if: env.CLASSROOM_LOCAL_ONLY != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: |
-          preview="https://deploy-preview-${PR_NUMBER}--championlifechurch.netlify.app"
-          for attempt in {1..45}; do
-            status=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${HEAD_SHA}/status" --jq \
-              '.statuses[] | select(.context == "netlify/championlifechurch/deploy-preview") | [.state, .target_url] | @tsv')
-            if [[ "$status" == success$'\t'"$preview" || "$status" == success$'\t'"$preview/"* ]]; then
-              deploy=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${HEAD_SHA}/check-runs" --jq \
-                '.check_runs[] | select(.app.slug == "netlify" and .name == "Header rules - championlifechurch" and .conclusion == "success") | .details_url' | head -1)
-              if [[ "$deploy" =~ ^https://app\.netlify\.com/projects/championlifechurch/deploys/([[:xdigit:]]{24})$ ]]; then
-                echo "url=https://${BASH_REMATCH[1]}--championlifechurch.netlify.app" >> "$GITHUB_OUTPUT"
-                echo "alias=$preview" >> "$GITHUB_OUTPUT"
-                exit 0
-              fi
-            fi
-            if [[ "$status" == failure$'\t'* || "$status" == error$'\t'* ]]; then
-              echo 'Netlify reported a failed Deploy Preview for this commit.' >&2
-              exit 1
-            fi
-            sleep 10
-          done
-          echo 'Netlify did not provide a ready Deploy Preview for this commit.' >&2
-          exit 1
+        run: bash tools/kids-arrival/preview.sh
       - name: Exercise the deployed pages with synthetic accounts and disposable SQL
+        if: env.CLASSROOM_LOCAL_ONLY != 'true'
         env:
           CLASSROOM_PREVIEW_URL: ${{ steps.preview.outputs.url }}
           CLASSROOM_PREVIEW_ALIAS: ${{ steps.preview.outputs.alias }}
           CLASSROOM_PROOF_OUTPUT: ${{ runner.temp }}/classroom-hosted.json
           CLASSROOM_PROOF_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: node tools/backend-tests/classroom-checkin-preview.browser.mjs
+      - name: Scan the printed tag and walk the mockups on the candidate build
+        if: >-
+          !cancelled() && (steps.preview.outputs.url != '' ||
+          (env.CLASSROOM_LOCAL_ONLY == 'true' && steps.local-browser.outcome != 'skipped'))
+        env:
+          CLASSROOM_PREVIEW_URL: ${{ steps.preview.outputs.url }}
+          CLASSROOM_PREVIEW_ALIAS: ${{ steps.preview.outputs.alias }}
+          CLASSROOM_PROOF_OUTPUT: ${{ runner.temp }}/classroom-mockups.json
+          CLASSROOM_PROOF_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: node tools/backend-tests/classroom-checkin-preview.browser.mjs --mockups
+      - name: Verify arrival, printing, both histories and lesson access with isolated GoTrue sign-ins
+        if: >-
+          !cancelled() && (steps.preview.outputs.url != '' ||
+          (env.CLASSROOM_LOCAL_ONLY == 'true' && steps.local-browser.outcome != 'skipped'))
+        env:
+          CLASSROOM_PREVIEW_URL: ${{ steps.preview.outputs.url }}
+          CLASSROOM_PREVIEW_ALIAS: ${{ steps.preview.outputs.alias }}
+          CLASSROOM_PROOF_OUTPUT: ${{ runner.temp }}/classroom-follow-on.json
+          CLASSROOM_PROOF_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: node tools/backend-tests/classroom-checkin-preview.browser.mjs --follow-on
       - name: Save per-item evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -120,6 +136,48 @@ jobs:
           path: |
             ${{ runner.temp }}/classroom-*.json
             ${{ runner.temp }}/classroom-*.pdf
+            ${{ runner.temp }}/classroom-*.png
+            ${{ runner.temp }}/classroom-*.csv
+            ${{ runner.temp }}/classroom-hosted-lesson-sunday.txt
+            ${{ runner.temp }}/classroom-hosted-parent-lesson-*.txt
       - name: Require the local browser run to pass
         if: always() && steps.local-browser.outcome == 'failure'
         run: exit 1
+
+  android-arrival:
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts --prefix tools/backend-tests
+      - name: Build the matching draft for comparison
+        env:
+          CONTEXT: deploy-preview
+          NETLIFY: 'true'
+          DEPLOY_PRIME_URL: https://deploy-preview-${{ github.event.pull_request.number }}--championlifechurch.netlify.app
+          HEAD: ${{ github.head_ref }}
+        run: node tools/site-build/build.mjs
+      - name: Resolve the immutable Netlify preview for this commit
+        id: preview
+        if: env.CLASSROOM_LOCAL_ONLY != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: bash tools/kids-arrival/preview.sh
+      - name: Test real Android notifications with simulated location and the candidate parent page
+        env:
+          CLASSROOM_PREVIEW_URL: ${{ steps.preview.outputs.url }}
+        run: bash tools/kids-arrival/run-emulator.sh
+      - name: Save Android notification evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: classroom-android-proof-${{ github.event.pull_request.head.sha }}
+          path: ${{ runner.temp }}/kids-arrival/

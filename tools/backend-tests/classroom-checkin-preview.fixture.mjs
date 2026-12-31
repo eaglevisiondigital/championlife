@@ -9,10 +9,10 @@ const migration = file => source(`supabase/migrations/${file}`);
 const dbOptions = { extensions: { pgcrypto } };
 const id = n => `76000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const allowedRpcs = new Set([
-  'team_serving_workspace', 'serve_teams_context', 'serve_teams', 'outreach_registration_workspace', 'outreach_volunteer_workspace',
+  'claim_minden_registration', 'team_serving_workspace', 'serve_teams_context', 'serve_teams', 'outreach_registration_workspace', 'outreach_volunteer_workspace',
   'family_hub', 'serve_member_context', 'guest_team_context', 'partner_platform_context', 'staff_workspace_context', 'shared_platform_context',
   'classroom_contact_household', 'classroom_account_notices', 'classroom_planning_center_import',
-  'classroom_teacher_resources', 'classroom_walkthrough', 'classroom_attendance_summary',
+  'classroom_room_history', 'classroom_teacher_resources', 'classroom_walkthrough', 'classroom_attendance_summary',
   'classroom_edit_unprinted_arrival', 'classroom_read_queued_review', 'classroom_review_queued_labels',
   'guest_intake_prefill', 'record_guest_intake', 'platform_events',
 ]);
@@ -27,6 +27,7 @@ export const users = {
   ordinary: { id: id(14), email: 'classroom-preview-ordinary@example.test' },
   migration: { id: id(15), email: 'classroom-preview-migration@example.test' },
   foreignAdmin: { id: id(16), email: 'classroom-preview-foreign-admin@example.test' },
+  eventGuardian: { id: id(17), email: 'classroom-preview-event-parent@example.test' },
 };
 export const household = id(20);
 export const otherHousehold = id(21);
@@ -92,7 +93,7 @@ async function seedPeople(db) {
     ['trusted', 'Riley', 'Trusted', null, '+12025550102'],
     ['denied', 'Sam', 'Denied', null, '+12025550103'],
     ['eventChild', 'Phoenix', 'Event Child', null, null],
-    ['eventGuardian', 'Dakota', 'Event Adult', null, '+12025550104'],
+    ['eventGuardian', 'Dakota', 'Event Adult', users.eventGuardian.email, '+12025550104'],
     ['importGuardian', 'Avery', 'North', 'avery-migration@example.test', '+15555550141'],
     ['importChild', 'Casey', 'North', null, null],
     ['assigned', 'Rowan', 'Synthetic', null, null],
@@ -126,7 +127,7 @@ async function seedPeople(db) {
       (organization_id,household_id,person_id,relationship,is_family_manager,family_manager_slot)
     values ($1,$2,$3,'adult',true,1), ($1,$2,$4,'child',false,null),
       ($1,$2,$5,'child',false,null), ($1,$2,$6,'child',false,null),
-      ($1,$7,$8,'child',false,null), ($1,$7,$9,'adult',false,null),
+      ($1,$7,$8,'child',false,null), ($1,$7,$9,'adult',true,1),
       ($1,$10,$11,'adult',false,null), ($1,$10,$12,'child',false,null),
       ($1,$2,$13,'child',false,null), ($1,$2,$14,'child',false,null), ($1,$2,$15,'child',false,null),
       ($1,$2,$16,'child',false,null), ($1,$2,$17,'child',false,null), ($1,$7,$18,'child',false,null)

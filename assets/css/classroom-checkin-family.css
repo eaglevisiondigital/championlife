@@ -119,9 +119,18 @@
 }
 
 #classroom-family-receipts,
+#classroom-family-history,
 #classroom-family-notices {
   margin-top: 1.75rem;
 }
+
+#classroom-family-history .family-member {
+  border-inline-start: .3rem solid var(--kids-teal, var(--family-gold));
+  margin-block: .75rem;
+}
+
+#classroom-family-history .family-member p { margin-block: .25rem; }
+#classroom-family-history time { font-weight: 650; }
 
 .classroom-family-receipt {
   display: grid;
@@ -207,3 +216,75 @@
     color: white;
   }
 }
+
+#classroom-family-nearby {
+  display: grid;
+  gap: .65rem;
+  text-align: center;
+  background: color-mix(in srgb, var(--family-gold) 6%, transparent);
+}
+#classroom-family-nearby button { justify-content: center; }
+.nearby-family { display: grid; gap: .5rem; }
+.nearby-family label {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: .5rem;
+  border: 1px solid var(--family-border);
+  padding: .6rem .85rem;
+  border-radius: .6rem;
+  cursor: pointer;
+  text-align: left;
+}
+.nearby-family label:has(:checked) {
+  border-color: var(--kids-teal, var(--family-gold));
+  background: color-mix(in srgb, var(--kids-teal, var(--family-gold)) 10%, transparent);
+}
+.nearby-family small { display: block; }
+.nearby-family input { width: 1.35rem; height: 1.35rem; }
+#classroom-family-nearby .nearby-family button { background: #ad4500; color: white; border-color: #ad4500; }
+#classroom-family-nearby .nearby-family button:disabled { opacity: .65; cursor: default; }
+.family-security-tag { text-align: center; }
+.family-security-tag img { margin-inline: auto; }
+.family-security-tag code {
+  font-size: clamp(1.5rem, 7vw, 2.1rem);
+  padding: .35rem;
+  background: color-mix(in srgb, var(--family-gold) 8%, transparent);
+  border-radius: .3rem;
+}
+.family-security-tag.is-large,
+.classroom-family-receipt > :is(p,details) { grid-column: 1 / -1; }
+.family-security-tag.is-large img { width: 18rem; max-width: 100%; image-rendering: pixelated; }
+.family-security-tag.is-large code { font-size: clamp(1.65rem, 8vw, 3rem); }
+.classroom-family-receipt ul { padding-left: 1.2rem; }
+.classroom-family-receipt :is(p,li) { margin-block: .4rem; }
+.classroom-family-receipt .classroom-family-profile { margin: 0; }
+.family-member, .classroom-family-editor, .classroom-family-checkin, .classroom-family-checkin label,
+#classroom-family-main select { min-width: 0; }
+.family-member input[type=file], #classroom-family-main input[type=file] { max-width: 100%; }
+.family-member details label:has(input[type=file]), #classroom-family-main details label:has(input[type=file]) {
+  display: grid;
+  gap: .25rem;
+  margin-block: .5rem;
+}
+.family-member details summary, #classroom-family-main details summary { cursor: pointer; padding-block: .5rem; }
+.family-member details label:has(input[type=checkbox]), #classroom-family-main details label:has(input[type=checkbox]) {
+  display: flex;
+  gap: .35rem;
+}
+
+.family-lessons {
+  border-top: 1px solid var(--family-border);
+  margin-top: 1.25rem;
+  padding-block: 1rem .25rem;
+}
+.family-lessons section { margin-top: .75rem; }
+.family-lessons section > span { display: inline-block; margin: .25rem .75rem; }
+.family-lessons article { margin-top: .75rem; }
+.family-lessons article p { margin-block: .45rem; }
+.family-lessons button { margin: .25rem .35rem .25rem 0; }
+.family-lessons [role=status]:empty { display: none; }
+.lesson-preview { border-top: 1px solid var(--family-border); margin-top: .75rem; padding-top: .55rem; }
+.lesson-preview pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
+.lesson-preview img, .lesson-preview object { display: block; width: 100%; margin-top: .55rem; }
+.lesson-preview object { height: 65vh; }

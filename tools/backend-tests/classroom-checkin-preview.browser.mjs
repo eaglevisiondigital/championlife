@@ -29,7 +29,7 @@ if (alias && (!hosted || !/^https:\/\/deploy-preview-[1-9][0-9]*--championlifech
 }
 const outputs = [];
 const syntheticBackend = 'https://classroom-checkin-proof.invalid';
-const otp = '624179';
+let testAuth;
 const redirectCodes = new Set([301, 302, 303, 307, 308]);
 const contentTypes = {
   '.css': 'text/css', '.html': 'text/html', '.js': 'application/javascript', '.mjs': 'application/javascript',
@@ -197,7 +197,7 @@ async function verifyHostedAssets(origin) {
     'assets/js/classroom-checkin-staff.js', 'assets/js/classroom-checkin-family.js',
     'assets/js/classroom-checkin-profile.js', 'assets/js/family-hub.js',
     'assets/js/classroom-checkin-import.js', 'assets/js/classroom-checkin-print.js', 'assets/js/classroom-checkin-qr.js',
-    roomConfigurationPath, 'assets/js/vendor/qrcode-generator.js',
+    roomConfigurationPath, 'assets/js/vendor/qrcode-generator.js', 'assets/js/vendor/jsQR.js',
     ...(tenantLogin ? ['assets/js/tenant-account-sign-in.js', 'assets/js/tenant-account-legacy.js', 'assets/js/tenant-account-password.js',
       'assets/js/tenant-account-routing.js'] : ['assets/js/staff-finish-signup.js']),
     'assets/js/staff-sections.js', 'assets/css/staff-sections.css',
@@ -260,23 +260,28 @@ async function open(profile, { signIn, geolocation, simulatedCamera = false } = 
     window.print = () => { window.kidsPrintCalls++; };
   });
   if (simulatedCamera) await context.addInitScript(() => {
-    // Supply a decoded QR to the real camera handler in headless Chromium.
-    // The fixture never connects to a camera or printer.
-    window.classroomTestScan = null;
-    window.BarcodeDetector = class {
-      async detect() {
-        const rawValue = window.classroomTestScan;
-        window.classroomTestScan = null;
-        return rawValue ? [{ rawValue }] : [];
-      }
+    // Simulate the lens only. The app must decode the printed pixels itself.
+    Object.defineProperty(window, 'BarcodeDetector', { value: undefined });
+    navigator.mediaDevices.getUserMedia = async () => {
+      const photo = new Image();
+      photo.src = window.classroomPrintedPage;
+      await photo.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = photo.width;
+      canvas.height = photo.height;
+      const stream = canvas.captureStream(10);
+      const paint = () => {
+        canvas.getContext('2d').drawImage(photo, 0, 0);
+        if (stream.active) requestAnimationFrame(paint);
+      };
+      paint();
+      return stream;
     };
-    navigator.mediaDevices.getUserMedia = async () => new MediaStream();
-    HTMLMediaElement.prototype.play = async () => {};
   });
   const user = users[profile] ?? null;
   // seedPeople inserts a confirmed email for each disposable account.
   const session = user && { user: { ...user, email_confirmed_at: new Date().toISOString() }, access_token: 'synthetic-' + randomUUID(), refresh_token: randomUUID() };
-  let requestedOtp = false;
+  let otp;
   let verified = Boolean(user && !signIn);
   const headers = { 'Access-Control-Allow-Origin': origin };
   await context.route('**/*', async route => {
@@ -303,11 +308,12 @@ async function open(profile, { signIn, geolocation, simulatedCamera = false } = 
       if (request.method() !== 'POST') return route.abort();
       const payload = request.postDataJSON();
       if (target.pathname === '/auth/v1/otp' && signIn && !verified && payload.email === user.email) {
-        requestedOtp = true;
+        otp = testAuth ? await testAuth.begin(user) : '624179';
         return json({});
       }
-      if (target.pathname === '/auth/v1/verify' && requestedOtp && !verified &&
+      if (target.pathname === '/auth/v1/verify' && otp && !verified &&
           payload.email === user.email && payload.token === otp && payload.type === 'email') {
+        if (testAuth && !await testAuth.verify(user, payload.token)) throw new Error('TEST sign-in failed');
         verified = true;
         signIns.push(profile);
         return json({ session });
@@ -363,7 +369,9 @@ async function open(profile, { signIn, geolocation, simulatedCamera = false } = 
     if (tenantLogin) await page.locator('#open-email-sign-in').click();
     await page.getByRole('textbox', { name: /^Email address$/i }).fill(user.email);
     await page.getByRole('button', { name: tenantLogin ? 'Email me a sign-in code' : 'Send My Sign-In Code', exact: true }).click();
-    await page.getByRole('textbox', { name: /^Sign-in code$/i }).fill(otp);
+    const code = page.getByRole('textbox', { name: /^Sign-in code$/i });
+    await code.waitFor({ timeout: 30000 });
+    await code.fill(otp);
     await page.getByRole('button', { name: /^Sign in$/i }).click();
     await page.waitForURL(url.href);
     assert(verified);
@@ -421,6 +429,7 @@ async function pdf(page, verify, { file, pageCount } = {}) {
       const environment = hosted ? 'hosted' : 'local';
       await writeFile(resolve(dirname(artifact), `classroom-${environment}-${file}`), printOutput);
     }
+    return printOutput;
   } finally {
     await page.emulateMedia({ media: 'screen' });
     await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
@@ -440,7 +449,7 @@ async function confirmCheckIn(page) {
 }
 
 async function printReviewedLabels(page) {
-  const print = page.getByRole('button', { name: 'Print labels', exact: true });
+  const print = page.getByRole('button', { name: 'Print ticket', exact: true });
   await print.waitFor();
   assert.equal(await page.locator('.classroom-print-surface').count(), 0);
   assert(await page.getByRole('button', { name: 'Done / Next Family', exact: true }).isDisabled());
@@ -881,7 +890,7 @@ async function verifyStaffAndParents() {
         const competingClaim = { receipt_id: current.id, claim_token: randomUUID() };
         assert.equal(await staff('volunteer', 'print_claim', at(stations.desk, session, competingClaim)), null);
         await assert.rejects(() => staff('volunteer', 'print_ack', at(stations.desk, session, competingClaim)), /no longer holds/i);
-        await queued.getByRole('button', { name: 'Mark labels printed', exact: true }).click();
+        await earlyDesk.getByRole('button', { name: 'Mark labels printed', exact: true }).click();
         await roster(earlyDesk, childName).getByText(/labels waiting/i).first().waitFor();
       }
       const scan = current.print_mode === 'arrival' ? current.scan_token : current.security_code;
@@ -889,6 +898,7 @@ async function verifyStaffAndParents() {
       if (current.print_mode === 'arrival') {
         await printReviewedLabels(arrivalDesk);
         await pdf(arrivalDesk, async surface => assert.match(await surface.innerText(), new RegExp(childName)), { file: 'reviewed-arrival-tags.pdf' });
+        await arrivalDesk.getByRole('button', { name: 'Mark labels printed', exact: true }).click();
       } else await arrivalDesk.getByRole('button', { name: 'Review arrival', exact: true }).click();
       assert.equal((await parent('context')).receipts.find(item => item.id === current.id).state, 'prechecked');
       await arrivalDesk.getByRole('button', { name: 'Done / Next Family', exact: true }).click();
@@ -944,8 +954,7 @@ async function verifyFamilyCheckout() {
     starts_at: new Date(instant - 60_000).toISOString(), ends_at: new Date(instant + 3_600_000).toISOString(),
   });
   const station = at(stations.desk, session.id);
-  const desk = await open('volunteer', { simulatedCamera: true });
-  await launch(desk, selectedStation(stations.desk, session.id));
+  const desk = await open('volunteer', { simulatedCamera: true, signIn: selectedStation(stations.desk, session.id) });
   const checkout = desk.getByRole('region', { name: 'Family checkout' });
   const credential = checkout.getByLabel('Family security code or QR scan', { exact: true });
   const resultList = checkout.getByRole('list', { name: 'Family checkout results' });
@@ -971,7 +980,7 @@ async function verifyFamilyCheckout() {
   const eldest = scanHousehold.participants.find(entry => entry.name === 'Avery Checkout').id;
   const youngest = scanHousehold.participants.find(entry => entry.name === 'Robin Checkout').id;
 
-  await mark('Family scan checkout', 'The printed family tag carried one QR. A simulated tablet camera decode opened a pickup review. An authorized contact checked out both participants across two rooms, and listed each name and classroom. A duplicate scanner submission made no extra writes.', async () => {
+  await mark('Family scan checkout', 'The printed family tag carried one QR. The camera read pixels from the printed PDF and identified the guardian and both rooms. An authorized contact checked out both participants across two rooms, and listed each name and classroom. A duplicate scanner submission made no extra writes.', async () => {
     await desk.getByLabel(stationSearchLabel).fill(tagEmail);
     await desk.getByRole('button', { name: 'Search', exact: true }).click();
     const card = desk.locator(`article[data-household-id="${scanHousehold.household_id}"]`);
@@ -986,7 +995,7 @@ async function verifyFamilyCheckout() {
     await confirmCheckIn(desk);
     const receipt = await (await submitted).json();
     assert.equal(receipt?.participants.length, 2);
-    await pdf(desk, async surface => {
+    const pages = await pdf(desk, async surface => {
       const tag = surface.locator('.classroom-family-label');
       const labels = surface.locator('.classroom-participant-label');
       await labels.filter({ hasText: 'Avery Checkout' }).getByText('Elementary', { exact: true }).waitFor();
@@ -995,8 +1004,17 @@ async function verifyFamilyCheckout() {
       assert.equal(await tag.locator('.classroom-print-qr').count(), 1);
     }, { file: 'family-checkout-tag.pdf' });
 
+    const frame = execFileSync('pdftoppm', ['-png', '-singlefile', '-f', '3', '-r', '200', '-W', '850', '-H', '580', '-'], { input: pages });
+    await desk.evaluate(value => { window.classroomPrintedPage = value; }, 'data:image/png;base64,' + frame.toString('base64'));
     await checkout.getByRole('button', { name: 'Scan with camera', exact: true }).click();
-    await desk.evaluate(value => { window.classroomTestScan = value; }, receipt.scan_token);
+    await pickup.waitFor();
+    for (const [name, note] of [['Avery Checkout', 'Elementary'], ['Robin Checkout', 'Pre-K'], ['Guardian Checkout', 'Guardian on label']]) {
+      await pickup.locator('.classroom-pickup-people > div').filter({ hasText: name }).getByText(note, { exact: false }).waitFor();
+    }
+    assert.doesNotMatch(await pickup.innerText(), /Sky Separate/);
+    assert(await confirm.isDisabled());
+    if (artifact) await pickup.screenshot({ path: resolve(dirname(artifact),
+      hosted ? 'classroom-hosted-pickup-review.png' : 'classroom-local-pickup-review.png') });
     await contact.selectOption(scanHousehold.checkin_contact_id);
     await confirm.click();
     await checkout.getByText('2 participants checked out.', { exact: true }).waitFor();
@@ -1022,8 +1040,6 @@ async function verifyFamilyCheckout() {
     assert.equal(records.find(row => row.participant_id === unrelatedId).status, 'checked_in');
     await credential.fill(receipt.security_code.toLowerCase());
     await credential.press('Enter');
-    await contact.selectOption(scanHousehold.checkin_contact_id);
-    await confirm.click();
     await checkout.getByText('This family has already checked out.', { exact: true }).waitFor();
     assert.deepEqual(await readBack(), records);
   });
@@ -1475,6 +1491,7 @@ async function verifyAllergyRound() {
         assert.doesNotMatch(await familyLabel.innerText(), /allerg|food dye|oranges/i);
       }, { file: 'allergy-labels.pdf', pageCount: 3 });
     } finally {
+      await desk.getByRole('button', { name: 'Mark labels printed', exact: true }).click();
       await desk.getByRole('button', { name: 'Done / Next Family', exact: true }).click();
     }
     await status(nameB).waitFor();
@@ -1662,6 +1679,68 @@ async function verifyAllergyRound() {
   });
 }
 
+async function closePages() {
+  // Drain requests before disposing the context used by route.fetch.
+  await Promise.all([...contexts].map(async context => {
+    await Promise.all(context.pages().map(page => page.close()));
+    await context.unrouteAll({ behavior: 'wait' });
+    await context.close();
+  }));
+  contexts.clear();
+}
+
+async function verifyMockups(followOn = false) {
+  const prefix = hosted ? 'classroom-hosted-' : 'classroom-local-';
+  const openProfile = async summary => {
+    const load = summary.page().waitForResponse(response => response.url().endsWith('/classroom_walkthrough') &&
+      response.request().postDataJSON()?.p_action === 'profile');
+    await summary.click();
+    assert((await load).ok());
+    await summary.locator('..').locator('input[type=file]:enabled').first().waitFor();
+  };
+  const saveDownload = async (file, name) => {
+    if (artifact) await file.saveAs(resolve(dirname(artifact), prefix + name));
+  };
+  const managed = !hosted && process.argv.includes('--managed-station')
+    ? async page => (await import('./classroom-managed.fixture.mjs')).managedStation(page, artifact)
+    : null;
+  const shot = async (page, name) => {
+    if (!artifact) return;
+    // Keep fixed navigation outside the captured controls on long staff forms.
+    const tab = page.goto ? page : page.page();
+    const viewport = tab.viewportSize();
+    const tall = managed && tab.url().includes(staffPage);
+    try {
+      if (tall) {
+        const height = page.goto ? await tab.evaluate(() => document.documentElement.scrollHeight)
+          : Math.ceil(await page.evaluate(node => Math.max(node.scrollHeight, node.getBoundingClientRect().height))) + 300;
+        await tab.setViewportSize({ ...viewport, height: Math.max(viewport.height, height) });
+        if (!page.goto) await page.evaluate(node => node.scrollIntoView({ block: 'center', behavior: 'instant' }));
+      }
+      await page.screenshot({ path: resolve(dirname(artifact), prefix + name + '.png'),
+        ...(page.goto ? { fullPage: true } : {}) });
+    } finally {
+      if (tall) await tab.setViewportSize(viewport);
+    }
+  };
+  // Each walk starts with the same unmodified families and an empty roster.
+  const groups = followOn ? ['ticket', 'room', 'parent', 'lessons', 'arrival'] : ['family', 'station', 'print', 'roster'];
+  for (const group of groups) {
+    await closePages();
+    await dbFixture.close();
+    dbFixture = await createClassroomPreviewFixture({ staffNavigation: true });
+    const walk = await import('./classroom-' + (followOn ? 'follow-' : 'audit-') + group + '.mjs');
+    const before = outputs.length;
+    await walk.default({
+      open, launch, path, staffPage, parentPage, selectedStation, stationSearchLabel,
+      staff, roster, dbFixture, at, order, parentOrder, mark, pdf, continueHousehold, confirmCheckIn,
+      printReviewedLabels, shot, managed, openProfile, saveDownload, organization, otherOrganization, household, otherHousehold,
+      people, users, campuses, stations, sessions, rooms, origin,
+    });
+    assert(outputs.length > before, 'Missing signed-in controls for ' + group);
+  }
+}
+
 try {
   if (!hosted) {
     const listening = once(server, 'listening');
@@ -1674,37 +1753,46 @@ try {
   await mark('25 disposable migration replay', 'Reproduced the old branch’s missing automatic RLS prerequisite, then verified the canonical bootstrap clears the first historical migration error.', verifyPreviewMigrationPrerequisite);
   dbFixture = await createClassroomPreviewFixture({ staffNavigation: true });
   browser = await chromium.launch(process.env.TEST_CHROMIUM_BIN ? { executablePath: process.env.TEST_CHROMIUM_BIN } : {});
-  await verifyDailyClassroom();
-  await verifyStaffAndParents();
-  await verifyRoomAssignments();
-  await verifyApprovedClassroomArtwork();
-  await verifyTenantClassrooms();
-  await verifyLinkedEvent();
-  await verifyImport();
-  await verifyAllergyRound();
-  await verifyFamilyCheckout();
-  await mark('regressions', 'Synthetic Connection Card submit, Watch reader, sermon booklet navigation and public outreach pages ran on this build.', regressions);
+  if (process.argv.includes('--follow-on')) {
+    const { startTestAuth } = await import('./classroom-preview-auth.mjs');
+    testAuth = await startTestAuth();
+    await verifyMockups(true);
+  } else if (process.argv.includes('--mockups')) {
+    await dbFixture.rpc('administrator', 'classroom_walkthrough', {
+      p_action: 'settings', p: { organization_id: organization, print_enabled: true }
+    });
+    await verifyFamilyCheckout();
+    assert(!outputs.some(item => item.verdict === 'DEFECT'), 'Fix the printed scan before testing the mockups.');
+    await verifyMockups();
+  } else {
+    await verifyDailyClassroom();
+    await verifyStaffAndParents();
+    await verifyRoomAssignments();
+    await verifyApprovedClassroomArtwork();
+    await verifyTenantClassrooms();
+    await verifyLinkedEvent();
+    await verifyImport();
+    await verifyAllergyRound();
+    await verifyFamilyCheckout();
+    await mark('regressions', 'Synthetic Connection Card submit, Watch reader, sermon booklet navigation and public outreach pages ran on this build.', regressions);
+    block(23, 'Real named staff grants and sign-in are separate from this synthetic test. Synthetic station, parent and import access exercised.');
+    block(25, 'The application project migration status is separate from the clean disposable replay. This test never contacts remote Supabase.');
+    block(10, 'External email delivery was not exercised. See the synthetic notice and email queue result.');
+    // The separate Android walk tests background arrival. This browser only supports foreground location.
+  }
   assert.deepEqual(apiErrors.filter(error => error.code === 'PGRST202'), [], 'Every browser RPC has a matching SQL fixture');
-  block(23, 'Real named staff grants and sign-in are separate from this synthetic test. Synthetic station, parent and import access exercised.');
-  block(25, 'The application project migration status is separate from the clean disposable replay. This test never contacts remote Supabase.');
-  block(10, 'External email delivery was not exercised. See the synthetic notice and email queue result.');
-  block('background geofence push', 'Foreground geofence tested with a simulated location. App-store build and background push unavailable to this harness.');
 } catch (error) {
   proofError = error.message;
   console.error(error.stack || proofError);
 } finally {
-  // Stop page activity before draining intercepted requests. Closing a context
-  // with route.fetch in flight disposes its request client and masks the result.
-  await Promise.all([...contexts].map(async context => {
-    await Promise.all(context.pages().map(page => page.close()));
-    await context.unrouteAll({ behavior: 'wait' });
-    await context.close();
-  }));
+  await closePages();
   await browser?.close();
   if (server.listening) await new Promise(done => server.close(done));
   await dbFixture?.close();
+  await testAuth?.close();
   const report = JSON.stringify({ frontend: origin, immutableFrontend: hosted, regressionBase: base,
-    data: 'Disposable PGlite migration replay with synthetic Auth transport',
+    data: testAuth ? 'Disposable GoTrue OTP sign-in, local Mailpit and PGlite with synthetic email-to-role mapping' :
+      'Disposable PGlite migration replay with synthetic Auth transport',
     signIns, results: outputs, apiErrors, ...(proofError ? { proofError } : {}) }, null, 2) + '\n';
   if (artifact) await writeFile(artifact, report);
   process.stdout.write(report);

@@ -97,7 +97,7 @@
 
   const careColors = {
     red: 'Severe allergy',
-    yellow: 'Milder allergy · avoid when possible',
+    yellow: 'Prefer to avoid',
     green: 'Snack preference',
     blue: 'Medical condition'
   };
@@ -125,7 +125,9 @@
       const save = element('button', 'Save care colors');
       save.type = 'button';
       save.addEventListener('click', () => void perform(async () => {
-        await call('colors', { colors: [...squares].filter(([, check]) => check.checked).map(([color]) => color) });
+        const colors = [...squares].filter(([, check]) => check.checked).map(([color]) => color);
+        await call('colors', { colors });
+        section.dispatchEvent(new CustomEvent('care-saved', { detail: colors }));
         feedback.textContent = 'Care colors saved.';
       }));
       controls.append(save);
@@ -134,9 +136,14 @@
     async function perform(operation) {
       if (busy) return;
       busy = true;
+      const fields = controls.querySelectorAll('button,input');
+      fields.forEach(field => { field.disabled = true; });
       try { await operation(); }
       catch (error) { feedback.textContent = error?.message || 'Profile update failed.'; }
-      finally { busy = false; }
+      finally {
+        busy = false;
+        fields.forEach(field => { field.disabled = false; });
+      }
     }
     function show(photoData) {
       photo.hidden = !photoData;
@@ -180,5 +187,14 @@
     return section;
   }
 
-  window.ClassroomCheckinProfile = { allergyFields, allergyPayload, openEditor, reviewPrompt, careEditor, careColors };
+  function ageLabel(birthday) {
+    if (!birthday) return '';
+    const [year, month, day] = birthday.split('-').map(Number);
+    const now = new Date();
+    const age = now.getFullYear() - year - Number(now.getMonth() + 1 < month ||
+      (now.getMonth() + 1 === month && now.getDate() < day));
+    return age >= 0 ? 'Age ' + age : '';
+  }
+
+  window.ClassroomCheckinProfile = { ageLabel, allergyFields, allergyPayload, openEditor, reviewPrompt, careEditor, careColors };
 })();

@@ -370,7 +370,15 @@ export function verifyIntegrationInventory({read,readRevision,files,nmiOrder,mig
  }
  for(const [name,hash]of Object.entries(protectedFiles.files)){
   // The historical fixture and the reviewed candidate both have pins for these paths.
-  const content=currentMain&&(Object.hasOwn(outreachCoordinatorCandidateBlobs,name)||Object.hasOwn(serviceNotesCandidateBlobs,name)
+  // Main added the two prayer library downloads in #272 after Kids branched.
+  // Check the complete new set and retain the original page pin below.
+  const updatedLibrary=currentMain && name==='prayer-confessions.html' &&
+   blob(read(name))==='6eaafce5f9ac609c133d5632f457df06c192e374';
+  if(updatedLibrary){
+   assert.equal(blob(read('assets/prayer-confessions/i-got-it-confessions.pdf')),'7e19f6688ede5dc0f9887b892a4ebbafa1f229f4','I Got It PDF from #272');
+   assert.equal(blob(read('assets/prayer-confessions/take-dominion-confessions.pdf')),'dc00fc4f3e22794e39312c0f0dff1cb85bc3a6d6','Take Dominion PDF from #272');
+  }
+  const content=currentMain&&(updatedLibrary||Object.hasOwn(outreachCoordinatorCandidateBlobs,name)||Object.hasOwn(serviceNotesCandidateBlobs,name)
    ||Object.hasOwn(basicsWorksheetCandidateBlobs,name)||(!combined&&Object.hasOwn(sowgoAdvanceCandidateBlobs,name))
    ||name===watchLiveDetector||name==='events.html'||retiredChristmasDinnerPaths.includes(name))
    ? readRevision(currentMain.mainCommit,name)

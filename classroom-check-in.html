@@ -28,7 +28,12 @@
     </label>
     <section id="classroom-family-location" class="family-household" aria-labelledby="classroom-family-location-heading" hidden>
       <h2 id="classroom-family-location-heading">Nearby check-in</h2>
-      <p>Allow location access to get a check-in prompt near campus while this page is open in the foreground. Your device location stays in your browser.</p>
+      <p id="nearby-browser">Keep this page visible for a nearby prompt. A browser page cannot check your location while closed or in the background. Your location stays on this device.</p>
+      <div id="arrival-alerts" hidden>
+        <p>Get a reminder when you arrive near campus during check-in, even if the app is closed. Android uses precise location in the background. Your location stays on this phone.</p>
+        <button id="arrival-toggle" type="button">Turn on arrival alerts</button>
+        <p id="arrival-status" role="status"></p>
+      </div>
       <button id="classroom-family-enable-location" type="button">Enable nearby prompts</button>
       <p id="classroom-family-location-status" role="status"></p>
       <div id="classroom-family-nearby" aria-live="polite" hidden></div>

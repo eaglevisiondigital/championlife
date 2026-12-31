@@ -15,14 +15,20 @@
     green: 'Snack preference', blue: 'Medical condition' };
 
   function careColors(participant) {
-    if (Array.isArray(participant.colors)) return participant.colors;
-    return [...(participant.allergies?.length ? ['red'] : []), ...(participant.medical_notes ? ['blue'] : [])];
+    const colors = new Set(participant.colors || []);
+    if (participant.allergies?.length && !colors.has('yellow')) colors.add('red');
+    if (participant.medical_notes?.trim()) colors.add('blue');
+    return [...colors];
+  }
+
+  function allergyColor(person) {
+    return careColors(person).includes('red') ? 'red' : 'yellow';
   }
 
   function allergyDot(onLabel = false, color = 'red') {
     if (!onLabel) {
       const dot = node('span', color.toUpperCase(), 'classroom-print-dot');
-      dot.style.color = careColorFill[color];
+      if (color !== 'red') dot.style.color = careColorFill[color];
       dot.setAttribute('aria-hidden', 'true');
       return dot;
     }
@@ -57,7 +63,9 @@
     const allergies = allergiesText(participant);
     if (allergies) {
       const line = node('p', null, printed ? 'classroom-print-allergies' : 'classroom-alert');
-      if (showMarker) line.append(allergyDot());
+      const color = allergyColor(participant);
+      if (printed) line.style.setProperty('--allergy-color', careColorFill[color]);
+      if (showMarker) line.append(allergyDot(false, color));
       line.append(allergies);
       fragment.append(line);
     }
@@ -85,10 +93,18 @@
     for (const participant of receipt.participants) {
       const card = node('section', null, 'classroom-print-label classroom-participant-label');
       const colors = careColors(participant);
+      const top = node('div', null, 'classroom-label-top');
+      const stamp = new Date(participant.service_at || receipt.created_at);
+      const zone = participant.time_zone;
+      if (Number.isFinite(stamp.getTime())) {
+        top.append(node('strong', stamp.toLocaleString(undefined, { timeZone: zone, weekday: 'short',
+          month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })));
+      }
+      card.append(top);
       if (colors.length) {
         const markers = node('div', null, 'classroom-print-care-markers');
         for (const color of colors) markers.append(allergyDot(true, color));
-        card.append(markers);
+        top.append(markers);
       }
       const heading = node('div', null, 'classroom-print-label-heading');
       heading.append(node('h2', participant.name));
@@ -100,15 +116,26 @@
         logo.src = source;
         heading.append(logo);
       }
-      card.append(heading, node('p', participant.room_name));
-      if (receipt.checkin_contact_name) card.append(node('p', `Check-in contact: ${receipt.checkin_contact_name}`));
-      if (receipt.checkin_contact_phone) card.append(node('p', `Phone: ${receipt.checkin_contact_phone}`));
-      card.append(safetyDetails(participant, true, false));
-      for (const color of colors) card.append(node('p', color.toUpperCase() + ' · ' + careMeaning[color]));
+      const info = node('div', null, 'classroom-label-details');
+      const room = node('div', null, 'classroom-label-room');
+      room.append(node('strong', participant.room_name));
+      if (participant.age_years != null) room.append(' · Age ' + participant.age_years);
+      info.append(room);
+      if (participant.teacher) info.append(node('p', 'Teacher: ' + participant.teacher));
+      if (receipt.checkin_contact_name) {
+        info.append(node('p', [receipt.checkin_contact_name, receipt.checkin_contact_phone].filter(Boolean).join(' · ')));
+      }
+      const checked = participant.checked_in_at;
+      const time = checked && new Date(checked).toLocaleTimeString(undefined, {
+        timeZone: zone, hour: 'numeric', minute: '2-digit'
+      });
+      info.append(node('strong', [receipt.security_code, time ? 'Checked in ' + time : null].filter(Boolean).join(' · ')));
+      info.append(safetyDetails(participant, true, false));
+      card.append(heading, info);
       if (qr) {
         const participantQr = qr.cloneNode(true);
         participantQr.classList.add('classroom-print-qr');
-        card.append(participantQr);
+        info.prepend(participantQr);
       }
       container.append(card);
     }
@@ -118,7 +145,7 @@
       logo.src = '/assets/images/logo-gold.png';
       logo.alt = 'Church logo';
       qr.classList.add('classroom-print-qr');
-      security.append(logo, node('p', new Date(receipt.created_at).toLocaleDateString()), qr);
+      security.append(logo, node('p', new Date(receipt.created_at).toLocaleDateString(undefined, { timeZone: receipt.participants[0]?.time_zone })), qr);
       container.append(security);
     }
     return container;
@@ -151,59 +178,82 @@
     return table;
   }
 
+  function rosterStaffLine(staff = {}) {
+    return node('p', `Teacher: ${staff.teacher || 'Unassigned'} · Helper: ${staff.helper || 'Unassigned'} · Check-in: ${staff.check_in || 'Unassigned'}`);
+  }
+
   function roster(title, rows, statusName, roomStaff = {}) {
     const container = node('section', null, 'classroom-print-roster classroom-print-full-roster');
-    container.append(node('h1', 'Classroom roster'), node('p', title));
-    const rooms = groupByRoom(rows.filter(participant => participant.status === 'checked_in'));
+    const rooms = groupByRoom(rows);
+    const printed = dateTime.format(new Date());
+    const time = value => value ? new Date(value).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '_____';
     for (const room of rooms) {
       const section = node('section', null, 'classroom-print-roster-room');
       section.dataset.roomId = room.id;
-      const table = rosterTable(['Participant', 'Status', 'Care', 'Checked in']);
+      const table = rosterTable(['Here', 'Participant', 'Age', 'Code ending', 'Status', 'Care', 'In', 'Out']);
       for (const participant of room.participants) {
         const row = table.tBodies[0].insertRow();
+        row.insertCell().textContent = participant.checked_in_at ? '☑' : '☐';
         const name = row.insertCell();
         name.className = 'classroom-print-roster-name';
         const { allergies, ...care } = participant;
-        if (allergies?.length) name.append(allergyDot());
+        if (allergies?.length) name.append(allergyDot(false, allergyColor(participant)));
         name.append(document.createTextNode(participant.name));
         if (allergies?.length) name.append(node('span', ` · ${allergiesText(participant)}`, 'classroom-print-inline-allergies'));
+        row.insertCell().textContent = participant.age ?? '';
+        row.insertCell().textContent = participant.code_ending || '';
         row.insertCell().textContent = statusName(participant);
-        row.insertCell().append(safetyDetails(care, true));
-        row.insertCell().textContent = formatAction(participant.checked_in_at, participant.checked_in_by_name || participant.checked_in_by);
+        const notes = row.insertCell();
+        notes.append(safetyDetails(care, true));
+        if (participant.teacher_note) notes.append(node('p', participant.teacher_note));
+        row.insertCell().textContent = time(participant.checked_in_at);
+        row.insertCell().textContent = time(participant.checked_out_at);
       }
-      const staff = roomStaff[room.id] || {};
-      section.append(node('h2', room.name), node('p',
-        `Teacher: ${staff.teacher || 'Unassigned'} · Helper: ${staff.helper || 'Unassigned'} · Check-in: ${staff.check_in || '—'}`), table);
+      const here = room.participants.filter(person => person.status === 'checked_in');
+      const pickedUp = room.participants.filter(person => person.status === 'checked_out');
+      const alerts = here.filter(person => person.allergies?.length || careColors(person).includes('red'));
+      section.append(node('h2', room.name + ' · Classroom roster'), node('p', `${title} · Printed ${printed}`),
+        rosterStaffLine(roomStaff[room.id]), table,
+        node('p', `Total: ${room.participants.length} · Here: ${here.length} · Picked up: ${pickedUp.length} · Allergies here: ${alerts.length}`),
+        node('p', 'Staff only. Verify the full pickup code before release. Write the time and initials when a child leaves.'));
       container.append(section);
     }
-    if (!rooms.length) container.append(node('p', 'No participants are checked in.'));
+    if (!rooms.length) container.append(node('p', 'No participants on the roster yet.'));
     return container;
+  }
+
+  function careDetail(person, color) {
+    if (color === 'blue') return person.medical_notes || careMeaning.blue;
+    if (color === 'green') return careMeaning.green;
+    return person.allergies?.join(', ') || careMeaning[color];
   }
 
   function allergyRoster(title, rows, color = 'red', roomStaff = {}) {
     const container = node('section', null, 'classroom-print-roster classroom-print-allergy-roster');
     const desk = node('section', null, 'classroom-print-desk-copy');
-    desk.append(node('h1', color.toUpperCase() + ' · ' + careMeaning[color]), node('p', `${title} · Check-in desk copy`));
     const rooms = groupByRoom(rows).map(room => ({
-      ...room, participants: room.participants.filter(participant => participant.is_child && careColors(participant).includes(color))
+      ...room, participants: room.participants.filter(person => person.is_child && careColors(person).includes(color))
     }));
-    const allergyRooms = rooms.filter(room => room.participants.length);
+    const count = rooms.reduce((total, room) => total + room.participants.length, 0);
+    const heading = color.toUpperCase() + ' · ' + careMeaning[color];
+    const notice = `Confidential · Staff only · Printed ${dateTime.format(new Date())} · Shred after the last service.`;
+    desk.append(node('h1', heading), node('p', `${title} · Check-in desk copy · Total: ${count}`), node('p', notice));
 
     function roomSection(room) {
       const section = node('section', null, 'classroom-print-roster-room');
       section.dataset.roomId = room.id;
-      const staff = roomStaff[room.id] || {};
-      section.append(node('h2', room.name), node('p',
-        `Teacher: ${staff.teacher || 'Unassigned'} · Helper: ${staff.helper || 'Unassigned'} · Check-in: ${staff.check_in || '—'}`));
+      section.append(node('h2', room.name), rosterStaffLine(roomStaff[room.id]));
       if (!room.participants.length) {
-        section.append(node('p', 'No checked-in participants have allergies on file.'));
+        section.append(node('p', `No children here are on the ${color} list.`));
         return section;
       }
-      const table = rosterTable(['Participant', 'Allergies', 'Emergency note', 'Own treats']);
+      const table = rosterTable(['Participant', 'Age', 'Code ending', careMeaning[color], 'Emergency note', 'Own treats']);
       for (const participant of room.participants) {
         const row = table.tBodies[0].insertRow();
         row.insertCell().textContent = participant.name;
-        row.insertCell().textContent = participant.allergies?.join(', ') || participant.medical_notes || '—';
+        row.insertCell().textContent = participant.age ?? '';
+        row.insertCell().textContent = participant.code_ending || '';
+        row.insertCell().textContent = careDetail(participant, color);
         row.insertCell().textContent = participant.emergency_note || '';
         row.insertCell().textContent = participant.own_treats ? 'Own treats from home' : '';
       }
@@ -211,13 +261,13 @@
       return section;
     }
 
-    for (const room of allergyRooms) desk.append(roomSection(room));
-    if (!allergyRooms.length) desk.append(node('p', 'No checked-in participants have allergies on file.'));
+    for (const room of rooms) if (room.participants.length) desk.append(roomSection(room));
+    if (!count) desk.append(node('p', `No children here are on the ${color} list.`));
     container.append(desk);
     for (const room of rooms) {
       const copy = node('section', null, 'classroom-print-room-copy');
       copy.dataset.roomId = room.id;
-      copy.append(node('h1', color.toUpperCase() + ' · ' + careMeaning[color]), node('p', `${title} · Classroom copy`), roomSection(room));
+      copy.append(node('h1', heading), node('p', `${title} · Classroom copy`), node('p', notice), roomSection(room));
       container.append(copy);
     }
     return container;
@@ -229,7 +279,7 @@
     if (pending) pending();
   }
 
-  async function print(content) {
+  async function print(content, queue = null) {
     if (pending) throw new Error('Finish the open print dialog first.');
     const surface = node('div', null, 'classroom-print-surface');
     surface.append(content);
@@ -242,7 +292,7 @@
         document.body.classList.remove('classroom-printing');
         resolve();
       };
-      window.addEventListener('afterprint', pending, { once: true });
+      if (!queue || !content.classList.contains('classroom-print-labels')) window.addEventListener('afterprint', pending, { once: true });
     });
     try {
       await Promise.allSettled([...content.querySelectorAll('img')]
@@ -251,7 +301,19 @@
           if (image.classList.contains('classroom-print-room-logo')) image.remove();
         })));
       if (!surface.isConnected) return;
+      if (content.classList.contains('classroom-print-labels') && [...content.children].some(label =>
+          !label.querySelector('.classroom-print-qr')?.naturalWidth)) {
+        throw new Error('The QR code could not be printed. Try printing again.');
+      }
       document.body.classList.add('classroom-printing');
+      if (queue && content.classList.contains('classroom-print-labels')) {
+        try {
+          if (await window.kidsPrinter('print', queue) !== true) throw new Error();
+        } catch {
+          throw new Error('Could not confirm submission. Check the printer queue before retrying.');
+        }
+        return;
+      }
       window.print();
       await completion;
     } finally {
@@ -259,5 +321,5 @@
     }
   }
 
-  window.ClassroomCheckinPrint = Object.freeze({ labels, roomLogos, roster, allergyRoster, groupByRoom, print, clear, safetyDetails, formatAction, careColors, careMeaning });
+  window.ClassroomCheckinPrint = Object.freeze({ labels, roomLogos, roster, allergyRoster, careDetail, groupByRoom, print, clear, safetyDetails, formatAction, careColors, careMeaning });
 })();
