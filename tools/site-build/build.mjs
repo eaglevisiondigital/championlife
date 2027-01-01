@@ -186,6 +186,10 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
     JSON.parse(await readFile(path.join(root, 'tools/site-build/public-files.json'), 'utf8'));
   const previewWatchAssets = tenantPreview ? (await import('./tenant-watch.mjs')).tenantWatchAssets : [];
   const branch = env.HEAD || env.BRANCH;
+  const sowgoOutreachPreview = context === 'deploy-preview' && env.NETLIFY === 'true' &&
+    branch === 'codex/sowgo-outreach-acceptance' &&
+    env.DEPLOY_PRIME_URL === 'https://deploy-preview-267--championlifechurch.netlify.app';
+  if (sowgoOutreachPreview) files.push('assets/css/sowgo-outreach.css', 'assets/js/sowgo-outreach.js');
   // Both walkthroughs compare the same static routes. Only #218 has an Auth binding.
   const classroomPasswordPreview = context === 'deploy-preview' && [
     'codex/gp-kids-checkin-full-build-20261206',
@@ -267,6 +271,15 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
     await mkdir(path.dirname(destination), { recursive: true });
     if(giving&&file==='assets/js/nmi-giving-config.js')await writeFile(destination,'// Public dedicated acceptance config only.\nwindow.CHAMPION_NMI_GIVING = '+JSON.stringify(giving)+';\n');
     else if(file==='assets/js/staff-workspace.js')await writeFile(destination,(await readFile(path.join(root,file),'utf8')).replace('/* GATE0_ROUTES */ []',JSON.stringify(files.filter(p=>/^staff-[a-z0-9-]+\.html$/.test(p)))));
+    else if (sowgoOutreachPreview && file === 'staff-outreach-registration.html') {
+      if (config?.url !== 'https://ngmyqdxkwtakqrznzdtp.supabase.co') {
+        throw new Error('SowGo staff acceptance requires the isolated Outreach project.');
+      }
+      const page = await readFile(path.join(root, file), 'utf8');
+      await writeFile(destination, page
+        .replace('</head>', '<link rel="stylesheet" href="/assets/css/sowgo-outreach.css">\n</head>')
+        .replace('</body>', '<script defer src="/assets/js/sowgo-outreach.js"></script>\n</body>'));
+    }
     else if (classroomPasswordPreview && file === 'staff-classroom-check-in.html') {
       const page = await readFile(path.join(root, file), 'utf8');
       await writeFile(destination, page.replace('href="discipleship-login.html?next=%2Fstaff-classroom-check-in.html"', 'href="staff-finish-signup.html"'));

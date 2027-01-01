@@ -11,7 +11,8 @@
     "codex/shared-platform-gate0": null,
     "codex/nmi-giving-friday-cutover": null,
     "codex/unified-outreach-production-v1": null,
-    "codex/gp-kids-checkin-full-build-20261206": "eoaewbocjejdiljemoht"
+    "codex/gp-kids-checkin-full-build-20261206": "eoaewbocjejdiljemoht",
+    "codex/sowgo-outreach-acceptance": "ngmyqdxkwtakqrznzdtp"
   },
   "previewBuilds": {
     "codex/sowgo-bessemer-campaign-email": {
@@ -30,6 +31,10 @@
     "codex/gp-kids-checkin-full-build-20261206": {
       "origin": "https://deploy-preview-218--championlifechurch.netlify.app",
       "publishableKey": "sb_publishable_CtHDPy4el8HaRsXde1V62A_df-HiIZl"
+    },
+    "codex/sowgo-outreach-acceptance": {
+      "origin": "https://deploy-preview-267--championlifechurch.netlify.app",
+      "publishableKey": "sb_publishable_S1H7cPbuUWOnsks-79zx9w_aH-wFuUA"
     }
   }
 }
