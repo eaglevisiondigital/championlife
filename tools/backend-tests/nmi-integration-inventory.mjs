@@ -337,12 +337,13 @@ export function verifyIntegrationInventory({read,readRevision,files,nmiOrder,mig
  }
  if(guestFlowMigrationOrder.length)for(const [name,hash]of Object.entries(guestFlowCandidateBlobs)){
   assert(Object.hasOwn(protectedFiles.files,name),'Guest flow candidate must retain a historical pin: '+name);
-  // Preserve the guest links, Dec 12 override and Dec 26 schedule beneath the alert form changes.
+  // Keep the guest links, December schedules and alert form pinned beneath the January hours.
   if(name==='food.html' && guestIntakeMigrationOrder.includes('20261213183406_guest_card_delivery.sql')){
    assert.equal(blob(readRevision('fdcf6a78d77af565a7a844f8ae2ada846f556bb5',name)),hash,'Guest links before #233');
    assert.equal(blob(readRevision('50dbecfe4bc9fee288876adf218cb4bc33d94b12',name)),'3a789ec3bf0ab7085b8a13f1f605a0ecc3e3bc8a','Published guest links after #233');
    assert.equal(blob(readRevision('d65d81ca7b743e042bc9a20f082888ac336329a9',name)),'9f7bb6117f8ba514300b30621cee46320ffa4a45','Dec 26 food pickup schedule');
-   assert.equal(blob(beforeGuestIntake(name)),'abd0a6a3e405da083dbc7068be0899bae5692bbf','Dec 26 food alert form');
+   assert.equal(blob(readRevision('2ab2e4acc537cf4fccf97fd477fa03a9469322fe',name)),'abd0a6a3e405da083dbc7068be0899bae5692bbf','Dec 26 food alert form');
+   assert.equal(blob(beforeGuestIntake(name)),'0dfaa7fb805b0e4596ad18fe1117a5edb3b95f6f','Jan 9 and 23 food pickup schedule');
    continue;
   }
   assert.equal(blob(beforeGuestIntake(name)),hash,'Guest flow candidate file: '+name);

@@ -4,7 +4,8 @@ import test from 'node:test';
 import { JSDOM } from 'jsdom';
 
 const html = readFileSync(new URL('../../food.html', import.meta.url), 'utf8');
-const hours = '1:00 PM to 3:00 PM Central';
+const usualHours = '1:00 PM to 3:00 PM Central';
+const januaryHours = '1:30 PM to 3:00 PM Central';
 
 function foodPage(t) {
   const { window } = new JSDOM(html, { runScripts: 'outside-only' });
@@ -14,16 +15,16 @@ function foodPage(t) {
   return { window, find, run };
 }
 
-test('the Dec 26 schedule stands on its own if scripts are disabled or fail', t => {
+test('both January pickups are visible if scripts are disabled or fail', t => {
   const { window, find, run } = foodPage(t);
   function checkFallback() {
     for (const id of ['#foodStatus', '#foodTimeDetail', '#foodCalendarHours']) {
-      assert.ok(find(id).textContent.includes('December 26, 2026'));
-      assert.ok(find(id).textContent.includes(hours));
+      assert.ok(find(id).textContent.includes('January 9 and 23, 2027'));
+      assert.ok(find(id).textContent.includes(januaryHours));
     }
     assert.match(find('#foodStatus').textContent, /while supplies last/);
     assert.match(find('.food-no-registration').textContent, /No registration is required/);
-    assert.doesNotMatch(find('main').textContent, /December 12|1:30|2:30|Checking availability/);
+    assert.doesNotMatch(find('main').textContent, /December 26|1:00 PM|Checking availability/);
   }
   checkFallback();
   window.Intl.DateTimeFormat.prototype.formatToParts = () => { throw new Error('clock unavailable'); };
@@ -31,34 +32,66 @@ test('the Dec 26 schedule stands on its own if scripts are disabled or fail', t 
   checkFallback();
 });
 
-test('a tab left open switches at 1 and 3 PM Central without promising stock', t => {
-  const { window, find, run } = foodPage(t);
-  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.parse('2026-12-26T00:00:00-06:00') });
-  window.Date = Date;
-  window.setTimeout = setTimeout;
-  run();
+function openAt(t, time) {
+  const page = foodPage(t);
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.parse(time) });
+  page.window.Date = Date;
+  page.window.setTimeout = setTimeout;
+  page.run();
+  return page.find;
+}
 
-  function check(active, date) {
-    const banner = find('#foodStatus');
-    assert.equal(banner.classList.contains('off'), !active);
-    assert.equal(Boolean(find('.food-calendar-row.is-today')), active);
-    assert.ok(banner.textContent.includes(hours));
-    assert.match(banner.textContent, /while supplies last/);
-    assert.doesNotMatch(banner.textContent + find('#foodInfoTitle').textContent, /available today/i);
-    assert.ok(find('#foodTimeDetail').textContent.includes(date));
-    assert.ok(find('.food-calendar-copy').textContent.includes(date));
-  }
-  check(false, 'December 26, 2026');
-  t.mock.timers.tick(13 * 3600000 - 1);
-  check(false, 'December 26, 2026');
-  t.mock.timers.tick(1);
-  check(true, 'December 26, 2026');
-  t.mock.timers.tick(2 * 3600000 - 1);
-  check(true, 'December 26, 2026');
-  t.mock.timers.tick(1);
-  check(false, 'January 9, 2027');
-  assert.match(find('#foodInfoTitle').textContent, /ended/);
+test('the January calendar shows each Saturday with its own hours', t => {
+  const find = openAt(t, '2027-01-01T10:00:00-06:00');
+  const rows = find('#foodCalendarList').querySelectorAll('.food-calendar-copy');
+  assert.deepEqual(Array.from(rows, row => row.querySelector('strong').textContent), [
+    'Saturday, January 9, 2027', 'Saturday, January 23, 2027', 'Saturday, February 6, 2027',
+    'Saturday, February 20, 2027', 'Saturday, March 6, 2027',
+  ]);
+  assert.deepEqual(Array.from(rows, row => row.querySelector('span').textContent),
+    [januaryHours, januaryHours, usualHours, usualHours, usualHours].map(hours => hours + ', while supplies last'));
+  assert.doesNotMatch(find('#foodCalendarHours').textContent, /1:00 PM|1:30 PM/);
 });
+
+for (const [midnight, date, hours, nextDate, nextHours] of [
+  ['2026-12-26T00:00:00-06:00', 'December 26, 2026', usualHours, 'January 9, 2027', januaryHours],
+  ['2027-01-09T00:00:00-06:00', 'January 9, 2027', januaryHours, 'January 23, 2027', januaryHours],
+  ['2027-01-23T00:00:00-06:00', 'January 23, 2027', januaryHours, 'February 6, 2027', usualHours],
+  ['2027-02-06T00:00:00-06:00', 'February 6, 2027', usualHours, 'February 20, 2027', usualHours],
+  ['2027-03-20T00:00:00-05:00', 'March 20, 2027', usualHours, 'April 3, 2027', usualHours],
+]) {
+  test('an open tab follows Central pickup hours on ' + date, t => {
+    const find = openAt(t, midnight);
+    function check(active, expectedDate = date, expectedHours = hours) {
+      const banner = find('#foodStatus');
+      assert.equal(banner.classList.contains('off'), !active);
+      assert.equal(Boolean(find('.food-calendar-row.is-today')), active);
+      assert.ok(banner.textContent.includes(expectedHours));
+      if (!active) assert.ok(banner.textContent.includes(expectedDate));
+      assert.match(banner.textContent, /while supplies last/);
+      assert.doesNotMatch(banner.textContent + find('#foodInfoTitle').textContent, /available today/i);
+      assert.ok(find('#foodTimeDetail').textContent.includes(expectedDate + ' • ' + expectedHours));
+      assert.ok(find('.food-calendar-copy strong').textContent.includes(expectedDate));
+      assert.ok(find('.food-calendar-copy span').textContent.includes(expectedHours));
+    }
+    check(false);
+    t.mock.timers.tick(13 * 3600000 - 1);
+    check(false);
+    t.mock.timers.tick(1);
+    if (hours === januaryHours) {
+      check(false);
+      t.mock.timers.tick(30 * 60000 - 1);
+      check(false);
+      t.mock.timers.tick(1);
+    }
+    check(true);
+    t.mock.timers.tick((hours === januaryHours ? 90 : 120) * 60000 - 1);
+    check(true);
+    t.mock.timers.tick(1);
+    check(false, nextDate, nextHours);
+    assert.match(find('#foodInfoTitle').textContent, /ended/);
+  });
+}
 
 function alerts(t) {
   const { window, find, run } = foodPage(t);
