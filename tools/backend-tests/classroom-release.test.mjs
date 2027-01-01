@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { localPostgres } from './local-postgres.mjs';
-import { nmiMigrationOrder, serveTeamsMigrationOrder } from './migration-order.mjs';
+import { nmiMigrationOrder, classroomCheckinMigrationOrder, serveTeamsMigrationOrder } from './migration-order.mjs';
 import { build, order } from '../../supabase/release/classroom/build.mjs';
 import { connection, loadPack, program, sha } from '../../supabase/release/classroom/run.mjs';
 
@@ -90,7 +90,7 @@ async function rehearse(t, db, pack, mode) {
   await db.exec(source('tools/backend-tests/fixtures/supabase-test-bootstrap.sql'));
   await db.exec(source('supabase/bootstrap/automatic-rls.sql'));
   // Rehearse the standalone pack before Classroom, Serve Teams and their Family Hub reconciliation.
-  const excluded = new Set([...order, ...serveTeamsMigrationOrder]);
+  const excluded = new Set([...classroomCheckinMigrationOrder, ...serveTeamsMigrationOrder]);
   for (const file of nmiMigrationOrder.filter(f => !excluded.has(f))) await db.exec(source('supabase/migrations/' + file));
   await db.exec(`
     create schema supabase_migrations;
@@ -232,6 +232,21 @@ async function rehearse(t, db, pack, mode) {
       pack.post, /History does not match/);
     await rejects("update supabase_migrations.schema_migrations set statements=array['changed'] where version='20261206000100'",
       pack.post, /History does not match/);
+  });
+  await t.test('forward Kids changes follow the frozen pack without granting print confirmation to tablets', async () => {
+    const forward = classroomCheckinMigrationOrder.filter(file => file.startsWith('20261223'));
+    for (const file of forward) await db.exec(source('supabase/migrations/' + file));
+    const { rows } = await db.query(`select tgname from pg_trigger
+      where tgrelid='private.classroom_receipts'::regclass and tgname='classroom_require_print_confirmation'
+      and tgenabled='O'`);
+    assert.equal(rows.length, 1);
+    for (const role of ['anon','authenticated','service_role']) {
+      const privileges = await db.query(`select
+        has_function_privilege($1,'private.classroom_require_print_confirmation()', 'EXECUTE') as trigger_access,
+        has_function_privilege($1,'private.classroom_arrival(uuid,private.classroom_stations,uuid,text,jsonb)', 'EXECUTE') as arrival_access`, [role]);
+      assert.deepEqual(privileges.rows, [{ trigger_access: false, arrival_access: false }]);
+    }
+    if (adoption) assert.deepEqual(await snapshot(db), before);
   });
 }
 

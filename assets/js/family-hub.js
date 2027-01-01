@@ -35,6 +35,7 @@
   const dateTime = new Intl.DateTimeFormat(undefined, timeFields);
   const inZone = zone => zone ? new Intl.DateTimeFormat(undefined, { ...timeFields, timeZone: zone }) : dateTime;
   let generation = 0;
+  let stopNearby;
   let viewer = null;
   let signingOut = false;
   let pageHidden = document.visibilityState === 'hidden';
@@ -50,6 +51,8 @@
 
   function clear(message = '') {
     generation++;
+    stopNearby?.();
+    stopNearby = null;
     output.replaceChildren();
     schedule = [];
     destinations.hidden = true;
@@ -378,6 +381,11 @@
     kidsCheckIn.hidden = !eligible.some(household => household.is_family_manager === true &&
       household.members.some(member => member.is_viewer === false && member.relationship === 'child'));
     const tenantId = households[0]?.organization_id;
+    if (tenantId && eligible.length) {
+      stopNearby = window.ClassroomCheckinGeofence?.({
+        organization: tenantId, nearby: document.getElementById('family-nearby')
+      });
+    }
     kidsCheckIn.href = '/classroom-check-in.html' + (tenantId ? '?' + new URLSearchParams({ organization: tenantId }) : '');
   }
 

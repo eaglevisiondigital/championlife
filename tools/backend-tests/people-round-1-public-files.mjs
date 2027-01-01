@@ -97,11 +97,14 @@ export function withoutGuestIntakeFiles(manifest) {
 
 const classroomCheckInFiles = [
   'assets/css/classroom-checkin-family.css',
+  'assets/css/classroom-checkin-kiosk.css',
   'assets/css/classroom-checkin.css',
   'assets/images/champion-kids-logo-crown-bw.png',
   'assets/images/champion-kids-logo-lion-bw.png',
   'assets/js/classroom-checkin-family.js',
+  'assets/js/classroom-checkin-geofence.js',
   'assets/js/classroom-checkin-import.js',
+  'assets/js/classroom-checkin-kiosk.js',
   'assets/js/classroom-checkin-print.js',
   'assets/js/classroom-checkin-profile.js',
   'assets/js/classroom-checkin-qr.js',
@@ -109,6 +112,7 @@ const classroomCheckInFiles = [
   'assets/js/classroom-checkin-staff.js',
   'assets/js/vendor/qrcode-generator.js',
   'classroom-check-in.html',
+  'classroom-kiosk.html',
   'staff-classroom-check-in.html',
   'staff-classroom-import.html'
 ];

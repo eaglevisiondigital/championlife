@@ -20,6 +20,9 @@
   let setup = false;
   let busy = false;
 
+  const isKids = !window.CHAMPION_LIFE_SUPABASE?.tenantPreview &&
+    (window.CHAMPION_LIFE_SUPABASE?.tenantAccountSlug || 'champion-life') === 'champion-life' &&
+    /^\/(?:staff-)?classroom-check-in(?:\.html)?\/?$/.test(new URL(next, location.origin).pathname);
   if (brand === 'sowgo') {
     const logo = document.getElementById('sign-in-logo');
     logo.src = '/assets/images/sowgo-logo.png';
@@ -28,6 +31,13 @@
     logo.height = 249;
     document.title = 'Sign in | SowGo';
     document.body.dataset.accountBrand = brand;
+  } else if (isKids) {
+    document.body.dataset.accountBrand = 'kids';
+    const logo = document.getElementById('sign-in-logo');
+    logo.src = '/brand-assets/champion-life/kids/champion-kids-logo-crown-color.jpg';
+    logo.alt = 'Champion Kids';
+    document.getElementById('sign-in-title').textContent = 'Kids Check-In';
+    document.title = 'Sign In | Kids Check-In';
   }
 
   function showMessage(text, tone = 'info') {

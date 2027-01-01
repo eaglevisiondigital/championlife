@@ -119,3 +119,14 @@ body[data-account-brand="sowgo"] {
 .sign-in-help { margin: 9px 0 0; color: #44494f; font-size: .9rem; }
 .sign-in-message { margin: 0 0 16px; border-radius: 8px; padding: 10px 12px; background: #eaf2f9; }
 .sign-in-message[data-tone="error"] { background: #fff0ee; color: #84251c; }
+
+body[data-account-brand="kids"] {
+  --sign-in-background: #f0f8f9;
+  --sign-in-ink: #103942;
+  --sign-in-heading: #147d89;
+  --sign-in-accent: #ffb400;
+  --sign-in-focus: #147d89;
+}
+[data-account-brand="kids"] .sign-in-header { display:flex; align-items:center; gap:1rem; }
+[data-account-brand="kids"] .sign-in-header img { width:4rem; height:4rem; object-fit:cover; border-radius:.55rem; }
+[data-account-brand="kids"] .sign-in-header h1 { margin:0; font-size:1.8rem; }
