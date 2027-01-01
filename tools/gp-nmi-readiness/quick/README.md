@@ -1,10 +1,10 @@
 # Soul Fuel for SowGo Outreach
 
-Draft 268 is based on draft 237. Its TEST build is held. No live page, native app, checkout, gateway account, email, text or database is changed by this build. The stream names, tags and three sample amounts are draft examples. The regular partner pages and recurring workflow keep their own form rules.
+Draft 268 is based on draft 237. Its TEST build is held. No live page, native app, checkout, gateway account, email, text or database is changed by this build. Only the one-time streams have sample amounts. Monthly partners enter their own amount and must confirm the schedule. The regular partner pages and recurring workflow keep their own form rules.
 
 ## Review paths
 
-* /watch/ shows the held player layout with the amount buttons immediately below it. /q/app/ is the small-screen WebView candidate. The TEST mount in watch-slot.mjs attaches to the existing watch.html slot under #player-shell and can be removed. It does not point at the live site.
+* /watch/ shows the held player layout with the gift controls immediately below it. /q/app/ is the small-screen WebView candidate. The TEST mount in watch-slot.mjs attaches to the existing watch.html slot under #player-shell and can be removed. It does not point at the live site.
 * /q/?stream=soul-fuel&fund=21131 goes to SowGo Outreach One Time. /q/?stream=soul-partner&fund=21132 requires explicit monthly consent. /q/?stream=soul-thomas&fund=4144 is the St Thomas one-time stream. /q/ defaults to 21131. These are the only three stream configurations. Every one pins SowGo, TEST 1376550 CC Processor B 8548095. A mismatched stream fails closed.
 * /q/staff/ demonstrates private alerts and a moderated acknowledgment using sample data only. Amounts never appear in a public acknowledgment. Recognition starts off. A donor may opt in anonymously or opt in to first-name review.
 

@@ -34,6 +34,13 @@
   el('share').href = el('scan').href = canonical;
   el('qrLink').href = '/q/' + selected.qr;
   el('qr').src = el('qrLink').getAttribute('href');
+  if (monthly) {
+    const label = document.querySelector('label[for="amount"]');
+    label.textContent = 'Your monthly amount';
+    el('amounts').replaceWith(label);
+    el('custom').hidden = false;
+    el('returning').textContent = 'Enter your amount and confirm the monthly schedule to preview your gift.';
+  }
   el('ongoing').hidden = !monthly;
   el('page').hidden = false;
 
@@ -62,7 +69,7 @@
       return;
     }
     if (monthly && !el('monthly').checked) {
-      el('note').textContent = 'Confirm the monthly schedule before choosing an amount.';
+      el('note').textContent = 'Confirm the monthly schedule before previewing your gift.';
       el('monthly').focus();
       return;
     }
@@ -71,7 +78,7 @@
     const detail = Object.freeze({stream,code,currency,cents,frequency,method:method(),consent:true,
       recurringConsent:monthly, saveConsent:wallet, anonymous:recognition === 'anonymous',
       recognitionConsent:['anonymous','first_name'].includes(recognition)});
-    button.classList.add('selected');
+    button?.classList.add('selected');
     const total = new Intl.NumberFormat('en-US',{style:'currency',currency,currencyDisplay:'code'}).format(cents/100);
     el('note').textContent = 'Preview only. ' + total + (monthly ? ' monthly' : ' one-time') +
       ' for ' + selected.fund + '. Nothing was charged, saved or shared.';
@@ -86,7 +93,7 @@
   for (const button of document.querySelectorAll('[data-cents]')) {
     button.onclick = () => { setCustom(false); intent(Number(button.dataset.cents),button); };
   }
-  el('other').onclick = () => { clear(); setCustom(el('custom').hidden); };
+  if (!monthly) el('other').onclick = () => { clear(); setCustom(el('custom').hidden); };
   custom.oninput = clear;
   custom.onkeydown = e => { if (e.key === 'Enter') el('choose').click(); };
   el('choose').onclick = () => {
@@ -110,7 +117,7 @@
     el('currency').selectedIndex = el('recognition').selectedIndex = 0;
     el('returning').hidden = false;
     el('vault').hidden = true;
-    setCustom(false);
+    if (!monthly) setCustom(false);
     clear();
   }
   reset();
