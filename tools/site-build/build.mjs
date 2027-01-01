@@ -199,6 +199,17 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
     if (!Array.isArray(candidateFiles)) throw new Error('Invalid NMI preview file manifest.');
     files.push(...candidateFiles);
   }
+  const targets = isolated ? JSON.parse(await readFile(path.join(root, 'config/platform/acceptance-targets.json'), 'utf8')) : null;
+  const contactPreview = targets?.previewBuilds?.[branch];
+  const communications = env.CONTACT_COMMUNICATIONS_ACCEPTANCE === 'true' && (tenantPreview ||
+    (context === 'deploy-preview' && env.NETLIFY === 'true' && contactPreview?.contactCommunicationsAcceptance === true &&
+      contactPreview.origin && env.DEPLOY_PRIME_URL === contactPreview.origin));
+  const contactModule = communications ? await import('./contact-communications.mjs') : null;
+  if (communications) {
+    files.push(...contactModule.communicationsAssets);
+    if (tenantPreview) files.push('staff-guests.html', 'staff-outreach-partners.html', 'assets/js/staff-guests.js',
+      'assets/js/staff-outreach-partners.js', 'assets/css/staff-guests.css');
+  }
   if (!Array.isArray(files) || new Set(files).size !== files.length || !files.includes(configPath)) {
     throw new Error('Invalid public file manifest.');
   }
@@ -223,7 +234,6 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
   let config = tenantPreview ? tenantPreviewConfiguration(env, production) : null;
   // Candidate pins must be reviewed separately; no shared/prod fallback.
   if (isolated) {
-    const targets = JSON.parse(await readFile(path.join(root, 'config/platform/acceptance-targets.json'), 'utf8'));
     const ref = targets.branches[branch];
     const url = `https://${ref}.supabase.co`;
     if (/^[a-z0-9]{20}$/.test(ref) && !targets.denied.includes(ref) && url !== production.url) {
@@ -245,6 +255,12 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
       }
     }
   }
+  if (communications) {
+    if (!config || (!tenantPreview && config.url !== 'https://rypmibgtfdynbxcrdtvc.supabase.co')) {
+      throw Error('Contact communications require the approved GP acceptance project.');
+    }
+    config.contactCommunicationsAcceptance = true;
+  }
   // Check the dedicated widget before replacing any output. Never substitute a
   // different form's key when Guest Flow has no configuration.
   let guestSiteKey;
@@ -265,7 +281,11 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
   for (const file of files) {
     const destination = path.join(output, file);
     await mkdir(path.dirname(destination), { recursive: true });
-    if(giving&&file==='assets/js/nmi-giving-config.js')await writeFile(destination,'// Public dedicated acceptance config only.\nwindow.CHAMPION_NMI_GIVING = '+JSON.stringify(giving)+';\n');
+    if (contactModule?.communicationsSurfaces.has(file)) {
+      const source = await readFile(path.join(root, file), 'utf8');
+      await writeFile(destination, contactModule.renderCommunications(file, source));
+    }
+    else if(giving&&file==='assets/js/nmi-giving-config.js')await writeFile(destination,'// Public dedicated acceptance config only.\nwindow.CHAMPION_NMI_GIVING = '+JSON.stringify(giving)+';\n');
     else if(file==='assets/js/staff-workspace.js')await writeFile(destination,(await readFile(path.join(root,file),'utf8')).replace('/* GATE0_ROUTES */ []',JSON.stringify(files.filter(p=>/^staff-[a-z0-9-]+\.html$/.test(p)))));
     else if (classroomPasswordPreview && file === 'staff-classroom-check-in.html') {
       const page = await readFile(path.join(root, file), 'utf8');

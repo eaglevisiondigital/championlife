@@ -1,0 +1,51 @@
+.contact-communications {
+  margin-block: 1rem;
+  padding: clamp(.75rem, 2vw, 1.25rem);
+  background: var(--staff-panel, #15181c);
+  color: #fafafa;
+  border: 1px solid var(--staff-line, #535b65);
+  border-radius: .8rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+.contact-communications summary { cursor: pointer; font-weight: 700; }
+.contact-communications summary::marker { color: var(--staff-gold, #f3cf83); }
+.contact-communications .cc-preview {
+  margin: .8rem 0;
+  padding: .6rem .8rem;
+  color: #f6d99b;
+  background: #30291c;
+  border-radius: .4rem;
+  font-size: .9rem;
+}
+.contact-communications fieldset { min-width: 0; margin: 0; border: none; padding: 0; }
+.contact-communications .cc-actions,
+.contact-communications .cc-history { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; }
+.contact-communications .cc-history { justify-content: space-between; margin-top: 1.25rem; }
+.contact-communications .cc-actions:empty, .contact-communications [role="status"]:empty { display: none; }
+.contact-communications .cc-composer form { display: grid; gap: .75rem; margin-top: 1rem; min-width: 0; }
+.contact-communications .cc-composer form > * { min-width: 0; }
+.contact-communications .cc-composer label { display: grid; gap: .25rem; max-width: none; margin: 0; }
+.contact-communications .cc-composer label + label { margin-top: .75rem; }
+.contact-communications .cc-composer :is(input, select, textarea) {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  color: #fafafa;
+  background: #101316;
+}
+.contact-communications .cc-composer textarea { resize: vertical; }
+.contact-communications .cc-actions button, .contact-communications .cc-history button,
+.contact-communications li button { margin: 0; min-height: 44px; padding: .6rem .85rem; }
+.contact-communications ol { list-style: none; margin: 1rem 0 0; padding: 0; }
+.contact-communications li {
+  display: grid;
+  justify-items: start;
+  gap: .35rem;
+  padding-block: .9rem;
+  border-top: 1px solid var(--staff-line, #535b65);
+}
+.contact-communications li small { color: var(--staff-muted, #c2cbd6); }
+.contact-communications li p { margin: 0; white-space: pre-wrap; }
