@@ -357,7 +357,10 @@ export function verifyIntegrationInventory({read,readRevision,files,nmiOrder,mig
  }
  if(guestIntakeMigrationOrder.length)for(const [name,hash]of Object.entries(connectionCardCandidateBlobs)){
   assert(Object.hasOwn(protectedFiles.files,name),'Connection Card candidate must retain a historical pin: '+name);
-  assert.equal(blob(beforeServeTeams(name)),hash,'Connection Card candidate file: '+name);
+  if(currentMain&&name==='dot.html'){
+   assert.equal(blob(readRevision('b65b5a4255bf5418251a9471167ecf8d169ac4cd',name)),hash,'Connection Card before partner route');
+   assert.equal(blob(beforeServeTeams(name)),'5f28007cd99d98f5a9acb6aa5254950d2d367ee0','Connection Card candidate file: '+name);
+  }else assert.equal(blob(beforeServeTeams(name)),hash,'Connection Card candidate file: '+name);
  }
  if(serveTeamsMigrationOrder.length)for(const [name,hash]of Object.entries(serveTeamsCandidateBlobs)){
   assert(Object.hasOwn(protectedFiles.files,name),'Serve Teams candidate must retain a historical pin: '+name);

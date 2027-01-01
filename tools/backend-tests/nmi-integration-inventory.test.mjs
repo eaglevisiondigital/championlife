@@ -160,6 +160,8 @@ for(const path of Object.keys(guestIntakeCandidateBlobs)){
   readRevision:(revision,name)=>revision===guestIntakeBase&&name===path?Buffer.from('changed pre-guest intake file'):source.readRevision(revision,name)
  });
 }
+if(currentMainOrder.length)reject({},/Connection Card before partner route/,
+ changeSnapshot('b65b5a4255bf5418251a9471167ecf8d169ac4cd','dot.html'));
 for(const path of Object.keys(connectionCardCandidateBlobs)){
  reject({[path]:'changed Connection Card route'},new RegExp('Connection Card candidate file: '+path));
  const label=Object.hasOwn(tenantLoginCandidateBlobs,path)?'Tenant login candidate file: ':'Guest intake candidate file: ';
