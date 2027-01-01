@@ -73,6 +73,9 @@ for (const tenantArtwork of Object.values(roomConfiguration.window.ClassroomChec
 }
 // Released main pages must survive the development branch's explicit publish allowlist.
 const retiredChristmasDinnerFiles = ['christmas-dinner-2026.html', 'assets/css/christmas-dinner-2026.css', 'assets/js/christmas-dinner-2026.js'];
+for (const file of ['outreach-backend-acceptance-2026.html', 'assets/js/outreach-acceptance-review.js', 'assets/css/outreach-acceptance-review.css']) {
+  assert(!manifest.includes(file), 'Retired outreach review stays outside the public build: ' + file);
+}
 for (const file of retiredChristmasDinnerFiles) assert(!manifest.includes(file), `Retired registration file stays unpublished: ${file}`);
 for (const file of ['bessemer/index.html', 'assets/images/bessemer-qr.svg']) assert(manifest.includes(file), file);
 const events = new JSDOM(await readFile(path.join(root, 'events.html'), 'utf8'));
