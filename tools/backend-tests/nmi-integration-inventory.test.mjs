@@ -32,6 +32,13 @@ for(const path of ['staff-people.html','supabase/migrations/'+Object.keys(outrea
 reject({},/Exact physical SQL inventory/,{files:()=>[...source.files(),'20990101000000_unreviewed.sql']});
 reject({},/Exact selected migration order/,{migrationOrder:[...migrationOrder].reverse()});
 reject({'about.html':'changed protected page'},/Protected production file: about.html/);
+if(currentMainOrder.length){
+ reject({'prayer-confessions.html':'unreviewed library'},/Protected production file: prayer-confessions.html/);
+ if(source.read('prayer-confessions.html').includes('i-got-it-confessions.pdf')){
+  reject({'assets/prayer-confessions/i-got-it-confessions.pdf':'changed'},/I Got It PDF from #272/);
+  reject({'assets/prayer-confessions/take-dominion-confessions.pdf':'changed'},/Take Dominion PDF from #272/);
+ }
+}
 for(const file of campaignMigrationOrder)reject({},/Exact physical SQL inventory/,{files:()=>source.files().filter(x=>x!==file)});
 // Mutate each file at the revision checked by its guard.
 const changeSnapshot=(ref,path)=>({
@@ -204,7 +211,7 @@ for(const path of Object.keys(guestFlowCandidateBlobs)){
  });
 }
 for(const path of Object.keys(partnerPlatformCandidateBlobs)){
- reject({[path]:'changed Partner Platform file'},new RegExp('Partner Platform candidate file: '+path));
+ rejectBeforeStaffPortal(path,new RegExp('Partner Platform candidate file: '+path));
  if(!Object.hasOwn(basicsWorksheetCandidateBlobs,path)){
   reject({},new RegExp('Protected production file: '+path),{
    readRevision:(revision,name)=>revision===partnerPlatformBase&&name===path?Buffer.from('changed pre-Partner Platform file'):source.readRevision(revision,name)
