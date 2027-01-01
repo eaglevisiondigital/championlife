@@ -5,18 +5,15 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
-const branch = 'codex/gp-login-unification-phase-b-20261207';
+const project = 'rypmibgtfdynbxcrdtvc';
 const prefix = '/tenants/jim-hockaday-ministries/';
 const name = 'Jim Hockaday Ministries';
 const pages = { 'index.html': 'Sign in', 'partner.html': 'Partner Only', 'giving.html': 'Partner Giving', 'people.html': 'People' };
 
 export async function buildJhm(env = process.env) {
-  const targets = JSON.parse(await readFile(join(root,'config/platform/acceptance-targets.json'),'utf8'));
-  const project = targets.branches[branch];
-  const key = targets.previewBuilds[branch]?.publishableKey;
+  const key = env.JHM_ACCEPTANCE_PUBLISHABLE_KEY;
   if (env.CONTEXT !== 'jhm-acceptance' || env.JHM_ACCEPTANCE_PROJECT !== project ||
-      !/^[a-z]{20}$/.test(project || '') || targets.denied.includes(project) ||
-      !/^sb_publishable_[A-Za-z0-9_-]{20,100}$/.test(key || '')) {
+      typeof key !== 'string' || !/^sb_publishable_[A-Za-z0-9_-]{20,100}$/.test(key)) {
     throw Error('The Jim Hockaday Ministries build requires the approved GP acceptance project and its public browser key.');
   }
   const source = join(root, 'tools/jhm-acceptance');
@@ -27,7 +24,7 @@ export async function buildJhm(env = process.env) {
     logo = await readFile(join(source, brand.logo));
     if (createHash('sha256').update(logo).digest('hex') !== brand.logoSha256) throw Error('Approved logo differs.');
   }
-  const common = ['assets/js/champion-life-auth.js', 'assets/js/partner-platform-access.js',
+  const common = ['assets/js/champion-life-auth.js',
     'assets/js/contact-communications.js', 'assets/css/contact-communications.css'];
   await mkdir(join(root, '.supabase'), {recursive:true});
   const output = await mkdtemp(join(root, '.supabase/jhm-acceptance-'));
@@ -61,7 +58,6 @@ ${staff ? '<link rel="stylesheet" href="contact-communications.css">' : ''}
 <script src="acceptance.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="champion-life-auth.js"></script>
-<script src="partner-platform-access.js"></script>
 ${staff ? '<script src="contact-communications.js"></script>' : ''}
 <script src="workspace.js"></script>
 </body></html>\n`;

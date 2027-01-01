@@ -2,15 +2,18 @@
 // session and a short list of PGlite statements. No external request is forwarded.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
 import { PGlite } from '@electric-sql/pglite';
 import { buildJhm } from '../jhm-acceptance/build.mjs';
 
-const targets = JSON.parse(readFileSync(new URL('../../config/platform/acceptance-targets.json',import.meta.url),'utf8'));
-const env = {CONTEXT:'jhm-acceptance',JHM_ACCEPTANCE_PROJECT:targets.branches['codex/gp-login-unification-phase-b-20261207']};
-for (const invalid of [{CONTEXT:'production'},{JHM_ACCEPTANCE_PROJECT:'wrong'},{JHM_ACCEPTANCE_PROJECT:targets.denied[0]}]) {
+import { loadJhmFixture } from './fixtures/jhm-gp.mjs';
+
+const env = {CONTEXT:'jhm-acceptance',JHM_ACCEPTANCE_PROJECT:'rypmibgtfdynbxcrdtvc',
+  JHM_ACCEPTANCE_PUBLISHABLE_KEY:'sb_publishable_offline_fixture_not_a_key'};
+for (const invalid of [{CONTEXT:'production'},{JHM_ACCEPTANCE_PROJECT:'wrong'},
+  {JHM_ACCEPTANCE_PUBLISHABLE_KEY:''},{JHM_ACCEPTANCE_PUBLISHABLE_KEY:'not_a_public_browser_key'}]) {
   await assert.rejects(buildJhm({...env,...invalid}), /approved GP acceptance/);
 }
 const {output,prefix} = await buildJhm(env);
@@ -19,7 +22,7 @@ const read = path => readFileSync(new URL('../../' + path, import.meta.url),'utf
 const db = new PGlite();
 const q = (sql, args = []) => db.query(sql,args);
 const value = async (...args) => Object.values((await q(...args)).rows[0])[0];
-const setup = randomUUID(), staff = randomUUID(), member = randomUUID();
+const staff = randomUUID(), member = randomUUID();
 const errors = [];
 let org, browser;
 async function as(user, authenticated = true) {
@@ -29,9 +32,7 @@ async function as(user, authenticated = true) {
 }
 const rpc = {
   staff_workspace_context: () => value('select public.staff_workspace_context()'),
-  partner_platform_context: () => value('select public.partner_platform_context()'),
   jhm_partner_home: () => value('select public.jhm_partner_home()'),
-  partner_course_catalog: p => value('select public.partner_course_catalog($1)',[p.p_org]),
   people_workspace: p => value('select public.people_workspace($1,$2,$3)',[p.p_org,p.p_action,p.p_payload]),
   jhm_save_contact: p => value('select public.jhm_save_contact($1,$2,$3,$4)',
     [p.p_organization_id,p.p_contact,p.p_person_id,p.p_updated_at]),
@@ -113,6 +114,7 @@ async function visit(user, path, width = 1280) {
     return route.abort();
   });
   await page.goto(url + path);
+  assert.equal(await page.evaluate(() => window.CHAMPION_LIFE_SUPABASE.url), 'https://rypmibgtfdynbxcrdtvc.supabase.co');
   await page.getByLabel('Acceptance account').fill('operator@example.invalid');
   await page.getByLabel('Password').fill('synthetic');
   await page.getByRole('button',{name:'Sign in'}).click();
@@ -120,16 +122,12 @@ async function visit(user, path, width = 1280) {
 }
 
 try {
-  await db.exec(read('tools/backend-tests/fixtures/supabase-test-bootstrap.sql'));
-  await db.exec(read('supabase/bootstrap/automatic-rls.sql'));
-  for (const name of readdirSync(new URL('../../supabase/migrations/',import.meta.url)).filter(f=>f.endsWith('.sql')).sort()) {
-    await db.exec(read('supabase/migrations/' + name));
-  }
-  for (const id of [setup,staff,member]) {
+  await loadJhmFixture(db);
+  for (const id of [staff,member]) {
     await q('insert into auth.users(id,email,email_confirmed_at) values($1,$2,now())',[id,id+'@example.invalid']);
   }
-  await as(setup,false);
-  await db.exec("set gp.communication_environment='offline'; set gp.jhm_acceptance_target='offline'");
+  await as('',false);
+  await db.exec("set gp.communication_environment='offline'; set gp.jhm_acceptance_target='rypmibgtfdynbxcrdtvc'; set gp.jhm_setup_fixture='approved'");
   await db.exec(read('supabase/release/contact-communication-forward-candidate.sql'));
   await db.exec(read('supabase/release/jhm-acceptance-tenant.sql'));
   org = await value("select id from public.organizations where slug='jim-hockaday-ministries'");
@@ -200,7 +198,7 @@ try {
   await gift.getByText('Sign out').click();
   await gift.getByLabel('Acceptance account').waitFor();
   await gift.close();
-  await as(setup,false);
+  await as('',false);
   assert.equal(await value('select count(*)::int from public.giving_sessions where organization_id=$1',[org]),0);
   assert.deepEqual(errors,[]);
   console.log('PASS Partner Only, private giving preview on mobile, revocation and sign-out, zero payment sessions or outbound requests');

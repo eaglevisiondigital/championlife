@@ -259,15 +259,19 @@
       currentUser = session.user.id;
       logout.hidden = false;
       const [partner,staff] = await Promise.all([
-        window.PartnerPlatformAccess.context(auth),
+        auth.client.rpc('jhm_partner_home'),
         auth.client.rpc('staff_workspace_context')
       ]);
       if (generation !== token) return;
-      const member = partner?.organizations.find(org => org.slug === slug);
+      const sessionNow = await auth.getSession();
+      if (generation !== token) return;
+      if (sessionNow?.user?.id !== currentUser) return signIn();
+      const data = partner.error ? null : partner.data;
+      const member = data?.slug === slug && data.organization_id && Array.isArray(data.resources);
       const team = !staff.error && staff.data?.organizations.find(org => org.slug === slug);
       const canRead = team && staff.data.grants.some(g => g.organization_id === team.id && !g.department_ids && g.permission === 'people.read');
       const links = [];
-      if (member && partner.userId === currentUser) links.push(['partner.html','Partner Only'],['giving.html','Partner Giving']);
+      if (member) links.push(['partner.html','Partner Only'],['giving.html','Partner Giving']);
       if (canRead) links.push(['people.html','People']);
       const selected = links.find(([path]) => path === page);
       for (const [path,label] of links) {
@@ -287,13 +291,8 @@
       }
       heading.textContent = selected[1];
       if (page === 'people.html') return await people(team.id,staff.data.grants,currentUser,token);
-      const {data,error} = await auth.client.rpc('jhm_partner_home');
-      if (generation !== token) return;
-      if (error || data?.organization_id !== member.id) throw Error();
+      if (!member) throw Error();
       if (page === 'giving.html') return giving(data.giving);
-      const catalog = await auth.client.rpc('partner_course_catalog',{p_org:member.id});
-      if (generation !== token) return;
-      if (catalog.error || !Array.isArray(catalog.data)) throw Error();
       workspace.replaceChildren(node('h2','Partner resources'));
       if (!data.resources.length) workspace.append(node('p','No resources have been published yet.'));
       for (const item of data.resources) {
@@ -301,15 +300,15 @@
         article.append(node('h2',item.title),node('p',item.summary),node('p',item.body,{class:'resource'}));
         workspace.append(article);
       }
-      if (catalog.data.length) workspace.append(node('h2','Courses'));
-      for (const course of catalog.data) workspace.append(node('p',course.title),node('p',course.description));
     } catch {
       if (generation !== token) return;
       nav.replaceChildren();
       workspace.replaceChildren(node('p','Access could not be confirmed.'),button('Check again',load));
     }
   }
-  if (!auth || !window.CHAMPION_LIFE_SUPABASE?.contactCommunicationsAcceptance) {
+  if (!auth || location.protocol !== 'http:' || location.hostname !== '127.0.0.1' ||
+      window.CHAMPION_LIFE_SUPABASE?.url !== 'https://rypmibgtfdynbxcrdtvc.supabase.co' ||
+      window.CHAMPION_LIFE_SUPABASE.contactCommunicationsAcceptance !== true) {
     workspace.textContent = 'Open the isolated acceptance site to continue.';
     return;
   }
