@@ -3,7 +3,9 @@
 -- establish database identity. Check the connected project before setting it.
 do $preflight$
 begin
-  if coalesce(current_setting('gp.communication_environment',true),'') not in ('offline','gp-acceptance') then
+  if current_setting('gp.communication_environment',true) is distinct from 'offline'
+    and (current_setting('gp.communication_environment',true) is distinct from 'gp-acceptance'
+         or current_setting('gp.communication_target',true) is distinct from 'rypmibgtfdynbxcrdtvc') then
     raise exception 'Contact communication requires explicit acceptance or offline acknowledgement';
   end if;
 end
@@ -64,6 +66,16 @@ alter table private.contact_channel_reviews enable row level security;
 alter table private.contact_communication_log enable row level security;
 revoke all on private.contact_channel_reviews, private.contact_communication_log
   from public,anon,authenticated,service_role;
+
+-- Use the same content rule at dispatch and on later history reads. When
+-- video is unavailable, keep text and email plain. Never inspect a URL by
+-- opening it, since links and embeds may conceal their actual media type.
+create function private.contact_has_media(p_channel text,p_subject text,p_body text,p_workflow text)
+returns boolean language sql immutable security invoker set search_path='' as $$
+  select p_channel='video' or
+    (coalesce(p_subject,'')||' '||coalesce(p_body,'')||' '||coalesce(p_workflow,'')) ~*
+    '([<>]|[/]{2}|[[:alpha:]][[:alnum:]+.-]*:[^[:space:]]|[[:alnum:]-][.][[:alpha:]]{2,}|[0-9]+[.][0-9]+[.][0-9]+[.][0-9]+|%[a-f0-9]{2}|&#|&[a-z]+;|[。．｡])'
+$$;
 
 -- The only adapter is a local simulation. No client parameter selects a
 -- provider. Future transports require a separate review and release.
@@ -140,12 +152,17 @@ returns table(id uuid,title text) language sql stable security definer set searc
          or private.guest_team_has_access(p_org))
 $$;
 
-create function private.contact_log_entry(e private.contact_communication_log)
+create function private.contact_log_entry(e private.contact_communication_log,p_video_allowed boolean)
 returns jsonb language sql stable security invoker set search_path='' as $$
   select jsonb_build_object('id',e.id,'staff_name',e.staff_name,'occurred_at',e.occurred_at,
-    'action',e.action,'channel',e.channel,'subject',e.subject,'body',e.body,
-    'is_workflow',e.action in ('trigger','workflow'),'workflow_key',e.workflow_key,
+    'action',e.action,'channel',e.channel,'media_hidden',hidden,
+    'subject',case when not hidden then e.subject end,
+    'body',case when not hidden then e.body end,
+    'is_workflow',e.action in ('trigger','workflow'),
+    'workflow_key',case when not hidden then e.workflow_key end,
     'task_id',e.task_id,'source_id',e.source_id,'status',e.status,'simulated',true,'delivered',false)
+  from (select p_video_allowed is not true and
+     private.contact_has_media(e.channel,e.subject,e.body,e.workflow_key) as hidden) as visibility
 $$;
 
 create function private.contact_communication_history(p_organization_id uuid,p_person_id uuid)
@@ -163,7 +180,7 @@ begin
       when cardinality(channels)=0 then 'No current consent for an available channel' end,
     'tasks',coalesce((select jsonb_agg(to_jsonb(t) order by t.title,t.id)
       from private.contact_tasks(p_organization_id,p_person_id) t),'[]'::jsonb),
-    'entries',coalesce((select jsonb_agg(private.contact_log_entry(e) order by e.occurred_at desc,e.id desc)
+    'entries',coalesce((select jsonb_agg(private.contact_log_entry(e,'video'=any(channels)) order by e.occurred_at desc,e.id desc)
       from private.contact_communication_log e where e.organization_id=p_organization_id and e.person_id=p_person_id
       and e.occurred_at between as_of-interval '720 hours' and as_of),'[]'::jsonb));
 end $$;
@@ -184,6 +201,7 @@ declare
   task uuid := p_task_id;
   receipt jsonb;
   replay boolean;
+  channels text[];
 begin
   if p_request_id is null or p_action is null or p_action not in ('manual','trigger','resend','workflow')
      or (p_action in ('trigger','workflow')) is distinct from (workflow is not null)
@@ -199,7 +217,12 @@ begin
     where p.organization_id=p_organization_id and p.id=p_person_id for update;
   perform 1 from private.contact_channel_reviews c
     where c.organization_id=p_organization_id and c.person_id=p_person_id and c.channel=p_channel for share;
-  if p_channel is null or not (p_channel=any(private.contact_channels(p_organization_id,p_person_id))) then
+  perform 1 from private.member_intake_person_details d
+    where d.organization_id=p_organization_id and d.person_id=p_person_id for share;
+  perform 1 from private.guest_flow_people g
+    where g.organization_id=p_organization_id and g.person_id=p_person_id for share;
+  channels := private.contact_channels(p_organization_id,p_person_id);
+  if p_channel is null or not (p_channel=any(channels)) then
     raise exception 'Channel unavailable for this contact' using errcode='42501';
   end if;
 
@@ -220,6 +243,12 @@ begin
     select 1 from private.contact_tasks(p_organization_id,p_person_id) t where t.id=task
   ) then
     raise exception 'Open follow-up unavailable' using errcode='42501';
+  end if;
+
+  -- Check the original stored message too on every resend and retry. An age
+  -- correction must take effect even for an earlier accepted simulation.
+  if not ('video'=any(channels)) and private.contact_has_media(p_channel,heading,message,workflow) then
+    raise exception 'Use plain text without links or media for this contact' using errcode='22023';
   end if;
 
   -- Reservation occurs in the same transaction as simulation. A repeated
@@ -247,7 +276,7 @@ begin
       raise exception 'Only simulated communication is available';
     end if;
   end if;
-  return jsonb_build_object('entry',private.contact_log_entry(saved),
+  return jsonb_build_object('entry',private.contact_log_entry(saved,'video'=any(channels)),
                            'duplicate',replay,'simulated',true,'delivered',false);
 end $$;
 
@@ -288,11 +317,12 @@ create function public.contact_communication_record(
 $$;
 
 revoke all on function
+  private.contact_has_media(text,text,text,text),
   private.contact_simulate(text,text,text),
   private.contact_staff_name(uuid,uuid),
   private.contact_channels(uuid,uuid),
   private.contact_tasks(uuid,uuid),
-  private.contact_log_entry(private.contact_communication_log),
+  private.contact_log_entry(private.contact_communication_log,boolean),
   private.contact_dispatch(uuid,uuid,uuid,text,text,text,text,uuid,text,uuid),
   private.contact_communication_workflow(uuid,uuid,uuid,text,text,text,text),
   private.contact_communication_record(uuid,uuid,uuid,text,text,text,text,uuid,text,uuid),

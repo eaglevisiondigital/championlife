@@ -33,15 +33,29 @@ try {
   await db.exec(read('tools/backend-tests/fixtures/supabase-test-bootstrap.sql'));
   await db.exec(read('supabase/bootstrap/automatic-rls.sql'));
   const migrations = readdirSync(new URL('supabase/migrations/',root)).filter(f=>f.endsWith('.sql')).sort();
+  const omitted = process.argv.includes('--without-tenant-and-partner') ? [
+    '20261203160000_tenant_provisioning.sql',
+    '20261203160100_tenant_legacy_isolation.sql',
+    '20261203160200_partner_platform.sql',
+    '20261203160300_partner_courses.sql'
+  ] : [];
   for (const file of migrations) {
+    if (omitted.includes(file)) continue;
     try { await db.exec(read('supabase/migrations/' + file)); }
     catch (error) { throw new Error(file + ' ' + error.message); }
   }
+  if (omitted.length) {
+    assert.equal(await one("select to_regclass('private.tenant_configurations') as value"),null);
+    assert.equal(await one("select to_regclass('private.partner_platform_settings') as value"),null);
+  }
   await assert.rejects(db.exec(candidate),/explicit acceptance/);
+  await db.exec("begin; set local gp.communication_environment='gp-acceptance'; set local gp.communication_target='wrong';");
+  await assert.rejects(db.exec(candidate),/explicit acceptance/);
+  await db.exec('rollback');
   await db.exec("begin; set local gp.communication_environment='offline';");
   await db.exec(candidate);
   await db.exec('commit');
-  console.log('PASS migration replay and simulation-only installation guard');
+  console.log('PASS', migrations.length-omitted.length, 'migrations and simulation-only installation guard');
 
   await q("insert into public.organizations(id,slug,name,kind) values ($1,'fixture-church','TEST Church','church'),($2,'fixture-ministry','TEST Ministry','ministry')",[org,other]);
   for (const [id,staffName] of [[sender,'Pastor Sample'],[reviewer,'Lauren Example'],[viewer,'Read Only']]) {
@@ -146,14 +160,33 @@ try {
     await deny(automatic(person,'video'));
     assert.equal((await preview(person)).entries.length,2);
   }
-  for (const body of ['https://youtu.be/clip','https://example.test/clip.MP4?test=1','<video src="clip">','https://player.vimeo.com/123']) {
-    await deny(record({person:teen,channel:'text',body}),'22023');
-    await deny(record({person:teen,channel:'email',body}),'22023');
-    await deny(record({person:teen,channel:'email',action:'trigger',workflow:'test',body}),'22023');
+  for (const person of [teen,minor,unknown]) {
+    for (const body of ['https://youtu.be/clip','https://example.test/clip.MP4?test=1','<video src="clip">',
+      'https://player.vimeo.com/123','https://media.example.test/clip','//clip.test',
+      'www.example.test/watch','<embed type="video">','[Clip](https://example.test/watch)',
+      'data:video/mp4,TEST','clip.webm','www。example。test']) {
+      await deny(record({person,channel:'text',body}),'22023');
+      await deny(record({person,channel:'email',subject:body}),'22023');
+      await deny(record({person,channel:'email',action:'trigger',workflow:'test',body}),'22023');
+      await deny(one("select private.contact_communication_workflow($1,$2,$3,'test-flow','text',$4) as value",
+        [org,person,uuid(),body]),'22023');
+    }
+    await record({person,channel:'text',body:'Welcome! We meet Sunday at 10:30 AM.'});
+    assert.equal((await preview(person)).entries.length,3);
   }
-  await record({person:teen,channel:'text',body:'Meet at https://example.test/directions'});
-  console.log('PASS recognizable media cannot be recorded as a text or email, ordinary links retained');
+  await deny(record({person:contact,channel:'email',body:'https://youtu.be/clip'}),'22023');
+  const linked = await record({person:contact,channel:'text',body:'Meet at https://example.test/directions'});
+  assert.equal(linked.entry.media_hidden,false);
+  console.log('PASS plain text retained, links, media and embeds blocked on all routes without video approval');
   await q('insert into private.member_intake_person_details(organization_id,person_id,age) values($1,$2,17)',[org,contact]);
+  const corrected = await preview();
+  const hidden = corrected.entries.filter(e=>e.media_hidden);
+  assert.equal(hidden.length,3);
+  assert(hidden.every(e=>e.subject===null && e.body===null && e.workflow_key===null));
+  assert.equal(hidden.filter(e=>e.channel==='video').length,2);
+  assert.equal(corrected.entries.find(e=>e.id===text.entry.id).body,'Synthetic message');
+  assert(!JSON.stringify(corrected).includes('https://'));
+  await deny(record({action:'resend',source:linked.entry.id,channel:'text',body:null}),'22023');
   await deny(record({action:'resend',source:video.entry.id,channel:'video',body:null}));
   await deny(record({action:'resend',taskId:task,channel:'video',body:url}));
   await deny(automatic(contact,'video'));
@@ -170,10 +203,10 @@ try {
   console.log('PASS 19-year-old, child flag, missing and conflicting age, stale recipient and withdrawn consent');
 
   await q("update private.contact_communication_log set occurred_at=now()-interval '31 days' where id=$1",[text.entry.id]);
-  assert.equal((await preview()).entries.length,7);
+  assert.equal((await preview()).entries.length,8);
   await deny(record({action:'resend',source:text.entry.id,body:null}),'22023');
   for (let n=0;n<40;n++) await record({body:'Synthetic message '+n});
-  assert.equal((await preview()).entries.length,47);
+  assert.equal((await preview()).entries.length,48);
   await q("update public.followup_tasks set status='completed' where id=$1",[task]);
   await deny(record({action:'resend',source:followup.entry.id,body:null}));
   assert.equal((await preview()).tasks.length,0);
@@ -197,13 +230,24 @@ try {
   await deny(preview());
   console.log('PASS 30-day boundary without a row limit, closed tasks, tenant separation and staff revocation');
   const verification = read('tools/backend-tests/fixtures/contact-communication-acceptance.sql');
-  await auth(viewer,null);
+  await auth(null,null);
+  const userCount = await one('select count(*) as value from auth.users');
   await db.exec("begin; set local gp.communication_environment='offline';");
   await db.exec(verification);
   const proof = await one("select current_setting('gp.communication_proof')::jsonb as value");
   assert.deepEqual(proof.map(t=>t.target),['test-church','test-ministry']);
+  assert(proof.every(t=>t.history_media_hidden_after_correction && t.resend_after_correction_blocked));
+  assert.equal(await one('select count(*) as value from auth.users'),userCount);
+  assert.equal(await one('select auth.uid() as value'),null);
   await db.exec('rollback');
-  console.log('PASS rollback-only verification on TEST church and TEST ministry');
+  await db.exec("begin; set local gp.communication_environment='gp-acceptance'; set local gp.communication_target='rypmibgtfdynbxcrdtvc';");
+  await q("insert into public.organizations(id,slug,name,kind) values($1,'jim-hockaday-ministries','Jim Hockaday Ministries','ministry')",[uuid()]);
+  await db.exec(verification);
+  const jimProof = await one("select current_setting('gp.communication_proof')::jsonb as value");
+  assert.deepEqual(jimProof.map(t=>t.target),['test-church','jim-hockaday-ministries']);
+  assert.equal(await one('select count(*) as value from auth.users'),userCount);
+  await db.exec('rollback');
+  console.log('PASS rollback-only checks with new nonlogin actors on TEST church, ministry and Jim fixture');
 } catch (error) {
   console.error(error.message,error.where || '',error.stack?.split('\n').slice(-4).join('\n'));
   process.exitCode=1;
