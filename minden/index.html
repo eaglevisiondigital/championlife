@@ -172,12 +172,13 @@
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
       if (mindenSaveStarted || mindenSaveCompleted || submit.disabled) return;
+      if (!form.reportValidity()) return;
       mindenSaveStarted = true;
       submit.disabled = true;
       submit.textContent = 'Saving your decision...';
       showMessage('info', 'Saving your decision...');
       const fd = new FormData(form);
-      const payload = { source: 'minden_la_2026', first_name: fd.get('first-name'), last_name: fd.get('last-name'), email: String(fd.get('email') || '').trim().toLowerCase(), phone: fd.get('phone'), decision: fd.get('decision'), prayer_request: fd.get('prayer-request') || null, consent: true };
+      const payload = { source: 'minden_la_2026', first_name: fd.get('first-name'), last_name: fd.get('last-name'), email: String(fd.get('email') || '').trim().toLowerCase(), phone: fd.get('phone'), decision: fd.get('decision'), prayer_request: fd.get('prayer-request') || null, consent: fd.has('consent') };
       try {
         const { error: registrationError } = await auth.client.from('outreach_registrations').insert(payload);
         if (registrationError) throw registrationError;
