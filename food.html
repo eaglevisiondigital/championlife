@@ -131,7 +131,7 @@
         <h1>Food for families.<br>Hope for our community.</h1>
         <p class="lead">When food is available, Champion Life is honored to share it with local families. No purchase. No obligation. Just an opportunity to be a blessing.</p>
         <div class="food-status-wrap">
-          <span class="food-status off" id="foodStatus">Scheduled pickup • December 26, 2026 • 1:00 PM to 3:00 PM Central, while supplies last</span>
+          <span class="food-status off" id="foodStatus">Scheduled pickups • January 9 and 23, 2027 • 1:30 PM to 3:00 PM Central, while supplies last</span>
           <span class="food-capacity">Typically serves about 20–25 families</span>
         </div>
         <div class="actions">
@@ -151,7 +151,7 @@
           <p id="foodInfoCopy">We distribute food every other Saturday, while supplies last.</p>
           <div class="food-detail-grid">
             <div class="food-detail"><small>Location</small><strong>Champion Life Church<br>650 Denton Blvd NW<br>Fort Walton Beach, FL 32547</strong></div>
-            <div class="food-detail"><small>Distribution Time</small><strong id="foodTimeDetail">December 26, 2026 • 1:00 PM to 3:00 PM Central</strong></div>
+            <div class="food-detail"><small>Distribution Time</small><strong id="foodTimeDetail">January 9 and 23, 2027 • 1:30 PM to 3:00 PM Central</strong></div>
             <div class="food-detail"><small>Availability</small><strong>First come, while supplies last</strong></div>
             <div class="food-detail"><small>Typical Capacity</small><strong>Approximately 20–25 families</strong></div>
           </div>
@@ -159,7 +159,7 @@
 
           <div class="food-calendar">
             <h3>Upcoming Food Distribution Dates</h3>
-            <p id="foodCalendarHours">December 26, 2026 • 1:00 PM to 3:00 PM Central, while supplies last.</p>
+            <p id="foodCalendarHours">January 9 and 23, 2027 • 1:30 PM to 3:00 PM Central, while supplies last.</p>
             <div class="food-calendar-list" id="foodCalendarList" aria-live="polite"></div>
           </div>
         </article>
@@ -282,11 +282,18 @@
   // Every-other-Saturday food distribution schedule anchored to Sept. 19, 2026.
   const anchor = new Date(Date.UTC(2026, 8, 19));
   const MS_DAY = 86400000;
-  const pickupHours = '1:00 PM to 3:00 PM Central';
+  function pickupHours(date){
+    const day = date.toISOString().slice(0,10);
+    if(day === '2027-01-09' || day === '2027-01-23'){
+      return {start:13*60+30, label:'1:30 PM to 3:00 PM Central'};
+    }
+    return {start:13*60, label:'1:00 PM to 3:00 PM Central'};
+  }
+
   const fmt = new Intl.DateTimeFormat('en-US',{
     timeZone:'America/Chicago',
     year:'numeric',month:'2-digit',day:'2-digit',
-    hour:'2-digit',hourCycle:'h23'
+    hour:'2-digit',minute:'2-digit',hourCycle:'h23'
   });
 
   const status = document.getElementById('foodStatus');
@@ -318,7 +325,7 @@
 
   function renderCalendar(first, inWindow){
     if(!calendarList) return;
-    document.getElementById('foodCalendarHours').textContent = 'Every other Saturday from ' + pickupHours + '.';
+    document.getElementById('foodCalendarHours').textContent = 'Every other Saturday. Check the hours for each date.';
     const rows = [];
     for(let i=0;i<5;i++){
       const d = new Date(first);
@@ -328,7 +335,7 @@
       rows.push(
         '<div class="food-calendar-row'+(isTodayRow?' is-today':'')+'">'+
           '<div class="food-calendar-date"><small>'+cp.month+'</small><strong>'+cp.day+'</strong></div>'+
-          '<div class="food-calendar-copy"><strong>'+pretty(d)+'</strong><span>'+pickupHours+', while supplies last</span></div>'+
+          '<div class="food-calendar-copy"><strong>'+pretty(d)+'</strong><span>'+pickupHours(d).label+', while supplies last</span></div>'+
           (isTodayRow?'<span class="food-calendar-badge">Today</span>':'')+
         '</div>'
       );
@@ -341,28 +348,29 @@
       fmt.formatToParts(new Date()).filter(p=>p.type!=='literal').map(p=>[p.type,p.value])
     );
     const today = new Date(Date.UTC(Number(parts.year),Number(parts.month)-1,Number(parts.day)));
-    const hour = Number(parts.hour);
+    const minutes = Number(parts.hour)*60 + Number(parts.minute);
     const next = distributionOnOrAfter(today);
     const pickupToday = next.getTime() === today.getTime();
-    const inWindow = pickupToday && hour >= 13 && hour < 15;
-    const ended = pickupToday && hour >= 15;
+    const ended = pickupToday && minutes >= 15*60;
+    const inWindow = pickupToday && !ended && minutes >= pickupHours(today).start;
     if(ended) next.setUTCDate(next.getUTCDate()+14);
 
-    const schedule = pretty(next) + ' • ' + pickupHours;
+    const hours = pickupHours(next).label;
+    const schedule = pretty(next) + ' • ' + hours;
     const heading = ended ? 'Today’s pickup has ended.' : inWindow ? 'Today’s pickup hours' : 'Next food pickup';
     if(detail.textContent === schedule && title.textContent === heading) return;
 
-    status.textContent = (inWindow ? 'Pickup hours today • ' + pickupHours : 'Next pickup • ' + schedule) + ', while supplies last';
+    status.textContent = (inWindow ? 'Pickup hours today • ' + hours : 'Next pickup • ' + schedule) + ', while supplies last';
     status.classList.toggle('off', !inWindow);
     title.textContent = heading;
     detail.textContent = schedule;
     renderCalendar(next, inWindow);
   }
 
-  // Central pickup times and midnight fall on whole hours. Update tabs left open across them.
+  // Refresh open tabs at the next half hour, including the January 1:30 PM starts.
   function refreshSchedule(){
-    const hourMs = 60 * 60 * 1000;
-    setTimeout(refreshSchedule, hourMs - Date.now() % hourMs);
+    const halfHourMs = 30 * 60 * 1000;
+    setTimeout(refreshSchedule, halfHourMs - Date.now() % halfHourMs);
     renderSchedule();
   }
   refreshSchedule();

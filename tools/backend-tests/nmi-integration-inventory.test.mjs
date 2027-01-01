@@ -185,7 +185,8 @@ for(const path of Object.keys(serveTeamsCandidateBlobs)){
 for(const path of Object.keys(guestFlowCandidateBlobs)){
  const label=new RegExp('Guest flow candidate file: '+path);
  if(path==='food.html'&&guestIntakeMigrationOrder.includes('20261213183406_guest_card_delivery.sql')){
-  reject({[path]:'changed food alert form'},/Dec 26 food alert form/);
+  reject({[path]:'changed food pickup schedule'},/Jan 9 and 23 food pickup schedule/);
+  reject({},/Dec 26 food alert form/,changeSnapshot('2ab2e4acc537cf4fccf97fd477fa03a9469322fe',path));
   reject({},/Dec 26 food pickup schedule/,changeSnapshot('d65d81ca7b743e042bc9a20f082888ac336329a9',path));
   reject({},/Published guest links after #233/,changeSnapshot('50dbecfe4bc9fee288876adf218cb4bc33d94b12',path));
   reject({},/Guest links before #233/,{
