@@ -172,6 +172,28 @@ try {
   assert.equal(await value(`select count(*)::int as value from public.followup_tasks where guest_decision_event_id = $1`, [decisionRequest]), 1);
   console.log('PASS second-only gift reminders and consent-aware email/SMS delivery intents');
 
+  await as('service_role');
+  const guest = {firstName: 'Rowan', lastName: 'TEST', email: 'guest-preview+class@example.invalid',
+    interests: [], wantsPrayer: false};
+  const checked = await value('select public.record_guest_card_family($1::jsonb) as value',
+    [{...guest, requestId: randomUUID(), visitNumber: 1, attendedClassToday: true}]);
+  const unchecked = await value('select public.record_guest_intake($1::jsonb) as value',
+    [{...guest, requestId: randomUUID(), visitNumber: 2}]);
+  assert.equal(checked.personId, unchecked.personId);
+  // After UTC midnight, but still December 18 in Fort Walton Beach. A later
+  // unchecked card must not erase the checked date or move it to the new visit.
+  await as('postgres');
+  await query("update private.guest_registrations set submitted_at = '2026-12-19 03:00:00+00' where id = $1", [checked.registrationId]);
+  await query("update private.guest_registrations set submitted_at = '2026-12-20 17:00:00+00' where id = $1", [unchecked.registrationId]);
+  await as('authenticated', member);
+  await assert.rejects(() => dashboard(), {code: '42501'});
+  await as('authenticated', guestStaff);
+  board = await dashboard();
+  assert.equal(board.guests.find(row => row.person_id === checked.personId).last_class_on, '2026-12-18');
+  assert.equal(board.guests.find(row => row.person_id === handoffPerson).last_class_on, null);
+  await assert.rejects(() => dashboard(other), {code: '42501'});
+  console.log('PASS guest-team dashboard shows the last checked class date in Central Time');
+
   const origin = 'https://champion-life.example.test';
   const url = 'https://exampleprojectrefabc.supabase.co';
   let calls = [];

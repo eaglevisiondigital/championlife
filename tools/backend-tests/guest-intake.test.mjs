@@ -14,6 +14,9 @@ const first = async (sql, params) => (await rows(sql, params))[0];
 const record = async (payload) => (await first(
   'select public.record_guest_intake($1::jsonb) as receipt', [{ visitNumber: 1, interests: [], wantsPrayer: false, ...payload }]
 )).receipt;
+const recordFamily = async (payload) => (await first(
+  'select public.record_guest_card_family($1::jsonb) as receipt', [{ visitNumber: 1, interests: [], wantsPrayer: false, ...payload }]
+)).receipt;
 const prefill = async (tokenHash) => (await first(
   'select public.guest_intake_prefill($1::text) as fields', [tokenHash]
 )).fields;
@@ -62,7 +65,7 @@ try {
   const organization = await first("select id from public.organizations where slug = 'champion-life'");
   const other = await first("select id from public.organizations where slug = 'sowgo'");
   const privateTables = [
-    'guest_intake_profiles', 'guest_registrations', 'guest_prayer_requests', 'guest_prayer_routes', 'guest_team_notifications'
+    'guest_card_household_events', 'guest_intake_profiles', 'guest_registrations', 'guest_prayer_requests', 'guest_prayer_routes', 'guest_team_notifications'
   ];
   const boundaryCounts = () => first(`select
     (select count(*)::integer from private.nmi_giving_checkouts) as checkouts,
@@ -73,6 +76,7 @@ try {
   for (const role of ['anon', 'authenticated']) {
     await db.exec(`set role ${role}`);
     await assert.rejects(() => record(firstGuest), { code: '42501' });
+    await assert.rejects(() => recordFamily(firstGuest), { code: '42501' });
     await assert.rejects(() => prefill(browserTokenHash), { code: '42501' });
     for (const table of privateTables) {
       await assert.rejects(() => rows(`select * from private.${table}`), { code: '42501' });
@@ -237,6 +241,117 @@ try {
   }
   assert.equal((await first('select count(*)::integer n from private.guest_registrations')).n, 9);
   assert.equal((await first('select count(*)::integer n from private.guest_team_notifications')).n, 4);
+  const family = {
+    requestId: randomUUID(), visitNumber: 2, returnTokenHash: browserTokenHash,
+    spouseName: 'Taylor Test-Family', kids: [{ firstName: 'Remy', age: 0 }, { firstName: 'Jo', age: 9 }],
+    attendedClassToday: true
+  };
+  await db.exec('set role service_role');
+  await assert.rejects(() => rows('select private.record_guest_intake_base($1::jsonb)', [{}]), { code: '42501' });
+  const unverified = {
+    requestId: randomUUID(), visitNumber: 2, firstName: firstGuest.firstName,
+    lastName: firstGuest.lastName, email: firstGuest.email, spouseName: 'Unverified TEST'
+  };
+  await assert.rejects(() => recordFamily(unverified),
+    { code: '42501', message: 'Guest family verification required' },
+    'a name and contact match alone cannot create an initial household for someone else');
+  const familyVisit = await recordFamily(family);
+  assert.equal(familyVisit.personId, checked.personId, 'the submitter is resolved before writing relatives');
+  assert.deepEqual(await recordFamily(family), { ...familyVisit, replayed: true });
+  for (const change of [{ spouseName: 'Taylor Different' }, { kids: [] }, { attendedClassToday: false }]) {
+    await assert.rejects(() => recordFamily({ ...family, ...change }), { code: '23505' });
+  }
+  await assert.rejects(() => record({
+    requestId: family.requestId, visitNumber: 2, returnTokenHash: browserTokenHash
+  }), { code: '23505' }, 'switching back to the original endpoint cannot bypass the replay check');
+  await assert.rejects(() => recordFamily({ ...clean, attendedClassToday: true }), { code: '23505' });
+
+  const conflicting = { ...family, requestId: randomUUID(), kids: [{ firstName: 'Rollback', age: 4 }, { firstName: 'Jo', age: 6 }] };
+  for (const attempt of [
+    conflicting, { ...family, requestId: randomUUID(), spouseName: 'Replacement Person' },
+    { ...firstGuest, requestId: randomUUID(), kids: [{ firstName: 'Wrong', age: 1 }] }
+  ]) await assert.rejects(() => recordFamily(attempt), { code: '42501', message: 'Guest family verification required' });
+  for (const bad of [
+    { spouseName: 'MissingSurname' }, { attendedClassToday: 'true' }, { kids: {} }, { kids: [null] },
+    { kids: [{ firstName: 'Jo', age: 9 }, { firstName: ' jo ', age: 9 }] },
+    ...[-1, 0.3, 121, null, '9'].map(age => ({ kids: [{ firstName: 'Jo', age }] }))
+  ]) await assert.rejects(() => recordFamily({ ...family, ...bad, requestId: randomUUID() }), { code: '22023' });
+
+  const repeat = await recordFamily({ ...family, requestId: randomUUID(), visitNumber: 3, attendedClassToday: false });
+  const classOnly = await recordFamily({ ...clean, requestId: randomUUID(), attendedClassToday: true });
+  assert.deepEqual(await prefill(browserTokenHash), { ...initialProfile, phone: secondFields.phone, city: secondFields.city, localArea: 'Yes' },
+    'family answers and class history never appear in prefill');
+  await db.exec('reset role');
+
+  const familyRows = await rows(`
+    select m.household_id, m.person_id, m.relationship, m.is_family_manager, p.first_name, p.last_name,
+      p.is_child, p.user_id, d.age, s.spouse_person_id
+    from public.household_members own
+    join public.household_members m on (m.organization_id,m.household_id)=(own.organization_id,own.household_id) and m.active
+    join public.organization_people p on (p.organization_id,p.id)=(m.organization_id,m.person_id)
+    join private.member_intake_spouses s on (s.organization_id,s.household_id,s.primary_person_id)=(own.organization_id,own.household_id,own.person_id)
+    left join private.member_intake_person_details d on (d.organization_id,d.person_id)=(m.organization_id,m.person_id)
+    where own.organization_id=$1 and own.person_id=$2 and own.active and own.relationship='adult'
+    order by p.first_name
+  `, [organization.id, checked.personId]);
+  assert.equal(new Set(familyRows.map(row => row.household_id)).size, 1);
+  assert.ok(familyRows.every(row => !row.is_family_manager && !row.user_id));
+  assert.deepEqual(familyRows.map(row =>
+    [row.first_name, row.last_name, row.relationship, row.person_id === row.spouse_person_id, row.is_child, row.age]), [
+    ['Jo', firstGuest.lastName, 'child', false, true, 9],
+    ['Remy', firstGuest.lastName, 'child', false, true, 0],
+    [firstGuest.firstName, firstGuest.lastName, 'adult', false, false, null],
+    ['Taylor', 'Test-Family', 'adult', true, false, null]
+  ], 'a repeated family keeps the same four active People and both ages');
+  for (const [visit, flag] of [[minimum, false], [familyVisit, true], [repeat, false], [classOnly, true]]) {
+    assert.equal((await first('select attended_class_today from private.guest_registrations where id=$1',
+      [visit.registrationId])).attended_class_today, flag);
+  }
+  assert.equal(await first('select id from public.household_members where person_id in ($1,$2)', [classOnly.personId, minimum.personId]), undefined);
+  assert.equal(await first('select id from private.guest_registrations where request_id=$1', [conflicting.requestId]), undefined);
+  assert.equal(await first('select id from private.guest_registrations where request_id=$1', [unverified.requestId]), undefined);
+  assert.equal(await first("select id from public.organization_people where first_name='Rollback'"), undefined);
+  assert.equal((await first(`select count(*)::integer n from private.guest_card_household_events
+    where household_id=$1 and registration_id=$2`,
+  [familyRows[0].household_id, familyVisit.registrationId])).n, 5);
+  assert.equal(await first('select * from private.guest_intake_write_context'), undefined);
+  // A first-time guest can add six children without supplying a spouse.
+  // Siblings may have the same first name when the supplied ages distinguish them.
+  const householdToken = hashedToken('TEST-six-kids');
+  const sixKids = ['Lee', 'Lee', 'Chris', 'Alex', 'Ari', 'Nora'].map((firstName, age) => ({ firstName, age }));
+  await db.exec('set role service_role');
+  const firstWithKids = await recordFamily({
+    requestId: randomUUID(), firstName: 'TEST', lastName: 'SixKids',
+    kids: sixKids, newReturnTokenHash: householdToken
+  });
+  await assert.rejects(() => rows(`update public.households set marital_status='married'
+    where id in (select household_id from public.household_members where person_id=$1)`,
+  [firstWithKids.personId]), { code: '42501' }, 'a standalone service update cannot change marital status');
+  const spouseReturn = await recordFamily({
+    requestId: randomUUID(), visitNumber: 2, returnTokenHash: householdToken,
+    spouseName: 'Alexis SixKids', kids: sixKids
+  });
+  assert.equal(firstWithKids.personId, spouseReturn.personId);
+  await assert.rejects(() => rows("insert into public.households(organization_id,name) values ($1,'Unscoped')", [organization.id]), { code: '42501' });
+  await db.exec('reset role');
+  assert.deepEqual(await first(`
+    select h.marital_status, h.revision, a.before_state->>'marital_status' as prior_status,
+      a.after_state->>'marital_status' as saved_status
+    from private.member_intake_spouses s
+    join public.households h on (h.organization_id,h.id)=(s.organization_id,s.household_id)
+    join private.guest_card_household_events a on (a.organization_id,a.household_id)=(h.organization_id,h.id)
+    where s.primary_person_id=$1 and a.kind='household_updated'
+  `, [firstWithKids.personId]), { marital_status: 'married', revision: 2, prior_status: null, saved_status: 'married' },
+  'adding a spouse later records the previously unknown marital status and audits the transition');
+  assert.deepEqual(await first(`
+    select count(distinct m.household_id)::integer homes, count(*)::integer members,
+      count(*) filter (where m.relationship='child')::integer kids
+    from public.household_members own join public.household_members m
+      on (m.organization_id,m.household_id)=(own.organization_id,own.household_id)
+    where own.person_id=$1 and m.active
+  `, [firstWithKids.personId]), { homes: 1, members: 8, kids: 6 });
+  console.log('PASS guest household readback, age zero, class history, replay, credential, audit and rollback checks.');
+
   assert.deepEqual(await boundaryCounts(), paymentBefore, 'guest intake leaves checkout, receipts, and payment operations untouched');
 
   console.log(`PASS guest intake (${native ? 'native PostgreSQL' : 'PGlite'}). First through third visit classification, one canonical person, authorized prefill and contact updates, all eight interest tags, three named prayer routes, first-visit notifications, retry and access boundaries.`);

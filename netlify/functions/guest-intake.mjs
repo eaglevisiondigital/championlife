@@ -1,3 +1,4 @@
+import { previewGuestIntake } from '../../tools/connection-card-preview/adapter.mjs';
 import {
   guestIntakeRequestError, guestIntakeUnavailable, handleGuestIntake
 } from '../../supabase/functions/_shared/guest-intake.mjs';
@@ -29,6 +30,10 @@ export default async function guestIntake(request, context) {
 
   if (context?.deploy?.context === 'deploy-preview' && !context.deploy.published &&
       /^https:\/\/deploy-preview-\d+--championlifechurch\.netlify\.app$/.test(origin)) {
+    // Only this unpublished PR uses its disposable, synthetic-only PostgreSQL fixture.
+    if (origin === 'https://deploy-preview-247--championlifechurch.netlify.app') {
+      return previewGuestIntake(request, context);
+    }
     let expectedOrigin = env('GUEST_INTAKE_PREVIEW_ORIGIN');
     let url = env('GUEST_INTAKE_PREVIEW_SUPABASE_URL')?.replace(/\/$/, '');
     let key = env('GUEST_INTAKE_PREVIEW_SUPABASE_SERVICE_ROLE_KEY');

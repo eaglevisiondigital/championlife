@@ -27,7 +27,15 @@ Each submission has a request ID. Retrying the same submission returns the origi
 | `private.guest_team_notifications` | One `pending` `guest_team` notification linked by `registration_id` for the first visit. The guest follow-up workflow can consume this queue. |
 | `public.organization_admin_events` and `public.organization_tag_events` | Canonical audit events identify `guest_intake` as the source for person, relationship, and tag changes made by the card. |
 
-The server calls `public.record_guest_intake` for the entire write. `public.guest_intake_prefill` returns the editable profile to a verified browser. Both functions require the Supabase service role. Prayer and guest-team routing are recorded as in-platform assignments and notifications.
+The service sends the entire card to `public.record_guest_card_family` when there are family answers or class attendance, or to `public.record_guest_intake` for the original card. Both use the same transaction. A database without the new procedure rejects family submissions, preventing silent loss of the added answers. `public.guest_intake_prefill` returns the editable profile to a verified browser. Both functions require the Supabase service role. Prayer and guest-team routing are recorded as in-platform assignments and notifications.
+
+## Optional family and class answers
+
+Visits 2 and 3 show **Spouse's Name**. Each visit allows up to 20 children with a first name and a whole age in years, including zero. Blank rows are ignored. When the card creates a person or verifies a returning guest through the browser credential, it can create or extend that person's active household. Existing people without that credential need the guest team's help to add relatives. Ambiguous links and conflicting names or ages roll back the whole card. Retrying the same answers never duplicates a household.
+
+Both adults have active `public.household_members` rows and an explicit `private.member_intake_spouses` link. Children have a child membership and `private.member_intake_person_details.age`. People requires surnames, so children inherit the submitter’s surname. The card creates no accounts or management permissions for relatives. Household audit rows in `private.guest_card_household_events` identify the registration that made each change.
+
+Each registration has its own `attended_class_today` boolean. The existing Guest Team dashboard shows the most recent checked class date in Central time. Later unchecked visits do not move that date. Family and class answers stay out of public responses and prefill.
 
 ## Verification
 
@@ -44,7 +52,17 @@ The local Chromium walkthrough used the built site, intake handler, and service-
 
 Database readback found one synthetic person (`c076b683-e8d8-481c-91e4-697d0552ed42`) at visit 3, with all three registrations and all eight tags. Prayer requests `d8a7c64e-acdb-45f5-b160-cbc41fd28255` and `2007b7a4-46ef-4c59-8bce-650441e94313` each had the three `assigned` recipient rows. Guest-team notification `a9874581-992c-4061-b0bf-8d9244243a9e` was `pending` and linked to the first registration.
 
-## Hosted proof
+## Family proof on draft PR 247
+
+The [Connection Card preview](https://deploy-preview-247--championlifechurch.netlify.app/connection-card) has its own disposable PostgreSQL test database. Only this branch, URL and review number activate the fixture. Its server runs the shared intake handler and repository SQL in PGlite. Compressed database snapshots stay in a private deploy-scoped Netlify store. They do not go in the static publish directory. No mail, login provisioning, or external database is connected to this fixture.
+
+1. In a fresh browser, submit a first visit with first name `Rowan`, last name `TEST Preview` and email `guest-preview+rowan-test-123456789abc@example.invalid`. Leave the other fields blank.
+2. Reopen the card in the same browser and choose a second visit. Wait for prefill. Enter `Avery Preview`, add `Blair` aged 8 and `Kai` aged 0, and check **I attended a class today**. Submit to continue to Dream Track.
+3. For the original required fields only, use another fresh context and enter `Casey` and `TEST Original`. Check for the thank-you.
+
+The PR workflow runs this check in Chromium at 390 pixels and saves the phone captures and `proof.json`. Each separate readback requires both the submitted request ID and the same HttpOnly return credential. It reloads PostgreSQL, joins the household records, and calls the existing staff dashboard under a test staff role. The names and ages expected by the test are asserted in the runner. The preview accepts only the two named synthetic submitters. Never enter real family data.
+
+## Other hosted proofs
 
 The Netlify Deploy Preview accepts synthetic Connection Cards when its function has an exact `GUEST_INTAKE_PREVIEW_ORIGIN`, `GUEST_INTAKE_PREVIEW_SUPABASE_URL`, and `GUEST_INTAKE_PREVIEW_SUPABASE_SERVICE_ROLE_KEY`. Bind these to the preview's origin and a dedicated no-data Supabase branch with the intake migration applied. When all three are absent, PRs #201 and #214 can use the Deploy Preview-scoped `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` on their exact preview origins and Supabase project `lyyunfsiiihivmelnvlt`. The function refuses the production and shared acceptance projects. Use an address such as `guest-preview+walkthrough@example.invalid` for the first visit, then use the same browser for visits 2 and 3. The PR #201 origin and database also accept the single proof address `proof.guest201@example.com`. Check the records above on that isolated branch using the submitted request IDs.
 

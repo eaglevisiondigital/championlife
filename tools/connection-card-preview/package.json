@@ -1,0 +1,10 @@
+{
+  "name": "connection-card-preview",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@electric-sql/pglite": "0.5.8",
+    "@netlify/blobs": "11.1.15",
+    "esbuild": "0.28.2"
+  }
+}

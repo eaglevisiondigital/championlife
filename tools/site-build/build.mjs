@@ -296,6 +296,17 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
     else await copyFile(path.join(root, file), destination);
   }
   if (tenantPages) await tenantSites.writeTenantPreviewSites(output, tenantPages);
+  if (context === 'deploy-preview' && branch === 'codex/connection-card-family-20261218' &&
+      env.NETLIFY === 'true' && env.REVIEW_ID === '247' &&
+      env.DEPLOY_PRIME_URL === 'https://deploy-preview-247--championlifechurch.netlify.app') {
+    // Prepare the private test database and its server-only adapter outside dist.
+    const options = { cwd: root, stdio: 'inherit', env };
+    for (const prefix of ['tools/backend-tests', 'tools/connection-card-preview']) {
+      execFileSync('npm', ['ci', '--prefix', prefix, '--include=dev', '--ignore-scripts', '--no-audit', '--no-fund'], options);
+    }
+    execFileSync(process.execPath, ['tools/backend-tests/connection-card-preview-db.mjs'], options);
+    execFileSync(process.execPath, ['tools/connection-card-preview/bundle.mjs'], options);
+  }
   if (context === 'deploy-preview' && branch === serveProofBranch && env.NETLIFY === 'true') {
     const origin = env.DEPLOY_PRIME_URL || '';
     if (!/^https:\/\/deploy-preview-[1-9]\d*--championlifechurch\.netlify\.app$/.test(origin)) {
