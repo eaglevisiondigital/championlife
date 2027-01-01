@@ -7,7 +7,7 @@ This is an opt-in simulation. It records the signed-in staff member, channel and
 - The isolated backend needs the reviewed contact communications candidate, including `contact_communication_history` and `contact_communication_record`. The site build does not install SQL or grant permissions.
 - History needs an authenticated, named staff member with `people.read` for the selected person. Sending also needs `communications.send` and an eligible channel. Guest Team or Partner review alone cannot grant those rights.
 - Use the existing organization, person and staff identities. An unlinked intake requires prior identity review. A prayer with no person link cannot be used as a recipient. A changed email or phone may require renewed consent review.
-- Video requires both a permitted video channel and explicit server approval for a verified adult aged 20 or older. Text and email keep their own eligibility. Never use real media during review.
+- Video requires both a permitted video channel and explicit server approval for a verified adult aged 20 or older. If video approval is missing or withdrawn, use text and email without links or embedded media. The history keeps the sender and action but hides restricted content and its replay control. Never use real media during review.
 
 ## Build and verification
 
@@ -21,7 +21,7 @@ The test uses synthetic staff sessions and intercepted local fixtures. It checks
 
 For a local tenant preview, supply the standard local browser key and loopback backend URL. Add `CONTACT_COMMUNICATIONS_ACCEPTANCE=true` to the existing `CONTEXT=tenant-preview` build. Serve the resulting isolated artifact with the existing tenant preview server.
 
-A hosted acceptance preview requires the existing target review, including an exact preview origin, allowed project, publishable browser configuration and `contactCommunicationsAcceptance: true` in that branch's `previewBuilds` entry. Only the matching Netlify deploy preview with the same build flag can load it. No new hosted target is configured here. The production, branch and ordinary preview builds omit these files.
+A hosted acceptance preview requires the existing target review, including an exact preview origin, GP project `rypmibgtfdynbxcrdtvc`, publishable browser configuration and `contactCommunicationsAcceptance: true` in that branch's `previewBuilds` entry. Only the matching Netlify deploy preview with the same build flag can load it. No new hosted target is configured here. The production, branch and ordinary preview builds omit these files.
 
 ## Staff walk
 

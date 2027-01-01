@@ -256,7 +256,9 @@ export async function buildSite({ root = repository, env = process.env } = {}) {
     }
   }
   if (communications) {
-    if (!config) throw Error('Contact communications require an isolated acceptance project.');
+    if (!config || (!tenantPreview && config.url !== 'https://rypmibgtfdynbxcrdtvc.supabase.co')) {
+      throw Error('Contact communications require the approved GP acceptance project.');
+    }
     config.contactCommunicationsAcceptance = true;
   }
   // Check the dedicated widget before replacing any output. Never substitute a

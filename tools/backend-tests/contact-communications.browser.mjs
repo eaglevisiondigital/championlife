@@ -98,7 +98,7 @@ test('staff communications acceptance', async t => {
   });
   await t.test('hosted build requires explicit approval, exact origin and a reviewed non-production target', async () => {
     const branch = 'fixture';
-    const target = 'aaaaaaaaaaaaaaaaaaaa';
+    const target = 'rypmibgtfdynbxcrdtvc';
     const prime = 'https://deploy-preview-999--championlifechurch.netlify.app';
     const config = { branches: { [branch]: target }, denied: [], previewBuilds: { [branch]: {
       origin: prime, publishableKey: 'sb_publishable_fixture', contactCommunicationsAcceptance: true
@@ -112,9 +112,13 @@ test('staff communications acceptance', async t => {
     result = await buildSite({ root, env });
     assert.match(await read(result.output, 'staff-guests.html'), /contact-communications.js/);
     assert.doesNotMatch(await read(result.output, 'staff-classroom-check-in.html'), /contact-communications/);
+    config.branches[branch] = 'aaaaaaaaaaaaaaaaaaaa';
+    await save();
+    await assert.rejects(buildSite({ root, env }), /approved GP acceptance project/);
+    config.branches[branch] = target;
     config.denied.push(target);
     await save();
-    await assert.rejects(buildSite({ root, env }), /isolated acceptance project/);
+    await assert.rejects(buildSite({ root, env }), /approved GP acceptance project/);
   });
   const { output } = await buildSite({ root, env: local });
   const browser = await chromium.launch({ executablePath: process.env.TEST_CHROMIUM_BIN || undefined });
@@ -184,10 +188,12 @@ test('staff communications acceptance', async t => {
     for (const approved of [false, undefined, true]) {
       await page.evaluate(approved => {
         fixture.history.video_allowed = approved;
+        fixture.history.entries.find(item => item.id === 'b').media_hidden = true;
         fixture.history.channels = approved ? ['text', 'email'] : ['text', 'email', 'video'];
       }, approved);
       await click('Refresh history');
       await panel.getByRole('button', { name: 'Send video' }).waitFor({ state: 'detached' });
+      assert.doesNotMatch(await panel.innerText(), /https:\/\/example.test\/video|Automated body|Hello/);
       await click('Trigger workflow');
       assert.equal(await panel.locator('option[value="video"], .cc-resend:text("video")').count(), 0);
       for (const channel of ['text','email']) assert.equal(await panel.locator('option[value="' + channel + '"]').count(), 1);
@@ -253,6 +259,10 @@ test('staff communications acceptance', async t => {
     assert.equal(await page.evaluate(() => {
       const parent = document.createElement('div');
       document.body.append(parent);
+      const cfg = window.CHAMPION_LIFE_SUPABASE;
+      window.CHAMPION_LIFE_SUPABASE = { ...cfg, url:'https://aaaaaaaaaaaaaaaaaaaa.supabase.co' };
+      ContactCommunications.mount(parent, { org:'church', personId:'child', userId:'staff' });
+      window.CHAMPION_LIFE_SUPABASE = cfg;
       for (const path of ['/kids.html', '/classroom-check-in.html', '/staff-classroom-check-in.html', '/youth.html', '/partner-platform.html']) {
         history.replaceState(null, '', path);
         ContactCommunications.mount(parent, { org:'church', personId:'child', userId:'staff' });

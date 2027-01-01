@@ -4,7 +4,12 @@
   const auth = window.ChampionLifeAuth;
   const allowedPage = () => /^\/tenants\/[a-z0-9-]+\/people\.html$/.test(location.pathname) ||
     /^\/(?:staff-people|staff-guests|staff-outreach-partners)(?:\.html)?\/?$/.test(location.pathname);
-  const enabled = () => window.CHAMPION_LIFE_SUPABASE?.contactCommunicationsAcceptance === true && allowedPage();
+  const enabled = () => {
+    const cfg = window.CHAMPION_LIFE_SUPABASE;
+    const local = cfg?.tenantPreview === true && /^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/.test(cfg.url);
+    return cfg?.contactCommunicationsAcceptance === true && allowedPage() &&
+      (local || cfg.url === 'https://rypmibgtfdynbxcrdtvc.supabase.co');
+  };
   if (!enabled() || !auth?.client) return;
 
   const labels = { text: 'a text', email: 'an email', video: 'a video' };
@@ -60,7 +65,8 @@
       const result = await auth.client.rpc(operation, args);
       if (result.status === 401 || result.status === 403 || result.error?.code === '42501') throw { denied: true };
       if (result.error?.code === '22023') {
-        throw { invalid: true, video: result.error.message === 'Video requires the approved video channel' };
+        throw { invalid: true, video: result.error.message === 'Video requires the approved video channel',
+          plain: result.error.message === 'Use plain text without links or media for this contact' };
       }
       if (result.error || !result.data) throw Error('Communication unavailable');
       return result.data;
@@ -111,7 +117,8 @@
           if (error?.denied) return unavailable(token, error);
           if (error?.invalid) {
             content.disabled = saving = false;
-            note.textContent = error.video ? 'Remove the video from this message. Videos require the approved video channel.'
+            note.textContent = error.plain ? 'Use plain text without links or media for this contact.'
+              : error.video ? 'Remove the video from this message. Videos require the approved video channel.'
               : 'Review the message, workflow or task and try again.';
             return;
           }
@@ -161,6 +168,7 @@
             fields.append(el('p', source.body));
             return;
           }
+          if (!channels.includes('video')) fields.append(el('p', 'Use plain text without links or media for this contact.'));
           if (key === 'email') subject = field(fields, 'Subject', 'input', { maxlength: '200' });
           body = key === 'video'
             ? field(fields, 'Video link (HTTPS)', 'input', { required: '', type: 'url', pattern: 'https://\\S+', maxlength: '4000' })
@@ -222,9 +230,13 @@
         const label = entry.status === 'simulated' ? 'simulated' : 'unconfirmed';
         item.append(el('small', [time, category, entry.workflow_key].filter(Boolean).join(' · ')));
         item.append(el('strong', sender + ' ' + description + labels[entry.channel] + ' (' + label + ')'));
-        if (entry.subject) item.append(el('span', entry.subject));
-        if (entry.body) item.append(el('p', entry.body));
-        if (entry.id && entry.status === 'simulated' && (!entry.task_id || tasks.some(task => task.id === entry.task_id)) &&
+        const hidden = entry.media_hidden === true || (entry.channel === 'video' && !eligible(history, 'video'));
+        if (hidden) item.append(el('p', 'Media unavailable for this contact.'));
+        else {
+          if (entry.subject) item.append(el('span', entry.subject));
+          if (entry.body) item.append(el('p', entry.body));
+        }
+        if (!hidden && entry.id && entry.status === 'simulated' && (!entry.task_id || tasks.some(task => task.id === entry.task_id)) &&
             eligible(history, entry.channel)) {
           const resend = button('Resend ' + entry.channel, () => compose('resend', entry.channel, entry));
           resend.className = 'cc-resend';
