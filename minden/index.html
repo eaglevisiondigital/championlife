@@ -96,7 +96,7 @@
     <div class="dec-wrap">
       <div class="dec-form-card" id="mindenDecisionFormCard">
         <h2 style="margin:0;font-size:30px">Register your decision</h2>
-        <p style="line-height:1.6;color:#3a2a2f">Complete this form and we will help you begin your next step. You will receive free discipleship and a link to the free King Kind digital book.</p>
+        <p style="line-height:1.6;color:#3a2a2f">Complete this form and we will help you begin your next step. After you register, check your email for sign-in instructions. Use the household contact email for the King Kind book.</p>
         <form id="mindenDecisionRegistrationForm" data-campaign="minden-2026" data-source="minden_la_2026" novalidate>
           <input type="hidden" name="campaign" value="minden-2026">
           <input type="hidden" name="source" value="minden_la_2026">
@@ -181,23 +181,34 @@
       try {
         const { error: registrationError } = await auth.client.from('outreach_registrations').insert(payload);
         if (registrationError) throw registrationError;
-        const email = payload.email;
-    let signInSent = true; try { const { error: authError } = await auth.client.auth.signInWithOtp({ email, options: { shouldCreateUser: true, emailRedirectTo: location.origin + '/discipleship-login.html' } }); if (authError) signInSent = false; } catch (_e) { signInSent = false; }
-        localStorage.setItem('championlife-minden-registered', 'yes');
-        localStorage.setItem('championlife-minden-email', email);
-        showMessage('success', 'Thank you - you are registered. We sent you a secure sign-in link and your next-step resources.');
-        mindenSaveCompleted = true;
-        submit.textContent = 'Registered';
-        card.classList.add('registered');
-        const accountNote = document.getElementById('mindenDecisionAccountNote');
-        if (accountNote) { accountNote.style.display = 'block'; accountNote.textContent = signInSent ? 'We also sent a secure Champion Life sign-in email to ' + email + '. Use it to open the free King Kind digital book and continue your free discipleship.' : 'Your decision is saved. A team member will send your free discipleship and King Kind book link shortly.'; }
-      } catch (err) {
-        console.error(err);
+      } catch {
         mindenSaveStarted = false;
         submit.disabled = false;
         submit.textContent = 'Register & Get My Resources';
         showMessage('error', 'We could not save your decision. Please check your connection and try again, or ask a volunteer for help.');
+        return;
       }
+      mindenSaveCompleted = true;
+      submit.textContent = 'Registered';
+      card.classList.add('registered');
+      showMessage('success', 'Thank you. Your decision is saved.');
+      const accountNote = document.getElementById('mindenDecisionAccountNote');
+      accountNote.style.display = 'block';
+      accountNote.textContent = 'Requesting your sign-in email...';
+      try {
+        const { error } = await auth.client.auth.signInWithOtp({
+          email: payload.email,
+          options: { shouldCreateUser: true, emailRedirectTo: location.origin + '/discipleship-login.html' }
+        });
+        if (error) throw error;
+        accountNote.textContent = 'Check your email for sign-in instructions. If it does not arrive, request another code.';
+      } catch {
+        accountNote.textContent = 'We could not request your sign-in email. You can request a code without submitting the form again.';
+      }
+      const login = document.createElement('a');
+      login.href = '/discipleship-login.html';
+      login.textContent = 'Open discipleship sign-in';
+      accountNote.append(' ', login);
     });
   }
 </script>
