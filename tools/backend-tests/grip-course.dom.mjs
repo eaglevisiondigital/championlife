@@ -67,3 +67,42 @@ for (const [lesson, videos, addedPart] of [
     }
   });
 }
+
+test('All 16 worksheets report their own source page, even with a saved draft', async () => {
+  let checked = 0;
+  for (let lesson = 1; lesson <= 13; lesson++) {
+    const page = 'getting-a-grip-' + lesson + '.html';
+    const { window } = new JSDOM(read(page), { url: 'https://example.invalid/', runScripts: 'outside-only' });
+    try {
+      const forms = [...window.document.querySelectorAll('.grip-course-form')];
+      const posts = [];
+      window.fetch = async (_, { body }) => {
+        posts.push(new URLSearchParams(body));
+        return { ok: true };
+      };
+      window.HTMLElement.prototype.scrollIntoView = () => {};
+      for (const form of forms) {
+        assert.equal(form.elements.namedItem('source-page').value, page, form.name);
+        window.localStorage.setItem('championlife-' + form.name + '-draft-v1',
+          JSON.stringify({ values: { 'source-page': 'getting-a-grip-4.html', q1: 'Keep my answer' } }));
+      }
+      window.eval(read('assets/js/grip-course.js'));
+      for (const form of forms) {
+        assert.equal(form.elements.q1.value, 'Keep my answer', form.name);
+        for (const input of form.querySelectorAll('[required]')) {
+          if (!input.value) input.value = input.type === 'email' ? 'student@example.invalid' : 'Test';
+        }
+        form.requestSubmit();
+        await new Promise(resolve => setImmediate(resolve));
+        const body = posts.shift();
+        assert.equal(body.get('form-name'), form.name);
+        assert.equal(body.get('source-page'), page);
+        assert.equal(body.get('q1'), 'Keep my answer');
+        checked++;
+      }
+    } finally {
+      window.close();
+    }
+  }
+  assert.equal(checked, 16);
+});
