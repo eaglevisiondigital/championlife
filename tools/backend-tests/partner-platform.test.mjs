@@ -134,7 +134,12 @@ try {
   assert.deepEqual((await catalog(first.id)).map(({ id, player }) => ({ id, player })), [{ id: grip, player: 'grip' }]);
   assert.deepEqual(await catalog(second.id), []);
   await denied(() => lesson(first.id, grip, secondPartner));
+  // The original release capped the 13-lesson course at 11.
+  assert.equal((await catalog(first.id))[0].total_lessons, 13);
   await denied(() => lesson(first.id, grip, firstPartner, 12));
+  await as('postgres');
+  await db.exec(read('supabase/release/partner-grip-final-lessons-forward-candidate.sql'));
+  await as('authenticated', firstPartner);
   assert.deepEqual(await lesson(first.id, grip, firstPartner), { answers: [], progress: null, profile: null });
   const submission = { completed: true, answers: { 1: 'Fixture response' }, profile: { firstName: 'First', lastName: 'Fixture' } };
   assert.deepEqual(await lesson(first.id, grip, firstPartner, 1, submission), { saved: true });
@@ -145,6 +150,32 @@ try {
   });
   assert.equal(await value('select count(*)::int as value from public.course_enrollments where course_id = $1', [grip]), 1);
   console.log('PASS catalogs isolate both tenants and learner records load/save through the existing course tables');
+
+  // Lesson 12 Part 1 uses the offset from #273. Part 2 retains the original answer numbers.
+  const save = (number, answers, completed) =>
+    lesson(first.id, grip, firstPartner, number, { ...submission, answers, completed });
+  assert.deepEqual(await save(12, { 21: 'Part one' }, false), { saved: true });
+  assert.equal((await lesson(first.id, grip, firstPartner, 12)).progress.status, 'in_progress');
+  assert.deepEqual(await save(12, { 1: 'Part two' }, true), { saved: true });
+  const split = await lesson(first.id, grip, firstPartner, 12);
+  assert.equal(split.progress.status, 'completed');
+  assert.deepEqual(split.answers, [
+    { question_number: 1, answer: 'Part two' }, { question_number: 21, answer: 'Part one' },
+  ]);
+  assert.deepEqual(await save(13, { 1: 'Final lesson' }, true), { saved: true });
+  assert.deepEqual((await lesson(first.id, grip, firstPartner, 13)).answers,
+    [{ question_number: 1, answer: 'Final lesson' }]);
+  await as('postgres');
+  await query('update public.courses set total_lessons = 11 where id = $1', [grip]);
+  await as('authenticated', firstPartner);
+  await denied(() => lesson(first.id, grip, firstPartner, 12));
+  await as('postgres');
+  await query('update public.courses set total_lessons = 14 where id = $1', [grip]);
+  await as('authenticated', firstPartner);
+  await denied(() => save(14, { 1: 'No player' }, true));
+  await as('postgres');
+  await query('update public.courses set total_lessons = 13 where id = $1', [grip]);
+  console.log('PASS Partner lessons 12 and 13 round-trip within the catalog and player limits');
 
   for (const user of [admin, ordinary, unrelated, unverified, anonymous]) {
     await as('authenticated', user);
