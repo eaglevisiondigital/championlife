@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
+import { loadJhmFixture } from './fixtures/jhm-gp.mjs';
+
 const withCommunications = process.argv.includes('--communications');
 
 // Local fixtures only. Never copy synthetic Auth statements to a hosted project.
@@ -15,14 +17,13 @@ const identity = async (user = '', staff = false) => {
   await query("select set_config('request.jwt.claim.sub', $1, false)", [user]);
   if (staff) await db.exec('set role authenticated');
 };
-const setup = randomUUID(), staff = randomUUID(), member = randomUUID();
+const staff = randomUUID(), member = randomUUID();
 const home = () => value('select public.jhm_partner_home()');
-const context = () => value('select public.partner_platform_context()');
 const summary = org => value(`select jsonb_build_object(
   'departments', (select count(*) from public.organization_departments where organization_id=$1),
   'tags', (select count(*) from public.organization_tags where organization_id=$1),
   'rules', (select count(*) from public.portal_tag_rules where organization_id=$1 and enabled),
-  'invites', (select count(*) from private.tenant_owner_invites where organization_id=$1),
+  'settings', (select count(*) from private.jhm_acceptance_settings where organization_id=$1),
   'staff', (select count(*) from public.organization_staff_directory where organization_id=$1),
   'permissions', (select count(*) from public.organization_staff_permissions where organization_id=$1),
   'people', (select count(*) from public.organization_people where organization_id=$1),
@@ -34,22 +35,31 @@ const summary = org => value(`select jsonb_build_object(
 )`, [org]);
 
 try {
-  await db.exec(read('tools/backend-tests/fixtures/supabase-test-bootstrap.sql'));
-  await db.exec(read('supabase/bootstrap/automatic-rls.sql'));
-  const migrations = readdirSync(new URL('../../supabase/migrations/', import.meta.url)).filter(f => f.endsWith('.sql')).sort();
-  for (const file of migrations) await db.exec(read('supabase/migrations/' + file));
+  await loadJhmFixture(db, process.argv.includes('--full-main'));
   if (withCommunications) {
     await db.exec("set gp.communication_environment='offline'");
     await db.exec(read('supabase/release/contact-communication-forward-candidate.sql'));
   }
   const originalCount = await value('select count(*)::int from public.organizations');
   await assert.rejects(db.exec(sql), /isolated GP acceptance project/);
-  await db.exec("set gp.jhm_acceptance_target = 'offline'");
-  await assert.rejects(db.exec(sql), /verified synthetic/);
-  for (const id of [setup, staff, member]) {
+  await db.exec("set gp.jhm_acceptance_target = 'other'");
+  await assert.rejects(db.exec(sql), /isolated GP acceptance project/);
+  await db.exec("set gp.jhm_acceptance_target = 'rypmibgtfdynbxcrdtvc'");
+  await assert.rejects(db.exec(sql), /nonlogin setup fixture/);
+  await db.exec("set gp.jhm_setup_fixture = 'approved'");
+  for (const id of [staff, member]) {
     await query('insert into auth.users(id,email,email_confirmed_at) values ($1,$2,now())', [id, id + '@example.invalid']);
   }
-  await identity(setup);
+  const otherState = () => value(`select jsonb_agg(to_jsonb(o) || jsonb_build_object(
+    'areas',(select count(*) from public.portal_areas where organization_id=o.id),
+    'rules',(select count(*) from public.portal_tag_rules where organization_id=o.id),
+    'grants',(select count(*) from public.organization_staff_permissions where organization_id=o.id),
+    'funds',(select count(*) from public.giving_funds where organization_id=o.id)
+  ) order by o.id) from public.organizations o where slug <> 'jim-hockaday-ministries'`);
+  const untouched = await otherState();
+  await identity(staff);
+  await assert.rejects(db.exec(sql), /isolated GP acceptance project/);
+  await identity();
   await db.exec(sql);
   const org = await value("select id from public.organizations where slug='jim-hockaday-ministries' and name='Jim Hockaday Ministries' and kind='ministry'");
   assert.ok(org);
@@ -59,7 +69,12 @@ try {
   const proof = await db.exec(read('tools/backend-tests/fixtures/jhm-acceptance.sql'));
   assert.equal(proof.at(-1).rows[0].jhm_acceptance_proof.fixtures_discarded, true);
   await db.exec('rollback');
-  assert.deepEqual(await summary(org), {departments:1, tags:1, rules:1, invites:0, staff:0, permissions:0,
+  assert.equal(await value('select auth.uid()'),null);
+  assert.equal(await value(`select count(*)::int from auth.users u join private.jhm_acceptance_settings s
+    on s.setup_actor_id=u.id where u.email like 'jhm-setup-%@example.invalid' and u.banned_until>now()`),1);
+  assert.equal(await value('select count(*)::int from auth.users'),3);
+  assert.deepEqual(await otherState(),untouched);
+  assert.deepEqual(await summary(org), {departments:1, tags:1, rules:1, settings:1, staff:0, permissions:0,
     people:0, funds:1, routes:1, gateways:0, sessions:0, events:2});
   console.log('PASS idempotent acceptance install without invitations, standing access, contacts or transactions');
   const area = await value("select id from public.portal_areas where organization_id=$1 and area_key='partner_platform'", [org]);
@@ -106,30 +121,26 @@ try {
   }
   await identity(member,true);
   await assert.rejects(save(contact), {code:'42501'});
-  assert.deepEqual(await context(), []);
   assert.equal(await home(), null);
   await identity(staff,true);
   await query('insert into public.organization_person_tags(organization_id,person_id,tag_id) values($1,$2,$3)', [org,id,tag]);
   await identity(member,true);
-  assert.equal((await context())[0].id, org);
-  assert.equal((await context())[0].giving, null);
   assert.deepEqual(await home(), {
-    organization_id:org,
+    organization_id:org,slug:'jim-hockaday-ministries',
     resources:[{title:'Published fixture',summary:'',body:'Private text'}],
     giving:{label:'Partner Giving',currency:'USD',frequencies:['monthly','once'],payments_enabled:false}
   });
-  assert.deepEqual(await value('select public.partner_course_catalog($1)',[org]), []);
   assert.deepEqual((await value('select public.staff_workspace_context()')).organizations, []);
   console.log('PASS scoped CRM, reviewed link plus Partner tag, published resources only, non-payable monthly-first giving');
   await identity(staff,true);
   await query('update public.organization_person_tags set active=false where organization_id=$1 and person_id=$2', [org,id]);
   await identity(member,true);
   assert.equal(await home(), null);
-  assert.deepEqual(await context(), []);
-  await identity(setup);
+  await identity();
   await query('update public.portal_tag_rules set enabled=false where organization_id=$1', [org]);
   await assert.rejects(db.exec(sql), /Tenant state differs/);
   assert.equal(await value('select enabled from public.portal_tag_rules where organization_id=$1',[org]),false);
   assert.equal((await summary(org)).sessions,0);
+  assert.deepEqual(await otherState(),untouched);
   console.log('PASS revocation and changed settings preserved on re-run, no payment activity');
 } finally { await db.close(); }
