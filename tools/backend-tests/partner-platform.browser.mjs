@@ -30,7 +30,7 @@ const second = {
 };
 const course = {
   id: '201', slug: 'getting-a-grip-on-the-basics',
-  title: 'North Harbor Course', description: 'Courses for the North Harbor preview account.', total_lessons: 11,
+  title: 'North Harbor Course', description: 'Courses for the North Harbor preview account.', total_lessons: 13,
   player: 'grip',
 };
 const otherCourse = {
@@ -201,6 +201,16 @@ try {
     assert.equal(requested.p_course, course.id);
     assert.equal(requested.p_actor, ids.first);
     log('tenant-scoped shared course catalog and lesson player open');
+
+    await goto(`${routePath}?view=courses&organization=${first.id}&course=${course.id}&lesson=13`);
+    await page.locator('form[data-lesson="13"]').waitFor();
+    assert.equal(await page.locator('[data-video-pending]').count(), 0);
+    const frame = page.locator('.grip-video-shell iframe');
+    assert.equal(await frame.getAttribute('src'), 'https://www.youtube.com/embed/KlBukwgcGz0');
+    assert.equal(await frame.getAttribute('referrerpolicy'), 'origin');
+    assert.equal(await page.locator('a.grip-tv').getAttribute('href'), 'https://www.youtube.com/watch?v=KlBukwgcGz0');
+    assert.equal(await page.locator('.partner-course-page script').count(), 0);
+    log('lesson 13 opens its configured video and TV link without running the public page script');
 
     await page.getByRole('link', { name: 'Watch Live', exact: true }).click();
     await page.locator('#worship-workspace').waitFor();

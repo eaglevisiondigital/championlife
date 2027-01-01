@@ -46,6 +46,21 @@ function showCatalog(root, courses) {
   root.replaceChildren(title, list);
 }
 
+// The public player reveals a template once its video ID is available.
+// The Partner player removes page scripts and loads the two reviewed elements itself.
+function revealLessonVideo(content) {
+  const video = content.querySelector('template#lesson-video');
+  const cast = content.querySelector('template#lesson-cast');
+  const frame = video?.content.querySelector('iframe');
+  const link = cast?.content.querySelector('a.grip-tv');
+  const id = /^https:\/\/www\.youtube\.com\/embed\/([a-zA-Z0-9_-]{11})$/.exec(frame?.getAttribute('src'))?.[1];
+  if (!id || !link) return;
+  video.parentElement.querySelector('[data-video-pending]')?.remove();
+  video.replaceWith(frame);
+  link.href = `https://www.youtube.com/watch?v=${id}`;
+  cast.replaceWith(link);
+}
+
 async function loadGripPage(course, lesson, signal) {
   // These are the reviewed public lesson templates used by the legacy routes.
   // Course IDs and URL input never choose a different source path.
@@ -58,6 +73,7 @@ async function loadGripPage(course, lesson, signal) {
   const content = template.content.querySelector('main');
   if (!content) throw new Error('Course page unavailable');
   content.querySelectorAll('script, header, footer, .coming, .grip-consent').forEach(element => element.remove());
+  revealLessonVideo(content);
   for (const frame of content.querySelectorAll('iframe[src^="https://www.youtube.com/embed/"]')) {
     // The embed needs the site origin; the workspace and its URL stay private.
     frame.referrerPolicy = 'origin';
