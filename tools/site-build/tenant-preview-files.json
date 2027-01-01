@@ -1,4 +1,8 @@
 [
+  "assets/css/staff-contact-editor.css",
+  "assets/js/staff-contact-editor.js",
+  "assets/css/my-contact.css",
+  "assets/js/my-contact.js",
   "_redirects",
   "assets/images/sowgo-logo.png",
   "assets/css/tenant-account-sign-in.css",

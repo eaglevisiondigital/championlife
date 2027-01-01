@@ -18,12 +18,12 @@ const frontend = new Map([
   [home, ['tenant-account-home.html', 'text/html']],
   [finish, ['tenant-account-finish.html', 'text/html']],
   [`${finish}/sowgo`, ['tenant-account-finish.html', 'text/html']],
-  ...['tenant-account-sign-in', 'tenant-account-home', 'staff-sections']
+  ...['tenant-account-sign-in', 'tenant-account-home', 'staff-sections', 'my-contact']
     .map(sheet => [`/assets/css/${sheet}.css`, [`assets/css/${sheet}.css`, 'text/css']]),
   ['/assets/images/logo-gold.png', ['assets/images/logo-gold.png', 'image/png']],
   ['/assets/images/sowgo-logo.png', ['assets/images/sowgo-logo.png', 'image/png']],
   ...['champion-life-auth', 'staff-sections', 'tenant-account-routing', 'tenant-account-legacy', 'tenant-account-password',
-    'tenant-account-sign-in', 'tenant-account-finish', 'tenant-account-home']
+    'tenant-account-sign-in', 'tenant-account-finish', 'my-contact', 'tenant-account-home']
     .map(script => [`/assets/js/${script}.js`, [`assets/js/${script}.js`, 'text/javascript']]),
 ]);
 

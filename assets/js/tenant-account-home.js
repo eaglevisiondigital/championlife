@@ -13,6 +13,8 @@
   const dashboard = document.getElementById('account-dashboard');
   const title = document.getElementById('account-home-title');
   const content = document.getElementById('account-dashboard-content');
+  const contact = document.getElementById('account-contact');
+  const slug = config?.tenantAccountSlug || 'champion-life';
   const labels = {
     kids: 'Kids',
     church: 'Church',
@@ -111,6 +113,7 @@
     logo.hidden = false;
     title.textContent = 'Home';
     content.replaceChildren();
+    contact.replaceChildren();
   }
 
   async function read(name, params) {
@@ -258,7 +261,8 @@
     if (active.id === 'groups') showDetail('my-groups', 'My groups', data.groups);
     if (active.id === 'church') {
       if (active.actions.some(item => item.href === '#profile')) {
-        const profile = showDetail('profile', 'Profile', [email]);
+        const profile = showDetail('profile', 'Profile', ['Signed in as ' + email]);
+        profile.append(window.MyContact.button(activeUser, slug));
         if (access.ids.includes('my-account') && access.ids.includes('church')) {
           profile.append(ui.node('a', 'Review my information', { href: '/member-intake.html' }));
         }
@@ -391,6 +395,9 @@
     const personalSchedule = Array.isArray(calendars) && calendars.some(row => row?.id === org);
     const context = { data, ids, email, staff, family, cities, personalSchedule, overview };
     const groups = sectionsFor(context);
+    if (!groups.some(group => group.actions.some(action => action.href === '#profile'))) {
+      contact.append(window.MyContact.button(activeUser, slug));
+    }
     if (!groups.length) return showStatus('No sections are available for this account.');
     partnerOnly = groups.length === 1 && groups[0].id === 'outreach';
     const initial = groups.find(group => group.id === data.initial_dashboard_id) || groups[0];
@@ -430,15 +437,17 @@
       // The separate loopback tenant-provisioning fixture uses its existing staff entry.
       if (config?.tenantPreview) return location.replace('/staff-people.html');
 
-      const slug = config?.tenantAccountSlug || 'champion-life';
       const { data, error } = await auth.client.rpc('tenant_account_home_access', { p_slug: slug });
       if (request !== revision) return;
       const current = await auth.getSession();
       if (request !== revision || current?.user?.id !== user.id) return;
-      if (error && error.code !== '42501') throw error;
+      if (error && !['42501', 'PGRST202'].includes(error.code)) throw error;
       const ids = Array.isArray(data?.dashboard_ids) ? Object.keys(labels).filter(id => data.dashboard_ids.includes(id)) : [];
       if (error || ids.length === 0) {
-        showStatus('This account does not have any dashboard access.');
+        // A linked guest can edit their own contact without any module grants.
+        contact.append(window.MyContact.button(activeUser, slug));
+        showStatus(error?.code === 'PGRST202' ? 'The dashboard is unavailable. You can still check your contact information.' :
+          'This account does not have any dashboard access.');
         return;
       }
       if (!orgId.test(data.organization_id || '')) throw new Error('Missing tenant context');

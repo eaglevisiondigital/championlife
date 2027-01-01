@@ -52,7 +52,7 @@ function renderWorkspace(organization, view, multiple) {
     try { await auth.signOut(); } catch { /* Keep the workspace closed. */ }
   });
   if (multiple) account.append(element('a', 'Switch organization', { href: access.url(view) }));
-  account.append(signOut);
+  account.append(window.MyContact.button(activeUser, organization.slug), signOut);
   header.append(account, element('h1', 'Partner Platform'), nav);
   const section = element('section', '', { class: 'partner-section', 'aria-label': views[view] });
   main.replaceChildren(header, section);

@@ -29,6 +29,32 @@ Each submission has a request ID. Retrying the same submission returns the origi
 
 The server calls `public.record_guest_intake` for the entire write. `public.guest_intake_prefill` returns the editable profile to a verified browser. Both functions require the Supabase service role. Prayer and guest-team routing are recorded as in-platform assignments and notifications.
 
+## Editing contacts
+
+Open **People & Follow-Up** and choose a person, or open **Contact details & workflow** on a Guest Team card. Both use the same organization and person ID. Staff can edit within their People read and update scope. Guest Team access also allows contact edits for recorded visitors. An active, verified organization administrator (including the owner with organization-wide `staff.manage`) keeps access without a Guest Team tag. The tag still controls notification membership.
+
+Ordinary tags require tag management. Access tags stay in their own administration tools. Staff notes require notes permission. Administrators can edit both. Contact addresses belong to one person and do not change the household address. Birthday uses the existing member details record. A changed record must be reloaded before another edit or a manual send.
+
+Signed-in people can choose **Edit my contact information** from their profile, My Discipleship or the Partner Platform. The server uses a verified account link or direct account ownership. It never looks up ownership by the editable email address. The sign-in email, staff notes and tags stay separate.
+
+## Guest follow-up from a contact
+
+On a first visit, the system creates a follow-up task for the guest team. It assigns the task to an eligible Connect leader or guest-team member when one is available. The registration notice still goes to the guest team. If the guest has a valid email address, the same transaction queues a welcome email with a Dream Track invitation.
+
+A signed-in contact edit checks the first visit again when the email or phone changes. The check creates any missing task and queues a missing welcome email. If staff already received the registration notice, the team gets a separate reminder when the guest becomes reachable. A pending registration notice covers the same contact.
+
+- **Resend the guest email** queues another welcome email for the current address. It combines requests while an email is in progress.
+- **Send the follow-up text** needs a valid phone number and the guest's permission to text that number. Changing the number clears permission. The Connection Card does not collect text permission.
+- **Restart the workflow** checks for a missing welcome email, creates a new task if the last one closed, and requests a staff reminder. It keeps an open task and skips a welcome email the provider already accepted.
+
+Message history distinguishes queue time from provider acceptance. An accepted status does not confirm inbox delivery. If a provider response was lost, check the provider before choosing Resend. A change to a destination withdraws pending messages for the old address or number. If a worker is already sending one, let it finish and save again.
+
+### Preview verification
+
+Use an isolated database, synthetic contacts and a test mailbox. Deploy the matching `guest-flow-delivery` worker before the contact migrations so it can render first-visit email. Verify the configured scheduler, provider and site origin on that preview. The migration links earlier Connection Cards without sending to the existing contacts.
+
+Run `npm run test:guest-flow --prefix tools/backend-tests` for disposable database checks. These tests use a local provider fixture. They cannot verify a real inbox.
+
 ## Verification
 
 - `node tools/backend-tests/guest-intake.test.mjs` exercises the repo's migrations and the People, guest, prayer and notification records in isolated PostgreSQL.

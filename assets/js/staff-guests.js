@@ -75,7 +75,7 @@
     const status = el('p', '', { role: 'status' });
     const cards = el('div');
     panel.append(el('h2', 'Guest Team Access'),
-      el('p', 'Champion Life · Assigning this tag grants access to guest details and prayer requests and enables team notifications.'),
+      el('p', 'This tag grants access to guest details and prayer requests and enables team notifications. Owners and admins already have access.'),
       status, cards);
 
     function render(items) {
@@ -95,7 +95,7 @@
       const { organization_id, person_id, tag_id, assignment_id, display_name, active } = row;
       const nextActive = !active;
       if (active && !window.confirm('Remove Guest Team Access from ' + display_name +
-        '? This ends access to guest details, prayer requests and future team notifications.')) return;
+        '? This ends team notifications. Owners and admins keep access to guest records.')) return;
       // Serialize edits and retire all controls if the result is uncertain.
       for (const control of cards.querySelectorAll('button')) control.disabled = true;
       status.textContent = 'Checking access…';
@@ -223,10 +223,36 @@
     const card = el('article', null, { class: 'guest-workspace-card' });
     const name = `${guest.first_name} ${guest.last_name}`;
     const focusId = `guest-${guest.person_id}`;
-    card.append(el('h3', name, { id: focusId, tabindex: '-1' }));
-    rowText(card, [guest.email, guest.phone].filter(Boolean).join(' · '));
+    const heading = el('h3', name, { id: focusId, tabindex: '-1' });
+    const contactLine = el('p', [guest.email, guest.phone].filter(Boolean).join(' · '));
+    card.append(heading, contactLine);
     rowText(card, [visitLabels[guest.visit_classification], displayDate(guest.last_visit_on)].filter(Boolean).join(' · '));
     const { controls, message, action, followUp } = cardActions(card, name, guest.person_id, focusId);
+    const invite = followUp();
+    invite.disabled = !guest.email;
+    const inviteNote = el('p', 'Add an email address to send a Dream Track invite.');
+    inviteNote.hidden = !invite.disabled;
+    if (window.StaffContactEditor) {
+      // Only load private notes, tags and message history for the guest being reviewed.
+      const details = el('details', null, { class: 'guest-contact-details' });
+      const host = el('div');
+      details.append(el('summary', 'Contact details & workflow'), host);
+      card.insertBefore(details, controls);
+      details.ontoggle = () => {
+        if (!details.open || !details.isConnected || host.hasChildNodes()) return;
+        window.StaffContactEditor.mount(host, {
+          org: organizationId, person: guest.person_id, actor: userId,
+          onDenied: status => checkDenial({ status }),
+          onRecord(record) {
+            heading.textContent = record.first_name + ' ' + record.last_name;
+            controls.setAttribute('aria-label', 'Actions for ' + heading.textContent);
+            contactLine.textContent = [record.email, record.phone].filter(Boolean).join(' · ');
+            invite.disabled = !record.email;
+            inviteNote.hidden = !invite.disabled;
+          }
+        });
+      };
+    }
     const checkbox = el('input', null, { type: 'checkbox' });
     checkbox.checked = Boolean(guest.gift_received);
     const giftLabel = el('label', null, { class: 'guest-gift-field' });
@@ -254,7 +280,7 @@
         const date = recordedDate();
         return date && { received: true, service_date: date };
       }, 'Return visit and gift pickup recorded.'),
-      followUp()
+      invite, inviteNote
     );
     return card;
   }

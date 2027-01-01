@@ -18,6 +18,7 @@
 
 .guest-workspace-groups {
   display: grid;
+  align-items: start;
   gap: 1.25rem;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 19.5rem), 1fr));
   margin-top: 1rem;

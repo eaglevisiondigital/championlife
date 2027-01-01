@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
  diskInventory,verifyIntegrationInventory,compositionPins,outreachPageHashes,outreachSQLHashes,outreachCoordinatorCandidateBlobs,serviceNotesCandidateBlobs,basicsWorksheetCandidateBlobs,sowgoAdvanceCandidateBlobs,
  householdRegistrationBase,householdRegistrationBlobs,registrationStaffMerge,
- memberCourseBase,memberCourseBlobs,mindenBase,mindenCandidateBlobs,staffPortalBase,staffPortalCandidateBlobs,
+ contactBase,contactBlobs,memberCourseBase,memberCourseBlobs,mindenBase,mindenCandidateBlobs,staffPortalBase,staffPortalCandidateBlobs,
  peopleRound1Base,peopleRound1CandidateBlobs,selectIntegrationMigrationOrder,tenantPreviewBase,tenantPreviewCandidateBlobs,partnerPlatformBase,partnerPlatformCandidateBlobs,
  guestFlowBase,guestFlowCandidateBlobs,guestIntakeBase,guestIntakeCandidateBlobs,tenantLoginPhaseABase,tenantLoginCandidateBlobs,
  connectionCardBase,connectionCardCandidateBlobs,serveTeamsBase,serveTeamsCandidateBlobs,guestAccessBase,guestAccessCandidateBlobs
@@ -39,7 +39,8 @@ const changeSnapshot=(ref,path)=>({
 });
 const staffPortal=currentMainOrder.length&&integrationInventory.mode==='nmi';
 const rejectCandidate=(path,parent,expected)=>{
- if(path===registrationStaffMerge.path)reject({},expected,changeSnapshot(parent,path));
+ if(Object.hasOwn(contactBlobs,path))reject({},expected,changeSnapshot(contactBase,path));
+ else if(path===registrationStaffMerge.path)reject({},expected,changeSnapshot(parent,path));
  else reject({[path]:'changed candidate file'},expected);
 };
 const rejectBeforeStaffPortal=(path,expected)=>{
@@ -56,6 +57,7 @@ const rejectBeforeMinden=(path,expected)=>{
  else rejectBeforeHouseholdRegistration(path,expected);
 };
 if(staffPortal){
+ for(const path of Object.keys(contactBlobs))reject({[path]:'changed editor'},/Contact editor file/);
  reject({[registrationStaffMerge.path]:'changed merged editor'},/Merged registration staff file/);
  rejectBeforeStaffPortal(registrationStaffMerge.path,/Registration staff before staff portal/);
  for(const path of Object.keys(staffPortalCandidateBlobs)){
@@ -74,7 +76,8 @@ if(staffPortal){
 }
 if(currentMainOrder.length){
  for(const path of Object.keys(memberCourseBlobs)){
-  reject({[path]:'changed course page'},new RegExp('Member course page: '+path));
+  if(Object.hasOwn(contactBlobs,path))reject({},new RegExp('Member course page: '+path),changeSnapshot(contactBase,path));
+  else reject({[path]:'changed course page'},new RegExp('Member course page: '+path));
   if(path.startsWith('dream-track'))reject({},new RegExp('Protected production file: '+path),changeSnapshot(memberCourseBase,path));
  }
  for(const path of Object.keys(mindenCandidateBlobs)){
@@ -88,7 +91,7 @@ if(currentMainOrder.length){
    :Object.hasOwn(tenantPreviewCandidateBlobs,path)?'Tenant preview candidate file: ':'Outreach coordinator candidate file: ';
   rejectBeforeStaffPortal(path,new RegExp(label+path));
   reject({},new RegExp('Protected production file: '+path),{
-   readRevision:(revision,name)=>revision!==peopleRound1Base&&revision!==tenantPreviewBase&&revision!==serveTeamsBase&&revision!==guestAccessBase&&revision!==staffPortalBase&&name===path?Buffer.from('changed historical file'):source.readRevision(revision,name)
+   readRevision:(revision,name)=>revision!==contactBase&&revision!==peopleRound1Base&&revision!==tenantPreviewBase&&revision!==serveTeamsBase&&revision!==guestAccessBase&&revision!==staffPortalBase&&name===path?Buffer.from('changed historical file'):source.readRevision(revision,name)
   });
  }
  console.log('PASS historical Outreach pins and both reviewed coordinator candidate pins');

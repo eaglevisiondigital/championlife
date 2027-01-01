@@ -1,4 +1,8 @@
 [
+  "assets/css/staff-contact-editor.css",
+  "assets/js/staff-contact-editor.js",
+  "assets/css/my-contact.css",
+  "assets/js/my-contact.js",
   "assets/css/tenant-account-sign-in.css",
   "assets/css/tenant-account-home.css",
   "assets/js/tenant-account-finish.js",
