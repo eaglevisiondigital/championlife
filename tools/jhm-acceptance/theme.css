@@ -1,0 +1,37 @@
+/* Temporary, neutral acceptance layout. Swap this sheet when the look is approved. */
+:root {
+  --ink: #17202b;
+  --paper: #fff;
+  --muted: #475569;
+  --rule: #ced4dc;
+  font: 1rem/1.5 system-ui,sans-serif;
+  color: var(--ink);
+  background: var(--paper);
+}
+* { box-sizing: border-box }
+body { max-width: 60rem; margin: auto; padding: clamp(1rem,4vw,3rem); overflow-wrap: anywhere }
+header, nav, .row { display: flex; align-items: center; flex-wrap: wrap; gap: .75rem }
+header { justify-content: space-between; padding-block: .75rem; border-bottom: 1px solid var(--rule) }
+header img { display: block; max-width: min(18rem,100%); max-height: 6rem; object-fit: contain }
+nav { padding-block: 1rem }
+a { color: var(--ink); text-underline-offset: .25em }
+a[aria-current] { font-weight: bold }
+h1 { line-height: 1.1; font-size: clamp(1.7rem,4vw,2.2rem) }
+h2 { font-size: 1.15rem }
+p, h2 { margin-block: .5rem }
+article { padding: 1rem 0; border-top: 1px solid var(--rule) }
+form { display: grid; max-width: 32rem; gap: 1rem; margin-block: 1rem }
+label { display: grid; gap: .25rem; font-weight: 600; min-width: 0 }
+input, button, select, textarea {
+  font: inherit; padding: .6rem .8rem; border: 1px solid var(--muted); border-radius: .3rem;
+  color: inherit; background: var(--paper); max-width: 100%; min-width: 0;
+}
+button { cursor: pointer }
+button[type=submit] { color: var(--paper); background: var(--ink) }
+button:disabled { opacity: .65; cursor: wait }
+:focus-visible { outline: .2rem solid var(--muted); outline-offset: .2rem }
+.preview { color: var(--muted); font-size: .93rem }
+.resource { white-space: pre-wrap }
+[hidden] { display:none !important }
+.contact-communications button[type=button] { color: var(--ink) }
+.contact-communications :focus-visible { outline-color: var(--paper) }
