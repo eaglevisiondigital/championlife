@@ -141,7 +141,7 @@
       }
       Object.entries(values).forEach(([name, value]) => {
         const el = form.elements.namedItem(name);
-        if (!el || el instanceof RadioNodeList || (form.dataset.part && ['lesson-title', 'source-page'].includes(name))) return;
+        if (!el || el instanceof RadioNodeList || name === 'source-page' || (form.dataset.part && name === 'lesson-title')) return;
         el.value = value;
       });
       if (form.dataset.part && values['completed-at']) card?.classList.add('completed');
