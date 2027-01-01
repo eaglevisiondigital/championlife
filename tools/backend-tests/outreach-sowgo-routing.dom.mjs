@@ -17,6 +17,14 @@ for(const path of ['outreach.html','outreach-theme-song.html','give.html']){
  check(opens===0,'old modal not opened');
  if(path==='outreach.html'){
   const logo=w.document.querySelector('.outreach-sowgo-brand');check(logo.href==='https://sowgo.org/','approved logo home link');check(logo.querySelector('img').alt.includes('SowGo'),'logo alternative text');
+  const trip=w.document.querySelector('a[href="/st-thomas/"]')?.closest('.outreach-event');
+  check(trip?.querySelector('h3').textContent.includes('St. Thomas'),'St Thomas card links to the signup');
+  check(trip.querySelector('.outreach-event-date').textContent==='FEB 25–MAR 1, 2027','St Thomas dates');
+  check(trip.textContent.includes('$200 non-refundable deposit')&&!trip.querySelector('.outreach-coming-soon'),'deposit shown instead of a pending signup');
+  check(trip.querySelector('a[href="https://sowgo.org/sow/"]'),'separate outreach sowing link retained');
+  const signup=new JSDOM(read('st-thomas/index.html'));
+  check(signup.window.document.querySelector('form[data-campaign="st-thomas-2027"] input[name="deposit_acknowledged"][required]'),'destination collects deposit acknowledgement');
+  signup.window.close();
   const old=new JSDOM(execFileSync('git',['show',base+':outreach.html'],{cwd:root,encoding:'utf8'}));
   const photos=d=>[...d.querySelectorAll('img:not(.outreach-sowgo-brand img)')].map(el=>el.outerHTML);
   assert.deepEqual(photos(w.document),photos(old.window.document));checks++;
