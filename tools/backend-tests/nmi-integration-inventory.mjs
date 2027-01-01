@@ -256,7 +256,13 @@ export function verifyIntegrationInventory({read,readRevision,files,nmiOrder,mig
   assert(Object.hasOwn(protectedFiles.files,name),'Member course page must retain a historical pin: '+name);
   assert.equal(blob(read(name)),hash,'Member course page: '+name);
  }
- const beforeCourses=name=>currentMain&&Object.hasOwn(memberCourseBlobs,name)?readRevision(memberCourseBase,name):read(name);
+ // Keep the historical outreach page pin in addition to the exact St Thomas schedule.
+ if(currentMain){
+  assert(Object.hasOwn(protectedFiles.files,'outreach.html'),'Outreach schedule must retain a historical pin');
+  assert.equal(blob(read('outreach.html')),'d806cf155f3b62869bfd5a42d1fff2d54c5a8712','St Thomas signup schedule');
+ }
+ const beforeTripSignup=name=>currentMain&&name==='outreach.html'?readRevision(currentMain.mainCommit,name):read(name);
+ const beforeCourses=name=>currentMain&&Object.hasOwn(memberCourseBlobs,name)?readRevision(memberCourseBase,name):beforeTripSignup(name);
  const beforeStaffPortal=name=>staffPortal&&Object.hasOwn(staffPortalCandidateBlobs,name)
   ? readRevision(staffPortalBase,name)
   : beforeCourses(name);

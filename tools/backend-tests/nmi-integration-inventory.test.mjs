@@ -99,6 +99,10 @@ if(currentMainOrder.length){
   });
  }
  console.log('PASS historical service notes pin and exact December 2 candidate pin');
+ reject({'outreach.html':'changed signup link'},/St Thomas signup schedule/);
+ reject({},/Protected production file: outreach.html/,{
+  readRevision:(revision,name)=>name==='outreach.html'?Buffer.from('changed historical schedule'):source.readRevision(revision,name)
+ });
  const watchLiveDetector='netlify/functions/youtube-live.js';
  reject({[watchLiveDetector]:'changed candidate file'},/Watch live detector candidate file/);
  reject({},/Protected production file: netlify\/functions\/youtube-live\.js/,{
