@@ -479,19 +479,34 @@ try {
       }),
     "resume requires valid current method",
   );
-  let change = {
+  // Use the same database date as the recurring_change rule.
+  const { future, past } = (
+    await q(
+      "select (current_date + 7)::text as future, (current_date - 1)::text as past",
+    )
+  ).rows[0];
+  const change = {
     request_key: uid(),
     id: rid,
     revision: rec.revision + 1,
-    effective_on: "2027-01-01",
+    effective_on: future,
     authorization_reference: "Synthetic reviewed donor authorization",
     lines: [{ fund_id: f.youthFund, amount_minor: "1500" }],
   };
+  await assert.rejects(
+    () => rpc("recurring_change", { ...change, request_key: uid(), effective_on: past }),
+    /Future effective date and exact designation lines required/,
+  );
   ok(
     (await rpc("recurring_change", change)).execution === "held",
     "future amount/fund changes hold with authorization",
   );
   await owner();
+  const saved = await q(
+    "select effective_on::text, execution from private.payment_ops_recurring_changes where instruction_id=$1",
+    [rid],
+  );
+  assert.deepEqual(saved.rows, [{ effective_on: future, execution: "held" }]);
   ok(
     (
       await q(
